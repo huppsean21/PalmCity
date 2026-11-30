@@ -224,6 +224,8 @@ namespace PalmCity
         public PlayerState Target;
         /// <summary>True while the target is wanted and this car is after them.</summary>
         public bool Chasing { get; private set; }
+        /// <summary>The officer at the wheel (Quaternius police model); gets out to aim during an arrest.</summary>
+        public Officer Officer { get; private set; }
 
         int m_ni = -1, m_nj;
         float m_stuck, m_reverseUntil, m_nextShot;
@@ -254,6 +256,7 @@ namespace PalmCity
             cop.m_lamp.range = 16f;
             cop.m_lamp.intensity = 3f;
             cop.m_lamp.shadows = LightShadows.None;
+            cop.Officer = Officer.Create(car);
             return cop;
         }
 
@@ -346,6 +349,7 @@ namespace PalmCity
                 if (Sfx.Ready)
                     Sfx.PlayAt(Sfx.Shot, pos, 0.7f);
                 Weapons.Tracer(from, to, new Color(1f, 0.85f, 0.6f));
+                if (Officer != null) Officer.Shoot();
                 if (hits && player != null)
                 {
                     if (player.CurrentCar != null) player.CurrentCar.Damage(30f);
@@ -384,6 +388,29 @@ namespace PalmCity
 
             Car.aiMove = new Vector2(steer, throttle);
             Car.aiHandbrake = handbrake;
+        }
+
+        void Update()
+        {
+            if (Officer == null || Car == null)
+                return;
+            if (Taken)
+            {
+                // the player has the car now: the officer is gone
+                Destroy(Officer.gameObject);
+                Officer = null;
+                return;
+            }
+            PlayerState suspect = Target;
+            bool onFoot = suspect != null && suspect.Stars > 0 && suspect.Controller != null && suspect.Controller.CurrentCar == null;
+            Officer.Tick(onFoot ? suspect.Position : (Vector3?)null, Mathf.Abs(Car.Speed) < 1.5f);
+        }
+
+        void OnDestroy()
+        {
+            // an officer standing in the street is not part of the car, so goes with it here
+            if (Officer != null)
+                Destroy(Officer.gameObject);
         }
 
         void OnCollisionEnter(Collision collision)

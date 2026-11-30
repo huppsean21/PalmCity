@@ -68,12 +68,13 @@ Rule: every new feature adds its own checks to `SmokeTest.cs`, and nothing is me
 | Police: dispatch, chases, fading stars, busts | `Assets/Scripts/Wanted.cs` |
 | Guns and fists | `Assets/Scripts/Weapons.cs` |
 | Pedestrians | `Assets/Scripts/Pedestrians.cs` |
+| Character models, animator and police officers | `Assets/Scripts/Characters.cs`, `Assets/Scripts/Models.cs` (`CharacterAnimator`), `Assets/DevTools/Editor/CharacterImport.cs` |
 | HUD, pause menu, cheat codes | `Assets/Scripts/Hud.cs` |
 | Sound (all generated) | `Assets/Scripts/Sfx.cs` |
 | Picture effects and shaders | `Assets/Scripts/PostFX.cs`, `Assets/Resources/Shaders/` |
 | Automated test | `Assets/Scripts/SmokeTest.cs` |
 | Editor helper for automated runs | `Assets/DevTools/Editor/DevBridge.cs` |
-| Blender scripts for the player model | `Blender/` |
+| Blender scripts that trim the player model and animations | `Blender/` |
 
 ## Players: money and the wanted level
 
@@ -97,13 +98,23 @@ The police (`Wanted.cs`) work per player: every `PoliceCar` has a `Target` playe
 
 The save file (`save.json`, version 2) now keeps the wanted level, heat and times busted. Version 1 saves still load, with no wanted level, and out-of-range values are clamped.
 
+## Characters
+
+The player, the police and the crowd are CC0 Quaternius models (see `CREDITS.md`) in `Assets/Resources/Characters/`, all on Unity Humanoid rigs and one shared animator, `Animations/Human.controller`.
+
+- **Player**: `Player/Player.fbx` (Universal Base Characters). Gym muscle and belly still scale the arm and spine bones, the barber swaps the hair and beard meshes, and the clothes shop and spray colours tint the materials.
+- **Police**: `Police/Officer.fbx` sits in every police car. When the car stops near a wanted player on foot, he steps out and aims, fires when the car shoots, and gets back in when it drives on. If the player takes the car, he's gone.
+- **Crowd**: ten men and women from Ultimate Modular Men and Women (`Crowd/`), each spawned with a random skin and hair tint.
+- **Animator**: a speed blend tree on the base layer (idle, walk, run, sprint), plus jump, driving, punch and death. An upper-body layer handles pistol aim and shoot. Clip speed follows ground speed so feet don't skate. Gameplay code only sets `Speed`, `Grounded` and `Seated` and the layer weight, so movement and AI logic didn't change.
+- **Import**: `CharacterImport.cs` sets the rig and clip settings on every import. To rebuild the controller from the command line, run `-executeMethod PalmCity.DevTools.CharacterImport.BuildFromCommandLine`. `CharacterProbe.Run` lines everyone up in a test scene and saves pictures to `DevLog/shots/`.
+
 ## Third-party assets (all CC0, licence files kept beside them)
 
 - Free Low Poly Vehicles Pack by rgsdev: `Assets/Resources/Vehicles/`
 - City Kit Commercial and City Kit Suburban by Kenney: `Assets/Resources/City/`
-- Animated Human by Quaternius: `Assets/Resources/People/`
+- Universal Base Characters, Universal Animation Library, Ultimate Modular Men and Ultimate Modular Women by Quaternius: `Assets/Resources/Characters/` (details in `CREDITS.md`)
 
-Everything else (city, textures, sounds, shaders, player model) is made by this project's own code and Blender scripts.
+Everything else (city, textures, sounds, shaders) is made by this project's own code and Blender scripts.
 
 ## Not built yet
 

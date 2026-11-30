@@ -175,6 +175,8 @@ namespace PalmCity
             m_nextShot = Time.time + 0.45f;
             m_aimUntil = Time.time + 0.3f;
             m_punching = Time.time + 0.3f;
+            if (m_player.Body != null)
+                m_player.Body.PlayPunch();
 
             Pedestrian target = Pedestrians.Instance != null
                 ? Pedestrians.Instance.InFront(m_player.transform.position, m_player.transform.forward, 1.7f) : null;
@@ -219,6 +221,8 @@ namespace PalmCity
             m_aimUntil = Time.time + 1.5f;
             Ammo[(int)Current]--;
             ShotsFired++;
+            if (m_player.Body != null)
+                m_player.Body.PlayShoot();
 
             // turn to face the shot
             Vector3 flat = point - m_player.transform.position;
