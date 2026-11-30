@@ -307,13 +307,19 @@ namespace PalmCity
                 // a police car two junctions away drives itself to the player
                 game.Me.SetStars(1);
                 Vector3 copStart = Traffic.Node(CityBuilder.Blocks / 2 + 3, CityBuilder.Blocks / 2);
-                PoliceCar cop = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.left), null, "PoliceSUV");
+                PoliceCar cop = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.left));   // any model: each one is checked below
                 heat.Cops.Add(cop);
+                var hits = cop.gameObject.AddComponent<SmokeCollisionLog>();
                 float startDistance = Vector3.Distance(copStart, player.transform.position);
                 yield return new WaitForSeconds(4f);
                 float nowDistance = cop != null ? Vector3.Distance(cop.transform.position, player.transform.position) : 999f;
                 Check("police car chases the player", cop != null && cop.Car.ModelName.StartsWith("Police") && nowDistance < startDistance - 30f,
-                    $"from {startDistance:F0} to {nowDistance:F0} model={(cop != null ? cop.Car.ModelName : "none")}");
+                    $"from {startDistance:F0} to {nowDistance:F0} model={(cop != null ? cop.Car.ModelName : "none")} hit={(hits != null ? hits.Summary : "")}");
+
+                // every police model must be quick enough to chase: same road, same distance, one at a time
+                heat.DismissAll();
+                yield return StartCoroutine(PoliceModelSpeedChecks(game, player, heat));
+                game.Me.SetStars(1);
 
                 // a police car right beside a standing player: busted
                 heat.DismissAll();
@@ -460,7 +466,7 @@ namespace PalmCity
                 "count=" + TrafficSignals.Count);
             Check("clouds and sea shaders work", GameObject.Find("Clouds") != null && Resources.Load<Shader>("Shaders/Water").isSupported);
 
-            Check("contact shadows running", PostFX.Instance != null && PostFX.Instance.AoRunning);
+            yield return StartCoroutine(ContactShadowCheck());
 
             // gamepad and the keyboard mappings behind it
             yield return StartCoroutine(InputChecks(game, player));
@@ -478,6 +484,155 @@ namespace PalmCity
 
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
+        }
+
+        // ---------- police cars ----------
+
+        /// <summary>Minimum a police car of any model must manage from a standing start: top speed and distance in 4 seconds.</summary>
+        public const float PoliceMinChaseSpeed = 25f, PoliceMinChaseDistance = 55f;
+
+        IEnumerator PoliceModelSpeedChecks(Game game, PlayerController player, Wanted heat)
+        {
+            // a long straight road, the wanted player far down it
+            Vector3 start = Traffic.Node(0, 1), far = Traffic.Node(CityBuilder.Blocks, 1);
+            player.Teleport(far + Vector3.up * 0.3f, Quaternion.identity);
+
+            // this measures the cars themselves, so the road is cleared of other cars first
+            // (getting past traffic has its own check below)
+            var cleared = new System.Collections.Generic.List<GameObject>();
+            var onRoad = new System.Collections.Generic.List<Component>(Car.All);
+            onRoad.AddRange(game.Roads.Cars);
+            foreach (Component other in onRoad)
+            {
+                if (other == null || !other.gameObject.activeSelf || (game.Player != null && other == game.Player.CurrentCar))
+                    continue;
+                Vector3 at = other.transform.position;
+                if (Mathf.Abs(at.z - start.z) < 9f && at.x > start.x - 6f && at.x < far.x + 6f)
+                {
+                    other.gameObject.SetActive(false);
+                    cleared.Add(other.gameObject);
+                }
+            }
+
+            foreach (string model in PoliceCar.ModelNames)
+            {
+                heat.DismissAll();
+                game.Me.SetStars(1);   // (out of police sight the stars would fade during a long test)
+                yield return null;
+                PoliceCar cop = PoliceCar.Create(start, Quaternion.LookRotation(Vector3.right), game.Me, model);
+                heat.Cops.Add(cop);
+                var hits = cop.gameObject.AddComponent<SmokeCollisionLog>();
+                float top = 0f;
+                for (float t = 0f; t < 4f && cop != null; t += Time.deltaTime)
+                {
+                    top = Mathf.Max(top, cop.Car.Speed);
+                    yield return null;
+                }
+                float covered = cop != null ? Vector3.Distance(new Vector3(start.x, 0f, start.z), new Vector3(cop.transform.position.x, 0f, cop.transform.position.z)) : 0f;
+                Check("police car reaches chase speed: " + model, cop != null && cop.Car.ModelName == model && top >= PoliceMinChaseSpeed && covered >= PoliceMinChaseDistance,
+                    $"top={top:F1} m/s covered={covered:F0} m in 4 s hit={(hits != null ? hits.Summary : "")}");
+            }
+
+            // traffic sits 1.8 m either side of the middle of the road, where police cars drive:
+            // one car in each lane ahead must be passed, not rammed out of the way
+            {
+                heat.DismissAll();
+                game.Me.SetStars(1);
+                Traffic roads = game.Roads;
+                bool wasFrozen = roads.frozen;
+                roads.frozen = true;
+                TrafficCar sameWay = TrafficCar.Create(roads, CarType.Sedan, 1, start + Vector3.right * 40f + Traffic.Right(0) * Traffic.LaneOffset, 0, 1, 1);
+                TrafficCar oncoming = TrafficCar.Create(roads, CarType.Truck, 2, start + Vector3.right * 95f + Traffic.Right(2) * Traffic.LaneOffset, 2, 1, 1);
+                roads.Cars.Add(sameWay);
+                roads.Cars.Add(oncoming);
+                int convertedBefore = roads.Converted;
+                yield return null;
+                PoliceCar cop = PoliceCar.Create(start, Quaternion.LookRotation(Vector3.right), game.Me);
+                heat.Cops.Add(cop);
+                var hits = cop.gameObject.AddComponent<SmokeCollisionLog>();
+                var trace = new System.Text.StringBuilder();
+                float nextSample = 0f;
+                for (float t = 0f; t < 5f && cop != null; t += Time.deltaTime)
+                {
+                    if (t >= nextSample)
+                    {
+                        nextSample += 0.25f;
+                        Vector3 at = cop.transform.position;
+                        trace.Append($" {at.x - start.x:F0}:{start.z - at.z:F2}/{cop.PassOffset:F2}");
+                    }
+                    yield return null;
+                }
+                float covered = cop != null ? cop.transform.position.x - start.x : 0f;
+                Check("a police car passes traffic in either lane without hitting it", cop != null && covered > 110f && roads.Converted == convertedBefore
+                    && sameWay != null && oncoming != null,
+                    $"covered={covered:F0} m converted={roads.Converted - convertedBefore} model={(cop != null ? cop.Car.ModelName : "none")} hit={(hits != null ? hits.Summary : "")} along:offset/line{trace}");
+                roads.Cars.Remove(sameWay);
+                roads.Cars.Remove(oncoming);
+                if (sameWay != null) Destroy(sameWay.gameObject);
+                if (oncoming != null) Destroy(oncoming.gameObject);
+                roads.frozen = wasFrozen;
+            }
+
+            foreach (GameObject other in cleared)
+            {
+                if (other != null)
+                    other.SetActive(true);
+            }
+            heat.DismissAll();
+            game.Me.ClearWanted();
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+        }
+
+        // ---------- contact shadows ----------
+
+        /// <summary>
+        /// The picture effects run when the camera draws a frame. A headless run has no Game view, so
+        /// nothing draws the camera on its own: the test draws it into a texture itself, which runs the
+        /// same effect code. Drawing the contact-shadow layer alone then proves the shadows are real:
+        /// open ground stays light, corners where things meet come out darker.
+        /// </summary>
+        IEnumerator ContactShadowCheck()
+        {
+            PostFX fx = PostFX.Instance;
+            Camera cam = fx != null ? fx.GetComponent<Camera>() : null;
+            if (fx == null || cam == null || !fx.Active)
+            {
+                Check("contact shadows running", false, "no picture effects on the camera");
+                yield break;
+            }
+
+            yield return null;
+            int framesBefore = fx.AoFrames;
+            var rt = new RenderTexture(320, 180, 24, RenderTextureFormat.ARGB32) { name = "Smoke Contact Shadows" };
+            var readBack = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+            RenderTexture oldTarget = cam.targetTexture, oldActive = RenderTexture.active;
+            bool oldOnly = fx.showOnlyAo;
+            fx.showOnlyAo = true;
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            readBack.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+            readBack.Apply();
+            cam.targetTexture = oldTarget;
+            RenderTexture.active = oldActive;
+            fx.showOnlyAo = oldOnly;
+
+            int shaded = 0, light = 0;
+            Color32[] pixels = readBack.GetPixels32();
+            foreach (Color32 c in pixels)
+            {
+                if (c.r < 215) shaded++;
+                if (c.r > 240) light++;
+            }
+            float shadedShare = shaded / (float)pixels.Length, lightShare = light / (float)pixels.Length;
+            Destroy(readBack);
+            rt.Release();
+            Destroy(rt);
+
+            bool ran = fx.AoRunning && fx.AoFrames > framesBefore;
+            Check("contact shadows running", ran && shadedShare > 0.005f && lightShare > 0.2f,
+                $"frames={fx.AoFrames - framesBefore} shaded={shadedShare:P1} light={lightShare:P1}");
         }
 
         // ---------- per-player state: money, wanted level, the authority API and saving ----------
@@ -553,7 +708,7 @@ namespace PalmCity
 
             PoliceCar offDuty = PoliceCar.Create(Traffic.Node(3, 3) + new Vector3(0f, 0.1f, 0f), Quaternion.identity, me);
             Vector3 copStart = Traffic.Node(6, 3) + new Vector3(0f, 0.1f, 0f);
-            PoliceCar chaser = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.forward), two, "PoliceSUV");
+            PoliceCar chaser = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.forward), two);
             police.Cops.Add(chaser);
             float startDistance = Vector3.Distance(copStart, two.Position);
             bool wasChasing = false;
@@ -880,5 +1035,19 @@ namespace PalmCity
             yield return null;
         }
 #endif
+    }
+
+    /// <summary>Test helper: remembers what a car bumped into, so a slow chase says why.</summary>
+    public class SmokeCollisionLog : MonoBehaviour
+    {
+        readonly System.Collections.Generic.List<string> m_hits = new System.Collections.Generic.List<string>();
+        public string Summary => m_hits.Count == 0 ? "none" : string.Join(",", m_hits);
+
+        void OnCollisionEnter(Collision collision)
+        {
+            if (collision.relativeVelocity.magnitude < 4f || m_hits.Count >= 8)
+                return;
+            m_hits.Add($"{collision.collider.name}@{collision.relativeVelocity.magnitude:F0}");
+        }
     }
 }

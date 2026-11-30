@@ -34,6 +34,11 @@ namespace PalmCity.DevTools
         const string KeyShotTaken = "PalmCity.DevBridge.shotTaken";
 
         static double s_nextPoll;
+        // Unity's own start-up jobs (the search indexer among them) run as delayed calls and refuse to
+        // set up while play mode is starting. If play mode began before they ran, the indexer threw
+        // ArgumentOutOfRangeException on every headless run. A call queued from inside a delayed call
+        // runs only after the whole first batch, so play requests wait for that.
+        static bool s_startupSettled;
         static readonly List<string> s_compileMessages = new List<string>();
         static int s_errors, s_warnings;
         static readonly object s_logLock = new object();
@@ -51,6 +56,7 @@ namespace PalmCity.DevTools
 
             EditorApplication.delayCall += EnsureScene;
             EditorApplication.delayCall += WriteShaderReport;
+            EditorApplication.delayCall += () => EditorApplication.delayCall += () => s_startupSettled = true;
         }
 
         static string P(string name) => Path.Combine(Dir, name);
@@ -298,7 +304,7 @@ namespace PalmCity.DevTools
             if (Take("stop.request", out _) && EditorApplication.isPlaying)
                 EditorApplication.isPlaying = false;
 
-            if (!EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling
+            if (s_startupSettled && !EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling
                 && Take("play.request", out string content))
             {
                 if (!float.TryParse((content ?? "").Trim(), System.Globalization.NumberStyles.Float,

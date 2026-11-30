@@ -72,9 +72,11 @@ Shader "Hidden/PalmCity/PostFX"
     }
 
     // position in front of the camera, in metres, for a point on screen
+    // (an explicit level read: the depth texture has no mip levels, and it keeps the sample loop
+    // free of gradient instructions, which the compiler warned about)
     float3 ViewPos (float2 uv)
     {
-        float d = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, uv));
+        float d = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(uv, 0.0, 0.0)));
         return float3((uv * 2.0 - 1.0) * _ProjInfo.xy * d, d);
     }
 
