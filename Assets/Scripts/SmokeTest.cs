@@ -475,9 +475,38 @@ namespace PalmCity
             yield return new WaitForSeconds(3f);
             float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
             Debug.Log($"SMOKE INFO: frames per second={fps:F0} at {Screen.width}x{Screen.height}");
+            yield return StartCoroutine(CrowdSpeed(game, player));
 
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
+        }
+
+        // ---------- speed with people on screen (information, not a pass or fail) ----------
+
+        IEnumerator CrowdSpeed(Game game, PlayerController player)
+        {
+            Pedestrians people = game.People;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            var cops = new System.Collections.Generic.List<PoliceCar>();
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 at = game.City.PlayerSpawn + new Vector3(-9f + i * 6f, 0.1f, 9f);
+                cops.Add(PoliceCar.Create(at, Quaternion.LookRotation(Vector3.right), null, PoliceCar.ModelNames[i % PoliceCar.ModelNames.Length]));
+            }
+            int oldTarget = people.target;
+            people.frozen = false;
+            yield return new WaitForSeconds(5f);
+            int frames = Time.frameCount;
+            float t0 = Time.realtimeSinceStartup;
+            yield return new WaitForSeconds(3f);
+            float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
+            Debug.Log($"SMOKE INFO: frames per second with {people.All.Count} people and {cops.Count} police cars={fps:F0} at {Screen.width}x{Screen.height}");
+            people.frozen = true;
+            people.Clear();
+            people.target = oldTarget;
+            foreach (PoliceCar c in cops)
+                if (c != null) Destroy(c.gameObject);
+            yield return null;
         }
 
         // ---------- per-player state: money, wanted level, the authority API and saving ----------
