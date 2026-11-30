@@ -80,11 +80,17 @@ namespace PalmCity
                 Shadowed(new Rect(w - 420, 108, 400, 44), Mathf.RoundToInt(Mathf.Abs(car.Speed) * 2.237f) + " mph", m_money, Color.white);
             }
 
-            // controls, bottom left
-            string help = car != null
-                ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   [ ] time   Esc pause"
-                : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   [ ] time   Esc pause";
-            Shadowed(new Rect(20, h - 34, 900, 24), help, m_label, Color.white);
+            // controls, bottom left (gamepad hints only while a gamepad is plugged in)
+            string help;
+            if (GameInput.PadConnected)
+                help = car != null
+                    ? "LS steer   RT gas   LT brake/reverse   A handbrake   L3 horn   Y exit   X spray   D-pad time   Start pause"
+                    : "LS move   RS look   B sprint   A jump   Y enter car   X use   RT fire   LT aim   LB/RB weapon   D-pad time   Start pause";
+            else
+                help = car != null
+                    ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   [ ] time   Esc pause"
+                    : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   [ ] time   Esc pause";
+            Shadowed(new Rect(20, h - 34, 1100, 24), help, m_label, Color.white);
 
             // messages, top centre
             float now = Time.unscaledTime;
@@ -94,6 +100,104 @@ namespace PalmCity
 
             if (game.Paused)
                 DrawPauseMenu(game, w, h);
+        }
+
+        // ---------- pause menu ----------
+
+        int m_menuIndex;
+        bool m_wasPaused;
+
+        /// <summary>The pause menu entry the gamepad has highlighted.</summary>
+        public int MenuIndex => m_menuIndex;
+
+        /// <summary>Pause menu entries top to bottom: 0 resume, 1 save, 2 cheat codes, 3 new game, 4 quit,
+        /// 5 sound, and 6 stick look speed while a gamepad is plugged in.</summary>
+        public int MenuCount => GameInput.PadConnected ? 7 : 6;
+
+        string MenuLabel(Game game, int index)
+        {
+            switch (index)
+            {
+                case 0: return "Resume";
+                case 1: return "Save game";
+                case 2: return "Cheat codes";
+                case 3: return "New game";
+                case 4: return "Quit";
+                case 5: return game.SoundOn ? "Sound: on" : "Sound: off";
+                default: return "Stick look speed: " + GameInput.LookSensitivity.ToString("0.##") + "x";
+            }
+        }
+
+        void ActivateMenu(Game game, int index)
+        {
+            switch (index)
+            {
+                case 0:
+                    game.SetPaused(false);
+                    break;
+                case 1:
+                    game.Save();
+                    Sfx.Play(Sfx.Blip, 0.5f);
+                    Toast("Game saved");
+                    break;
+                case 2:
+                    Toast(CheatCodes.ListText, 10f);
+                    break;
+                case 3:
+                    game.NewGame();
+                    game.SetPaused(false);
+                    break;
+                case 4:
+                    game.Save();
+#if UNITY_EDITOR
+                    UnityEditor.EditorApplication.isPlaying = false;
+#else
+                    Application.Quit();
+#endif
+                    break;
+                case 5:
+                    game.SetSound(!game.SoundOn);
+                    break;
+                case 6:
+                    GameInput.CycleLookSensitivity();
+                    break;
+            }
+        }
+
+        /// <summary>Gamepad navigation: d-pad or left stick up / down, A to choose, B (or Start) to resume.</summary>
+        void Update()
+        {
+            Game game = Game.Instance;
+            if (game == null || !game.Paused)
+            {
+                m_wasPaused = false;
+                return;
+            }
+            if (!m_wasPaused)
+            {
+                m_wasPaused = true;
+                m_menuIndex = 0;
+            }
+
+            int count = MenuCount;
+            if (m_menuIndex >= count)
+                m_menuIndex = count - 1;
+            if (GameInput.MenuDown)
+                m_menuIndex = (m_menuIndex + 1) % count;
+            if (GameInput.MenuUp)
+                m_menuIndex = (m_menuIndex + count - 1) % count;
+
+            if (GameInput.MenuConfirm)
+            {
+                int chosen = m_menuIndex;
+                GameInput.ConsumePad();
+                ActivateMenu(game, chosen);
+            }
+            else if (GameInput.MenuBack)
+            {
+                GameInput.ConsumePad();
+                game.SetPaused(false);
+            }
         }
 
         void DrawPauseMenu(Game game, float w, float h)
@@ -106,32 +210,23 @@ namespace PalmCity
             Shadowed(new Rect(0, h * 0.22f, w, 60), "PALM CITY", m_title, new Color(1f, 0.55f, 0.75f));
 
             float bw = 260, bh = 44, x = w * 0.5f - bw * 0.5f, y = h * 0.4f;
-            if (GUI.Button(new Rect(x, y, bw, bh), "Resume"))
-                game.SetPaused(false);
-            if (GUI.Button(new Rect(x, y + 54, bw, bh), "Save game"))
+            bool pad = GameInput.PadConnected;
+            int count = MenuCount;
+            for (int i = 0; i < count; i++)
             {
-                game.Save();
-                Sfx.Play(Sfx.Blip, 0.5f);
-                Toast("Game saved");
+                Rect r = new Rect(x, y + 54 * i, bw, bh);
+                if (pad && i == m_menuIndex)
+                {
+                    // highlight for the gamepad selection
+                    GUI.color = new Color(1f, 0.55f, 0.75f, 0.9f);
+                    GUI.DrawTexture(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), m_white);
+                    GUI.color = old;
+                }
+                if (GUI.Button(r, MenuLabel(game, i)))
+                    ActivateMenu(game, i);
             }
-            if (GUI.Button(new Rect(x, y + 270, bw, bh), game.SoundOn ? "Sound: on" : "Sound: off"))
-                game.SetSound(!game.SoundOn);
-            if (GUI.Button(new Rect(x, y + 108, bw, bh), "Cheat codes"))
-                Toast(CheatCodes.ListText, 10f);
-            if (GUI.Button(new Rect(x, y + 162, bw, bh), "New game"))
-            {
-                game.NewGame();
-                game.SetPaused(false);
-            }
-            if (GUI.Button(new Rect(x, y + 216, bw, bh), "Quit"))
-            {
-                game.Save();
-#if UNITY_EDITOR
-                UnityEditor.EditorApplication.isPlaying = false;
-#else
-                Application.Quit();
-#endif
-            }
+            if (pad)
+                Shadowed(new Rect(0, y + 54 * count + 6, w, 24), "D-pad / left stick to move   A choose   B resume", m_toast, Color.white);
         }
     }
 

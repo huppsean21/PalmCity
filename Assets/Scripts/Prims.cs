@@ -560,40 +560,6 @@ namespace PalmCity
         }
     }
 
-    /// <summary>
-    /// All gameplay input goes through here, so that an automated test (or later a network
-    /// layer) can drive the player the same way the keyboard does.
-    /// </summary>
-    public static class GameInput
-    {
-        public static bool overrideEnabled;
-        public static Vector2 overrideMove;
-        public static bool overrideSprint;
-        public static bool overrideHandbrake;
-
-        public static Vector2 Move
-        {
-            get
-            {
-                if (overrideEnabled)
-                    return overrideMove;
-
-                float x = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
-                float y = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
-                return new Vector2(x, y);
-            }
-        }
-
-        public static bool Sprint => overrideEnabled ? overrideSprint : Input.GetKey(KeyCode.LeftShift);
-        public static bool Handbrake => overrideEnabled ? overrideHandbrake : Input.GetKey(KeyCode.Space);
-        public static bool JumpDown => !overrideEnabled && Input.GetKeyDown(KeyCode.Space);
-        public static bool Horn => !overrideEnabled && Input.GetKey(KeyCode.H);
-        public static bool EnterExitDown => !overrideEnabled && Input.GetKeyDown(KeyCode.F);
-        public static Vector2 Look => overrideEnabled
-            ? Vector2.zero
-            : new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
-    }
-
     /// <summary>Repeatable noise that tiles, for generated textures.</summary>
     public static class TexNoise
     {
