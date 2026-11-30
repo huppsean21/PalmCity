@@ -275,8 +275,9 @@ namespace PalmCity
             if (!m_gone && collision.rigidbody != null && !collision.rigidbody.isKinematic && collision.relativeVelocity.magnitude > 2.5f)
             {
                 Car other = collision.rigidbody.GetComponent<Car>();
-                if (other != null && other.Driver != null && collision.relativeVelocity.magnitude > 7f && Wanted.Instance != null)
-                    Wanted.Instance.Commit("Hit and run", 1);
+                PlayerState hitter = PlayerState.Of(other);
+                if (hitter != null && collision.relativeVelocity.magnitude > 7f)
+                    hitter.AddHeat("Hit and run", 1);
                 Convert();
             }
         }

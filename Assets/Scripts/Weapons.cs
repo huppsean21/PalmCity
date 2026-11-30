@@ -67,7 +67,7 @@ namespace PalmCity
                 return false;
             Game game = Game.Instance;
             Spec spec = Specs[(int)kind];
-            if (!game.TrySpend(spec.price))
+            if (!PlayerState.Of(m_player).TrySpend(spec.price))
             {
                 game.Hud.Toast("Not enough money for the " + spec.name);
                 return false;
@@ -182,7 +182,7 @@ namespace PalmCity
                 return false;
 
             float muscle = Game.Instance.Life != null ? Game.Instance.Life.Muscle / 100f : 0f;
-            target.Damage(14f * (1f + muscle), true);
+            target.Damage(14f * (1f + muscle), true, PlayerState.Of(m_player));
             Sfx.Play(Sfx.Land, 0.7f);
             return true;
         }
@@ -241,7 +241,7 @@ namespace PalmCity
                 if (Physics.Raycast(muzzle, d, out RaycastHit hit, spec.range, ~0, QueryTriggerInteraction.Ignore))
                 {
                     end = hit.point;
-                    Strike(hit, spec.damage);
+                    Strike(hit, spec.damage, PlayerState.Of(m_player));
                 }
                 if (i < 3)
                     Tracer(muzzle, end, new Color(1f, 0.9f, 0.5f));
@@ -252,12 +252,12 @@ namespace PalmCity
             return true;
         }
 
-        static void Strike(RaycastHit hit, float damage)
+        static void Strike(RaycastHit hit, float damage, PlayerState shooter)
         {
             Pedestrian person = hit.collider.GetComponent<Pedestrian>();
             if (person != null)
             {
-                person.Damage(damage * 1.6f, true);
+                person.Damage(damage * 1.6f, true, shooter);
                 return;
             }
 
@@ -273,10 +273,10 @@ namespace PalmCity
 
             bool police = car.GetComponent<PoliceCar>() != null;
             car.Damage(damage);
-            if (Wanted.Instance != null)
+            if (shooter != null)
             {
-                if (police) Wanted.Instance.Commit("Shot at the police", 2, 10f);
-                else Wanted.Instance.Commit("Shot a vehicle", 1, 10f);
+                if (police) shooter.AddHeat("Shot at the police", 2, 10f);
+                else shooter.AddHeat("Shot a vehicle", 1, 10f);
             }
         }
 

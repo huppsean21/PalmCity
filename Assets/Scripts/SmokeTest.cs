@@ -54,7 +54,7 @@ namespace PalmCity
 
             // this test must not touch a real save
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
-            int moneyAtStart = game.Money;
+            int moneyAtStart = game.Me.Money;
 
             yield return new WaitForSeconds(1.5f);
 
@@ -124,13 +124,13 @@ namespace PalmCity
             GameInput.overrideMove = Vector2.zero;
 
             // money and cheats
-            game.AddMoney(100);
-            Check("add money", game.Money == moneyAtStart + 100);
-            Check("spend money", game.TrySpend(100) && game.Money == moneyAtStart);
-            Check("cannot overspend", !game.TrySpend(game.Money + 1) && game.Money == moneyAtStart);
+            game.Me.Earn(100);
+            Check("add money", game.Me.Money == moneyAtStart + 100);
+            Check("spend money", game.Me.TrySpend(100) && game.Me.Money == moneyAtStart);
+            Check("cannot overspend", !game.Me.TrySpend(game.Me.Money + 1) && game.Me.Money == moneyAtStart);
             Check("unknown cheat rejected", !CheatCodes.Apply("NOTACHEAT"));
             player.health = 10f;
-            Check("HESOYAM", CheatCodes.Apply("hesoyam") && game.Money == moneyAtStart + 250000 && player.health == player.maxHealth);
+            Check("HESOYAM", CheatCodes.Apply("hesoyam") && game.Me.Money == moneyAtStart + 250000 && player.health == player.maxHealth);
 
             // driving: spawn a car on the road south of the park and drive it
             // (north lane, heading west, which keeps clear of the parked cars)
@@ -233,10 +233,10 @@ namespace PalmCity
             Check("treadmill builds stamina", life.Stamina > 0.5f && player.sprintSpeed > 9.5f, "stamina=" + life.Stamina.ToString("F1"));
             life.End();
 
-            int moneyBeforeFood = game.Money;
+            int moneyBeforeFood = game.Me.Money;
             player.health = 30f;
             Check("order food", life.Begin(life.Find(Lifestyle.Kind.Food)) && life.Eat(2));
-            Check("eating costs money, heals and adds fat", game.Money == moneyBeforeFood - Lifestyle.Menu[2].price && player.health > 100f
+            Check("eating costs money, heals and adds fat", game.Me.Money == moneyBeforeFood - Lifestyle.Menu[2].price && player.health > 100f
                 && life.Fat > 5f && player.Body.BellyDepth > thinBelly, $"fat={life.Fat:F1} health={player.health:F0}");
             life.End();
             Check("fat cheat slows you down", CheatCodes.Apply("BTCDBCB") && life.Fat == 100f && player.sprintSpeed < 8f);
@@ -245,10 +245,10 @@ namespace PalmCity
             // barber and clothes
             life.SetLook(null);
             Check("hair styles came from Blender", player.Body.HairStylesAvailable == 5, "styles=" + player.Body.HairStylesAvailable);
-            int moneyBeforeBarber = game.Money;
+            int moneyBeforeBarber = game.Me.Money;
             Check("barber: haircut, dye and beard", life.Begin(life.Find(Lifestyle.Kind.Barber)) && life.Choose(0) && life.Choose(1) && life.Choose(2)
                 && player.Body.HairStyle == 1 && player.Body.HasBeard && player.Body.ColorOf("hair") == Lifestyle.HairColors[1].color
-                && game.Money == moneyBeforeBarber - Lifestyle.HaircutPrice - Lifestyle.HairDyePrice - Lifestyle.BeardPrice && game.Rig.fixedDistance > 0f,
+                && game.Me.Money == moneyBeforeBarber - Lifestyle.HaircutPrice - Lifestyle.HairDyePrice - Lifestyle.BeardPrice && game.Rig.fixedDistance > 0f,
                 "style=" + player.Body.HairStyle);
             life.End();
             Check("camera returns after the barber", game.Rig.fixedDistance == 0f && !player.Frozen);
@@ -265,12 +265,12 @@ namespace PalmCity
                 player.EnterCar(sprayCar);
                 yield return new WaitForSeconds(0.3f);
                 sprayCar.health = 200f;
-                int moneyBeforeSpray = game.Money;
+                int moneyBeforeSpray = game.Me.Money;
                 Color oldPaint = sprayCar.PaintColor;
                 bool ready = life.SprayReady;
                 bool sprayed = life.Spray();
                 Check("spray garage repairs and repaints", ready && sprayed && sprayCar.health == sprayCar.maxHealth && sprayCar.PaintColor != oldPaint
-                    && game.Money == moneyBeforeSpray - Lifestyle.SprayPrice, $"ready={ready} model={sprayCar.ModelName} y={sprayCar.transform.position.y:F2}");
+                    && game.Me.Money == moneyBeforeSpray - Lifestyle.SprayPrice, $"ready={ready} model={sprayCar.ModelName} y={sprayCar.transform.position.y:F2}");
                 player.ExitCar();
                 Destroy(sprayCar.gameObject);
                 yield return null;
@@ -300,14 +300,14 @@ namespace PalmCity
             {
                 Wanted heat = game.Heat;
                 player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
-                Check("no stars to begin with", heat.Stars == 0 && heat.Cops.Count == 0);
-                Check("a crime adds a star, and repeats are throttled", heat.Commit("Test crime", 1) && heat.Stars == 1 && !heat.Commit("Test crime", 1) && heat.Stars == 1);
-                Check("wanted cheats", CheatCodes.Apply("OSRBLHH") && heat.Stars == 3 && CheatCodes.Apply("ASNAEB") && heat.Stars == 0);
+                Check("no stars to begin with", game.Me.Stars == 0 && heat.Cops.Count == 0);
+                Check("a crime adds a star, and repeats are throttled", game.Me.AddHeat("Test crime", 1) && game.Me.Stars == 1 && !game.Me.AddHeat("Test crime", 1) && game.Me.Stars == 1);
+                Check("wanted cheats", CheatCodes.Apply("OSRBLHH") && game.Me.Stars == 3 && CheatCodes.Apply("ASNAEB") && game.Me.Stars == 0);
 
                 // a police car two junctions away drives itself to the player
-                heat.SetStars(1);
+                game.Me.SetStars(1);
                 Vector3 copStart = Traffic.Node(CityBuilder.Blocks / 2 + 3, CityBuilder.Blocks / 2);
-                PoliceCar cop = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.left));
+                PoliceCar cop = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.left), null, "PoliceSUV");
                 heat.Cops.Add(cop);
                 float startDistance = Vector3.Distance(copStart, player.transform.position);
                 yield return new WaitForSeconds(4f);
@@ -317,26 +317,26 @@ namespace PalmCity
 
                 // a police car right beside a standing player: busted
                 heat.DismissAll();
-                int moneyBeforeBust = game.Money, bustedBefore = heat.TimesBusted;
+                int moneyBeforeBust = game.Me.Money, bustedBefore = game.Me.TimesBusted;
                 player.Teleport(new Vector3(0f, 0.3f, -37f), Quaternion.identity);
-                heat.SetStars(2);
+                game.Me.SetStars(2);
                 heat.Cops.Add(PoliceCar.Create(new Vector3(4.5f, 0.1f, -37f), Quaternion.identity));
                 yield return new WaitForSeconds(3.5f);
-                Check("busted: fined, stars gone, back at the start", heat.TimesBusted == bustedBefore + 1 && heat.Stars == 0 && game.Money == moneyBeforeBust - 300
+                Check("busted: fined, stars gone, back at the start", game.Me.TimesBusted == bustedBefore + 1 && game.Me.Stars == 0 && game.Me.Money == moneyBeforeBust - 300
                     && Vector3.Distance(player.transform.position, game.City.PlayerSpawn) < 3f && heat.Cops.Count == 0,
-                    $"busted={heat.TimesBusted} stars={heat.Stars} money={game.Money - moneyBeforeBust}");
-                game.AddMoney(moneyBeforeBust - game.Money);
+                    $"busted={game.Me.TimesBusted} stars={game.Me.Stars} money={game.Me.Money - moneyBeforeBust}");
+                game.Me.Earn(moneyBeforeBust - game.Me.Money);
 
                 // the spray garage clears a wanted level
-                heat.SetStars(2);
+                game.Me.SetStars(2);
                 Lifestyle.Place sprayAgain = life.Find(Lifestyle.Kind.Spray);
                 Car getaway = Car.Spawn(CarType.Sedan, sprayAgain.position + Vector3.up * 0.3f, Quaternion.Euler(0f, 270f, 0f), 0);
                 yield return new WaitForSeconds(1f);
                 player.EnterCar(getaway);
-                Check("respray clears the wanted level", life.Spray() && heat.Stars == 0);
+                Check("respray clears the wanted level", life.Spray() && game.Me.Stars == 0);
                 player.ExitCar();
                 Destroy(getaway.gameObject);
-                heat.Clear();
+                game.Me.ClearWanted();
                 heat.DismissAll();
                 player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
                 yield return null;
@@ -370,22 +370,22 @@ namespace PalmCity
                     life.SetStats(0f, 0f, 0f, false);
                     float healthBeforeFight = player.health;
                     bool punched = game.Arms.Punch();
-                    Check("a punch lands, hurts, and counts as assault", punched && angry.health == 86f && heat.Stars == 1, $"punched={punched} health={angry.health} stars={heat.Stars}");
+                    Check("a punch lands, hurts, and counts as assault", punched && angry.health == 86f && game.Me.Stars == 1, $"punched={punched} health={angry.health} stars={game.Me.Stars}");
                     Check("an aggressive person fights back", angry.state == Pedestrian.State.Attack);
                     yield return new WaitForSeconds(2.5f);
                     Check("their punches hurt the player", player.health < healthBeforeFight, "health=" + player.health);
                     nervy.Frighten(player.transform.position);
                     Check("a nervous person runs from trouble", nervy.state == Pedestrian.State.Flee);
-                    int moneyBeforeKill = game.Money, killedBefore = people.Killed;
+                    int moneyBeforeKill = game.Me.Money, killedBefore = people.Killed;
                     angry.Damage(500f, true);
-                    Check("killing someone raises the wanted level and drops cash", angry.Dead && people.Killed == killedBefore + 1 && heat.Stars == 2 && game.Money > moneyBeforeKill,
-                        $"stars={heat.Stars}");
+                    Check("killing someone raises the wanted level and drops cash", angry.Dead && people.Killed == killedBefore + 1 && game.Me.Stars == 2 && game.Me.Money > moneyBeforeKill,
+                        $"stars={game.Me.Stars}");
                 }
                 else Check("found a nervous and an aggressive person", false);
 
                 people.frozen = true;
                 people.Clear();
-                heat.Clear();
+                game.Me.ClearWanted();
                 heat.DismissAll();
                 player.health = player.maxHealth;
                 player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
@@ -399,9 +399,9 @@ namespace PalmCity
                 arms.SetAmmo(null);
                 player.Teleport(new Vector3(-30f, 0.3f, -37f), Quaternion.Euler(0f, 90f, 0f));
                 yield return new WaitForSeconds(0.3f);
-                int moneyBeforeGun = game.Money;
+                int moneyBeforeGun = game.Me.Money;
                 Check("gun store sells a pistol", life.Begin(life.Find(Lifestyle.Kind.Guns)) && life.Choose(0) && arms.Current == Weapons.Kind.Pistol
-                    && arms.Ammo[1] == 60 && game.Money == moneyBeforeGun - 200);
+                    && arms.Ammo[1] == 60 && game.Me.Money == moneyBeforeGun - 200);
                 life.End();
                 Check("unarmed players cannot fire", !new System.Func<bool>(() => { arms.SetAmmo(null); return arms.FireAt(Vector3.zero); })());
                 arms.Give(Weapons.Kind.Pistol, 10);
@@ -411,15 +411,15 @@ namespace PalmCity
                 yield return new WaitForSeconds(1.2f);
                 float healthBefore = targetCar.health;
                 bool fired = arms.FireAt(targetCar.transform.position + Vector3.up * 0.9f);
-                Check("a bullet damages a car and brings the police", fired && targetCar.health == healthBefore - 35f && arms.Ammo[1] == 9 && heat.Stars == 1,
-                    $"fired={fired} health={targetCar.health} stars={heat.Stars}");
+                Check("a bullet damages a car and brings the police", fired && targetCar.health == healthBefore - 35f && arms.Ammo[1] == 9 && game.Me.Stars == 1,
+                    $"fired={fired} health={targetCar.health} stars={game.Me.Stars}");
                 Check("guns cannot fire faster than their rate", !arms.FireAt(targetCar.transform.position + Vector3.up * 0.9f));
                 targetCar.Damage(5000f);
                 yield return null;
                 Check("a wrecked car cannot be driven", targetCar.Wrecked && player.FindNearestCar() != targetCar);
                 Destroy(targetCar.gameObject);
                 Check("weapons cheat", CheatCodes.Apply("LXGIWYL") && arms.Ammo[2] == 300 && arms.Ammo[3] == 60 && arms.Current == Weapons.Kind.Pistol);
-                heat.Clear();
+                game.Me.ClearWanted();
                 heat.DismissAll();
                 arms.SetAmmo(new[] { 0, 7, 0, 3 });
                 player.health = player.maxHealth;
@@ -435,10 +435,10 @@ namespace PalmCity
             // save and load round trip, using the real code path but restoring the old file after
             string path = Game.SavePath;
             string backup = File.Exists(path) ? File.ReadAllText(path) : null;
-            int moneySaved = game.Money;
+            int moneySaved = game.Me.Money;
             Vector3 posSaved = player.transform.position;
             game.Save();
-            game.AddMoney(777);
+            game.Me.Earn(777);
             life.SetStats(0f, 90f, 0f);
             life.SetLook(null);
             game.Arms.SetAmmo(null);
@@ -452,8 +452,8 @@ namespace PalmCity
             game.Arms.SetAmmo(null);
             life.SetLook(null);
             life.SetStats(0f, 0f, 0f, false);
-            Check("save and load", loaded && game.Money == moneySaved
-                && Vector3.Distance(player.transform.position, posSaved) < 1f, "money=" + game.Money);
+            Check("save and load", loaded && game.Me.Money == moneySaved
+                && Vector3.Distance(player.transform.position, posSaved) < 1f, "money=" + game.Me.Money);
             if (backup != null) File.WriteAllText(path, backup); else File.Delete(path);
 
             Check("traffic lights built and cycling", TrafficSignals.Count > 80 && (TrafficSignals.State[0] == 0) != (TrafficSignals.State[1] == 0),
@@ -465,6 +465,9 @@ namespace PalmCity
             // gamepad and the keyboard mappings behind it
             yield return StartCoroutine(InputChecks(game, player));
 
+            // money and the wanted level per player
+            yield return StartCoroutine(PlayerStateChecks(game, player));
+
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
             int frames = Time.frameCount;
@@ -475,6 +478,149 @@ namespace PalmCity
 
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
+        }
+
+        // ---------- per-player state: money, wanted level, the authority API and saving ----------
+
+        IEnumerator PlayerStateChecks(Game game, PlayerController player)
+        {
+            PlayerState me = game.Me;
+            Wanted police = game.Heat;
+            police.DismissAll();
+            me.ClearWanted();
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+            Check("the local player has a state", me != null && PlayerState.Local == me && PlayerState.Of(player) == me
+                && PlayerState.All.Count == 1 && PlayerState.All[0] == me, "players=" + PlayerState.All.Count);
+
+            // a second player, the way a client's character will sit on the host
+            var otherObject = new GameObject("Smoke Player 2");
+            otherObject.transform.position = Traffic.Node(6, 5) + Vector3.up * 0.3f;
+            PlayerState two = otherObject.AddComponent<PlayerState>();
+            two.playerId = 1;
+            int changes = 0;
+            two.Changed += s => changes++;
+            Check("a second player starts fresh", PlayerState.All.Count == 2 && two.Money == PlayerState.StartingMoney && two.Stars == 0
+                && PlayerState.Local == me);
+
+            int mine = me.Money, myBusts = me.TimesBusted;
+            bool spentAll = two.TrySpend(two.Money);
+            Check("a broke player cannot spend", spentAll && two.Money == 0 && !two.TrySpend(1) && !two.TrySpend(-5) && two.Money == 0,
+                "money=" + two.Money);
+            Check("earning adds money, refuses negatives and stops at the cap", two.Earn(250) && two.Money == 250 && !two.Earn(-100) && two.Money == 250
+                && two.Earn(int.MaxValue) && two.Money == PlayerState.MaxMoney && changes == 3, $"money={two.Money} changes={changes}");
+
+            two.ResetToNew();
+            bool first = two.AddHeat("Smoke robbery", 2), repeat = two.AddHeat("Smoke robbery", 2), other = two.AddHeat("Smoke arson", 4);
+            Check("a crime raises stars (to five at most), repeats are throttled, heat is full", first && !repeat && other && two.Stars == 5
+                && two.Heat == 1f && two.CrimesCommitted == 2, $"stars={two.Stars} heat={two.Heat:F2}");
+            Check("two players stay independent", me.Money == mine && me.Stars == 0 && two.Money == PlayerState.StartingMoney
+                && me.Earn(10) && me.Money == mine + 10 && two.Money == PlayerState.StartingMoney && me.TrySpend(10) && me.Money == mine);
+
+            // stars fade out of police sight: 10 seconds plus 4 a star, one star at a time
+            two.SetStars(2);
+            bool held = !two.TickWanted(17.9f, false) && two.Stars == 2 && two.Heat < 0.02f;
+            bool reset = !two.TickWanted(1f, true) && two.Heat == 1f && two.Unseen == 0f;
+            two.TickWanted(17.9f, false);
+            bool faded = two.TickWanted(0.2f, false) && two.Stars == 1 && two.Heat == 1f;
+            Check("stars fade out of sight one at a time, and being seen resets the heat", held && reset && faded, $"stars={two.Stars}");
+
+            // busted: $150 a star, never more than the player has, the local player untouched
+            Vector3 myPosition = player.transform.position;
+            two.Restore(1000, 3, 1f, 0);
+            int fine = police.Bust(two);
+            Check("busted: $150 a star, wanted level cleared, bust counted", fine == 450 && two.Money == 550 && two.Stars == 0 && two.TimesBusted == 1,
+                $"fine={fine} money={two.Money}");
+            two.Restore(100, 4, 1f, 1);
+            int brokeFine = police.Bust(two);
+            two.Restore(1000, 0, 1f, 2);
+            int noStarFine = police.Bust(two);
+            Check("a bust never takes more than the player has, and costs at least one star", brokeFine == 100 && noStarFine == 150 && two.TimesBusted == 3,
+                $"broke={brokeFine} none={noStarFine}");
+            Check("busting one player leaves the other alone", me.Money == mine && me.TimesBusted == myBusts
+                && Vector3.Distance(player.transform.position, myPosition) < 0.5f);
+
+            // the police go after the wanted player, not whoever is nearest
+            two.ResetToNew();
+            two.SetStars(2);
+            PoliceCar idle = PoliceCar.Create(Traffic.Node(6, 5) + new Vector3(0f, 0.1f, -40f), Quaternion.identity);
+            police.Cops.Add(idle);
+            yield return null;
+            yield return null;
+            Check("an idle police car takes up a wanted player close by", idle.Target == two, "target=" + (idle.Target != null ? idle.Target.name : "none"));
+            police.Cops.Remove(idle);
+            Destroy(idle.gameObject);
+
+            PoliceCar offDuty = PoliceCar.Create(Traffic.Node(3, 3) + new Vector3(0f, 0.1f, 0f), Quaternion.identity, me);
+            Vector3 copStart = Traffic.Node(6, 3) + new Vector3(0f, 0.1f, 0f);
+            PoliceCar chaser = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.forward), two, "PoliceSUV");
+            police.Cops.Add(chaser);
+            float startDistance = Vector3.Distance(copStart, two.Position);
+            bool wasChasing = false;
+            for (float t = 0f; t < 3f && chaser != null; t += Time.deltaTime)
+            {
+                wasChasing |= chaser.Chasing && chaser.Target == two;
+                yield return null;
+            }
+            // (if it already caught them, the bust removed the car: that counts too)
+            float nowDistance = chaser != null ? Vector3.Distance(chaser.transform.position, two.Position) : two.TimesBusted > 0 ? 0f : 999f;
+            Check("a police car chases its own wanted player and reads their stars", wasChasing && nowDistance < startDistance - 25f,
+                $"from {startDistance:F0} to {nowDistance:F0}");
+            Check("a police car after a player with no stars stays off duty", offDuty != null && offDuty.Target == me && !offDuty.Chasing
+                && me.Stars == 0);
+            police.DismissAll();
+            if (offDuty != null) Destroy(offDuty.gameObject);
+
+            // online clients have no authority: every change is refused
+            two.ResetToNew();
+            two.HasAuthority = false;
+            Check("without authority (an online client) nothing changes", !two.TrySpend(1) && !two.Earn(1) && !two.AddHeat("Smoke client crime", 1)
+                && !two.SetStars(3) && !two.ClearWanted() && police.Bust(two) == -1 && !two.Restore(1, 1, 1f, 1) && !two.ResetToNew()
+                && two.Money == PlayerState.StartingMoney && two.Stars == 0 && two.TimesBusted == 0);
+
+            Destroy(otherObject);
+            yield return null;
+            Check("a player that leaves is removed", PlayerState.All.Count == 1 && PlayerState.All[0] == me && PlayerState.Local == me);
+
+            // saving: the wanted level goes into save.json and comes back
+            string path = Game.SavePath;
+            string backup = File.Exists(path) ? File.ReadAllText(path) : null;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            me.Restore(mine, 3, 0.5f, myBusts);
+            game.Save();
+            string json = File.Exists(path) ? File.ReadAllText(path) : "";
+            police.DismissAll();
+            me.ClearWanted();
+            me.Earn(123);
+            bool loaded = game.Load();
+            Check("wanted level, heat and busts are saved and loaded", loaded && json.Contains("\"stars\"") && json.Contains("\"version\": " + Game.SaveVersion)
+                && me.Stars == 3 && Mathf.Abs(me.Heat - 0.5f) < 0.02f && me.Money == mine && me.TimesBusted == myBusts,
+                $"stars={me.Stars} heat={me.Heat:F2} money={me.Money - mine}");
+
+            // a save from before this change: no wanted level in it
+            string oldSave = "{\"version\":1,\"money\":4321,\"health\":80.0,\"position\":{\"x\":0.0,\"y\":0.3,\"z\":-37.0},\"yaw\":0.0,\"hour\":10.0,"
+                + "\"muscle\":0.0,\"fat\":0.0,\"stamina\":0.0,\"look\":[0,0,0,0,0,0],\"ammo\":[0,0,0,0]}";
+            File.WriteAllText(path, oldSave);
+            me.SetStars(4);
+            bool oldLoaded = game.Load();
+            Check("an old save without a wanted level still loads, with no stars", oldLoaded && me.Money == 4321 && me.Stars == 0,
+                $"money={me.Money} stars={me.Stars}");
+
+            // a damaged or edited save is clamped to what the game allows
+            File.WriteAllText(path, "{\"version\":2,\"money\":-50,\"stars\":9,\"heat\":7.0,\"timesBusted\":-3,\"health\":80.0,\"position\":{\"x\":0.0,\"y\":0.3,\"z\":-37.0}}");
+            bool odd = game.Load();
+            Check("out-of-range saved values are clamped", odd && me.Money == 0 && me.Stars == PlayerState.MaxStars && me.Heat == 1f && me.TimesBusted == 0,
+                $"money={me.Money} stars={me.Stars}");
+
+            if (backup != null) File.WriteAllText(path, backup); else if (File.Exists(path)) File.Delete(path);
+            police.DismissAll();
+            me.Restore(mine, 0, 1f, myBusts);
+            game.Arms.SetAmmo(null);
+            game.Life.SetStats(0f, 0f, 0f, false);
+            game.Life.SetLook(null);
+            player.health = player.maxHealth;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
         }
 
         // ---------- input: keyboard mappings and a virtual gamepad ----------
@@ -546,7 +692,7 @@ namespace PalmCity
 
             GameInput.overrideEnabled = false;
             Weapons arms = game.Arms;
-            game.Heat.Clear();
+            game.Me.ClearWanted();
             game.Heat.DismissAll();
             arms.SetAmmo(null);
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
@@ -592,22 +738,22 @@ namespace PalmCity
             yield return StartCoroutine(Tap(new GamepadState { rightTrigger = 1f }));
             Check("gamepad RT fires", arms.ShotsFired == shots + 1 && arms.Ammo[1] == 9, $"shots={arms.ShotsFired - shots} ammo={arms.Ammo[1]}");
             arms.SetAmmo(null);
-            game.Heat.Clear();
+            game.Me.ClearWanted();
             game.Heat.DismissAll();
 
             // shops: X opens, d-pad picks, A buys, B leaves
             Lifestyle life = game.Life;
             var guns = life.Find(Lifestyle.Kind.Guns);
-            game.AddMoney(1000);
+            game.Me.Earn(1000);
             player.Teleport(guns.position + Vector3.up * 0.3f, Quaternion.identity);
             yield return new WaitForSeconds(0.4f);
             yield return StartCoroutine(Tap(new GamepadState(GamepadButton.West)));
             bool opened = life.Active == guns;
             yield return StartCoroutine(Tap(new GamepadState(GamepadButton.DpadDown)));
             bool picked = life.PadChoice == 1;
-            int moneyBefore = game.Money;
+            int moneyBefore = game.Me.Money;
             yield return StartCoroutine(Tap(new GamepadState(GamepadButton.South)));
-            bool bought = arms.Ammo[2] > 0 && game.Money == moneyBefore - Weapons.Specs[2].price;
+            bool bought = arms.Ammo[2] > 0 && game.Me.Money == moneyBefore - Weapons.Specs[2].price;
             yield return StartCoroutine(Tap(new GamepadState(GamepadButton.East)));
             Check("gamepad X opens a shop, d-pad picks, A buys, B leaves", opened && picked && bought && life.Active == null,
                 $"opened={opened} picked={picked} bought={bought} open={(life.Active != null)}");
@@ -706,7 +852,7 @@ namespace PalmCity
             settings.editorInputBehaviorInPlayMode = oldEditor;
 #endif
             GameInput.overrideEnabled = true;
-            game.Heat.Clear();
+            game.Me.ClearWanted();
             game.Heat.DismissAll();
             player.health = player.maxHealth;
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);

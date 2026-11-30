@@ -411,10 +411,10 @@ namespace PalmCity
                 if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).magnitude > 1.9f)
                     continue;
 
-                bool byPlayer = car.Driver != null;
-                if (byPlayer && Wanted.Instance != null)
-                    Wanted.Instance.Commit("Ran someone over", 1, 5f);
-                Die(byPlayer);
+                PlayerState driver = PlayerState.Of(car);
+                if (driver != null)
+                    driver.AddHeat("Ran someone over", 1, 5f);
+                Die(driver);
                 m_owner.Alarm(transform.position, 25f);
                 return;
             }
@@ -459,26 +459,28 @@ namespace PalmCity
             }
         }
 
-        public void Damage(float amount, bool byPlayer)
+        /// <summary>Hurts this person. byPlayer: a player did it, the attacker if known (else the local player).</summary>
+        public void Damage(float amount, bool byPlayer, PlayerState attacker = null)
         {
             if (Dead)
                 return;
+            PlayerState by = !byPlayer ? null : attacker != null ? attacker : PlayerState.Local;
             health -= amount;
             if (health <= 0f)
             {
-                if (byPlayer && Wanted.Instance != null)
-                    Wanted.Instance.Commit("Killed someone", 1, 4f);
-                Die(byPlayer);
+                if (by != null)
+                    by.AddHeat("Killed someone", 1, 4f);
+                Die(by);
             }
             else
             {
-                if (byPlayer && Wanted.Instance != null)
-                    Wanted.Instance.Commit("Assault", 1, 25f);
+                if (by != null)
+                    by.AddHeat("Assault", 1, 25f);
                 React(Game.Instance.Player.transform.position, true);
             }
         }
 
-        void Die(bool byPlayer)
+        void Die(PlayerState byPlayer)
         {
             state = State.Dead;
             m_deadAt = Time.time;
@@ -489,11 +491,12 @@ namespace PalmCity
             Play(m_death, 1f);
             m_owner.NoteKilled();
 
-            if (byPlayer)
+            if (byPlayer != null)
             {
                 int cash = Random.Range(15, 140);
-                Game.Instance.AddMoney(cash);
-                Game.Instance.Hud.Toast("Picked up $" + cash, 2.5f);
+                byPlayer.Earn(cash);
+                if (byPlayer == PlayerState.Local)
+                    Game.Instance.Hud.Toast("Picked up $" + cash, 2.5f);
             }
         }
     }
