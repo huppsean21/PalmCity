@@ -1,0 +1,560 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Starts the game: builds the city, spawns the player and cars, and owns money and saving.
+    /// Everything is created from code, so the scene file stays empty.
+    /// </summary>
+    public class Game : MonoBehaviour
+    {
+        public static Game Instance { get; private set; }
+
+        public const int CitySeed = 1986;
+        public const int StartingMoney = 5000;
+        public const int MaxMoney = 999999999;
+
+        public PlayerController Player { get; private set; }
+        public CityBuilder City { get; private set; }
+        public CameraRig Rig { get; private set; }
+        public Hud Hud { get; private set; }
+        public DayNight Clock { get; private set; }
+        public Lifestyle Life { get; private set; }
+        public Traffic Roads { get; private set; }
+        public Wanted Heat { get; private set; }
+        public Weapons Arms { get; private set; }
+        public Pedestrians People { get; private set; }
+
+        public int Money { get; private set; } = StartingMoney;
+        public bool Paused { get; private set; }
+
+        public float autosaveInterval = 30f;
+        float m_nextAutosave;
+        Transform m_cityRoot;
+
+        public bool Optimized { get; private set; }
+
+        /// <summary>
+        /// Merges the city's fixed parts into large meshes per material. Measured on 2026-11-28:
+        /// this was slower (98 frames per second against 117), because identical parts were
+        /// already being drawn together by the graphics card. Kept for re-testing, not used.
+        /// </summary>
+        public void Optimize()
+        {
+            if (Optimized || m_cityRoot == null)
+                return;
+            Optimized = true;
+            StaticBatchingUtility.Combine(m_cityRoot.gameObject);
+        }
+
+        bool m_devSession;   // a development run must not overwrite the real save
+
+        IEnumerator PhotoPose()
+        {
+            yield return new WaitForSeconds(1f);
+            var spot = City.CarSpawns[0];
+            Player.Teleport(spot.position + new Vector3(2.6f, 0.1f, 2.9f), Quaternion.Euler(0f, -35f, 0f));
+            Rig.yaw = 152f;
+            Rig.pitch = 9f;
+        }
+        AudioSource m_wind, m_ocean;
+
+        public bool SoundOn => AudioListener.volume > 0f;
+        public void SetSound(bool on) { AudioListener.volume = on ? 1f : 0f; }
+
+        public static string SavePath => Path.Combine(Application.persistentDataPath, "save.json");
+
+        [Serializable]
+        class SaveData
+        {
+            public int version = 1;
+            public int money;
+            public float health;
+            public Vector3 position;
+            public float yaw;
+            public float hour = 10f;
+            public float muscle, fat, stamina;
+            public int[] look;
+            public int[] ammo;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (Instance != null)
+                return;
+            new GameObject("Game").AddComponent<Game>();
+        }
+
+        void Awake()
+        {
+            Instance = this;
+            Application.targetFrameRate = 120;
+            Prims.Reset();
+
+            // the game brings its own camera and sun
+            foreach (Camera cam in FindObjectsByType<Camera>())
+                Destroy(cam.gameObject);
+            foreach (Light light in FindObjectsByType<Light>())
+                Destroy(light.gameObject);
+
+            BuildSky();
+
+            Sfx.Init(gameObject);
+            m_wind = Sfx.AddLoop(gameObject, Sfx.Wind, false, 0.10f);
+            m_ocean = Sfx.AddLoop(gameObject, Sfx.Ocean, false, 0f);
+            m_wind.Play();
+            m_ocean.Play();
+
+            City = new CityBuilder();
+            m_cityRoot = City.Build(CitySeed);
+            Clock.BuildClouds();
+            gameObject.AddComponent<TrafficSignals>();
+
+            gameObject.AddComponent<GrassRenderer>();
+
+            Player = PlayerController.Create(City.PlayerSpawn);
+
+            for (int i = 0; i < City.CarSpawns.Count; i++)
+            {
+                var sp = City.CarSpawns[i];
+                CarType type = i == 0 ? CarType.Sports : (i % 7 == 3 ? CarType.Truck : (i % 5 == 2 ? CarType.Sports : CarType.Sedan));
+                Car.Spawn(type, sp.position, sp.rotation, i);
+            }
+
+            Roads = gameObject.AddComponent<Traffic>();
+            People = gameObject.AddComponent<Pedestrians>();
+            Heat = gameObject.AddComponent<Wanted>();
+            Arms = gameObject.AddComponent<Weapons>();
+            Arms.Init(Player);
+            Life = gameObject.AddComponent<Lifestyle>();
+            Life.Build(m_cityRoot.transform, Player);
+
+            Rig = new GameObject("Camera").AddComponent<CameraRig>();
+            Rig.player = Player;
+            Rig.gameObject.AddComponent<PostFX>();
+
+            Hud = gameObject.AddComponent<Hud>();
+            gameObject.AddComponent<CheatCodes>();
+
+#if UNITY_EDITOR
+            // development hook: start from a fresh save
+            string newGameRequest = Path.Combine(Application.dataPath, "..", "DevLog", "newgame.request");
+            if (File.Exists(newGameRequest))
+            {
+                File.Delete(newGameRequest);
+                if (File.Exists(SavePath))
+                    File.Delete(SavePath);
+            }
+#endif
+            SmokeTest.ConsumeRequest();
+            if (SmokeTest.IsRequested) { Roads.frozen = true; Roads.minSpawnDistance = 130f; Heat.spawning = false; People.frozen = true; }
+
+#if UNITY_EDITOR
+            // development hook: start at a fixed time of day and hold it there
+            string hourRequest = Path.Combine(Application.dataPath, "..", "DevLog", "hour.request");
+            bool holdHour = false;
+            float heldHour = 0f;
+            if (File.Exists(hourRequest))
+            {
+                holdHour = float.TryParse(File.ReadAllText(hourRequest).Trim(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out heldHour);
+                File.Delete(hourRequest);
+            }
+#endif
+
+            if (Load())
+                Hud.Toast("Game loaded");
+            else
+                Hud.Toast("Welcome to Palm City");
+
+            m_nextAutosave = Time.time + autosaveInterval;
+
+#if UNITY_EDITOR
+            if (holdHour)
+            {
+                Clock.SetHour(heldHour);
+                Clock.frozen = true;
+            }
+#endif
+            if (SmokeTest.IsRequested)
+                Clock.frozen = true;
+
+#if UNITY_EDITOR
+            // development hook: stand next to the first parked car for a close-up screenshot
+            string photoRequest = Path.Combine(Application.dataPath, "..", "DevLog", "photo.request");
+            if (File.Exists(photoRequest))
+            {
+                File.Delete(photoRequest);
+                m_devSession = true;
+                StartCoroutine(PhotoPose());
+            }
+            if (holdHour)
+                m_devSession = true;
+
+            // development hook: look at the player from the front, with a given muscle and fat (0-100)
+            string bodyRequest = Path.Combine(Application.dataPath, "..", "DevLog", "body.request");
+            if (File.Exists(bodyRequest))
+            {
+                string[] parts = File.ReadAllText(bodyRequest).Trim().Split(' ');
+                File.Delete(bodyRequest);
+                m_devSession = true;
+                float.TryParse(parts.Length > 0 ? parts[0] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bm);
+                float.TryParse(parts.Length > 1 ? parts[1] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bf);
+                float.TryParse(parts.Length > 2 ? parts[2] : "200", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float byaw);
+                float.TryParse(parts.Length > 3 ? parts[3] : "2.6", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bdist);
+                Player.Teleport(City.PlayerSpawn, Quaternion.identity);
+                Life.SetStats(bm, bf, Life.Stamina, false);
+                if (parts.Length >= 10)
+                {
+                    int[] look = new int[6];
+                    for (int i = 0; i < 6; i++) int.TryParse(parts[4 + i], out look[i]);
+                    Life.SetLook(look);
+                }
+if (parts.Length >= 12
+                    && float.TryParse(parts[10], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bx2)
+                    && float.TryParse(parts[11], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bz2))
+                    Player.Teleport(new Vector3(bx2, 0.3f, bz2), Quaternion.Euler(0f, byaw, 0f));
+                if (parts.Length >= 13 && int.TryParse(parts[12], out int bstars))
+                    Heat.SetStars(bstars);
+                if (parts.Length >= 14)
+                    StartCoroutine(GatherPeople(byaw));
+                                Rig.yaw = byaw; Rig.pitch = 6f; Rig.fixedDistance = bdist; Rig.fixedHeight = bdist < 1.5f ? 1.66f : 1.05f;
+            }
+#endif
+
+            if (SmokeTest.IsRequested)
+            {
+                AudioListener.volume = 0f;   // tests run silently
+                gameObject.AddComponent<SmokeTest>();
+            }
+            else
+            {
+                AudioListener.volume = 1f;
+                SetPaused(false);
+            }
+        }
+
+#if UNITY_EDITOR
+        /// <summary>Development close-ups: brings a few pedestrians in front of the camera.</summary>
+        System.Collections.IEnumerator GatherPeople(float cameraYaw)
+        {
+            yield return new WaitForSeconds(2.5f);
+            Vector3 ahead = Quaternion.Euler(0f, cameraYaw, 0f) * Vector3.forward, side = Quaternion.Euler(0f, cameraYaw, 0f) * Vector3.right;
+            for (int i = 0; i < People.All.Count && i < 5; i++)
+                People.All[i].transform.position = Player.transform.position + ahead * (3.5f + 1.6f * i) + side * (i * 1.3f - 2.6f);
+        }
+#endif
+
+        void BuildSky()
+        {
+            QualitySettings.antiAliasing = 4;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            QualitySettings.shadowDistance = 170f;
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowProjection = ShadowProjection.StableFit;
+
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.intensity = 1.35f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.85f;
+            sun.shadowBias = 0.03f;
+            sun.shadowNormalBias = 0.3f;
+            sun.transform.rotation = Quaternion.Euler(42f, -40f, 0f);
+            RenderSettings.sun = sun;
+
+            Clock = gameObject.AddComponent<DayNight>();
+            Clock.sun = sun;
+
+            // a real sky: its colour lights the shadows and shows up in glass, paint and water
+            Shader skyShader = Shader.Find("Skybox/Procedural");
+            if (skyShader != null)
+            {
+                var sky = new Material(skyShader);
+                sky.SetFloat("_SunSize", 0.035f);
+                sky.SetFloat("_SunSizeConvergence", 6f);
+                sky.SetFloat("_AtmosphereThickness", 0.9f);
+                sky.SetColor("_SkyTint", new Color(0.50f, 0.56f, 0.62f));
+                sky.SetColor("_GroundColor", new Color(0.52f, 0.56f, 0.58f));
+                sky.SetFloat("_Exposure", 1.25f);
+                RenderSettings.skybox = sky;
+                Clock.sky = sky;
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Skybox;
+                RenderSettings.ambientIntensity = 1.1f;
+                RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Skybox;
+                RenderSettings.defaultReflectionResolution = 256;
+                RenderSettings.reflectionIntensity = 1f;
+                HasSky = true;
+            }
+            else
+            {
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = new Color(0.62f, 0.72f, 0.85f);
+                RenderSettings.ambientEquatorColor = new Color(0.62f, 0.60f, 0.56f);
+                RenderSettings.ambientGroundColor = new Color(0.36f, 0.34f, 0.30f);
+            }
+
+            // light sea haze instead of thick smog
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = HazeColor;
+            RenderSettings.fogDensity = 0.0011f;
+
+            DynamicGI.UpdateEnvironment();
+        }
+
+        public static bool HasSky { get; private set; }
+        public static readonly Color HazeColor = new Color(0.74f, 0.83f, 0.92f);
+
+        void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.Escape))
+                SetPaused(!Paused);
+
+            // square brackets move the clock an hour back or forward
+            if (Input.GetKeyDown(KeyCode.RightBracket)) Clock.SetHour(Clock.hour + 1f);
+            if (Input.GetKeyDown(KeyCode.LeftBracket)) Clock.SetHour(Clock.hour - 1f);
+
+            if (Input.GetKeyDown(KeyCode.F5))
+            {
+                Save();
+                Sfx.Play(Sfx.Blip, 0.5f);
+                Hud.Toast("Game saved");
+            }
+
+            // the sea gets louder toward the coast
+            if (Player != null && m_ocean != null)
+            {
+                Vector3 p = Player.transform.position;
+                float fromCentre = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.z));
+                float coast = CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth;
+                m_ocean.volume = Mathf.Clamp01((fromCentre - (coast - 150f)) / 150f) * 0.45f;
+            }
+
+            if (!SmokeTest.IsRequested && !m_devSession && Time.time >= m_nextAutosave)
+            {
+                m_nextAutosave = Time.time + autosaveInterval;
+                Save();
+            }
+
+            // fell in the water or off the map
+            if (Player != null && Player.transform.position.y < -1.6f)
+            {
+                Sfx.Play(Sfx.Splash, 0.7f);
+                Respawn("You can't swim yet");
+            }
+
+            if (Player != null && Player.health <= 0f)
+                Respawn("Wasted");
+        }
+
+        public void SetPaused(bool paused)
+        {
+            Paused = paused;
+            Time.timeScale = paused ? 0f : 1f;
+            Cursor.lockState = paused ? CursorLockMode.None : CursorLockMode.Locked;
+            Cursor.visible = paused;
+        }
+
+        /// <summary>Throws away the saved game and starts over.</summary>
+        public void NewGame()
+        {
+            if (Player.CurrentCar != null)
+                Player.ExitCar();
+            Money = StartingMoney;
+            Heat.Clear();
+            Heat.DismissAll();
+            Arms.SetAmmo(null);
+            Life.SetStats(0f, 0f, 0f, false);
+            Life.SetLook(null);
+            Player.health = Player.maxHealth;
+            Player.Teleport(City.PlayerSpawn, Quaternion.identity);
+            try { if (File.Exists(SavePath)) File.Delete(SavePath); } catch (Exception) { }
+            Hud.Toast("New game started");
+        }
+
+        public void Respawn(string message)
+        {
+            if (Player.CurrentCar != null)
+                Player.ExitCar();
+            Player.Teleport(City.PlayerSpawn, Quaternion.identity);
+            Player.health = Player.maxHealth;
+            Hud.Toast(message);
+        }
+
+        // ---------- money ----------
+
+        public void AddMoney(int amount)
+        {
+            long value = (long)Money + amount;
+            Money = (int)Math.Max(0, Math.Min(MaxMoney, value));
+        }
+
+        public bool TrySpend(int amount)
+        {
+            if (amount < 0 || Money < amount)
+                return false;
+            Money -= amount;
+            return true;
+        }
+
+        // ---------- saving ----------
+
+        public void Save()
+        {
+            try
+            {
+                var data = new SaveData
+                {
+                    money = Money,
+                    health = Player.health,
+                    position = Player.CurrentCar != null ? Player.CurrentCar.ExitPosition : Player.transform.position,
+                    yaw = Player.transform.eulerAngles.y,
+                    hour = Clock.hour,
+                    muscle = Life.Muscle, fat = Life.Fat, stamina = Life.Stamina,
+                    look = (int[])Life.Look.Clone(),
+                    ammo = (int[])Arms.Ammo.Clone(),
+                };
+
+                string temp = SavePath + ".tmp";
+                File.WriteAllText(temp, JsonUtility.ToJson(data, true));
+                if (File.Exists(SavePath))
+                    File.Delete(SavePath);
+                File.Move(temp, SavePath);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("Save failed: " + e.Message);
+            }
+        }
+
+        public bool Load()
+        {
+            try
+            {
+                if (!File.Exists(SavePath))
+                    return false;
+
+                var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
+                if (data == null)
+                    return false;
+
+                Money = Mathf.Clamp(data.money, 0, MaxMoney);
+                Clock.SetHour(data.hour);
+                Life.SetStats(data.muscle, data.fat, data.stamina, false);
+                Life.SetLook(data.look);
+                Arms.SetAmmo(data.ammo);
+                Player.health = Mathf.Clamp(data.health, 1f, Player.maxHealth);
+
+                // only trust a saved position that is on the island
+                float limit = CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth - 2f;
+                Vector3 p = data.position;
+                if (Mathf.Abs(p.x) < limit && Mathf.Abs(p.z) < limit && p.y > -1f && p.y < 200f)
+                    Player.Teleport(p + Vector3.up * 0.2f, Quaternion.Euler(0f, data.yaw, 0f));
+
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("Load failed: " + e.Message);
+                return false;
+            }
+        }
+
+        void OnApplicationQuit()
+        {
+            if (Player != null && !SmokeTest.IsRequested && !m_devSession)
+                Save();
+        }
+    }
+
+    /// <summary>Third-person camera that orbits the player, or the car being driven.</summary>
+    public class CameraRig : MonoBehaviour
+    {
+        public PlayerController player;
+        public float sensitivity = 2.2f;
+        public float yaw;
+        public float pitch = 14f;
+
+        Camera m_camera;
+        float m_distance = 6f;
+        /// <summary>Development close-ups: a fixed camera distance and aim height (0 = normal camera).</summary>
+        public float fixedDistance, fixedHeight;
+
+        void Awake()
+        {
+            m_camera = gameObject.AddComponent<Camera>();
+            m_camera.nearClipPlane = 0.2f;
+            m_camera.farClipPlane = 3000f;
+            m_camera.fieldOfView = 65f;
+            m_camera.clearFlags = Game.HasSky ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
+            m_camera.allowMSAA = true;
+            m_camera.backgroundColor = Game.HazeColor;
+            gameObject.AddComponent<AudioListener>();
+            gameObject.tag = "MainCamera";
+        }
+
+        void LateUpdate()
+        {
+            if (player == null)
+                return;
+
+            bool paused = Game.Instance != null && Game.Instance.Paused;
+            if (!paused)
+            {
+                Vector2 look = GameInput.Look;
+                yaw += look.x * sensitivity;
+                pitch = Mathf.Clamp(pitch - look.y * sensitivity, -10f, 70f);
+            }
+
+            Car car = player.CurrentCar;
+            Vector3 target;
+            float wantedDistance;
+
+            if (car != null)
+            {
+                target = car.transform.position + Vector3.up * 1.6f;
+                wantedDistance = car.type == CarType.Tank ? 13f : 9f;
+
+                // drift behind the car while it moves and the mouse is still
+                if (!paused && GameInput.Look.sqrMagnitude < 0.0001f && Mathf.Abs(car.Speed) > 3f)
+                {
+                    float behind = car.transform.eulerAngles.y + (car.Speed < 0f ? 180f : 0f);
+                    yaw = Mathf.LerpAngle(yaw, behind, 2f * Time.deltaTime);
+                }
+            }
+            else
+            {
+                target = player.transform.position + Vector3.up * 1.6f;
+                wantedDistance = 6f;
+            }
+
+            if (fixedDistance > 0f && car == null)
+            {
+                wantedDistance = fixedDistance;
+                target = player.transform.position + Vector3.up * fixedHeight;
+            }
+            m_distance = Mathf.Lerp(m_distance, wantedDistance, 5f * Time.unscaledDeltaTime);
+            player.lookYaw = yaw;
+
+            Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+            Vector3 back = rotation * Vector3.back;
+
+            // keep the camera out of walls
+            float distance = m_distance;
+            if (Physics.SphereCast(target, 0.3f, back, out RaycastHit hit, m_distance, ~0, QueryTriggerInteraction.Ignore)
+                && hit.rigidbody == null)
+                distance = Mathf.Max(1.2f, hit.distance);
+
+            transform.SetPositionAndRotation(target + back * distance, rotation);
+        }
+    }
+}

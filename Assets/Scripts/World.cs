@@ -1,0 +1,402 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Time of day. Moves the sun, tints the sky, haze and ambient light, and switches street
+    /// lamps, lit windows and headlights on at dusk.
+    /// </summary>
+    public class DayNight : MonoBehaviour
+    {
+        public static DayNight Instance { get; private set; }
+
+        /// <summary>Hour of the day, 0 to 24.</summary>
+        public float hour = 10f;
+        public float realMinutesPerDay = 24f;
+        public bool frozen;
+
+        public Light sun;
+        public Material sky;
+
+        /// <summary>0 in full daylight, 1 in full night.</summary>
+        public float Night01 { get; private set; }
+        public bool LampsOn => Night01 > 0.45f;
+
+        static readonly Color DayHaze = new Color(0.74f, 0.83f, 0.92f);
+        static readonly Color DuskHaze = new Color(0.92f, 0.62f, 0.45f);
+        static readonly Color NightHaze = new Color(0.03f, 0.04f, 0.08f);
+
+        float m_nextEnvironment, m_nextLampUpdate;
+        Material m_clouds;
+
+        /// <summary>A sheet of drifting cloud high over the island.</summary>
+        public void BuildClouds()
+        {
+            Shader shader = Resources.Load<Shader>("Shaders/Clouds");
+            if (shader == null || !shader.isSupported)
+                return;
+
+            // soft noise for the cloud shapes
+            const int size = 128;
+            var rng = new System.Random(77);
+            var coarse = new float[17 * 17];
+            for (int i = 0; i < 16; i++)
+                for (int j = 0; j < 16; j++)
+                    coarse[i * 17 + j] = (float)rng.NextDouble();
+            for (int i = 0; i <= 16; i++)                      // wrap the edges so the texture tiles
+            {
+                coarse[i * 17 + 16] = coarse[i * 17];
+                coarse[16 * 17 + i] = coarse[i];
+            }
+            coarse[16 * 17 + 16] = coarse[0];
+
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float fx = x / 8f, fy = y / 8f;
+                    int x0 = (int)fx, y0 = (int)fy;
+                    float tx = Mathf.SmoothStep(0f, 1f, fx - x0), ty = Mathf.SmoothStep(0f, 1f, fy - y0);
+                    float a = Mathf.Lerp(coarse[y0 * 17 + x0], coarse[y0 * 17 + x0 + 1], tx);
+                    float b = Mathf.Lerp(coarse[(y0 + 1) * 17 + x0], coarse[(y0 + 1) * 17 + x0 + 1], tx);
+                    float v = Mathf.Lerp(a, b, ty);
+                    px[y * size + x] = new Color(v, v, v, 1f);
+                }
+            }
+            var noise = new Texture2D(size, size, TextureFormat.RGB24, true, true) { name = "Cloud Noise" };
+            noise.SetPixels(px);
+            noise.wrapMode = TextureWrapMode.Repeat;
+            noise.filterMode = FilterMode.Trilinear;
+            noise.Apply(true);
+
+            GameObject sheet = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            sheet.name = "Clouds";
+            Destroy(sheet.GetComponent<Collider>());
+            sheet.transform.position = new Vector3(0f, 420f, 0f);
+            sheet.transform.localScale = new Vector3(600f, 1f, 600f);
+
+            m_clouds = new Material(shader) { mainTexture = noise };
+            var renderer = sheet.GetComponent<Renderer>();
+            renderer.sharedMaterial = m_clouds;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
+        void Awake()
+        {
+            Instance = this;
+        }
+
+        void Start()
+        {
+            Apply();
+        }
+
+        public void SetHour(float h)
+        {
+            hour = Mathf.Repeat(h, 24f);
+            m_nextEnvironment = 0f;
+            m_nextLampUpdate = 0f;
+            Apply();
+        }
+
+        public string ClockText
+        {
+            get
+            {
+                int minutes = Mathf.FloorToInt(hour * 60f) % 1440;
+                return (minutes / 60).ToString("00") + ":" + (minutes % 60).ToString("00");
+            }
+        }
+
+        void Update()
+        {
+            if (!frozen)
+                hour = Mathf.Repeat(hour + Time.deltaTime * 24f / (realMinutesPerDay * 60f), 24f);
+            Apply();
+        }
+
+        void Apply()
+        {
+            // sunrise at 6, sunset at 20
+            float dayFraction = (hour - 6f) / 14f;
+            bool isDay = dayFraction > 0f && dayFraction < 1f;
+            float elevation = isDay ? Mathf.Sin(Mathf.PI * dayFraction) * 68f : -20f;
+
+            Night01 = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-2f, 14f, elevation));
+            float dusk = isDay ? 1f - Mathf.InverseLerp(0f, 20f, elevation) : 0f;
+
+            if (sun != null)
+            {
+                if (isDay)
+                {
+                    float azimuth = Mathf.Lerp(-110f, 110f, dayFraction);
+                    sun.transform.rotation = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
+                    sun.color = Color.Lerp(new Color(1f, 0.52f, 0.28f), new Color(1f, 0.96f, 0.88f), Mathf.InverseLerp(0f, 25f, elevation));
+                    sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
+                }
+                else
+                {
+                    // moonlight: dim, blue, from a fixed direction
+                    sun.transform.rotation = Quaternion.Euler(52f, 35f, 0f);
+                    sun.color = new Color(0.55f, 0.66f, 1f);
+                    sun.intensity = 0.16f;
+                }
+            }
+
+            if (sky != null)
+                sky.SetFloat("_Exposure", Mathf.Lerp(1.25f, 0.08f, Night01));
+
+            Color haze = Color.Lerp(DayHaze, NightHaze, Night01);
+            RenderSettings.fogColor = Color.Lerp(haze, DuskHaze, dusk * 0.55f * (1f - Night01));
+            RenderSettings.reflectionIntensity = Mathf.Lerp(1f, 0.4f, Night01);
+            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 1.6f, Night01);
+
+            StreetLights.SetOn(LampsOn);
+
+            if (m_clouds != null)
+            {
+                Color day = new Color(1f, 1f, 1f, 0.92f);
+                Color cloud = Color.Lerp(day, new Color(0.10f, 0.12f, 0.18f, 0.75f), Night01);
+                m_clouds.SetColor("_Color", Color.Lerp(cloud, new Color(1f, 0.62f, 0.45f, 0.9f), dusk * 0.7f * (1f - Night01)));
+            }
+
+            // lit windows glow as it gets dark
+            Color windowGlow = new Color(1f, 0.78f, 0.45f) * (1.5f * Mathf.InverseLerp(0.3f, 0.8f, Night01));
+            foreach (Material mat in Prims.FacadeMaterials)
+                mat.SetColor("_EmissionColor", windowGlow);
+
+            float now = Time.unscaledTime;
+            if (now >= m_nextEnvironment)
+            {
+                // re-reads the sky so ambient light and reflections follow the time of day
+                m_nextEnvironment = now + 1.5f;
+                DynamicGI.UpdateEnvironment();
+            }
+
+            if (now >= m_nextLampUpdate)
+            {
+                m_nextLampUpdate = now + 0.4f;
+                Camera cam = Camera.main;
+                if (cam != null)
+                    StreetLights.UpdatePool(cam.transform.position);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Street lamps. Every lamp has a glowing bulb; only the lamps nearest the camera get a real
+    /// light, taken from a small pool, so hundreds of lamps stay cheap to draw.
+    /// </summary>
+    public static class StreetLights
+    {
+        const int PoolSize = 10;
+        static readonly List<Vector3> s_bulbs = new List<Vector3>();
+        static readonly List<int> s_order = new List<int>();
+        static readonly Color LampColor = new Color(1f, 0.80f, 0.52f);
+        static readonly Color PoleColor = new Color(0.20f, 0.21f, 0.22f);
+
+        static Material s_bulbMaterial;
+        static Light[] s_pool;
+
+        public static bool On { get; private set; }
+        public static int Count => s_bulbs.Count;
+
+        public static int ActiveLights
+        {
+            get
+            {
+                int n = 0;
+                if (s_pool != null)
+                    foreach (Light l in s_pool)
+                        if (l != null && l.enabled) n++;
+                return n;
+            }
+        }
+
+        public static void Reset()
+        {
+            s_bulbs.Clear();
+            s_pool = null;
+            s_bulbMaterial = null;
+            On = false;
+        }
+
+        /// <summary>Builds one lamp post at a spot on the pavement, with its arm reaching toward the road.</summary>
+        public static void Build(Transform parent, Vector3 localPos, Vector3 towardRoad)
+        {
+            if (s_bulbMaterial == null)
+            {
+                s_bulbMaterial = new Material(Prims.Mat(Color.white));
+                s_bulbMaterial.color = new Color(0.9f, 0.88f, 0.8f);
+                s_bulbMaterial.EnableKeyword("_EMISSION");
+                s_bulbMaterial.SetColor("_EmissionColor", Color.black);
+            }
+
+            const float height = 7f;
+            Transform lamp = new GameObject("Lamp").transform;
+            lamp.SetParent(parent, false);
+            lamp.localPosition = localPos;
+            lamp.localRotation = Quaternion.LookRotation(towardRoad);
+
+            Prims.Make(PrimitiveType.Cylinder, "Pole", lamp, new Vector3(0f, height * 0.5f, 0f),
+                new Vector3(0.14f, height * 0.5f, 0.14f), PoleColor, true, Surface.Paint);
+            Prims.Box("Arm", lamp, new Vector3(0f, height, 0.9f), new Vector3(0.1f, 0.1f, 1.9f), PoleColor, false, Surface.Paint);
+            Prims.Box("Head", lamp, new Vector3(0f, height - 0.02f, 1.75f), new Vector3(0.36f, 0.14f, 0.7f), PoleColor, false, Surface.Paint);
+
+            GameObject bulb = Prims.Box("Bulb", lamp, new Vector3(0f, height - 0.11f, 1.75f), new Vector3(0.26f, 0.05f, 0.56f), Color.white, false);
+            bulb.GetComponent<Renderer>().sharedMaterial = s_bulbMaterial;
+
+            s_bulbs.Add(bulb.transform.position);
+        }
+
+        public static void SetOn(bool on)
+        {
+            if (on == On && s_pool != null)
+                return;
+
+            On = on;
+
+            if (s_bulbMaterial != null)
+                s_bulbMaterial.SetColor("_EmissionColor", on ? LampColor * 5f : Color.black);
+
+            if (s_pool == null)
+            {
+                QualitySettings.pixelLightCount = PoolSize + 4;
+                Transform root = new GameObject("Lamp Lights").transform;
+                s_pool = new Light[PoolSize];
+                for (int i = 0; i < PoolSize; i++)
+                {
+                    Light light = new GameObject("Lamp Light " + i).AddComponent<Light>();
+                    light.transform.SetParent(root, false);
+                    light.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                    light.type = LightType.Spot;
+                    light.spotAngle = 140f;
+                    light.innerSpotAngle = 70f;
+                    light.range = 26f;
+                    light.intensity = 3.2f;
+                    light.color = LampColor;
+                    light.shadows = i < 2 ? LightShadows.Soft : LightShadows.None;   // only the two nearest cast shadows
+                    light.enabled = false;
+                    s_pool[i] = light;
+                }
+            }
+
+            if (!on)
+                foreach (Light light in s_pool)
+                    light.enabled = false;
+        }
+
+        /// <summary>Moves the pooled lights to the lamps closest to the camera.</summary>
+        public static void UpdatePool(Vector3 focus)
+        {
+            if (!On || s_pool == null || s_bulbs.Count == 0)
+                return;
+
+            if (s_order.Count != s_bulbs.Count)
+            {
+                s_order.Clear();
+                for (int i = 0; i < s_bulbs.Count; i++)
+                    s_order.Add(i);
+            }
+
+            s_order.Sort((a, b) => (s_bulbs[a] - focus).sqrMagnitude.CompareTo((s_bulbs[b] - focus).sqrMagnitude));
+
+            for (int i = 0; i < s_pool.Length; i++)
+            {
+                bool used = i < s_order.Count;
+                s_pool[i].enabled = used;
+                if (used)
+                    s_pool[i].transform.position = s_bulbs[s_order[i]] + Vector3.down * 0.15f;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Traffic lights. All signals share six bulb materials, three for each direction of travel,
+    /// so switching the whole city's lights means changing six colours.
+    /// </summary>
+    public class TrafficSignals : MonoBehaviour
+    {
+        public static int Count { get; private set; }
+        public float greenSeconds = 14f, amberSeconds = 3f;
+
+        static Material[] s_bulbs;   // [axis * 3 + (0 red, 1 amber, 2 green)]
+        static readonly Color[] Lit = { new Color(1f, 0.08f, 0.05f), new Color(1f, 0.6f, 0.05f), new Color(0.1f, 1f, 0.35f) };
+        static readonly Color[] Unlit = { new Color(0.22f, 0.04f, 0.04f), new Color(0.22f, 0.15f, 0.03f), new Color(0.03f, 0.2f, 0.08f) };
+
+        /// <summary>Which colour each axis is showing: 0 red, 1 amber, 2 green.</summary>
+        public static readonly int[] State = { 2, 0 };
+
+        public static void Reset()
+        {
+            Count = 0;
+            s_bulbs = null;
+        }
+
+        static void EnsureMaterials()
+        {
+            if (s_bulbs != null)
+                return;
+            s_bulbs = new Material[6];
+            for (int i = 0; i < 6; i++)
+            {
+                s_bulbs[i] = new Material(Prims.Mat(Color.white)) { color = Unlit[i % 3] };
+                s_bulbs[i].EnableKeyword("_EMISSION");
+                s_bulbs[i].SetColor("_EmissionColor", Color.black);
+            }
+        }
+
+        /// <summary>A signal on a pole at the kerb. axis 0 controls east-west traffic, 1 north-south.</summary>
+        public static void Build(Transform parent, Vector3 localPos, float yaw, int axis)
+        {
+            EnsureMaterials();
+            Color metal = new Color(0.16f, 0.17f, 0.18f);
+
+            Transform root = new GameObject("Traffic Light").transform;
+            root.SetParent(parent, false);
+            root.localPosition = localPos;
+            root.localRotation = Quaternion.Euler(0f, yaw, 0f);
+
+            Prims.Make(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 2.6f, 0f), new Vector3(0.14f, 2.6f, 0.14f), metal, true, Surface.Paint);
+            Prims.Box("Arm", root, new Vector3(0f, 5.1f, 1.6f), new Vector3(0.1f, 0.1f, 3.2f), metal, false, Surface.Paint);
+            Prims.Box("Head", root, new Vector3(0f, 4.7f, 3.0f), new Vector3(0.34f, 1.0f, 0.28f), new Color(0.08f, 0.08f, 0.08f), false);
+
+            for (int i = 0; i < 3; i++)
+            {
+                GameObject bulb = Prims.Make(PrimitiveType.Sphere, "Bulb", root, new Vector3(0.16f, 5.0f - i * 0.3f, 3.0f),
+                    new Vector3(0.1f, 0.22f, 0.22f), Color.white, false);
+                bulb.GetComponent<Renderer>().sharedMaterial = s_bulbs[axis * 3 + i];
+            }
+            Count++;
+        }
+
+        void Update()
+        {
+            if (s_bulbs == null)
+                return;
+
+            // one axis runs green then amber while the other waits on red, then they swap
+            float cycle = (greenSeconds + amberSeconds) * 2f;
+            float t = Mathf.Repeat(Time.time, cycle);
+            bool firstHalf = t < greenSeconds + amberSeconds;
+            float local = firstHalf ? t : t - (greenSeconds + amberSeconds);
+            int moving = local < greenSeconds ? 2 : 1;
+            State[0] = firstHalf ? moving : 0;
+            State[1] = firstHalf ? 0 : moving;
+
+            for (int axis = 0; axis < 2; axis++)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    bool on = State[axis] == i;
+                    Material m = s_bulbs[axis * 3 + i];
+                    m.color = on ? Lit[i] : Unlit[i];
+                    m.SetColor("_EmissionColor", on ? Lit[i] * 3f : Color.black);
+                }
+            }
+        }
+    }
+}

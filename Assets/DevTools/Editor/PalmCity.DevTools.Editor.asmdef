@@ -1,0 +1,6 @@
+{
+  "name": "PalmCity.DevTools.Editor",
+  "references": [],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false
+}

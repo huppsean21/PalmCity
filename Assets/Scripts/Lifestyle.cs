@@ -1,0 +1,739 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// The player's body, San Andreas style: muscle from lifting weights, stamina from running,
+    /// fat from eating. The numbers reshape the body and change how fast and tough the player is.
+    /// Also builds the outdoor gym and the burger stand in the central park.
+    /// </summary>
+    public class Lifestyle : MonoBehaviour
+    {
+        public enum Kind { Weights, Treadmill, Food, Barber, Clothes, Spray, Guns }
+
+        public class Place
+        {
+            public Kind kind;
+            public string prompt;
+            public Vector3 position;
+            public float facing;
+            public Transform marker;
+            public float size = 1.3f;
+        }
+
+        public struct Meal
+        {
+            public string name;
+            public int price;
+            public float health, fat;
+        }
+
+        public static readonly Meal[] Menu =
+        {
+            new Meal { name = "Gator Bites", price = 2, health = 20f, fat = 1.5f },
+            new Meal { name = "Big Chomp Burger", price = 6, health = 45f, fat = 3.5f },
+            new Meal { name = "Swamp Stack Meal", price = 12, health = 100f, fat = 6f },
+        };
+
+        public struct Swatch
+        {
+            public string name;
+            public Color color;
+            public Swatch(string name, float r, float g, float b) { this.name = name; color = new Color(r, g, b); }
+        }
+
+        public static readonly Swatch[] HairColors =
+        {
+            new Swatch("Black", 0.07f, 0.06f, 0.05f), new Swatch("Dark brown", 0.20f, 0.12f, 0.07f), new Swatch("Brown", 0.36f, 0.22f, 0.12f),
+            new Swatch("Blond", 0.80f, 0.66f, 0.36f), new Swatch("Red", 0.55f, 0.16f, 0.08f), new Swatch("Grey", 0.55f, 0.55f, 0.56f),
+            new Swatch("Pink", 0.90f, 0.35f, 0.60f), new Swatch("Green", 0.20f, 0.65f, 0.25f),
+        };
+        public static readonly Swatch[] Tops =
+        {
+            new Swatch("White", 0.93f, 0.93f, 0.91f), new Swatch("Black", 0.08f, 0.08f, 0.09f), new Swatch("Green", 0.13f, 0.48f, 0.20f),
+            new Swatch("Red", 0.72f, 0.10f, 0.10f), new Swatch("Blue", 0.14f, 0.30f, 0.70f), new Swatch("Yellow", 0.93f, 0.78f, 0.15f),
+            new Swatch("Purple", 0.45f, 0.18f, 0.60f), new Swatch("Orange", 0.92f, 0.45f, 0.10f),
+        };
+        public static readonly Swatch[] Trousers =
+        {
+            new Swatch("Blue jeans", 0.19f, 0.27f, 0.45f), new Swatch("Black", 0.07f, 0.07f, 0.08f), new Swatch("Khaki", 0.66f, 0.58f, 0.40f),
+            new Swatch("Grey", 0.42f, 0.43f, 0.45f), new Swatch("Olive", 0.30f, 0.34f, 0.20f), new Swatch("White", 0.90f, 0.90f, 0.88f),
+        };
+        public static readonly Swatch[] Shoes =
+        {
+            new Swatch("White", 0.92f, 0.92f, 0.90f), new Swatch("Black", 0.08f, 0.08f, 0.08f), new Swatch("Red", 0.75f, 0.12f, 0.10f),
+            new Swatch("Tan", 0.62f, 0.45f, 0.26f),
+        };
+
+        public const int HaircutPrice = 15, HairDyePrice = 10, BeardPrice = 8, TopPrice = 20, TrousersPrice = 30, ShoesPrice = 25, SprayPrice = 100;
+
+        /// <summary>What the player looks like: hairstyle, hair colour, beard (0 or 1), top, trousers, shoes.</summary>
+        public readonly int[] Look = new int[6];
+
+        public void SetLook(int[] look)
+        {
+            for (int i = 0; i < Look.Length; i++)
+                Look[i] = look != null && i < look.Length ? Mathf.Max(0, look[i]) : 0;
+            ApplyLook();
+        }
+
+        void ApplyLook()
+        {
+            CharacterAnimator body = m_player != null ? m_player.Body : null;
+            if (body == null)
+                return;
+            Look[0] %= CharacterAnimator.HairNames.Length;
+            Look[1] %= HairColors.Length;
+            Look[2] %= 2;
+            Look[3] %= Tops.Length;
+            Look[4] %= Trousers.Length;
+            Look[5] %= Shoes.Length;
+            body.SetHair(Look[0], Look[2] == 1);
+            body.SetColor("hair", HairColors[Look[1]].color);
+            body.SetColor("shirt", Tops[Look[3]].color);
+            body.SetColor("jeans", Trousers[Look[4]].color);
+            body.SetColor("shoe", Shoes[Look[5]].color);
+        }
+
+        /// <summary>The lines of the menu at the place in use, numbered from 1.</summary>
+        public string[] MenuLines()
+        {
+            if (Active == null)
+                return new string[0];
+            switch (Active.kind)
+            {
+                case Kind.Food:
+                    var lines = new string[Menu.Length];
+                    for (int i = 0; i < Menu.Length; i++)
+                        lines[i] = Menu[i].name + "   $" + Menu[i].price;
+                    return lines;
+                case Kind.Barber:
+                    return new[]
+                    {
+                        "Next haircut   $" + HaircutPrice + "   (now: " + CharacterAnimator.HairNames[Look[0]] + ")",
+                        "Next hair colour   $" + HairDyePrice + "   (now: " + HairColors[Look[1]].name + ")",
+                        (Look[2] == 1 ? "Shave the beard" : "Grow a beard") + "   $" + BeardPrice,
+                    };
+                case Kind.Guns:
+                    var guns = new string[3];
+                    for (int i = 0; i < 3; i++)
+                    {
+                        Weapons.Spec spec = Weapons.Specs[i + 1];
+                        guns[i] = spec.name + " with " + spec.rounds + " rounds   $" + spec.price + "   (you have " + Game.Instance.Arms.Ammo[i + 1] + ")";
+                    }
+                    return guns;
+                case Kind.Clothes:
+                    return new[]
+                    {
+                        "Next top   $" + TopPrice + "   (now: " + Tops[Look[3]].name + ")",
+                        "Next trousers   $" + TrousersPrice + "   (now: " + Trousers[Look[4]].name + ")",
+                        "Next shoes   $" + ShoesPrice + "   (now: " + Shoes[Look[5]].name + ")",
+                    };
+            }
+            return new string[0];
+        }
+
+        /// <summary>Picks a line of the menu at the place in use (0 = the first line).</summary>
+        public bool Choose(int index)
+        {
+            if (Active == null || index < 0 || index > 2)
+                return false;
+            if (Active.kind == Kind.Food)
+                return Eat(index);
+            if (Active.kind == Kind.Guns)
+                return Game.Instance.Arms.Buy(index);
+            if (Active.kind != Kind.Barber && Active.kind != Kind.Clothes)
+                return false;
+
+            bool barber = Active.kind == Kind.Barber;
+            int price = barber ? new[] { HaircutPrice, HairDyePrice, BeardPrice }[index] : new[] { TopPrice, TrousersPrice, ShoesPrice }[index];
+            Game game = Game.Instance;
+            if (!game.TrySpend(price))
+            {
+                game.Hud.Toast("Not enough money");
+                return false;
+            }
+            Look[(barber ? 0 : 3) + index]++;
+            ApplyLook();
+            Sfx.Play(Sfx.Blip, 0.5f);
+            return true;
+        }
+
+        /// <summary>True when the player is sitting in a car inside the spray garage, slow enough to be served.</summary>
+        public bool SprayReady { get; private set; }
+
+        /// <summary>Repairs and repaints the car the player is driving.</summary>
+        public bool Spray()
+        {
+            Game game = Game.Instance;
+            Car car = m_player.CurrentCar;
+            if (car == null)
+                return false;
+            if (!game.TrySpend(SprayPrice))
+            {
+                game.Hud.Toast("A respray costs $" + SprayPrice);
+                return false;
+            }
+            car.Repair();
+            int next = car.PaintIndex + 1 + Random.Range(0, Car.PaintCount - 1);
+            bool painted = car.Respray(next);
+            Sfx.Play(Sfx.Skid, 0.35f);
+            bool wasWanted = game.Heat != null && game.Heat.Stars > 0;
+            if (wasWanted)
+                game.Heat.Clear();
+            game.Hud.Toast((painted ? "Resprayed and repaired." : "Repaired. This one keeps its paint job.") + (wasWanted ? " The police no longer recognise you." : " Looking fresh."));
+            return true;
+        }
+
+        public const float DailyWorkoutLimit = 14f;
+        const float RepSeconds = 0.85f;
+
+        /// <summary>All three run from 0 to 100.</summary>
+        public float Muscle { get; private set; }
+        public float Fat { get; private set; }
+        public float Stamina { get; private set; }
+
+        public readonly List<Place> Places = new List<Place>();
+        public Place Active { get; private set; }
+        public Place Near { get; private set; }
+        public int RepsDone { get; private set; }
+        public bool RepInProgress => m_repTime > 0f;
+
+        PlayerController m_player;
+        Transform m_barbell, m_barbellRest;
+        float m_repTime, m_workedToday, m_lastHour = -1f, m_showUntil, m_runBoost;
+        readonly List<float> m_mealTimes = new List<float>();
+        GUIStyle m_label, m_big;
+        float m_rigYaw, m_rigPitch;
+        bool m_rigMoved;
+
+        // ---------- stats ----------
+
+        public void SetStats(float muscle, float fat, float stamina, bool show = true)
+        {
+            Muscle = Mathf.Clamp(muscle, 0f, 100f);
+            Fat = Mathf.Clamp(fat, 0f, 100f);
+            Stamina = Mathf.Clamp(stamina, 0f, 100f);
+            ApplyToPlayer();
+            if (show)
+                m_showUntil = Time.unscaledTime + 6f;
+        }
+
+        void ApplyToPlayer()
+        {
+            if (m_player == null)
+                return;
+
+            float m = Muscle / 100f, f = Fat / 100f, s = Stamina / 100f;
+            if (m_player.Body != null)
+                m_player.Body.SetBuild(m, f);
+
+            float oldMax = m_player.maxHealth;
+            m_player.maxHealth = 100f + 50f * m;
+            if (m_player.health >= oldMax || m_player.health > m_player.maxHealth)
+                m_player.health = m_player.maxHealth;
+
+            m_player.sprintSpeed = 9.5f * (1f + 0.15f * s - 0.25f * f);
+            m_player.walkSpeed = 5f * (1f - 0.12f * f);
+            m_player.jumpSpeed = 6.5f * (1f + 0.10f * m - 0.20f * f);
+        }
+
+        // ---------- the gym and the burger stand ----------
+
+        public void Build(Transform cityRoot, PlayerController player)
+        {
+            m_player = player;
+            float y = CityBuilder.CurbHeight;
+            Transform root = new GameObject("Lifestyle").transform;
+            root.SetParent(cityRoot, false);
+
+            Color steel = new Color(0.62f, 0.64f, 0.67f), black = new Color(0.08f, 0.08f, 0.09f), red = new Color(0.75f, 0.12f, 0.10f);
+
+            // --- outdoor gym, west of the spawn point ---
+            Transform gym = new GameObject("Gym").transform;
+            gym.SetParent(root, false);
+            gym.localPosition = new Vector3(-8.5f, y, 0f);
+            Prims.Box("Mat", gym, new Vector3(0f, 0.03f, 0f), new Vector3(7f, 0.06f, 9f), new Color(0.16f, 0.17f, 0.19f), false, Surface.Rubber, 4f, 5f);
+
+            // bench press with a second barbell on its rack (set dressing)
+            Prims.Box("Bench", gym, new Vector3(-1.9f, 0.45f, -2.4f), new Vector3(0.5f, 0.1f, 1.5f), red);
+            Prims.Box("Bench Leg", gym, new Vector3(-1.9f, 0.2f, -1.8f), new Vector3(0.4f, 0.4f, 0.08f), steel, false);
+            Prims.Box("Bench Leg", gym, new Vector3(-1.9f, 0.2f, -3.0f), new Vector3(0.4f, 0.4f, 0.08f), steel, false);
+            Prims.Box("Rack", gym, new Vector3(-2.45f, 0.55f, -3.0f), new Vector3(0.07f, 1.1f, 0.07f), steel);
+            Prims.Box("Rack", gym, new Vector3(-1.35f, 0.55f, -3.0f), new Vector3(0.07f, 1.1f, 0.07f), steel);
+            Barbell(gym, new Vector3(-1.9f, 1.12f, -3.0f), steel, black, 0.26f);
+
+            // dumbbell rack
+            Prims.Box("Dumbbell Rack", gym, new Vector3(-2.9f, 0.45f, 1.2f), new Vector3(0.5f, 0.9f, 2.6f), black);
+            for (int i = 0; i < 5; i++)
+                Barbell(gym, new Vector3(-2.9f, 0.98f, 0.2f + i * 0.5f), steel, black, 0.09f + i * 0.012f, 0.22f).localRotation = Quaternion.Euler(0f, 90f, 0f);
+
+            // punch bag on a frame
+            Prims.Box("Bag Post", gym, new Vector3(2.6f, 1.4f, -3.4f), new Vector3(0.12f, 2.8f, 0.12f), steel);
+            Prims.Box("Bag Arm", gym, new Vector3(2.0f, 2.75f, -3.4f), new Vector3(1.3f, 0.1f, 0.1f), steel, false);
+            Prims.Make(PrimitiveType.Cylinder, "Punch Bag", gym, new Vector3(1.5f, 1.75f, -3.4f), new Vector3(0.42f, 0.6f, 0.42f), red);
+
+            // the barbell the player lifts, resting on a low stand
+            Prims.Box("Stand", gym, new Vector3(0.2f, 0.25f, -0.2f), new Vector3(1.0f, 0.5f, 0.3f), black);
+            m_barbellRest = new GameObject("Barbell Rest").transform;
+            m_barbellRest.SetParent(gym, false);
+            m_barbellRest.localPosition = new Vector3(0.2f, 0.62f, -0.2f);
+            m_barbell = Barbell(gym, m_barbellRest.localPosition, steel, black, 0.2f);
+
+            // treadmill
+            Transform mill = new GameObject("Treadmill").transform;
+            mill.SetParent(gym, false);
+            mill.localPosition = new Vector3(0.2f, 0f, 2.9f);
+            Prims.Box("Deck", mill, new Vector3(0f, 0.1f, 0f), new Vector3(0.85f, 0.2f, 1.9f), black, true, Surface.Rubber);
+            Prims.Box("Post", mill, new Vector3(-0.4f, 0.75f, 0.85f), new Vector3(0.06f, 1.2f, 0.06f), steel, false);
+            Prims.Box("Post", mill, new Vector3(0.4f, 0.75f, 0.85f), new Vector3(0.06f, 1.2f, 0.06f), steel, false);
+            Prims.Box("Console", mill, new Vector3(0f, 1.38f, 0.85f), new Vector3(0.9f, 0.3f, 0.1f), new Color(0.15f, 0.16f, 0.18f), false);
+            Prims.Box("Screen", mill, new Vector3(0f, 1.38f, 0.79f), new Vector3(0.5f, 0.18f, 0.02f), new Color(0.2f, 0.7f, 0.9f), false, Surface.Glass);
+
+            AddPlace(root, Kind.Weights, "lift weights", new Vector3(-8.3f, y, 0.55f), 180f);
+            AddPlace(root, Kind.Treadmill, "run on the treadmill", new Vector3(-8.3f, y + 0.2f, 2.7f), 0f);
+
+            // --- burger stand, east of the spawn point ---
+            Transform stand = new GameObject("Burger Stand").transform;
+            stand.SetParent(root, false);
+            stand.localPosition = new Vector3(9.5f, y, 0f);
+            Color cream = new Color(0.95f, 0.90f, 0.78f), green = new Color(0.16f, 0.50f, 0.26f);
+            Prims.Box("Kiosk", stand, new Vector3(0f, 1.3f, 0f), new Vector3(2.6f, 2.6f, 3.6f), cream, true, Surface.Paint);
+            Prims.Box("Stripe", stand, new Vector3(0f, 0.45f, 0f), new Vector3(2.64f, 0.9f, 3.64f), green, false, Surface.Paint);
+            Prims.Box("Window", stand, new Vector3(-1.31f, 1.6f, 0f), new Vector3(0.04f, 0.9f, 2.4f), CarModel.GlassColor, false, Surface.Glass);
+            Prims.Box("Counter", stand, new Vector3(-1.55f, 1.05f, 0f), new Vector3(0.5f, 0.08f, 2.8f), new Color(0.8f, 0.8f, 0.82f), false);
+            GameObject awning = Prims.Box("Awning", stand, new Vector3(-1.9f, 2.45f, 0f), new Vector3(1.5f, 0.06f, 3.8f), red, false, Surface.Paint);
+            awning.transform.localRotation = Quaternion.Euler(0f, 0f, 14f);
+            Prims.Box("Roof", stand, new Vector3(0f, 2.66f, 0f), new Vector3(2.9f, 0.14f, 3.9f), green, false, Surface.Paint);
+
+            // a giant burger on the roof, so the stand reads from across the park
+            Transform burger = new GameObject("Roof Burger").transform;
+            burger.SetParent(stand, false);
+            burger.localPosition = new Vector3(0f, 2.75f, 0f);
+            Color bun = new Color(0.85f, 0.58f, 0.25f);
+            Prims.Make(PrimitiveType.Cylinder, "Bun", burger, new Vector3(0f, 0.2f, 0f), new Vector3(1.9f, 0.2f, 1.9f), bun, false);
+            Prims.Make(PrimitiveType.Cylinder, "Lettuce", burger, new Vector3(0f, 0.44f, 0f), new Vector3(2.05f, 0.04f, 2.05f), new Color(0.35f, 0.7f, 0.2f), false);
+            Prims.Make(PrimitiveType.Cylinder, "Patty", burger, new Vector3(0f, 0.6f, 0f), new Vector3(1.95f, 0.13f, 1.95f), new Color(0.32f, 0.17f, 0.10f), false);
+            Prims.Make(PrimitiveType.Cylinder, "Cheese", burger, new Vector3(0f, 0.75f, 0f), new Vector3(2.0f, 0.025f, 2.0f), new Color(0.98f, 0.75f, 0.15f), false);
+            Prims.Make(PrimitiveType.Sphere, "Top Bun", burger, new Vector3(0f, 0.8f, 0f), new Vector3(1.9f, 1.1f, 1.9f), bun, false);
+
+            // picnic table
+            Prims.Box("Table", stand, new Vector3(-3.6f, 0.75f, 3.2f), new Vector3(1.8f, 0.08f, 0.8f), new Color(0.5f, 0.33f, 0.2f));
+            Prims.Box("Seat", stand, new Vector3(-3.6f, 0.45f, 2.55f), new Vector3(1.8f, 0.06f, 0.3f), new Color(0.5f, 0.33f, 0.2f));
+            Prims.Box("Seat", stand, new Vector3(-3.6f, 0.45f, 3.85f), new Vector3(1.8f, 0.06f, 0.3f), new Color(0.5f, 0.33f, 0.2f));
+            Prims.Box("Table Leg", stand, new Vector3(-4.3f, 0.37f, 3.2f), new Vector3(0.08f, 0.74f, 1.5f), black, false);
+            Prims.Box("Table Leg", stand, new Vector3(-2.9f, 0.37f, 3.2f), new Vector3(0.08f, 0.74f, 1.5f), black, false);
+
+            AddPlace(root, Kind.Food, "order food", new Vector3(7.0f, y, 0f), 90f);
+
+            // --- barber and clothes shop on the north side of the park ---
+            Transform barber = Hut(root, "Barber", new Vector3(-16f, y, 22.5f), new Color(0.90f, 0.88f, 0.84f), new Color(0.15f, 0.25f, 0.55f));
+            for (int i = 0; i < 8; i++)   // the striped pole
+                Prims.Make(PrimitiveType.Cylinder, "Pole", barber, new Vector3(-3.3f, 0.5f + i * 0.25f, -2.2f), new Vector3(0.22f, 0.125f, 0.22f),
+                    i % 3 == 0 ? red : (i % 3 == 1 ? Color.white : new Color(0.15f, 0.25f, 0.7f)), false, Surface.Paint);
+            Prims.Make(PrimitiveType.Sphere, "Pole Cap", barber, new Vector3(-3.3f, 2.5f, -2.2f), new Vector3(0.3f, 0.3f, 0.3f), steel, false);
+            // giant scissors on the roof
+            for (int side = -1; side <= 1; side += 2)
+            {
+                GameObject blade = Prims.Box("Blade", barber, new Vector3(0.5f, 4.1f, -1.2f), new Vector3(2.6f, 0.22f, 0.06f), steel, false);
+                blade.transform.localRotation = Quaternion.Euler(0f, 0f, side * 14f);
+                Prims.Make(PrimitiveType.Cylinder, "Handle", barber, new Vector3(-1.1f, 4.1f + side * 0.42f, -1.2f), new Vector3(0.55f, 0.04f, 0.55f), red, false)
+                    .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            }
+            AddPlace(root, Kind.Barber, "get a haircut", new Vector3(-16f, y, 18.6f), 180f);
+
+            Transform clothes = Hut(root, "Clothes Shop", new Vector3(16f, y, 22.5f), new Color(0.20f, 0.20f, 0.22f), new Color(0.85f, 0.30f, 0.55f));
+            // a giant T-shirt on the roof
+            Color tee = new Color(0.95f, 0.75f, 0.1f);
+            Prims.Box("Shirt Body", clothes, new Vector3(0f, 4.3f, -1.2f), new Vector3(1.5f, 1.7f, 0.2f), tee, false, Surface.Paint);
+            for (int side = -1; side <= 1; side += 2)
+                Prims.Box("Sleeve", clothes, new Vector3(side * 1.0f, 4.85f, -1.2f), new Vector3(0.9f, 0.55f, 0.2f), tee, false, Surface.Paint)
+                    .transform.localRotation = Quaternion.Euler(0f, 0f, side * -28f);
+            AddPlace(root, Kind.Clothes, "buy clothes", new Vector3(16f, y, 18.6f), 180f);
+
+            // --- gun store on the south-west side, facing the park centre ---
+            Transform gunStore = Hut(root, "Gun Store", new Vector3(-16f, y, -22.5f), new Color(0.32f, 0.30f, 0.27f), new Color(0.70f, 0.10f, 0.08f));
+            gunStore.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            // a giant pistol on the roof
+            Prims.Box("Sign Barrel", gunStore, new Vector3(0.3f, 4.6f, -1.2f), new Vector3(2.6f, 0.5f, 0.3f), black, false);
+            Prims.Box("Sign Grip", gunStore, new Vector3(1.25f, 3.95f, -1.2f), new Vector3(0.6f, 1.1f, 0.3f), new Color(0.35f, 0.2f, 0.1f), false).transform.localRotation = Quaternion.Euler(0f, 0f, -12f);
+            Prims.Box("Sign Guard", gunStore, new Vector3(0.65f, 4.25f, -1.2f), new Vector3(0.5f, 0.08f, 0.2f), black, false);
+            AddPlace(root, Kind.Guns, "buy guns", new Vector3(-16f, y, -18.6f), 0f);
+
+            // --- spray garage on the east side: drive in from the road ---
+            Transform garage = new GameObject("Spray Garage").transform;
+            garage.SetParent(root, false);
+            garage.localPosition = new Vector3(22f, y, -18f);
+            Color wall = new Color(0.78f, 0.74f, 0.66f), trim = new Color(0.10f, 0.45f, 0.75f);
+            Prims.Box("Back Wall", garage, new Vector3(-4.6f, 2f, 0f), new Vector3(0.3f, 4f, 7.6f), wall, true, Surface.Concrete, 2f, 1f);
+            Prims.Box("Side Wall", garage, new Vector3(0f, 2f, 3.65f), new Vector3(9.5f, 4f, 0.3f), wall, true, Surface.Concrete, 3f, 1f);
+            Prims.Box("Side Wall", garage, new Vector3(0f, 2f, -3.65f), new Vector3(9.5f, 4f, 0.3f), wall, true, Surface.Concrete, 3f, 1f);
+            Prims.Box("Roof", garage, new Vector3(0f, 4.1f, 0f), new Vector3(9.9f, 0.25f, 7.9f), trim, true, Surface.Paint);
+            Prims.Box("Floor", garage, new Vector3(1.5f, 0.02f, 0f), new Vector3(12.5f, 0.04f, 7f), new Color(0.30f, 0.30f, 0.32f), false, Surface.Concrete, 4f, 2f);
+            Prims.Box("Door Band", garage, new Vector3(4.8f, 3.6f, 0f), new Vector3(0.2f, 0.8f, 7.6f), trim, false, Surface.Paint);
+            // a giant spray can on the roof
+            Prims.Make(PrimitiveType.Cylinder, "Can", garage, new Vector3(2.5f, 5.4f, 0f), new Vector3(1.3f, 1.2f, 1.3f), red, false, Surface.Paint);
+            Prims.Make(PrimitiveType.Cylinder, "Can Top", garage, new Vector3(2.5f, 6.7f, 0f), new Vector3(0.9f, 0.12f, 0.9f), steel, false);
+            Prims.Make(PrimitiveType.Cylinder, "Nozzle", garage, new Vector3(2.5f, 6.95f, 0f), new Vector3(0.3f, 0.15f, 0.3f), Color.white, false);
+            AddPlace(root, Kind.Spray, "respray and repair", new Vector3(21.5f, y, -18f), 270f).size = 3.4f;
+
+            ApplyToPlayer();
+            ApplyLook();
+        }
+
+        /// <summary>A small shop: walls, a glass front facing the park centre (-z), an awning and a flat roof.</summary>
+        static Transform Hut(Transform root, string name, Vector3 pos, Color wall, Color accent)
+        {
+            Transform hut = new GameObject(name).transform;
+            hut.SetParent(root, false);
+            hut.localPosition = pos;
+            Prims.Box("Walls", hut, new Vector3(0f, 1.6f, 0f), new Vector3(7f, 3.2f, 5f), wall, true, Surface.Paint);
+            Prims.Box("Front", hut, new Vector3(0f, 1.45f, -2.52f), new Vector3(6.4f, 2.5f, 0.06f), Color.white, false, Surface.Storefront, 2f, 1f);
+            Prims.Box("Roof", hut, new Vector3(0f, 3.3f, 0f), new Vector3(7.4f, 0.2f, 5.4f), accent, false, Surface.Paint);
+            GameObject awning = Prims.Box("Awning", hut, new Vector3(0f, 2.85f, -3.1f), new Vector3(7f, 0.06f, 1.4f), accent, false, Surface.Paint);
+            awning.transform.localRotation = Quaternion.Euler(-14f, 0f, 0f);
+            Prims.Box("Step", hut, new Vector3(0f, 0.04f, -3.2f), new Vector3(7f, 0.08f, 1.6f), new Color(0.6f, 0.6f, 0.6f), false, Surface.Concrete, 3f, 1f);
+            return hut;
+        }
+
+        static Transform Barbell(Transform parent, Vector3 pos, Color steel, Color plate, float plateRadius, float length = 1.5f)
+        {
+            Transform bar = new GameObject("Barbell").transform;
+            bar.SetParent(parent, false);
+            bar.localPosition = pos;
+            GameObject rod = Prims.Make(PrimitiveType.Cylinder, "Bar", bar, Vector3.zero, new Vector3(0.035f, length * 0.5f, 0.035f), steel, false);
+            rod.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                GameObject p = Prims.Make(PrimitiveType.Cylinder, "Plate", bar, new Vector3(side * length * 0.42f, 0f, 0f),
+                    new Vector3(plateRadius * 2f, 0.03f + plateRadius * 0.1f, plateRadius * 2f), plate, false);
+                p.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            }
+            return bar;
+        }
+
+        Place AddPlace(Transform root, Kind kind, string prompt, Vector3 position, float facing)
+        {
+            GameObject marker = Prims.Make(PrimitiveType.Cylinder, "Marker " + kind, root, position + Vector3.up * 0.04f,
+                new Vector3(1.3f, 0.03f, 1.3f), new Color(0.9f, 0.1f, 0.1f), false);
+            var place = new Place { kind = kind, prompt = prompt, position = position, facing = facing, marker = marker.transform };
+            Places.Add(place);
+            return place;
+        }
+
+        public Place Find(Kind kind) => Places.Find(p => p.kind == kind);
+
+        // ---------- using a place ----------
+
+        public bool Begin(Place place)
+        {
+            if (place == null || place.kind == Kind.Spray || Active != null || m_player.CurrentCar != null || m_player.Busy)
+                return false;
+
+            if ((place.kind == Kind.Weights || place.kind == Kind.Treadmill) && m_workedToday >= DailyWorkoutLimit)
+            {
+                Game.Instance.Hud.Toast("You have worked out enough for today. Come back tomorrow.");
+                return false;
+            }
+
+            Active = place;
+            RepsDone = 0;
+            m_repTime = 0f;
+            m_player.Frozen = true;
+            m_player.Teleport(place.position + Vector3.up * 0.05f, Quaternion.Euler(0f, place.facing, 0f));
+            if (place.kind == Kind.Weights && m_player.Body != null)
+                m_player.Body.SetLift(1f, 0f);
+            // the mirror view: camera swings round to the front while choosing a look
+            CameraRig rig = Game.Instance.Rig;
+            if (rig != null && (place.kind == Kind.Barber || place.kind == Kind.Clothes))
+            {
+                m_rigYaw = rig.yaw; m_rigPitch = rig.pitch; m_rigMoved = true;
+                rig.yaw = place.facing + 160f;
+                rig.pitch = 6f;
+                rig.fixedDistance = place.kind == Kind.Barber ? 1.5f : 2.7f;
+                rig.fixedHeight = place.kind == Kind.Barber ? 1.6f : 1.05f;
+            }
+            Sfx.Play(Sfx.Blip, 0.4f);
+            if (place.kind == Kind.Weights || place.kind == Kind.Treadmill || place.kind == Kind.Food)
+                m_showUntil = Time.unscaledTime + 6f;
+            return true;
+        }
+
+        public void End()
+        {
+            if (Active == null)
+                return;
+            if (m_player.Body != null)
+                m_player.Body.SetLift(0f, 0f);
+            m_player.TreadmillSpeed = 0f;
+            m_player.Frozen = false;
+            m_repTime = 0f;
+            m_runBoost = 0f;
+            if (m_barbell != null)
+                m_barbell.SetPositionAndRotation(m_barbellRest.position, m_barbellRest.rotation);
+            if (m_rigMoved && Game.Instance.Rig != null)
+            {
+                CameraRig rig = Game.Instance.Rig;
+                rig.fixedDistance = 0f; rig.yaw = m_rigYaw; rig.pitch = m_rigPitch;
+            }
+            m_rigMoved = false;
+            Active = null;
+        }
+
+        /// <summary>One lift of the barbell, or one burst on the treadmill. Returns false if busy or not exercising.</summary>
+        public bool Rep()
+        {
+            if (Active == null || (Active.kind != Kind.Weights && Active.kind != Kind.Treadmill) || m_repTime > 0f)
+                return false;
+            m_repTime = 0.0001f;
+            return true;
+        }
+
+        void FinishRep()
+        {
+            RepsDone++;
+            float gain;
+            if (Active.kind == Kind.Weights)
+            {
+                gain = Mathf.Lerp(0.9f, 0.35f, Muscle / 100f);
+                SetStats(Muscle + gain, Fat - 0.25f, Stamina);
+                Sfx.Play(Sfx.Land, 0.35f);
+            }
+            else
+            {
+                gain = Mathf.Lerp(0.9f, 0.35f, Stamina / 100f);
+                SetStats(Muscle, Fat - 0.6f, Stamina + gain);
+            }
+
+            m_workedToday += gain;
+            if (m_workedToday >= DailyWorkoutLimit)
+            {
+                Game.Instance.Hud.Toast("Good session. You have worked out enough for today.");
+                End();
+            }
+        }
+
+        /// <summary>Buys and eats a meal from the menu.</summary>
+        public bool Eat(int index)
+        {
+            if (index < 0 || index >= Menu.Length)
+                return false;
+
+            Game game = Game.Instance;
+            Meal meal = Menu[index];
+            if (!game.TrySpend(meal.price))
+            {
+                game.Hud.Toast("Not enough money for the " + meal.name);
+                return false;
+            }
+
+            float now = Time.time;
+            m_mealTimes.RemoveAll(t => now - t > 90f);
+            m_mealTimes.Add(now);
+            if (m_mealTimes.Count > 8)
+            {
+                // too much, too fast
+                m_mealTimes.Clear();
+                m_player.health = Mathf.Max(10f, m_player.health - 20f);
+                SetStats(Muscle, Fat - 3f, Stamina);
+                Sfx.Play(Sfx.Splash, 0.5f);
+                game.Hud.Toast("You ate too much and threw up");
+                return true;
+            }
+
+            SetStats(Muscle, Fat + meal.fat, Stamina);
+            m_player.health = Mathf.Min(m_player.maxHealth, m_player.health + meal.health);
+            Sfx.Play(Sfx.Door, 0.4f);
+            game.Hud.Toast(meal.name + " eaten" + (Fat >= 99.5f ? ". You can't get any fatter" : ""));
+            return true;
+        }
+
+        // ---------- every frame ----------
+
+        void Update()
+        {
+            Game game = Game.Instance;
+            if (game == null || m_player == null || game.Paused)
+                return;
+
+            // a new day resets the workout limit; going hungry slowly burns fat, then muscle
+            float hour = game.Clock.hour;
+            if (m_lastHour >= 0f)
+            {
+                if (hour < m_lastHour - 12f)
+                    m_workedToday = 0f;
+                float passed = Mathf.Repeat(hour - m_lastHour, 24f);
+                if (passed > 0f && passed < 2f)
+                {
+                    if (Fat > 0f) Fat = Mathf.Max(0f, Fat - 0.25f * passed);
+                    else if (Muscle > 0f) Muscle = Mathf.Max(0f, Muscle - 0.08f * passed);
+                }
+            }
+            m_lastHour = hour;
+
+            // running around is exercise too
+            if (Active == null && m_player.CurrentCar == null && GameInput.Sprint && GameInput.Move.sqrMagnitude > 0.1f)
+            {
+                Stamina = Mathf.Min(100f, Stamina + 0.03f * Time.deltaTime);
+                Fat = Mathf.Max(0f, Fat - 0.04f * Time.deltaTime);
+            }
+
+            // markers pulse; find the one the player is standing on
+            Near = null;
+            float pulse = 1.3f + 0.12f * Mathf.Sin(Time.time * 4f);
+            foreach (Place place in Places)
+            {
+                place.marker.localScale = new Vector3(pulse * place.size / 1.3f, 0.03f, pulse * place.size / 1.3f);
+                Vector3 d = m_player.transform.position - place.position;
+                d.y = 0f;
+                if (place.kind == Kind.Spray)
+                    continue;
+                if (Active == null && m_player.CurrentCar == null && d.sqrMagnitude < 1.1f * 1.1f)
+                    Near = place;
+            }
+
+            bool keys = !GameInput.overrideEnabled;
+
+            Place spray = Find(Kind.Spray);
+            Car driven = m_player.CurrentCar;
+            SprayReady = spray != null && driven != null && !m_player.Busy && Mathf.Abs(driven.Speed) < 5f
+                && Vector3.Distance(new Vector3(driven.transform.position.x, spray.position.y, driven.transform.position.z), spray.position) < 3.6f;
+            if (SprayReady && keys && Input.GetKeyDown(KeyCode.E))
+                Spray();
+            if (Active == null)
+            {
+                if (Near != null && keys && Input.GetKeyDown(KeyCode.E))
+                    Begin(Near);
+                if (Time.frameCount % 30 == 0)
+                    ApplyToPlayer();
+                return;
+            }
+
+            if (keys && (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.F)))
+            {
+                End();
+                return;
+            }
+
+            if (Active.kind == Kind.Food || Active.kind == Kind.Barber || Active.kind == Kind.Clothes || Active.kind == Kind.Guns)
+            {
+                if (keys)
+                {
+                    if (Input.GetKeyDown(KeyCode.Alpha1)) Choose(0);
+                    if (Input.GetKeyDown(KeyCode.Alpha2)) Choose(1);
+                    if (Input.GetKeyDown(KeyCode.Alpha3)) Choose(2);
+                }
+                return;
+            }
+
+            if (keys && Input.GetKeyDown(KeyCode.Space))
+                Rep();
+
+            float rep = 0f;
+            if (m_repTime > 0f)
+            {
+                m_repTime += Time.deltaTime;
+                rep = Mathf.Sin(Mathf.Clamp01(m_repTime / RepSeconds) * Mathf.PI);
+                if (m_repTime >= RepSeconds)
+                {
+                    m_repTime = 0f;
+                    FinishRep();
+                    if (Active == null)
+                        return;
+                }
+            }
+
+            if (Active.kind == Kind.Weights)
+            {
+                m_player.Body.SetLift(1f, rep);
+                // the bar rides in the hands: thigh height at rest, chest height at the top of a curl
+                Transform t = m_player.transform;
+                Vector3 hands = t.position + t.forward * Mathf.Lerp(0.22f, 0.36f, rep) + Vector3.up * Mathf.Lerp(0.80f, 1.34f, rep);
+                m_barbell.SetPositionAndRotation(hands, t.rotation);
+            }
+            else
+            {
+                m_runBoost = Mathf.MoveTowards(m_runBoost, m_repTime > 0f ? 1f : 0f, Time.deltaTime * 2.5f);
+                m_player.TreadmillSpeed = Mathf.Lerp(2.2f, 9f, m_runBoost);
+            }
+        }
+
+        // ---------- on screen ----------
+
+        void Bar(float x, float y, string name, float value, Color color)
+        {
+            GUI.color = Color.black;
+            GUI.Label(new Rect(x + 1, y + 1, 90, 22), name, m_label);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(x, y, 90, 22), name, m_label);
+            GUI.color = new Color(0f, 0f, 0f, 0.6f);
+            GUI.DrawTexture(new Rect(x + 86, y + 4, 164, 14), Texture2D.whiteTexture);
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(x + 88, y + 6, 160f * Mathf.Clamp01(value / 100f), 10), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+
+        void Centre(float y, string text, GUIStyle style, Color color)
+        {
+            Rect r = new Rect(0, y, Screen.width, 34);
+            GUI.color = Color.black;
+            GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, style);
+            GUI.color = color;
+            GUI.Label(r, text, style);
+            GUI.color = Color.white;
+        }
+
+        void OnGUI()
+        {
+            Game game = Game.Instance;
+            if (game == null || m_player == null)
+                return;
+
+            if (m_label == null)
+            {
+                m_label = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold };
+                m_big = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            }
+
+            if (Active != null || game.Paused || Time.unscaledTime < m_showUntil)
+            {
+                Bar(20, 20, "Muscle", Muscle, new Color(0.85f, 0.25f, 0.2f));
+                Bar(20, 44, "Fat", Fat, new Color(0.95f, 0.75f, 0.2f));
+                Bar(20, 68, "Stamina", Stamina, new Color(0.3f, 0.7f, 0.95f));
+            }
+
+            if (game.Paused)
+                return;
+
+            float h = Screen.height;
+            Color gold = new Color(1f, 0.9f, 0.4f);
+            if (Active == null)
+            {
+                if (SprayReady)
+                    Centre(h - 120, "Press E to respray and repair   $" + SprayPrice, m_big, gold);
+                else if (Near != null)
+                    Centre(h - 120, "Press E to " + Near.prompt, m_big, gold);
+                return;
+            }
+
+            switch (Active.kind)
+            {
+                case Kind.Weights:
+                    Centre(h - 150, "Tap SPACE to lift      Reps: " + RepsDone, m_big, gold);
+                    Centre(h - 116, "E to stop", m_big, Color.white);
+                    break;
+                case Kind.Treadmill:
+                    Centre(h - 150, "Tap SPACE to sprint      Bursts: " + RepsDone, m_big, gold);
+                    Centre(h - 116, "E to stop", m_big, Color.white);
+                    break;
+                default:
+                    string[] lines = MenuLines();
+                    for (int i = 0; i < lines.Length; i++)
+                        Centre(h - 220 + i * 32, (i + 1) + "   " + lines[i], m_big, gold);
+                    Centre(h - 116, "Press 1, 2 or 3 to choose      E to leave", m_big, Color.white);
+                    break;
+            }
+        }
+    }
+}

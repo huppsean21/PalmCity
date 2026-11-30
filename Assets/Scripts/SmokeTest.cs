@@ -1,0 +1,471 @@
+using System.Collections;
+using System.IO;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Automated play test. Runs only when the file DevLog/smoke.request exists next to the
+    /// Assets folder. It plays the game through code and logs PASS or FAIL for each check,
+    /// so a regression shows up without anyone having to play.
+    /// </summary>
+    public class SmokeTest : MonoBehaviour
+    {
+        /// <summary>True for the whole session when this run is an automated test.</summary>
+        public static bool IsRequested { get; private set; }
+
+        /// <summary>
+        /// Checks for the request file and removes it, so the test runs once and never
+        /// surprises someone who presses Play later.
+        /// </summary>
+        public static bool ConsumeRequest()
+        {
+            IsRequested = false;
+#if UNITY_EDITOR
+            string path = Path.Combine(Application.dataPath, "..", "DevLog", "smoke.request");
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                IsRequested = true;
+            }
+#endif
+            return IsRequested;
+        }
+
+        int m_pass, m_fail;
+
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) m_pass++; else m_fail++;
+            Debug.Log($"SMOKE {(ok ? "PASS" : "FAIL")}: {name} {detail}");
+        }
+
+        IEnumerator Start()
+        {
+            Game game = Game.Instance;
+            PlayerController player = game.Player;
+            GameInput.overrideEnabled = true;
+
+            // this test must not touch a real save
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            int moneyAtStart = game.Money;
+
+            yield return new WaitForSeconds(1.5f);
+
+            // world
+            Check("city built", GameObject.Find("City") != null && GameObject.Find("City").transform.childCount > 40);
+            Check("cars spawned", Car.All.Count > 5, "count=" + Car.All.Count);
+            Check("houses use the downloaded models", CityKit.Placed > 40 && game.City.HouseDoors.Count >= CityKit.Placed, "placed=" + CityKit.Placed);
+            int modelled = 0;
+            foreach (Car c in Car.All)
+                if (c.ModelName != null) modelled++;
+            int near = 0, far = 0;
+            foreach (Car c in Car.All)
+            {
+                if (c.DetailLevel == 0) near++;
+                else if (c.DetailLevel > 0) far++;
+            }
+            Check("distant cars drop detail", near >= 1 && far >= 5, $"near={near} far={far}");
+            Check("cars wear the downloaded models", modelled >= Car.All.Count - 1, "modelled=" + modelled + " first=" + Car.All[0].ModelName);
+            Check("player on ground", player.IsGrounded && Mathf.Abs(player.transform.position.y - 0.2f) < 0.4f,
+                "y=" + player.transform.position.y.ToString("F2"));
+
+            Check("sounds generated", Sfx.Ready && Sfx.Engine != null && Sfx.Engine.samples > 1000
+                && Sfx.Step != null && Sfx.Cheat != null && Sfx.Ocean != null && Sfx.Crash != null);
+
+            // world dressing and time of day
+            Check("street lamps built", StreetLights.Count > 150, "count=" + StreetLights.Count);
+            Check("trees planted", CityBuilder.TreeCount > 30, "count=" + CityBuilder.TreeCount);
+            Check("foliage shaders work", Foliage.ShadersOk);
+            Check("picture effects active", PostFX.Instance != null && PostFX.Instance.Active);
+            Check("street detail placed", CityBuilder.DetailCount > 400, "count=" + CityBuilder.DetailCount);
+            Check("roads and crossings laid", GameObject.Find("Roads") != null && GameObject.Find("Roads").transform.childCount > 250,
+                "pieces=" + (GameObject.Find("Roads") != null ? GameObject.Find("Roads").transform.childCount : 0));
+            Check("surfaces have detail and relief", Prims.Mat(Color.white, Surface.Asphalt).GetTexture("_BumpMap") != null
+                && Prims.Mat(Color.white, Surface.Road).GetTexture("_BumpMap") != null && Prims.Mat(Color.white, Surface.Facade).GetTexture("_BumpMap") != null
+                && Prims.Mat(Color.white, Surface.Grass).mainTexture.width >= 512);
+            Check("tree shapes generated", Foliage.TreeVariants >= 3, "variants=" + Foliage.TreeVariants);
+            Check("grass blades planted", GrassRenderer.Instance != null && GrassRenderer.Instance.TotalClumps > 20000,
+                "clumps=" + (GrassRenderer.Instance != null ? GrassRenderer.Instance.TotalClumps : 0));
+            Check("grass drawn near player", GrassRenderer.Instance != null && GrassRenderer.Instance.CellsDrawn > 0,
+                "cells=" + (GrassRenderer.Instance != null ? GrassRenderer.Instance.CellsDrawn : 0));
+            game.Clock.SetHour(12f);
+            yield return null;
+            Check("noon: sun up, lamps off", !StreetLights.On && game.Clock.sun.intensity > 1f && StreetLights.ActiveLights == 0);
+            game.Clock.SetHour(0f);
+            yield return null;
+            Check("midnight: lamps on", StreetLights.On && game.Clock.sun.intensity < 0.3f && StreetLights.ActiveLights >= 6,
+                "lights=" + StreetLights.ActiveLights);
+            Check("clock text", game.Clock.ClockText == "00:00", game.Clock.ClockText);
+            game.Clock.SetHour(10f);
+
+            // walking
+            int stepsBefore = Sfx.StepsPlayed;
+            Vector3 before = player.transform.position;
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(1f);
+            float walked = Vector3.Distance(before, player.transform.position);
+            Check("walk", walked > 3.5f && walked < 6.5f, "moved=" + walked.ToString("F2"));
+            Check("legs swing while walking", player.Body != null && player.Body.Phase > 3f, "phase=" + (player.Body != null ? player.Body.Phase.ToString("F1") : "none"));
+            Check("footsteps while walking", Sfx.StepsPlayed >= stepsBefore + 2, "steps=" + (Sfx.StepsPlayed - stepsBefore));
+
+            before = player.transform.position;
+            GameInput.overrideSprint = true;
+            yield return new WaitForSeconds(1f);
+            float sprinted = Vector3.Distance(before, player.transform.position);
+            Check("sprint is faster", sprinted > walked + 2f, "moved=" + sprinted.ToString("F2"));
+            GameInput.overrideSprint = false;
+            GameInput.overrideMove = Vector2.zero;
+
+            // money and cheats
+            game.AddMoney(100);
+            Check("add money", game.Money == moneyAtStart + 100);
+            Check("spend money", game.TrySpend(100) && game.Money == moneyAtStart);
+            Check("cannot overspend", !game.TrySpend(game.Money + 1) && game.Money == moneyAtStart);
+            Check("unknown cheat rejected", !CheatCodes.Apply("NOTACHEAT"));
+            player.health = 10f;
+            Check("HESOYAM", CheatCodes.Apply("hesoyam") && game.Money == moneyAtStart + 250000 && player.health == player.maxHealth);
+
+            // driving: spawn a car on the road south of the park and drive it
+            // (north lane, heading west, which keeps clear of the parked cars)
+            Vector3 road = new Vector3(-20f, 0.1f, CityBuilder.RoadCentre(CityBuilder.Blocks / 2) + 2.5f);
+            Car car = Car.Spawn(CarType.Sedan, road, Quaternion.Euler(0f, -90f, 0f), 0);
+            yield return new WaitForSeconds(1f);
+            Check("car rests on road", Mathf.Abs(car.transform.position.y) < 0.15f, "y=" + car.transform.position.y.ToString("F2"));
+
+            player.Teleport(car.ExitPosition, Quaternion.identity);
+            yield return null;
+            Check("car in reach", player.FindNearestCar() == car);
+            player.EnterCar(car);
+            Check("enter car", player.CurrentCar == car && car.Driver == player);
+            Check("parked cars are silent", !Car.All[0].EngineOn);
+
+            Vector3 carStart = car.transform.position;
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(3f);
+            float driven = Vector3.Distance(carStart, car.transform.position);
+            Check("drive forward", driven > 15f && car.Speed > 8f, $"moved={driven:F1} speed={car.Speed:F1}");
+            Check("car has four turning wheels", car.WheelCount == 4 && car.WheelAngle != 0f, "wheels=" + car.WheelCount);
+            Check("engine sound rises with speed", car.EngineOn && car.EnginePitch > 1.5f, "pitch=" + car.EnginePitch.ToString("F2"));
+
+            // steer left, toward the wide side of the road, and measure before reaching the kerb
+            float headingBefore = car.transform.eulerAngles.y;
+            GameInput.overrideMove = new Vector2(-1f, 1f);
+            yield return new WaitForSeconds(0.5f);
+            float turned = Mathf.Abs(Mathf.DeltaAngle(headingBefore, car.transform.eulerAngles.y));
+            Check("steer", turned > 15f, "turned=" + turned.ToString("F0"));
+
+            // cars must be able to climb kerbs instead of sliding along them
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(1.2f);
+            Check("kerb does not launch the car", car.transform.position.y < 1.2f, "y=" + car.transform.position.y.ToString("F2"));
+            Check("car mounts kerb", car.transform.position.z < CityBuilder.RoadCentre(CityBuilder.Blocks / 2) - CityBuilder.RoadWidth * 0.5f
+                || car.transform.position.y > 0.1f, "pos=" + car.transform.position);
+
+            GameInput.overrideMove = Vector2.zero;
+            GameInput.overrideHandbrake = true;
+            yield return new WaitForSeconds(2.5f);
+            Check("handbrake stops car", Mathf.Abs(car.Speed) < 2f, "speed=" + car.Speed.ToString("F1"));
+            GameInput.overrideHandbrake = false;
+            Check("car stayed on the ground", car.transform.position.y > -0.2f && car.transform.position.y < 0.6f);
+
+            player.ExitCar();
+            yield return new WaitForSeconds(0.5f);
+            Check("engine stops after exit", !car.EngineOn);
+            Check("exit car", player.CurrentCar == null && car.Driver == null
+                && Vector3.Distance(player.transform.position, car.transform.position) < 5f);
+
+            // getting in and out the animated way, using the untouched car parked by the park
+            Car parked = Car.All[0];
+            player.Teleport(parked.ExitPosition + parked.transform.right * -1.5f, Quaternion.identity);
+            yield return null;
+            player.BeginEnter(parked);
+            // wait for the door to swing, allowing for a slow frame or two
+            for (float waited = 0f; waited < (parked.HasDoor ? 1f : 0.4f) && parked.DoorAngle <= 20f; waited += Time.deltaTime)
+                yield return null;
+            Check("getting in starts (door swings if the car has one)", (!parked.HasDoor || parked.DoorAngle > 20f) && player.Busy,
+                $"angle={parked.DoorAngle:F0} hasDoor={parked.HasDoor} busy={player.Busy} opens={parked.DoorOpenCount} type={parked.type}");
+            yield return new WaitForSeconds(1.6f);
+            Check("animated entry ends in the driver's seat", player.CurrentCar == parked && !player.Busy && parked.DoorAngle < 3f);
+            player.BeginExit();
+            yield return new WaitForSeconds(1.5f);
+            Check("animated exit ends standing by the car", player.CurrentCar == null && !player.Busy && parked.Driver == null
+                && parked.DoorAngle < 3f && parked.DoorOpenCount == 2 && Vector3.Distance(player.transform.position, parked.ExitPosition) < 0.6f,
+                "doorOpens=" + parked.DoorOpenCount);
+
+            // a cheat-spawned car appears in front of the player
+            int carsBefore = Car.All.Count;
+            Check("spawn cheat", CheatCodes.Apply("AIWPRTON") && Car.All.Count == carsBefore + 1);
+
+            // respawn when falling in the water
+            player.Teleport(new Vector3(0f, 2f, CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth + 30f), Quaternion.identity);
+            yield return new WaitForSeconds(2.5f);
+            Check("respawn from water", Vector3.Distance(player.transform.position, game.City.PlayerSpawn) < 3f,
+                "pos=" + player.transform.position);
+
+            // body: gym, food, and the stats that reshape the player
+            Lifestyle life = game.Life;
+            Check("player wears the Blender body", player.Body != null && player.Body.Modelled);
+            life.SetStats(0f, 0f, 0f);
+            float thinArm = player.Body.ArmWidth, thinBelly = player.Body.BellyDepth;
+            Check("gym and burger stand built", life.Places.Count == 7 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
+
+            Check("start lifting", life.Begin(life.Find(Lifestyle.Kind.Weights)) && player.Frozen);
+            for (int i = 0; i < 3; i++)
+            {
+                life.Rep();
+                yield return new WaitForSeconds(1.0f);
+            }
+            Check("lifting builds muscle", life.RepsDone == 3 && life.Muscle > 1.5f && player.Body.ArmWidth > thinArm,
+                $"reps={life.RepsDone} muscle={life.Muscle:F1}");
+            life.End();
+            Check("stop lifting", life.Active == null && !player.Frozen);
+
+            Check("start treadmill", life.Begin(life.Find(Lifestyle.Kind.Treadmill)));
+            life.Rep();
+            yield return new WaitForSeconds(1.0f);
+            Check("treadmill builds stamina", life.Stamina > 0.5f && player.sprintSpeed > 9.5f, "stamina=" + life.Stamina.ToString("F1"));
+            life.End();
+
+            int moneyBeforeFood = game.Money;
+            player.health = 30f;
+            Check("order food", life.Begin(life.Find(Lifestyle.Kind.Food)) && life.Eat(2));
+            Check("eating costs money, heals and adds fat", game.Money == moneyBeforeFood - Lifestyle.Menu[2].price && player.health > 100f
+                && life.Fat > 5f && player.Body.BellyDepth > thinBelly, $"fat={life.Fat:F1} health={player.health:F0}");
+            life.End();
+            Check("fat cheat slows you down", CheatCodes.Apply("BTCDBCB") && life.Fat == 100f && player.sprintSpeed < 8f);
+            Check("muscle cheat toughens you up", CheatCodes.Apply("JYSDSOD") && life.Muscle == 100f && player.maxHealth == 150f);
+
+            // barber and clothes
+            life.SetLook(null);
+            Check("hair styles came from Blender", player.Body.HairStylesAvailable == 5, "styles=" + player.Body.HairStylesAvailable);
+            int moneyBeforeBarber = game.Money;
+            Check("barber: haircut, dye and beard", life.Begin(life.Find(Lifestyle.Kind.Barber)) && life.Choose(0) && life.Choose(1) && life.Choose(2)
+                && player.Body.HairStyle == 1 && player.Body.HasBeard && player.Body.ColorOf("hair") == Lifestyle.HairColors[1].color
+                && game.Money == moneyBeforeBarber - Lifestyle.HaircutPrice - Lifestyle.HairDyePrice - Lifestyle.BeardPrice && game.Rig.fixedDistance > 0f,
+                "style=" + player.Body.HairStyle);
+            life.End();
+            Check("camera returns after the barber", game.Rig.fixedDistance == 0f && !player.Frozen);
+            Check("clothes shop: new top, trousers and shoes", life.Begin(life.Find(Lifestyle.Kind.Clothes)) && life.Choose(0) && life.Choose(0) && life.Choose(1) && life.Choose(2)
+                && player.Body.ColorOf("shirt") == Lifestyle.Tops[2].color && player.Body.ColorOf("jeans") == Lifestyle.Trousers[1].color
+                && player.Body.ColorOf("shoe") == Lifestyle.Shoes[1].color);
+            life.End();
+
+            // spray garage: drive in, pay, come out repaired in a new colour
+            {
+                Lifestyle.Place sprayPlace = life.Find(Lifestyle.Kind.Spray);
+                Car sprayCar = Car.Spawn(CarType.Sedan, sprayPlace.position + Vector3.up * 0.3f, Quaternion.Euler(0f, 270f, 0f), 0);
+                yield return new WaitForSeconds(1f);
+                player.EnterCar(sprayCar);
+                yield return new WaitForSeconds(0.3f);
+                sprayCar.health = 200f;
+                int moneyBeforeSpray = game.Money;
+                Color oldPaint = sprayCar.PaintColor;
+                bool ready = life.SprayReady;
+                bool sprayed = life.Spray();
+                Check("spray garage repairs and repaints", ready && sprayed && sprayCar.health == sprayCar.maxHealth && sprayCar.PaintColor != oldPaint
+                    && game.Money == moneyBeforeSpray - Lifestyle.SprayPrice, $"ready={ready} model={sprayCar.ModelName} y={sprayCar.transform.position.y:F2}");
+                player.ExitCar();
+                Destroy(sprayCar.gameObject);
+                yield return null;
+            }
+
+            // traffic: held still until now so it could not interfere
+            {
+                Traffic roads = game.Roads;
+                Check("traffic cars on the roads", roads.Cars.Count >= 12, "count=" + roads.Cars.Count);
+                roads.frozen = false;
+                yield return new WaitForSeconds(5f);
+                int moving = 0;
+                foreach (TrafficCar tc in roads.Cars)
+                    if (tc != null && tc.Travelled > 8f) moving++;
+                Check("traffic drives itself", moving >= roads.Cars.Count / 2, $"moving={moving} of {roads.Cars.Count}");
+                roads.frozen = true;
+                TrafficCar pick = roads.Cars.Count > 0 ? roads.Cars[0] : null;
+                int carsNow = Car.All.Count;
+                Car taken = pick != null ? roads.ConvertNear(pick.transform.position, 2f) : null;
+                yield return null;
+                Check("a traffic car becomes a normal car when taken", taken != null && Car.All.Count == carsNow + 1 && !roads.Cars.Contains(pick));
+                if (taken != null) Destroy(taken.gameObject);
+                yield return null;
+            }
+
+            // wanted level and police
+            {
+                Wanted heat = game.Heat;
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                Check("no stars to begin with", heat.Stars == 0 && heat.Cops.Count == 0);
+                Check("a crime adds a star, and repeats are throttled", heat.Commit("Test crime", 1) && heat.Stars == 1 && !heat.Commit("Test crime", 1) && heat.Stars == 1);
+                Check("wanted cheats", CheatCodes.Apply("OSRBLHH") && heat.Stars == 3 && CheatCodes.Apply("ASNAEB") && heat.Stars == 0);
+
+                // a police car two junctions away drives itself to the player
+                heat.SetStars(1);
+                Vector3 copStart = Traffic.Node(CityBuilder.Blocks / 2 + 3, CityBuilder.Blocks / 2);
+                PoliceCar cop = PoliceCar.Create(copStart, Quaternion.LookRotation(Vector3.left));
+                heat.Cops.Add(cop);
+                float startDistance = Vector3.Distance(copStart, player.transform.position);
+                yield return new WaitForSeconds(4f);
+                float nowDistance = cop != null ? Vector3.Distance(cop.transform.position, player.transform.position) : 999f;
+                Check("police car chases the player", cop != null && cop.Car.ModelName.StartsWith("Police") && nowDistance < startDistance - 30f,
+                    $"from {startDistance:F0} to {nowDistance:F0} model={(cop != null ? cop.Car.ModelName : "none")}");
+
+                // a police car right beside a standing player: busted
+                heat.DismissAll();
+                int moneyBeforeBust = game.Money, bustedBefore = heat.TimesBusted;
+                player.Teleport(new Vector3(0f, 0.3f, -37f), Quaternion.identity);
+                heat.SetStars(2);
+                heat.Cops.Add(PoliceCar.Create(new Vector3(4.5f, 0.1f, -37f), Quaternion.identity));
+                yield return new WaitForSeconds(3.5f);
+                Check("busted: fined, stars gone, back at the start", heat.TimesBusted == bustedBefore + 1 && heat.Stars == 0 && game.Money == moneyBeforeBust - 300
+                    && Vector3.Distance(player.transform.position, game.City.PlayerSpawn) < 3f && heat.Cops.Count == 0,
+                    $"busted={heat.TimesBusted} stars={heat.Stars} money={game.Money - moneyBeforeBust}");
+                game.AddMoney(moneyBeforeBust - game.Money);
+
+                // the spray garage clears a wanted level
+                heat.SetStars(2);
+                Lifestyle.Place sprayAgain = life.Find(Lifestyle.Kind.Spray);
+                Car getaway = Car.Spawn(CarType.Sedan, sprayAgain.position + Vector3.up * 0.3f, Quaternion.Euler(0f, 270f, 0f), 0);
+                yield return new WaitForSeconds(1f);
+                player.EnterCar(getaway);
+                Check("respray clears the wanted level", life.Spray() && heat.Stars == 0);
+                player.ExitCar();
+                Destroy(getaway.gameObject);
+                heat.Clear();
+                heat.DismissAll();
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                yield return null;
+            }
+
+            // pedestrians: kept off the streets until now
+            {
+                Pedestrians people = game.People;
+                Wanted heat = game.Heat;
+                Check("people model loaded with its animations", people.Ready && people.ClipNames.Contains("Walk") && people.ClipNames.Contains("Death"), people.ClipNames);
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                people.frozen = false;
+                yield return new WaitForSeconds(5f);
+                int walking = 0;
+                bool calm = false, nervous = false, aggressive = false;
+                foreach (Pedestrian p in people.All)
+                {
+                    if (p.Walked > 1.5f) walking++;
+                    calm |= p.mood == Pedestrian.Mood.Calm; nervous |= p.mood == Pedestrian.Mood.Nervous; aggressive |= p.mood == Pedestrian.Mood.Aggressive;
+                }
+                Check("pedestrians walk the pavements", people.All.Count >= 18 && walking >= people.All.Count * 2 / 3, $"count={people.All.Count} walking={walking}");
+                Check("pedestrians have different temperaments", calm && nervous && aggressive);
+
+                Pedestrian nervy = people.All.Find(p => p.mood == Pedestrian.Mood.Nervous);
+                Pedestrian angry = people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive);
+                if (nervy != null && angry != null)
+                {
+                    player.Teleport(angry.transform.position + new Vector3(1.2f, 0.1f, 0f), Quaternion.LookRotation(Vector3.left));
+                    yield return null;
+                    game.Arms.SetAmmo(null);
+                    life.SetStats(0f, 0f, 0f, false);
+                    float healthBeforeFight = player.health;
+                    bool punched = game.Arms.Punch();
+                    Check("a punch lands, hurts, and counts as assault", punched && angry.health == 86f && heat.Stars == 1, $"punched={punched} health={angry.health} stars={heat.Stars}");
+                    Check("an aggressive person fights back", angry.state == Pedestrian.State.Attack);
+                    yield return new WaitForSeconds(2.5f);
+                    Check("their punches hurt the player", player.health < healthBeforeFight, "health=" + player.health);
+                    nervy.Frighten(player.transform.position);
+                    Check("a nervous person runs from trouble", nervy.state == Pedestrian.State.Flee);
+                    int moneyBeforeKill = game.Money, killedBefore = people.Killed;
+                    angry.Damage(500f, true);
+                    Check("killing someone raises the wanted level and drops cash", angry.Dead && people.Killed == killedBefore + 1 && heat.Stars == 2 && game.Money > moneyBeforeKill,
+                        $"stars={heat.Stars}");
+                }
+                else Check("found a nervous and an aggressive person", false);
+
+                people.frozen = true;
+                people.Clear();
+                heat.Clear();
+                heat.DismissAll();
+                player.health = player.maxHealth;
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                yield return null;
+            }
+
+            // guns
+            {
+                Weapons arms = game.Arms;
+                Wanted heat = game.Heat;
+                arms.SetAmmo(null);
+                player.Teleport(new Vector3(-30f, 0.3f, -37f), Quaternion.Euler(0f, 90f, 0f));
+                yield return new WaitForSeconds(0.3f);
+                int moneyBeforeGun = game.Money;
+                Check("gun store sells a pistol", life.Begin(life.Find(Lifestyle.Kind.Guns)) && life.Choose(0) && arms.Current == Weapons.Kind.Pistol
+                    && arms.Ammo[1] == 60 && game.Money == moneyBeforeGun - 200);
+                life.End();
+                Check("unarmed players cannot fire", !new System.Func<bool>(() => { arms.SetAmmo(null); return arms.FireAt(Vector3.zero); })());
+                arms.Give(Weapons.Kind.Pistol, 10);
+
+                player.Teleport(new Vector3(-30f, 0.3f, -37f), Quaternion.Euler(0f, 90f, 0f));
+                Car targetCar = Car.Spawn(CarType.Sedan, new Vector3(-16f, 0.1f, -37f), Quaternion.identity, 1);
+                yield return new WaitForSeconds(1.2f);
+                float healthBefore = targetCar.health;
+                bool fired = arms.FireAt(targetCar.transform.position + Vector3.up * 0.9f);
+                Check("a bullet damages a car and brings the police", fired && targetCar.health == healthBefore - 35f && arms.Ammo[1] == 9 && heat.Stars == 1,
+                    $"fired={fired} health={targetCar.health} stars={heat.Stars}");
+                Check("guns cannot fire faster than their rate", !arms.FireAt(targetCar.transform.position + Vector3.up * 0.9f));
+                targetCar.Damage(5000f);
+                yield return null;
+                Check("a wrecked car cannot be driven", targetCar.Wrecked && player.FindNearestCar() != targetCar);
+                Destroy(targetCar.gameObject);
+                Check("weapons cheat", CheatCodes.Apply("LXGIWYL") && arms.Ammo[2] == 300 && arms.Ammo[3] == 60 && arms.Current == Weapons.Kind.Pistol);
+                heat.Clear();
+                heat.DismissAll();
+                arms.SetAmmo(new[] { 0, 7, 0, 3 });
+                player.health = player.maxHealth;
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                yield return null;
+            }
+
+            life.SetLook(new[] { 2, 3, 1, 4, 2, 1 });
+            life.SetStats(40f, 10f, 20f);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+
+            // save and load round trip, using the real code path but restoring the old file after
+            string path = Game.SavePath;
+            string backup = File.Exists(path) ? File.ReadAllText(path) : null;
+            int moneySaved = game.Money;
+            Vector3 posSaved = player.transform.position;
+            game.Save();
+            game.AddMoney(777);
+            life.SetStats(0f, 90f, 0f);
+            life.SetLook(null);
+            game.Arms.SetAmmo(null);
+            player.Teleport(posSaved + new Vector3(15f, 0f, 0f), Quaternion.identity);
+            bool loaded = game.Load();
+            Check("body stats are saved", Mathf.Abs(life.Muscle - 40f) < 0.5f && Mathf.Abs(life.Fat - 10f) < 0.5f && Mathf.Abs(life.Stamina - 20f) < 0.5f,
+                $"muscle={life.Muscle:F1} fat={life.Fat:F1}");
+            Check("look is saved", life.Look[0] == 2 && life.Look[1] == 3 && life.Look[2] == 1 && life.Look[3] == 4 && life.Look[4] == 2 && life.Look[5] == 1
+                && player.Body.HairStyle == 2, string.Join(",", life.Look));
+            Check("guns and ammunition are saved", game.Arms.Ammo[1] == 7 && game.Arms.Ammo[3] == 3 && game.Arms.Current == Weapons.Kind.Pistol);
+            game.Arms.SetAmmo(null);
+            life.SetLook(null);
+            life.SetStats(0f, 0f, 0f, false);
+            Check("save and load", loaded && game.Money == moneySaved
+                && Vector3.Distance(player.transform.position, posSaved) < 1f, "money=" + game.Money);
+            if (backup != null) File.WriteAllText(path, backup); else File.Delete(path);
+
+            Check("traffic lights built and cycling", TrafficSignals.Count > 80 && (TrafficSignals.State[0] == 0) != (TrafficSignals.State[1] == 0),
+                "count=" + TrafficSignals.Count);
+            Check("clouds and sea shaders work", GameObject.Find("Clouds") != null && Resources.Load<Shader>("Shaders/Water").isSupported);
+
+            Check("contact shadows running", PostFX.Instance != null && PostFX.Instance.AoRunning);
+
+            // speed: frames per second looking across the park (information, not a pass or fail)
+            yield return new WaitForSeconds(0.5f);
+            int frames = Time.frameCount;
+            float t0 = Time.realtimeSinceStartup;
+            yield return new WaitForSeconds(3f);
+            float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
+            Debug.Log($"SMOKE INFO: frames per second={fps:F0} at {Screen.width}x{Screen.height}");
+
+            Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+            GameInput.overrideEnabled = false;
+        }
+    }
+}

@@ -1,0 +1,26 @@
+# Unity generated
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/UserSettings/
+/Build/
+/Builds/
+*.csproj
+*.sln
+*.pidb
+*.userprefs
+
+# Claude's development bridge: requests and results are local only
+/DevLog/
+
+# Blender bridge outputs (the scripts themselves are kept)
+/Blender/*.png
+/Blender/log.txt
+/Blender/status.txt
+/Blender/run.request
+/Blender/*.blend1
+
+# downloaded packs: already unpacked into Assets/Resources
+/*.zip
+/*.tmp

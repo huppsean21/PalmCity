@@ -1,0 +1,301 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Cars that drive themselves around the road grid: they keep to the right-hand inner lane,
+    /// stop for red lights and for anything in front of them, and turn at junctions.
+    /// A traffic car is light (no physics); the moment the player takes it or something hits it,
+    /// it turns into a normal car.
+    /// </summary>
+    public class Traffic : MonoBehaviour
+    {
+        public static Traffic Instance { get; private set; }
+
+        public readonly List<TrafficCar> Cars = new List<TrafficCar>();
+        public int target = 16;
+        /// <summary>Tests hold the traffic still so it cannot get in the way.</summary>
+        public bool frozen;
+        public float minSpawnDistance = 60f;
+        public int Converted { get; private set; }
+
+        public const float LaneOffset = 1.8f;
+        static readonly int[] Dx = { 1, 0, -1, 0 }, Dz = { 0, 1, 0, -1 };
+        float m_nextSpawn, m_nextCull;
+
+        public static Vector3 Forward(int dir) => new Vector3(Dx[dir], 0f, Dz[dir]);
+        public static Vector3 Right(int dir) => new Vector3(Dz[dir], 0f, -Dx[dir]);
+        public static Vector3 Node(int i, int j) => new Vector3(CityBuilder.RoadCentre(i), 0f, CityBuilder.RoadCentre(j));
+        public static bool Valid(int i, int j) => i >= 0 && j >= 0 && i <= CityBuilder.Blocks && j <= CityBuilder.Blocks;
+        public static int NextI(int i, int dir) => i + Dx[dir];
+        public static int NextJ(int j, int dir) => j + Dz[dir];
+
+        void Awake() { Instance = this; }
+
+        void Update()
+        {
+            Cars.RemoveAll(c => c == null);
+
+            if (Cars.Count < target && Time.time >= m_nextSpawn)
+            {
+                m_nextSpawn = Time.time + (Time.timeSinceLevelLoad < 2f ? 0f : 1.5f);
+                TrySpawn();
+            }
+
+            // far cars cast no shadows; very far ones are not drawn
+            if (Time.time >= m_nextCull && Camera.main != null)
+            {
+                m_nextCull = Time.time + 0.5f;
+                Vector3 eye = Camera.main.transform.position;
+                foreach (TrafficCar car in Cars)
+                    car.SetDetail(Vector3.Distance(eye, car.transform.position));
+            }
+        }
+
+        void TrySpawn()
+        {
+            Game game = Game.Instance;
+            Vector3 avoid = game != null && game.Player != null ? game.Player.transform.position : Vector3.zero;
+
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                int i = Random.Range(0, CityBuilder.Blocks + 1), j = Random.Range(0, CityBuilder.Blocks + 1), dir = Random.Range(0, 4);
+                int ni = NextI(i, dir), nj = NextJ(j, dir);
+                if (!Valid(ni, nj))
+                    continue;
+
+                Vector3 pos = Vector3.Lerp(Node(i, j), Node(ni, nj), Random.Range(0.25f, 0.75f)) + Right(dir) * LaneOffset;
+                if (Vector3.Distance(pos, avoid) < minSpawnDistance)
+                    continue;
+                if (Physics.CheckBox(pos + Vector3.up * 1.2f, new Vector3(2.6f, 0.7f, 2.6f)))
+                    continue;
+
+                CarType type = Random.value < 0.2f ? CarType.Sports : (Random.value < 0.2f ? CarType.Truck : CarType.Sedan);
+                Cars.Add(TrafficCar.Create(this, type, Random.Range(0, 40), pos, dir, ni, nj));
+                return;
+            }
+        }
+
+        /// <summary>Turns the nearest traffic car within reach into a normal car the player can take.</summary>
+        public Car ConvertNear(Vector3 position, float reach)
+        {
+            TrafficCar best = null;
+            float bestDist = reach;
+            foreach (TrafficCar car in Cars)
+            {
+                if (car == null)
+                    continue;
+                float d = Vector3.Distance(car.transform.position, position);
+                if (d < bestDist) { bestDist = d; best = car; }
+            }
+            return best != null ? best.Convert() : null;
+        }
+
+        public void NoteConverted(TrafficCar car)
+        {
+            Cars.Remove(car);
+            Converted++;
+            m_nextSpawn = Time.time + 6f;
+        }
+    }
+
+    public class TrafficCar : MonoBehaviour
+    {
+        public CarType type;
+        public int paintIndex;
+        public float Speed { get; private set; }
+        public float Travelled { get; private set; }
+        public bool Waiting { get; private set; }
+
+        Traffic m_traffic;
+        Rigidbody m_body;
+        Transform[] m_spin;
+        Renderer[] m_renderers;
+        float m_wheelRadius = 0.35f, m_halfLength = 2.2f, m_cruise, m_yaw, m_blocked, m_ignoreUntil;
+        int m_dir, m_ni, m_nj, m_nextDir, m_detail = -1;
+        bool m_turning, m_gone;
+        Vector3 m_goal;
+
+        public static TrafficCar Create(Traffic traffic, CarType type, int paintIndex, Vector3 position, int dir, int ni, int nj)
+        {
+            var go = new GameObject("Traffic " + type);
+            go.transform.SetPositionAndRotation(new Vector3(position.x, 0.03f, position.z), Quaternion.LookRotation(Traffic.Forward(dir)));
+            var car = go.AddComponent<TrafficCar>();
+            car.m_traffic = traffic;
+            car.type = type;
+            car.paintIndex = paintIndex;
+            car.m_dir = dir; car.m_ni = ni; car.m_nj = nj;
+            car.m_yaw = go.transform.eulerAngles.y;
+            car.m_cruise = Random.Range(9f, 13f);
+
+            Vector3 size = type == CarType.Sports ? new Vector3(2f, 0.55f, 4.3f) : type == CarType.Truck ? new Vector3(2.1f, 0.9f, 4.5f) : new Vector3(2f, 0.7f, 4.4f);
+            car.m_halfLength = size.z * 0.5f;
+            CarModel.Build(go.transform, type, Car.PaintAt(paintIndex), size, out car.m_spin, out _, out car.m_wheelRadius, out _, out _, out _, paintIndex);
+            car.m_renderers = go.GetComponentsInChildren<Renderer>();
+
+            var box = go.AddComponent<BoxCollider>();
+            box.size = size;
+            box.center = new Vector3(0f, 0.35f + size.y * 0.5f, 0f);
+            car.m_body = go.AddComponent<Rigidbody>();
+            car.m_body.isKinematic = true;
+            car.m_body.interpolation = RigidbodyInterpolation.Interpolate;
+
+            car.m_goal = car.ExitPoint();
+            return car;
+        }
+
+        Vector3 ExitPoint() => Traffic.Node(m_ni, m_nj) - Traffic.Forward(m_dir) * 10f + Traffic.Right(m_dir) * Traffic.LaneOffset;
+
+        public void SetDetail(float distance)
+        {
+            int detail = distance < 65f ? 0 : distance < 300f ? 1 : 2;
+            if (detail == m_detail)
+                return;
+            m_detail = detail;
+            foreach (Renderer r in m_renderers)
+            {
+                if (r == null) continue;
+                r.enabled = detail < 2;
+                r.shadowCastingMode = detail == 0 ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
+        void PickNextDirection()
+        {
+            // straight on is three times as likely as each turn; never a U-turn
+            int[] options = { m_dir, m_dir, m_dir, (m_dir + 1) % 4, (m_dir + 3) % 4 };
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                int d = options[Random.Range(0, options.Length)];
+                if (Traffic.Valid(Traffic.NextI(m_ni, d), Traffic.NextJ(m_nj, d))) { m_nextDir = d; return; }
+            }
+            m_nextDir = (m_dir + 2) % 4;
+        }
+
+        void FixedUpdate()
+        {
+            if (m_gone || m_traffic == null)
+                return;
+            float dt = Time.fixedDeltaTime;
+            Vector3 pos = m_body.position;
+            Vector3 forward = Quaternion.Euler(0f, m_yaw, 0f) * Vector3.forward;
+
+            Vector3 toGoal = m_goal - pos;
+            toGoal.y = 0f;
+            float goalDistance = toGoal.magnitude;
+
+            // reached the end of the block, or the start of the next one
+            if (goalDistance < 2.5f || (!m_turning && Vector3.Dot(toGoal, Traffic.Forward(m_dir)) < 0f))
+            {
+                if (!m_turning)
+                {
+                    PickNextDirection();
+                    m_turning = true;
+                    m_goal = Traffic.Node(m_ni, m_nj) + Traffic.Forward(m_nextDir) * 10f + Traffic.Right(m_nextDir) * Traffic.LaneOffset;
+                }
+                else
+                {
+                    m_turning = false;
+                    m_dir = m_nextDir;
+                    m_ni = Traffic.NextI(m_ni, m_dir);
+                    m_nj = Traffic.NextJ(m_nj, m_dir);
+                    m_goal = ExitPoint();
+                }
+                toGoal = m_goal - pos;
+                toGoal.y = 0f;
+                goalDistance = toGoal.magnitude;
+            }
+
+            float want = m_turning ? 5.5f : (goalDistance < 14f ? 6f : m_cruise);
+            Waiting = false;
+
+            // red or amber light at the junction ahead
+            if (!m_turning && goalDistance < 7f && TrafficSignals.State[m_dir % 2] != 2)
+            {
+                want = 0f;
+                Waiting = true;
+            }
+
+            // anything in the way: other cars, the player, a wall
+            bool blocked = false;
+            Vector3 origin = pos + Vector3.up * 0.8f + forward * (m_halfLength - 0.5f);
+            if (Physics.SphereCast(origin, 0.7f, forward, out RaycastHit hit, Speed * 1.1f + 4.5f, ~0, QueryTriggerInteraction.Ignore)
+                && hit.rigidbody != m_body)
+            {
+                bool person = hit.collider is CharacterController || hit.collider.GetComponent<Pedestrian>() != null;
+                if (person || Time.time >= m_ignoreUntil)
+                {
+                    blocked = true;
+                    want = 0f;
+                }
+            }
+
+            if (blocked && Speed < 0.3f && !Waiting)
+            {
+                m_blocked += dt;
+                if (m_blocked > 8f) { m_blocked = 0f; m_ignoreUntil = Time.time + 4f; }   // jam: squeeze past
+            }
+            else if (!blocked)
+            {
+                m_blocked = 0f;
+            }
+
+            if (m_traffic.frozen)
+                want = 0f;
+
+            Speed = Mathf.MoveTowards(Speed, want, (want < Speed ? 16f : 5f) * dt);
+
+            if (goalDistance > 0.5f && Speed > 0.2f)
+            {
+                float desired = Mathf.Atan2(toGoal.x, toGoal.z) * Mathf.Rad2Deg;
+                m_yaw = Mathf.MoveTowardsAngle(m_yaw, desired, Mathf.Lerp(60f, 130f, Mathf.InverseLerp(12f, 4f, Speed)) * dt);
+            }
+
+            Quaternion rotation = Quaternion.Euler(0f, m_yaw, 0f);
+            float step = Speed * dt;
+            Travelled += step;
+            m_body.MovePosition(pos + rotation * Vector3.forward * step);
+            m_body.MoveRotation(rotation);
+
+            if (m_detail < 2 && m_spin != null && step > 0f)
+            {
+                float degrees = step / Mathf.Max(0.1f, m_wheelRadius) * Mathf.Rad2Deg;
+                foreach (Transform wheel in m_spin)
+                {
+                    if (wheel != null)
+                        wheel.localRotation *= Quaternion.Euler(degrees, 0f, 0f);
+                }
+            }
+        }
+
+        void OnCollisionEnter(Collision collision)
+        {
+            // hit by something with real weight: become a normal car and take the knock
+            if (!m_gone && collision.rigidbody != null && !collision.rigidbody.isKinematic && collision.relativeVelocity.magnitude > 2.5f)
+            {
+                Car other = collision.rigidbody.GetComponent<Car>();
+                if (other != null && other.Driver != null && collision.relativeVelocity.magnitude > 7f && Wanted.Instance != null)
+                    Wanted.Instance.Commit("Hit and run", 1);
+                Convert();
+            }
+        }
+
+        /// <summary>Swaps this traffic car for a normal one in the same place, moving at the same speed.</summary>
+        public Car Convert()
+        {
+            if (m_gone)
+                return null;
+            m_gone = true;
+            Vector3 velocity = transform.forward * Speed;
+            Car car = Car.Spawn(type, transform.position + Vector3.down * 0.36f, transform.rotation, paintIndex);
+            if (car.Body != null)
+                car.Body.linearVelocity = velocity;
+            if (m_traffic != null)
+                m_traffic.NoteConverted(this);
+            gameObject.SetActive(false);
+            Destroy(gameObject);
+            return car;
+        }
+    }
+}

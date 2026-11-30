@@ -1,0 +1,313 @@
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Guns: bought at the gun store, fired with the left mouse button where the camera points.
+    /// Bullets damage cars; a car with no health left is wrecked.
+    /// </summary>
+    public class Weapons : MonoBehaviour
+    {
+        public enum Kind { Unarmed, Pistol, Smg, Shotgun }
+
+        public struct Spec
+        {
+            public string name;
+            public int price, rounds, pellets;
+            public float damage, interval, range, spread, length;
+            public bool auto;
+        }
+
+        public static readonly Spec[] Specs =
+        {
+            new Spec { name = "Unarmed" },
+            new Spec { name = "Pistol", price = 200, rounds = 60, pellets = 1, damage = 35f, interval = 0.28f, range = 150f, spread = 0.4f, length = 0.20f },
+            new Spec { name = "SMG", price = 500, rounds = 150, pellets = 1, damage = 22f, interval = 0.09f, range = 120f, spread = 1.6f, length = 0.34f, auto = true },
+            new Spec { name = "Shotgun", price = 600, rounds = 30, pellets = 8, damage = 24f, interval = 0.9f, range = 45f, spread = 4.5f, length = 0.62f },
+        };
+
+        public readonly int[] Ammo = new int[4];
+        public Kind Current { get; private set; }
+        public int ShotsFired { get; private set; }
+
+        PlayerController m_player;
+        Transform m_gun;
+        float m_nextShot, m_aimUntil;
+        GUIStyle m_text;
+
+        public void Init(PlayerController player)
+        {
+            m_player = player;
+        }
+
+        public void SetAmmo(int[] ammo)
+        {
+            for (int i = 0; i < Ammo.Length; i++)
+                Ammo[i] = ammo != null && i < ammo.Length && i > 0 ? Mathf.Max(0, ammo[i]) : 0;
+            Current = Kind.Unarmed;
+            for (int i = Ammo.Length - 1; i > 0; i--)
+                if (Ammo[i] > 0) Current = (Kind)i;
+            RefreshGun();
+        }
+
+        public void Give(Kind kind, int rounds)
+        {
+            if (kind == Kind.Unarmed)
+                return;
+            Ammo[(int)kind] += rounds;
+            Current = kind;
+            RefreshGun();
+        }
+
+        /// <summary>Buys a gun (or more ammunition for it) from the store menu: 0 pistol, 1 SMG, 2 shotgun.</summary>
+        public bool Buy(int index)
+        {
+            Kind kind = (Kind)(index + 1);
+            if (index < 0 || index > 2)
+                return false;
+            Game game = Game.Instance;
+            Spec spec = Specs[(int)kind];
+            if (!game.TrySpend(spec.price))
+            {
+                game.Hud.Toast("Not enough money for the " + spec.name);
+                return false;
+            }
+            Give(kind, spec.rounds);
+            Sfx.Play(Sfx.Door, 0.5f);
+            game.Hud.Toast(spec.name + " bought: " + Ammo[(int)kind] + " rounds");
+            return true;
+        }
+
+        public void Cycle()
+        {
+            for (int step = 1; step <= Ammo.Length; step++)
+            {
+                int i = ((int)Current + step) % Ammo.Length;
+                if (i == 0 || Ammo[i] > 0)
+                {
+                    Current = (Kind)i;
+                    break;
+                }
+            }
+            RefreshGun();
+            Sfx.Play(Sfx.Blip, 0.3f);
+        }
+
+        void RefreshGun()
+        {
+            if (m_player == null || m_player.Body == null || m_player.Body.RightHand == null)
+                return;
+            if (m_gun == null)
+            {
+                // a simple gun in the right hand; its barrel runs down the forearm, which points forward when aiming
+                m_gun = new GameObject("Gun").transform;
+                m_gun.SetParent(m_player.Body.RightHand, false);
+                m_gun.localPosition = new Vector3(0f, -0.36f, 0.05f);
+                Color metal = new Color(0.09f, 0.09f, 0.10f);
+                Prims.Box("Barrel", m_gun, new Vector3(0f, -0.5f, 0.02f), new Vector3(0.035f, 1f, 0.05f), metal, false);
+                Prims.Box("Grip", m_gun, new Vector3(0f, 0f, -0.035f), new Vector3(0.035f, 0.05f, 0.11f), metal, false);
+            }
+            Spec spec = Specs[(int)Current];
+            m_gun.gameObject.SetActive(Current != Kind.Unarmed);
+            Transform barrel = m_gun.Find("Barrel");
+            barrel.localScale = new Vector3(0.035f, spec.length, Current == Kind.Shotgun ? 0.06f : 0.05f);
+            barrel.localPosition = new Vector3(0f, -spec.length * 0.5f, 0.02f);
+        }
+
+        bool CanShoot => m_player != null && m_player.CurrentCar == null && !m_player.Busy && !m_player.Frozen;
+
+        void Update()
+        {
+            Game game = Game.Instance;
+            if (game == null || m_player == null)
+                return;
+
+            if (m_player.Body != null)
+                m_player.Body.SetAim((Current != Kind.Unarmed || Time.time < m_punching) && Time.time < m_aimUntil && CanShoot ? 1f : 0f);
+
+            if (game.Paused || GameInput.overrideEnabled)
+                return;
+
+            if (Input.GetKeyDown(KeyCode.Q))
+                Cycle();
+
+            Spec spec = Specs[(int)Current];
+            bool trigger = spec.auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0);
+            if (trigger && Cursor.lockState == CursorLockMode.Locked)
+            {
+                if (Current == Kind.Unarmed) Punch();
+                else Fire();
+            }
+        }
+
+        /// <summary>Bare fists: hits whoever is right in front. More muscle hits harder.</summary>
+        public bool Punch()
+        {
+            if (!CanShoot || Time.time < m_nextShot)
+                return false;
+            m_nextShot = Time.time + 0.45f;
+            m_aimUntil = Time.time + 0.3f;
+            m_punching = Time.time + 0.3f;
+
+            Pedestrian target = Pedestrians.Instance != null
+                ? Pedestrians.Instance.InFront(m_player.transform.position, m_player.transform.forward, 1.7f) : null;
+            if (target == null)
+                return false;
+
+            float muscle = Game.Instance.Life != null ? Game.Instance.Life.Muscle / 100f : 0f;
+            target.Damage(14f * (1f + muscle), true);
+            Sfx.Play(Sfx.Land, 0.7f);
+            return true;
+        }
+
+        float m_punching;
+
+        /// <summary>Fires where the camera is pointing.</summary>
+        public bool Fire()
+        {
+            Camera cam = Camera.main;
+            if (cam == null || m_player == null)
+                return false;
+            Vector3 eye = cam.transform.position, forward = cam.transform.forward;
+            float skip = Mathf.Max(0f, Vector3.Dot(m_player.transform.position + Vector3.up * 1.4f - eye, forward)) + 0.7f;
+            Vector3 aim = eye + forward * 300f;
+            if (Physics.Raycast(eye + forward * skip, forward, out RaycastHit hit, 300f, ~0, QueryTriggerInteraction.Ignore))
+                aim = hit.point;
+            return FireAt(aim);
+        }
+
+        /// <summary>Fires the gun in hand at a point in the world. Returns false if it cannot fire right now.</summary>
+        public bool FireAt(Vector3 point)
+        {
+            Spec spec = Specs[(int)Current];
+            if (Current == Kind.Unarmed || !CanShoot || Time.time < m_nextShot)
+                return false;
+            if (Ammo[(int)Current] <= 0)
+            {
+                Cycle();
+                return false;
+            }
+
+            m_nextShot = Time.time + spec.interval;
+            m_aimUntil = Time.time + 1.5f;
+            Ammo[(int)Current]--;
+            ShotsFired++;
+
+            // turn to face the shot
+            Vector3 flat = point - m_player.transform.position;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > 0.01f)
+                m_player.transform.rotation = Quaternion.LookRotation(flat);
+
+            Vector3 muzzle = m_player.transform.position + Vector3.up * 1.42f + m_player.transform.forward * 0.6f;
+            if (Pedestrians.Instance != null)
+                Pedestrians.Instance.Alarm(m_player.transform.position, 45f);
+            Sfx.Play(Sfx.Shot, Current == Kind.Shotgun ? 0.9f : 0.6f);
+            Flash(muzzle, 2.5f, new Color(1f, 0.8f, 0.4f), 0.05f);
+
+            Vector3 direction = (point - muzzle).normalized;
+            for (int i = 0; i < spec.pellets; i++)
+            {
+                Vector3 d = Quaternion.Euler(Random.Range(-spec.spread, spec.spread), Random.Range(-spec.spread, spec.spread), 0f) * direction;
+                if (spec.pellets == 1 && spec.spread < 1f) d = direction;
+                Vector3 end = muzzle + d * spec.range;
+                if (Physics.Raycast(muzzle, d, out RaycastHit hit, spec.range, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    end = hit.point;
+                    Strike(hit, spec.damage);
+                }
+                if (i < 3)
+                    Tracer(muzzle, end, new Color(1f, 0.9f, 0.5f));
+            }
+
+            if (Ammo[(int)Current] <= 0)
+                Game.Instance.Hud.Toast(spec.name + " is empty");
+            return true;
+        }
+
+        static void Strike(RaycastHit hit, float damage)
+        {
+            Pedestrian person = hit.collider.GetComponent<Pedestrian>();
+            if (person != null)
+            {
+                person.Damage(damage * 1.6f, true);
+                return;
+            }
+
+            Car car = hit.collider.GetComponentInParent<Car>();
+            if (car == null)
+            {
+                TrafficCar traffic = hit.collider.GetComponentInParent<TrafficCar>();
+                if (traffic != null)
+                    car = traffic.Convert();
+            }
+            if (car == null)
+                return;
+
+            bool police = car.GetComponent<PoliceCar>() != null;
+            car.Damage(damage);
+            if (Wanted.Instance != null)
+            {
+                if (police) Wanted.Instance.Commit("Shot at the police", 2, 10f);
+                else Wanted.Instance.Commit("Shot a vehicle", 1, 10f);
+            }
+        }
+
+        /// <summary>A brief streak of light along a bullet's path.</summary>
+        public static void Tracer(Vector3 from, Vector3 to, Color color)
+        {
+            var go = new GameObject("Tracer");
+            var line = go.AddComponent<LineRenderer>();
+            line.positionCount = 2;
+            line.SetPosition(0, from);
+            line.SetPosition(1, to);
+            line.startWidth = 0.035f;
+            line.endWidth = 0.015f;
+            line.sharedMaterial = Prims.Mat(color);
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Destroy(go, 0.06f);
+        }
+
+        /// <summary>A short flash of light: muzzle flashes and explosions.</summary>
+        public static void Flash(Vector3 position, float range, Color color, float seconds)
+        {
+            var go = new GameObject("Flash");
+            go.transform.position = position;
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.range = range * 4f;
+            light.intensity = range;
+            light.color = color;
+            light.shadows = LightShadows.None;
+            Destroy(go, seconds);
+        }
+
+        void OnGUI()
+        {
+            Game game = Game.Instance;
+            if (game == null || m_player == null || game.Paused || Current == Kind.Unarmed)
+                return;
+            if (m_text == null)
+                m_text = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight };
+
+            string text = Specs[(int)Current].name + "   " + Ammo[(int)Current];
+            Rect r = new Rect(Screen.width - 420, 222, 400, 28);
+            GUI.color = Color.black;
+            GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, m_text);
+            GUI.color = Color.white;
+            GUI.Label(r, text, m_text);
+
+            if (CanShoot)
+            {
+                // crosshair
+                float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+                GUI.color = new Color(1f, 1f, 1f, 0.85f);
+                GUI.DrawTexture(new Rect(cx - 9, cy - 1, 6, 2), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(cx + 3, cy - 1, 6, 2), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(cx - 1, cy - 9, 2, 6), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(cx - 1, cy + 3, 2, 6), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+            }
+        }
+    }
+}
