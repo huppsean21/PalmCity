@@ -109,19 +109,48 @@ namespace PalmCity
             int stepsBefore = Sfx.StepsPlayed;
             Vector3 before = player.transform.position;
             GameInput.overrideMove = new Vector2(0f, 1f);
-            yield return new WaitForSeconds(1f);
+            yield return new WaitForSeconds(0.3f);
+            player.Body?.ResetFootSlide();
+            yield return new WaitForSeconds(0.7f);
+            float runSlide = player.Body != null ? player.Body.FootSlide : -1f;
+            string runSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
             float walked = Vector3.Distance(before, player.transform.position);
             Check("walk", walked > 3.5f && walked < 6.5f, "moved=" + walked.ToString("F2"));
             Check("legs swing while walking", player.Body != null && player.Body.Phase > 3f, "phase=" + (player.Body != null ? player.Body.Phase.ToString("F1") : "none"));
             Check("footsteps while walking", Sfx.StepsPlayed >= stepsBefore + 2, "steps=" + (Sfx.StepsPlayed - stepsBefore));
+            string runClip = player.Body != null ? player.Body.MainClip : "";
 
             before = player.transform.position;
             GameInput.overrideSprint = true;
-            yield return new WaitForSeconds(1f);
+            yield return new WaitForSeconds(0.3f);
+            player.Body?.ResetFootSlide();
+            yield return new WaitForSeconds(0.7f);
+            float sprintSlide = player.Body != null ? player.Body.FootSlide : -1f;
+            string sprintSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
             float sprinted = Vector3.Distance(before, player.transform.position);
             Check("sprint is faster", sprinted > walked + 2f, "moved=" + sprinted.ToString("F2"));
+            string sprintClip = player.Body != null ? player.Body.MainClip : "";
             GameInput.overrideSprint = false;
+            // a gentle push on the stick: a slow walk
+            GameInput.overrideMove = new Vector2(0f, 0.3f);
+            yield return new WaitForSeconds(0.3f);
+            player.Body?.ResetFootSlide();
+            yield return new WaitForSeconds(0.5f);
+            float walkSlide = player.Body != null ? player.Body.FootSlide : -1f;
+            string walkSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
+            string walkClip = player.Body != null ? player.Body.MainClip : "";
             GameInput.overrideMove = Vector2.zero;
+            yield return new WaitForSeconds(0.6f);
+            string idleClip = player.Body != null ? player.Body.MainClip : "";
+            Check("animation follows speed: idle, walk, run and sprint", idleClip == "Idle" && walkClip == "Walk" && runClip == "Run" && sprintClip == "Sprint",
+                $"idle={idleClip} walk={walkClip} run={runClip} sprint={sprintClip}");
+            // foot sliding, measured on the ankle of the planted foot. The ankle rolls forward heel to toe even on a
+            // perfect step, so this is a guard against gross skating (legs not stepping against the ground at all,
+            // ratio near 1), not a fine measure; the numbers are logged so changes to clip speeds can be compared
+            Debug.Log($"SMOKE INFO: foot slide walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2} | walk {walkSlideDetail} | run {runSlideDetail} | sprint {sprintSlideDetail}");
+            Check("feet step against the ground (no gross skating) at walk, run and sprint",
+                walkSlide >= 0f && walkSlide < 0.85f && runSlide >= 0f && runSlide < 0.85f && sprintSlide >= 0f && sprintSlide < 0.85f,
+                $"slide walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2} (planted ankle speed / body speed)");
 
             // money and cheats
             game.Me.Earn(100);
@@ -211,7 +240,22 @@ namespace PalmCity
 
             // body: gym, food, and the stats that reshape the player
             Lifestyle life = game.Life;
-            Check("player wears the Blender body", player.Body != null && player.Body.Modelled);
+            Check("player wears the character model", player.Body != null && player.Body.Modelled);
+            {
+                Animator a = player.Body != null ? player.Body.Anim : null;
+                string missing = "";
+                if (a != null)
+                {
+                    foreach (string st in new[] { "Locomotion", "Idle", "Walk", "Run", "Sprint", "Jump", "Driving", "Punch", "Death" })
+                        if (!a.HasState(0, Animator.StringToHash(st))) missing += st + " ";
+                    foreach (string st in new[] { "Aim", "Shoot" })
+                        if (a.layerCount < 2 || !a.HasState(1, Animator.StringToHash(st))) missing += st + " ";
+                }
+                Check("player has an Animator with valid states", a != null && a.runtimeAnimatorController != null && a.avatar != null && a.avatar.isValid
+                    && a.isHuman && missing == "", a == null ? "no animator" : "missing=" + missing);
+                Check("the player's head is drawn on the body", player.Body != null && player.Body.HeadVisible);
+                Check("the player's head sits upright on the neck", player.Body != null && player.Body.HeadTilt < 25f, "tilt=" + (player.Body != null ? player.Body.HeadTilt.ToString("F0") : "?"));
+            }
             life.SetStats(0f, 0f, 0f);
             float thinArm = player.Body.ArmWidth, thinBelly = player.Body.BellyDepth;
             Check("gym and burger stand built", life.Places.Count == 7 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
@@ -244,7 +288,7 @@ namespace PalmCity
 
             // barber and clothes
             life.SetLook(null);
-            Check("hair styles came from Blender", player.Body.HairStylesAvailable == 5, "styles=" + player.Body.HairStylesAvailable);
+            Check("hair styles came with the model", player.Body.HairStylesAvailable == 5, "styles=" + player.Body.HairStylesAvailable);
             int moneyBeforeBarber = game.Me.Money;
             Check("barber: haircut, dye and beard", life.Begin(life.Find(Lifestyle.Kind.Barber)) && life.Choose(0) && life.Choose(1) && life.Choose(2)
                 && player.Body.HairStyle == 1 && player.Body.HasBeard && player.Body.ColorOf("hair") == Lifestyle.HairColors[1].color
@@ -315,13 +359,48 @@ namespace PalmCity
                 Check("police car chases the player", cop != null && cop.Car.ModelName.StartsWith("Police") && nowDistance < startDistance - 30f,
                     $"from {startDistance:F0} to {nowDistance:F0} model={(cop != null ? cop.Car.ModelName : "none")}");
 
+                {
+                    Officer o = cop != null ? cop.Officer : null;
+                    string why = "";
+                    bool ok = o != null && o.Variant == "Officer" && o.Anim != null && o.Anim.isHuman && o.Anim.avatar != null && o.Anim.avatar.isValid
+                        && CharacterKit.MaterialsOk(o.gameObject, out why);
+                    Check("police cars carry an officer in the police model", ok, o == null ? "no officer" : $"variant={o.Variant} {why}");
+                }
+
                 // a police car right beside a standing player: busted
                 heat.DismissAll();
                 int moneyBeforeBust = game.Me.Money, bustedBefore = game.Me.TimesBusted;
                 player.Teleport(new Vector3(0f, 0.3f, -37f), Quaternion.identity);
                 game.Me.SetStars(2);
-                heat.Cops.Add(PoliceCar.Create(new Vector3(4.5f, 0.1f, -37f), Quaternion.identity));
-                yield return new WaitForSeconds(3.5f);
+                PoliceCar arresting = PoliceCar.Create(new Vector3(4.5f, 0.1f, -37f), Quaternion.identity);
+                heat.Cops.Add(arresting);
+                bool aimed = false, shot = false, armed = false;
+                float aimedFor = 0f, rootOff = 180f, chestOff = 180f, armOff = 180f;
+                string armedWhy = "never measured";
+                for (float t = 0f; t < 3.5f; t += Time.deltaTime)
+                {
+                    Officer o = arresting != null ? arresting.Officer : null;
+                    if (o != null && o.HasAimed && o.Out)
+                    {
+                        aimed = true;
+                        aimedFor += Time.deltaTime;
+                        // give him a moment to turn, then measure where he faces and points the gun
+                        if (!shot && aimedFor > 0.35f)
+                        {
+                            shot = true;
+                            CharacterKit.FacingError(o.Anim, player.transform.position, out rootOff, out chestOff, out armOff);
+                            armed = CharacterKit.GunInHand(o.Gun, o.Hand, out armedWhy);
+                            Vector3 mid = (o.transform.position + player.transform.position) * 0.5f;
+                            Vector3 side = Vector3.Cross(Vector3.up, o.transform.position - player.transform.position).normalized;
+                            Snapshot("officer_arrest", mid + side * 5.5f + Vector3.up * 1.8f, mid + Vector3.up * 1.0f);
+                        }
+                    }
+                    yield return null;
+                }
+                Check("an officer gets out and aims during an arrest", aimed);
+                Check("the officer faces and aims at the player during an arrest (within 20 degrees)", shot && rootOff < 20f && armOff < 20f && chestOff < 30f,
+                    $"off by: body={rootOff:F0} arm={armOff:F0} chest={chestOff:F0} (the idle stance turns the chest a little, so it gets 30)");
+                Check("the officer holds a pistol in his right hand", armed, armedWhy);
                 Check("busted: fined, stars gone, back at the start", game.Me.TimesBusted == bustedBefore + 1 && game.Me.Stars == 0 && game.Me.Money == moneyBeforeBust - 300
                     && Vector3.Distance(player.transform.position, game.City.PlayerSpawn) < 3f && heat.Cops.Count == 0,
                     $"busted={game.Me.TimesBusted} stars={game.Me.Stars} money={game.Me.Money - moneyBeforeBust}");
@@ -359,6 +438,24 @@ namespace PalmCity
                 }
                 Check("pedestrians walk the pavements", people.All.Count >= 18 && walking >= people.All.Count * 2 / 3, $"count={people.All.Count} walking={walking}");
                 Check("pedestrians have different temperaments", calm && nervous && aggressive);
+                {
+                    var kinds = new System.Collections.Generic.HashSet<string>();
+                    string bad = "";
+                    bool matsOk = CharacterKit.MaterialsOk(player.Body != null ? player.Body.gameObject : null, out bad);
+                    foreach (Pedestrian p in people.All)
+                    {
+                        if (p == null) continue;
+                        kinds.Add(p.Variant);
+                        if (matsOk && !CharacterKit.MaterialsOk(p.gameObject, out bad)) matsOk = false;
+                    }
+                    PoliceCar probe = PoliceCar.Create(game.City.PlayerSpawn + new Vector3(0f, 0.1f, 60f), Quaternion.identity);
+                    if (matsOk && !CharacterKit.MaterialsOk(probe.Officer != null ? probe.Officer.gameObject : null, out bad)) matsOk = false;
+                    Destroy(probe.gameObject);
+                    Check("the crowd mixes at least 3 different people models", kinds.Count >= 3 && people.VariantCount >= 3,
+                        $"on street={kinds.Count} available={people.VariantCount}");
+                    Check("no missing materials (nothing pink) on the player, police or people", matsOk, bad);
+                    yield return StartCoroutine(LineUp(game, player));
+                }
 
                 Pedestrian nervy = people.All.Find(p => p.mood == Pedestrian.Mood.Nervous);
                 Pedestrian angry = people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive);
@@ -414,6 +511,15 @@ namespace PalmCity
                 Check("a bullet damages a car and brings the police", fired && targetCar.health == healthBefore - 35f && arms.Ammo[1] == 9 && game.Me.Stars == 1,
                     $"fired={fired} health={targetCar.health} stars={game.Me.Stars}");
                 Check("guns cannot fire faster than their rate", !arms.FireAt(targetCar.transform.position + Vector3.up * 0.9f));
+                yield return new WaitForSeconds(0.25f);
+                {
+                    string gunWhy = "no body";
+                    bool held = player.Body != null && CharacterKit.GunInHand(player.Body.RightHand, player.Body.HandBone, out gunWhy);
+                    Check("the player's pistol is drawn in the right hand while aiming", held, gunWhy);
+                }
+                // from the gun side, a little in front
+                Snapshot("player_aiming", player.transform.position + player.transform.right * 3.0f + player.transform.forward * 1.6f + Vector3.up * 1.6f,
+                    player.transform.position + Vector3.up * 1.3f + player.transform.forward * 0.5f);
                 targetCar.Damage(5000f);
                 yield return null;
                 Check("a wrecked car cannot be driven", targetCar.Wrecked && player.FindNearestCar() != targetCar);
@@ -475,9 +581,114 @@ namespace PalmCity
             yield return new WaitForSeconds(3f);
             float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
             Debug.Log($"SMOKE INFO: frames per second={fps:F0} at {Screen.width}x{Screen.height}");
+            yield return StartCoroutine(CrowdSpeed(game, player));
 
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
+        }
+
+        // ---------- pictures of the characters (saved to DevLog/shots for a person to look at) ----------
+
+        /// <summary>Renders the main camera from a given spot into DevLog/shots/name.png. Editor test runs only.</summary>
+        void Snapshot(string name, Vector3 from, Vector3 at)
+        {
+#if UNITY_EDITOR
+            Camera cam = Camera.main;
+            if (cam == null)
+                return;
+            const int W = 1280, H = 720;
+            var rt = new RenderTexture(W, H, 24);
+            Vector3 oldPos = cam.transform.position;
+            Quaternion oldRot = cam.transform.rotation;
+            RenderTexture oldTarget = cam.targetTexture;
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                string dir = Path.Combine(Application.dataPath, "..", "DevLog", "shots");
+                Directory.CreateDirectory(dir);
+                File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
+                Destroy(tex);
+                Debug.Log("SMOKE INFO: picture saved DevLog/shots/" + name + ".png");
+            }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: picture failed " + name + ": " + e.Message); }
+            finally
+            {
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                rt.Release();
+            }
+#endif
+        }
+
+        /// <summary>Stands one of every person model, an officer and the player in a row and takes their picture.</summary>
+        IEnumerator LineUp(Game game, PlayerController player)
+        {
+            Vector3 origin = game.City.PlayerSpawn + new Vector3(0f, 0f, 6f);
+            var made = new System.Collections.Generic.List<GameObject>();
+            GameObject[] crowd = Resources.LoadAll<GameObject>(CharacterKit.CrowdFolder);
+            int count = crowd.Length + 1;
+            for (int i = 0; i < count; i++)
+            {
+                var holder = new GameObject("Line-up " + i);
+                holder.transform.position = origin + new Vector3((i - (count - 1) * 0.5f) * 0.85f, 0f, 0f);
+                holder.transform.rotation = Quaternion.LookRotation(Vector3.back);
+                Animator a;
+                if (i < crowd.Length)
+                {
+                    a = CharacterKit.Spawn(crowd[i], holder.transform, crowd[i].name);
+                }
+                else
+                {
+                    GameObject cop = Resources.Load<GameObject>(CharacterKit.OfficerPath);
+                    a = CharacterKit.Spawn(cop, holder.transform, "Officer", new System.Collections.Generic.Dictionary<string, Color>
+                        { { "Swat", Officer.Uniform }, { "Swat_Black", new Color(0.04f, 0.04f, 0.05f) } });
+                }
+                a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                made.Add(holder);
+            }
+            player.Teleport(origin + new Vector3((count * 0.5f + 0.6f) * 0.85f, 0.3f, 0f), Quaternion.LookRotation(Vector3.back));
+            yield return new WaitForSeconds(0.6f);
+            float span = count * 0.85f + 2f;
+            Snapshot("lineup", origin + new Vector3(0.4f, 1.5f, -span * 0.62f), origin + new Vector3(0.4f, 0.95f, 0f));
+            Snapshot("player_closeup", player.transform.position + new Vector3(0.9f, 1.55f, -2.4f), player.transform.position + Vector3.up * 1.05f);
+            foreach (GameObject g in made) Destroy(g);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+        }
+
+        // ---------- speed with people on screen (information, not a pass or fail) ----------
+
+        IEnumerator CrowdSpeed(Game game, PlayerController player)
+        {
+            Pedestrians people = game.People;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            var cops = new System.Collections.Generic.List<PoliceCar>();
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 at = game.City.PlayerSpawn + new Vector3(-9f + i * 6f, 0.1f, 9f);
+                cops.Add(PoliceCar.Create(at, Quaternion.LookRotation(Vector3.right), null, PoliceCar.ModelNames[i % PoliceCar.ModelNames.Length]));
+            }
+            int oldTarget = people.target;
+            people.frozen = false;
+            yield return new WaitForSeconds(5f);
+            int frames = Time.frameCount;
+            float t0 = Time.realtimeSinceStartup;
+            yield return new WaitForSeconds(3f);
+            float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
+            Debug.Log($"SMOKE INFO: frames per second with {people.All.Count} people and {cops.Count} police cars={fps:F0} at {Screen.width}x{Screen.height}");
+            people.frozen = true;
+            people.Clear();
+            people.target = oldTarget;
+            foreach (PoliceCar c in cops)
+                if (c != null) Destroy(c.gameObject);
+            yield return null;
         }
 
         // ---------- per-player state: money, wanted level, the authority API and saving ----------
