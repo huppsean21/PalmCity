@@ -755,6 +755,7 @@ namespace PalmCity
         static int ZFightPairs(Vector3 centre, float radius, out string why)
         {
             var planes = new Dictionary<(int, int, int, int), List<(int owner, Vector2 min, Vector2 max, string name)>>();
+            var owners = new Dictionary<Transform, int>();
             int owner = 0;
             foreach (MeshRenderer mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
             {
@@ -767,7 +768,11 @@ namespace PalmCity
                 Vector3[] v = m.vertices; int[] tri = m.triangles;
                 Matrix4x4 w = mr.localToWorldMatrix;
                 string name = mr.name + " [" + mr.sharedMaterial.name + "]";
-                owner++;
+                Transform root = mr.transform;
+                while (root.parent != null && root.name != "Shopfront" && !root.name.StartsWith("Building") && root.name != "Shops" && root.name != "Ground Core")
+                    root = root.parent;
+                if (!owners.TryGetValue(root, out int thisOwner)) { thisOwner = ++owner; owners[root] = thisOwner; }
+                else { /* already unique per module */ }
                 for (int i = 0; i + 2 < tri.Length; i += 3)
                 {
                     Vector3 p0 = w.MultiplyPoint3x4(v[tri[i]]), p1 = w.MultiplyPoint3x4(v[tri[i + 1]]), p2 = w.MultiplyPoint3x4(v[tri[i + 2]]);
@@ -782,7 +787,7 @@ namespace PalmCity
                     Vector3 u = Vector3.Cross(Vector3.up, n).normalized;
                     Vector2 q0 = new Vector2(Vector3.Dot(p0, u), p0.y), q1 = new Vector2(Vector3.Dot(p1, u), p1.y), q2 = new Vector2(Vector3.Dot(p2, u), p2.y);
                     if (!planes.TryGetValue(key, out var list)) planes[key] = list = new List<(int, Vector2, Vector2, string)>();
-                    list.Add((owner, Vector2.Min(q0, Vector2.Min(q1, q2)), Vector2.Max(q0, Vector2.Max(q1, q2)), name));
+                    list.Add((thisOwner, Vector2.Min(q0, Vector2.Min(q1, q2)), Vector2.Max(q0, Vector2.Max(q1, q2)), name));
                 }
             }
             int pairs = 0;

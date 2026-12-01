@@ -59,7 +59,7 @@ Shader "PalmCity/Clouds"
                 // cumulus domes: the denser the coverage, the taller the cloud; a flat base and rounded top, so seen
                 // from below at an angle they are heaps, not vertical columns smeared toward the horizon
                 float cover = saturate((shape - _Cover * 0.9) * 3.0);
-                float d = saturate((cover - h * 1.05) * 14.0) * saturate(h * 12.0);
+                float d = saturate((cover - h * 1.05) * 28.0) * saturate(h * 14.0);
                 if (d <= 0.0) return 0.0;
                 float2 dq = (p.xz + wind * 1.6) * 0.0021 + p.y * 0.0013;
                 float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.65 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.35;

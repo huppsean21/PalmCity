@@ -14,7 +14,7 @@ namespace PalmCity
         public const string Folder = "Shopfronts";
         public const float ModuleWidth = 10f, ModuleHeight = 4.6f, InteriorDepth = 6.6f;
 
-        class Kit { public List<(Mesh mesh, Material mat, string name)> parts = new List<(Mesh, Material, string)>(); public bool interiorPlusZ; }
+        class Kit { public List<(Mesh mesh, Material mat, string name)> parts = new List<(Mesh, Material, string)>(); public bool interiorPlusZ; public float width = ModuleWidth; }
 
         static List<Kit> s_kits;
         public static int Loaded => Kits.Count;
@@ -77,6 +77,7 @@ namespace PalmCity
                     }
                     if (!float.IsNaN(floorZ) && !float.IsNaN(glassZ)) kit.interiorPlusZ = floorZ > glassZ;
                     else kit.interiorPlusZ = bounds.center.z > 0f;
+                    kit.width = Mathf.Max(1f, bounds.size.x);
                     Debug.Log($"STOREFRONT {model.name} interiorPlusZ={kit.interiorPlusZ} bounds={bounds.center} size={bounds.size} floor z={floorZ:F2} glass z={glassZ:F2}");
                     s_kits.Add(kit);
                 }
@@ -163,8 +164,8 @@ namespace PalmCity
                 // the model's street side faces local -z when its interior is +z: turn it so the street side faces out
                 Vector3 street = kit.interiorPlusZ ? Vector3.back : Vector3.forward;
                 go.transform.localRotation = Quaternion.Euler(0f, Vector3.SignedAngle(street, facing, Vector3.up), 0f);
-                // a 1 cm inset so neighbouring modules' side walls don't share a plane (they z-fought on the drive street)
-                go.transform.localScale = new Vector3(each / ModuleWidth * 0.99f, height / ModuleHeight, 1f);
+                // scale to the real mesh width, then a 3 cm inset so neighbouring side walls don't share a plane
+                go.transform.localScale = new Vector3(each / kit.width * 0.97f, height / ModuleHeight, 1f);
                 foreach (var part in kit.parts)
                 {
                     var child = new GameObject(part.name.StartsWith("Light") ? "Shop Ceiling Strip" : "Shopfront Part");
