@@ -1,0 +1,22 @@
+Vehicle models from tevy.dev, CC0 1.0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+Credit is not required, but given gladly. Converted for this game by Blender/vehicles/tevy_convert.py
+(wheels split out, true size, materials named for the game). In-game names are parodies.
+
+  Vortex.fbx         supercar             https://tevy.dev/models/supercar
+  Kestrel.fbx        electric-gt          https://tevy.dev/models/electric-gt
+  Brawler.fbx        muscle-car           https://tevy.dev/models/muscle-car
+  Cruzado.fbx        classic-coupe        https://tevy.dev/models/classic-coupe
+  Mariner.fbx        family-sedan         https://tevy.dev/models/family-sedan
+  MarinerEstate.fbx  estate-car           https://tevy.dev/models/estate-car
+  Pipsqueak.fbx      hatchback            https://tevy.dev/models/hatchback
+  Bisonte.fbx        pickup-truck         https://tevy.dev/models/pickup-truck
+  Landstrider.fbx    suv                  https://tevy.dev/models/suv
+  Ridgeback.fbx      offroad-4x4          https://tevy.dev/models/offroad-4x4
+  Haulmaster.fbx     delivery-van         https://tevy.dev/models/delivery-van
+  Caravel.fbx        family-minivan       https://tevy.dev/models/family-minivan
+  Cargomax.fbx       cargo-hauler-van     https://tevy.dev/models/cargo-hauler-van
+  PalmCab.fbx        yellow-taxi          https://tevy.dev/models/yellow-taxi
+  PoliceCruiser.fbx  police-car (livery recoloured black and white)  https://tevy.dev/models/police-car
+  Lifeline.fbx       ambulance            https://tevy.dev/models/ambulance
+  Hornet.fbx         sport-motorcycle     https://tevy.dev/models/sport-motorcycle
+  Nomad.fbx          cruiser-motorcycle   https://tevy.dev/models/cruiser-motorcycle

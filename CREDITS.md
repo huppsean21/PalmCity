@@ -5,20 +5,26 @@ In-game vehicle names are parodies; no real brands are used.
 
 ## Vehicles (`Assets/Resources/Vehicles/`)
 
-| In game | File | Original | Author | Licence |
-|---|---|---|---|---|
-| Vortex (supercar) | Vortex.fbx | "80s Car" (https://poly.pizza/m/7tPSW5UYD20) | Nick Ladd | CC BY 3.0 |
-| Hornet (motorbike) | Hornet.fbx | "Motorcycle" (https://poly.pizza/m/dse64pqMKAR) | Poly by Google | CC BY 3.0 |
-| Kestrel (sports) | Kestrel.fbx | "Sports Car" (https://poly.pizza/m/1mkmFkAz5v) | Quaternius | CC0 |
-| Mariner (sedan) | Mariner.fbx | "Car" (https://poly.pizza/m/Cz6yDaUcM9) | Quaternius | CC0 |
-| Bisonte '84 (square-body pickup) | Bisonte.fbx | "Pickup Truck" (https://poly.pizza/m/qn4grQgHm8) | Quaternius | CC0 |
-| Landstrider (SUV) | Landstrider.fbx | "SUV" (https://poly.pizza/m/xsMtZhBkxL) | Quaternius | CC0 |
-| Cargomax (box truck) | Cargomax.fbx | "Truck" (https://poly.pizza/m/cXw6oiFtZ8) | Quaternius | CC0 |
-| Palm Cab (taxi) | PalmCab.fbx | "Taxi" (https://poly.pizza/m/x43lOScTpN) | Quaternius | CC0 |
-| Interceptor (police) | PoliceCruiser.fbx | "Police Car" (https://poly.pizza/m/BwwnUrWGmV) | Quaternius | CC0 |
-| Brawler, Cruzado, Pipsqueak, Haulmaster, Lifeline, police and variants | Muscle, Muscle2, Hatchback, Van, Ambulance, Police*, Sedan, Sports, Roadster, SUV, Pickup, Taxi .fbx | Free Low Poly Vehicles Pack | Raphael Gonçalves (rgsdev) | CC0 |
+Every vehicle in the game is from tevy.dev (CC0 1.0, public domain), converted by `Blender/vehicles/` (see the README there). The full list of files and source pages is in `Assets/Resources/Vehicles/License-tevy.txt`.
 
-The CC BY models were modified (flattened, recoloured, rotated, scaled, wheels split out).
+| Class (in-game name) | Models (tevy.dev source) |
+|---|---|
+| Supercar (Vortex) | Vortex (supercar) |
+| Sports (Kestrel) | Kestrel (electric-gt) |
+| Muscle (Brawler) | Brawler (muscle-car) |
+| Lowrider (Cruzado) | Cruzado (classic-coupe), lowered |
+| Sedan (Mariner) | Mariner (family-sedan), MarinerEstate (estate-car) |
+| Compact (Pipsqueak) | Pipsqueak (hatchback) |
+| Pickup (Bisonte) | Bisonte (pickup-truck) |
+| SUV (Landstrider) | Landstrider (suv), Ridgeback (offroad-4x4) |
+| Van (Haulmaster) | Haulmaster (delivery-van), Caravel (family-minivan) |
+| Box truck (Cargomax) | Cargomax (cargo-hauler-van) |
+| Taxi (Palm Cab) | PalmCab (yellow-taxi) |
+| Police (Interceptor) | PoliceCruiser (police-car, recoloured black and white) |
+| Ambulance (Lifeline) | Lifeline (ambulance) |
+| Motorbike (Hornet) | Hornet (sport-motorcycle), Nomad (cruiser-motorcycle) |
+
+The older Free Low Poly Vehicles Pack by Raphael Gonçalves (rgsdev, CC0) is still in the folder. It is only used if a model is missing.
 
 ## City and people
 

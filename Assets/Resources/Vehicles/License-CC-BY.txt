@@ -1,7 +1,0 @@
-These two models are under Creative Commons Attribution 3.0 (CC BY 3.0),
-https://creativecommons.org/licenses/by/3.0/ . Credit must be kept with them.
-Both were changed for this game: flattened, re-coloured with plain colours,
-rotated and scaled, and (the car) wheels split out, by Blender/convert_vehicles.py.
-
-  Vortex.fbx  - "80s Car" by Nick Ladd, via Poly Pizza: https://poly.pizza/m/7tPSW5UYD20
-  Hornet.fbx  - "Motorcycle" by Poly by Google, via Poly Pizza: https://poly.pizza/m/dse64pqMKAR

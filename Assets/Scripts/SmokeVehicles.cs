@@ -149,7 +149,7 @@ namespace PalmCity
 
                 var lineup = new List<Car>();
                 // two staggered rows, fast cars at the front, working vehicles behind
-                const float spacing = 7f;
+                const float spacing = 6.4f;
                 int perRow = (Vehicles.All.Length + 1) / 2;
                 for (int i = 0; i < Vehicles.All.Length; i++)
                 {
@@ -159,7 +159,7 @@ namespace PalmCity
                     lineup.Add(Car.Spawn(spec, at, Quaternion.Euler(0f, 160f, 0f), LineupPaint[i], spec.models[0]));
                 }
                 yield return new WaitForSeconds(0.8f);
-                Texture2D wide = RenderView(cam, beach + new Vector3(0f, 5.5f, -23f), beach + new Vector3(0f, 0.2f, 2f), 48f, 2560, 1080);
+                Texture2D wide = RenderView(cam, beach + new Vector3(0f, 5.5f, -24f), beach + new Vector3(0f, 0.2f, 2f), 52f, 2560, 1080);
                 SaveShot(wide, "vehicles_lineup.png");
                 Destroy(wide);
                 foreach (Car c in lineup) { c.gameObject.SetActive(false); Destroy(c.gameObject); }

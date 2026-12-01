@@ -99,10 +99,10 @@ The police (`Wanted.cs`) work per player: every `PoliceCar` has a `Target` playe
 
 The save file (`save.json`, version 2) now keeps the wanted level, heat and times busted. Version 1 saves still load, with no wanted level, and out-of-range values are clamped.
 
-## Third-party assets (CC0 and CC BY, licence files kept beside them; full list in CREDITS.md)
+## Third-party assets (all CC0, licence files kept beside them; full list in CREDITS.md)
 
 - Free Low Poly Vehicles Pack by rgsdev (CC0): `Assets/Resources/Vehicles/`
-- Vehicles by Quaternius (CC0), "80s Car" by Nick Ladd (CC BY 3.0) and "Motorcycle" by Poly by Google (CC BY 3.0), converted by `Blender/convert_vehicles.py`: `Assets/Resources/Vehicles/`
+- Vehicles from tevy.dev (CC0): detailed models with separate wheels, glass and lamps, converted by `Blender/vehicles/`: `Assets/Resources/Vehicles/`
 - City Kit Commercial and City Kit Suburban by Kenney: `Assets/Resources/City/`
 - Animated Human by Quaternius: `Assets/Resources/People/`
 
@@ -129,7 +129,7 @@ Every vehicle belongs to a class in `Assets/Scripts/Vehicles.cs`: one row per cl
 | Ambulance | Lifeline | 33 m/s | 3200 kg | keeps its livery |
 | Motorbike | Hornet | 50 m/s | 230 kg | leans into turns |
 
-Traffic and parked cars draw classes from a shuffled bag weighted by area (more cabs and fast cars downtown, more pickups, vans and lowriders in the outskirts), so the streets always show a mix. Paint is random from the colours each class suits. `Car.Spawn(VehicleClass.X, ...)` spawns any class; the older `Car.Spawn(CarType ...)` still works.
+Traffic and parked cars draw classes from a shuffled bag weighted by area (more cabs and fast cars downtown, more pickups, vans and lowriders in the outskirts), so the streets always show a mix. Paint is random from the colours each class suits. Car materials are set from each model's material names: clear-coated paint, tinted glass, rubber, chrome, and head and tail lamps that glow. `Car.Spawn(VehicleClass.X, ...)` spawns any class; the older `Car.Spawn(CarType ...)` still works.
 
 ## Not built yet
 

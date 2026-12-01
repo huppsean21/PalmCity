@@ -1,0 +1,20 @@
+{
+  "Vortex":        {"slug": "supercar"},
+  "Kestrel":       {"slug": "electric-gt"},
+  "Brawler":       {"slug": "muscle-car"},
+  "Cruzado":       {"slug": "classic-coupe"},
+  "Mariner":       {"slug": "family-sedan"},
+  "MarinerEstate": {"slug": "estate-car"},
+  "Pipsqueak":     {"slug": "hatchback"},
+  "Bisonte":       {"slug": "pickup-truck"},
+  "Landstrider":   {"slug": "suv"},
+  "Ridgeback":     {"slug": "offroad-4x4"},
+  "Haulmaster":    {"slug": "delivery-van"},
+  "Caravel":       {"slug": "family-minivan"},
+  "Cargomax":      {"slug": "cargo-hauler-van", "paint": false},
+  "PalmCab":       {"slug": "yellow-taxi", "paint": false},
+  "PoliceCruiser": {"slug": "police-car", "paint": false, "recolor": {"livery_blue": [0.02, 0.02, 0.025], "livery_yellow": [0.92, 0.92, 0.92]}},
+  "Lifeline":      {"slug": "ambulance", "paint": false},
+  "Hornet":        {"slug": "sport-motorcycle", "delete": ["kickstand"]},
+  "Nomad":         {"slug": "cruiser-motorcycle", "delete": ["kickstand"]}
+}

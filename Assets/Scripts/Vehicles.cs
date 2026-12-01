@@ -82,21 +82,21 @@ namespace PalmCity
         public static readonly VehicleSpec[] All =
         {
             //  class                   name           body            models                                    mass  top  accel fall  turn  grip  drift resp  roll  com   size (w, h, l)                    pitch  down out
-            V(VehicleClass.Supercar,  "Vortex",      CarType.Sports, new[] { "Vortex" },                         1350, 58f, 22f, 0.35f, 138f, 0.90f, 0.26f, 0.40f, 0.10f, 0.25f, new Vector3(2.05f, 0.55f, 4.3f), 1.35f, 2f, 1f),
-            V(VehicleClass.Sports,    "Kestrel",     CarType.Sports, new[] { "Kestrel", "Sports", "Roadster" },  1300, 48f, 18.5f, 0.40f, 126f, 0.92f, 0.32f, 0.33f, 0.18f, 0.30f, new Vector3(2.0f, 0.55f, 4.3f), 1.2f, 3f, 2f),
-            V(VehicleClass.Muscle,    "Brawler",     CarType.Sports, new[] { "Muscle" },                         1650, 45f, 19f, 0.55f, 104f, 0.80f, 0.22f, 0.24f, 0.32f, 0.40f, new Vector3(2.0f, 0.6f, 4.6f), 0.85f, 2f, 3f),
-            V(VehicleClass.Lowrider,  "Cruzado",     CarType.Sedan,  new[] { "Muscle2" },                        1750, 34f, 10f, 0.50f, 100f, 0.85f, 0.30f, 0.22f, 0.55f, 0.35f, new Vector3(2.0f, 0.6f, 4.6f), 0.8f, 1f, 3f),
-            V(VehicleClass.Sedan,     "Mariner",     CarType.Sedan,  new[] { "Mariner", "Sedan" },               1400, 38f, 12.5f, 0.45f, 112f, 0.92f, 0.35f, 0.27f, 0.30f, 0.40f, new Vector3(2.0f, 0.7f, 4.4f), 1f, 6f, 5f),
-            V(VehicleClass.Compact,   "Pipsqueak",   CarType.Sedan,  new[] { "Hatchback" },                      1000, 34f, 11.5f, 0.50f, 122f, 0.93f, 0.38f, 0.32f, 0.30f, 0.38f, new Vector3(1.9f, 0.7f, 3.9f), 1.15f, 4f, 3f),
-            V(VehicleClass.Pickup,    "Bisonte '84", CarType.Truck,  new[] { "Bisonte", "Pickup" },              2100, 33f, 10f, 0.50f, 92f, 0.86f, 0.35f, 0.18f, 0.50f, 0.60f, new Vector3(2.15f, 0.9f, 5.0f), 0.75f, 1f, 5f),
-            V(VehicleClass.SUV,       "Landstrider", CarType.Truck,  new[] { "Landstrider", "SUV" },             2300, 36f, 11f, 0.50f, 98f, 0.88f, 0.38f, 0.20f, 0.45f, 0.60f, new Vector3(2.1f, 0.9f, 4.7f), 0.85f, 3f, 3f),
-            V(VehicleClass.Van,       "Haulmaster",  CarType.Truck,  new[] { "Van" },                            2600, 30f, 8.5f, 0.55f, 88f, 0.88f, 0.45f, 0.16f, 0.50f, 0.70f, new Vector3(2.1f, 1.1f, 4.9f), 0.8f, 2f, 3f),
-            V(VehicleClass.BoxTruck,  "Cargomax",    CarType.Truck,  new[] { "Cargomax" },                       7000, 25f, 6f, 0.60f, 72f, 0.90f, 0.55f, 0.10f, 0.40f, 0.90f, new Vector3(2.45f, 1.6f, 5.0f), 0.6f, 2f, 1f),
-            V(VehicleClass.Taxi,      "Palm Cab",    CarType.Sedan,  new[] { "PalmCab", "Taxi" },                1450, 37f, 12f, 0.45f, 112f, 0.92f, 0.35f, 0.27f, 0.30f, 0.40f, new Vector3(2.0f, 0.7f, 4.4f), 1f, 4f, 0.5f),
-            V(VehicleClass.Police,    "Interceptor", CarType.Sports, new[] { "PoliceSedan", "PoliceSUV", "PoliceMuscle", "PoliceSports", "PoliceCruiser" },
-                                                                                                                  1600, 38f, 17f, 0.25f, 120f, 0.94f, 0.30f, 0.27f, 0.25f, 0.35f, new Vector3(2.0f, 0.55f, 4.3f), 1.1f, 0f, 0f),
-            V(VehicleClass.Ambulance, "Lifeline",    CarType.Truck,  new[] { "Ambulance" },                      3200, 33f, 9.5f, 0.50f, 90f, 0.90f, 0.45f, 0.15f, 0.40f, 0.75f, new Vector3(2.2f, 1.3f, 5.2f), 0.8f, 0.5f, 0.3f),
-            V(VehicleClass.Motorbike, "Hornet",      CarType.Sports, new[] { "Hornet" },                          230, 50f, 20f, 0.40f, 150f, 0.95f, 0.40f, 0.45f, 0f,    0.30f, new Vector3(0.7f, 0.6f, 2.1f), 1.5f, 1.5f, 1.5f),
+            V(VehicleClass.Supercar,  "Vortex",      CarType.Sports, new[] { "Vortex" },                         1350, 58f, 22f, 0.35f, 138f, 0.90f, 0.26f, 0.40f, 0.10f, 0.25f, new Vector3(2.05f, 0.55f, 4.6f), 1.35f, 2f, 1f),
+            V(VehicleClass.Sports,    "Kestrel",     CarType.Sports, new[] { "Kestrel" },                        1300, 48f, 18.5f, 0.40f, 126f, 0.92f, 0.32f, 0.33f, 0.18f, 0.30f, new Vector3(1.95f, 0.55f, 4.65f), 1.2f, 3f, 2f),
+            V(VehicleClass.Muscle,    "Brawler",     CarType.Sports, new[] { "Brawler" },                        1650, 45f, 19f, 0.55f, 104f, 0.80f, 0.22f, 0.24f, 0.32f, 0.40f, new Vector3(1.95f, 0.6f, 4.85f), 0.85f, 2f, 3f),
+            V(VehicleClass.Lowrider,  "Cruzado",     CarType.Sedan,  new[] { "Cruzado" },                        1750, 34f, 10f, 0.50f, 100f, 0.85f, 0.30f, 0.22f, 0.55f, 0.35f, new Vector3(1.85f, 0.6f, 4.6f), 0.8f, 1f, 3f),
+            V(VehicleClass.Sedan,     "Mariner",     CarType.Sedan,  new[] { "Mariner", "MarinerEstate" },       1400, 38f, 12.5f, 0.45f, 112f, 0.92f, 0.35f, 0.27f, 0.30f, 0.40f, new Vector3(1.9f, 0.7f, 4.85f), 1f, 6f, 5f),
+            V(VehicleClass.Compact,   "Pipsqueak",   CarType.Sedan,  new[] { "Pipsqueak" },                      1000, 34f, 11.5f, 0.50f, 122f, 0.93f, 0.38f, 0.32f, 0.30f, 0.38f, new Vector3(1.85f, 0.7f, 4.05f), 1.15f, 4f, 3f),
+            V(VehicleClass.Pickup,    "Bisonte '84", CarType.Truck,  new[] { "Bisonte" },                        2100, 33f, 10f, 0.50f, 92f, 0.86f, 0.35f, 0.18f, 0.50f, 0.60f, new Vector3(2.0f, 0.9f, 5.25f), 0.75f, 1f, 5f),
+            V(VehicleClass.SUV,       "Landstrider", CarType.Truck,  new[] { "Landstrider", "Ridgeback" },       2300, 36f, 11f, 0.50f, 98f, 0.88f, 0.38f, 0.20f, 0.45f, 0.60f, new Vector3(1.95f, 0.9f, 4.6f), 0.85f, 3f, 3f),
+            V(VehicleClass.Van,       "Haulmaster",  CarType.Truck,  new[] { "Haulmaster", "Caravel" },          2600, 30f, 8.5f, 0.55f, 88f, 0.88f, 0.45f, 0.16f, 0.50f, 0.70f, new Vector3(2.1f, 1.3f, 5.8f), 0.8f, 2f, 3f),
+            V(VehicleClass.BoxTruck,  "Cargomax",    CarType.Truck,  new[] { "Cargomax" },                       7000, 25f, 6f, 0.60f, 72f, 0.90f, 0.55f, 0.10f, 0.40f, 0.90f, new Vector3(2.4f, 1.6f, 5.7f), 0.6f, 2f, 1f),
+            V(VehicleClass.Taxi,      "Palm Cab",    CarType.Sedan,  new[] { "PalmCab" },                        1450, 37f, 12f, 0.45f, 112f, 0.92f, 0.35f, 0.27f, 0.30f, 0.40f, new Vector3(1.95f, 0.7f, 5.0f), 1f, 4f, 0.5f),
+            V(VehicleClass.Police,    "Interceptor", CarType.Sports, new[] { "PoliceCruiser" },
+                                                                                                                  1600, 38f, 17f, 0.25f, 120f, 0.94f, 0.30f, 0.27f, 0.25f, 0.35f, new Vector3(1.95f, 0.55f, 5.15f), 1.1f, 0f, 0f),
+            V(VehicleClass.Ambulance, "Lifeline",    CarType.Truck,  new[] { "Lifeline" },                       3200, 33f, 9.5f, 0.50f, 90f, 0.90f, 0.45f, 0.15f, 0.40f, 0.75f, new Vector3(2.35f, 1.4f, 7.1f), 0.8f, 0.5f, 0.3f),
+            V(VehicleClass.Motorbike, "Hornet",      CarType.Sports, new[] { "Hornet", "Nomad" },                 230, 50f, 20f, 0.40f, 150f, 0.95f, 0.40f, 0.45f, 0f,    0.30f, new Vector3(0.7f, 0.6f, 2.2f), 1.5f, 1.5f, 1.5f),
         };
 
         static Vehicles()

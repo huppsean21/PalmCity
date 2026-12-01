@@ -656,6 +656,90 @@ namespace PalmCity
             return hinge;
         }
 
+        static readonly Dictionary<(Color, float, float, Color), Material> s_carMats = new Dictionary<(Color, float, float, Color), Material>();
+        static readonly Dictionary<Material, Material> s_texturedMats = new Dictionary<Material, Material>();
+
+        /// <summary>One shared material per look (colour, metal, gloss, glow), so the graphics card can draw cars together.</summary>
+        static Material CarMat(Color color, float metallic, float smooth, Color glow)
+        {
+            var key = (color, metallic, smooth, glow);
+            if (s_carMats.TryGetValue(key, out Material m) && m != null)
+                return m;
+            m = new Material(Prims.Mat(Color.white).shader) { name = "Car Surface", color = color, enableInstancing = true };
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smooth);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (glow.maxColorComponent > 0f && m.HasProperty("_EmissionColor"))
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", glow);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+            s_carMats[key] = m;
+            return m;
+        }
+
+        static bool Has(string n, params string[] parts)
+        {
+            foreach (string p in parts)
+                if (n.Contains(p)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The game's own version of one of a model's materials, picked by its name: clear-coated paint,
+        /// tinted glass, rubber, chrome, and lamps that glow. Painted liveries keep their picture.
+        /// </summary>
+        static Material CarSurface(Material source, string n)
+        {
+            Color c = source.HasProperty("_Color") ? source.color : Color.grey;
+            if (source.mainTexture != null)
+            {
+                // liveries, decals and printed tyres keep their texture, with a car-like sheen
+                if (!s_texturedMats.TryGetValue(source, out Material copy) || copy == null)
+                {
+                    copy = new Material(source) { name = source.name + " (car)", enableInstancing = true };
+                    bool rubber = Has(n, "tyre", "tire");
+                    if (copy.HasProperty("_Glossiness")) copy.SetFloat("_Glossiness", rubber ? 0.3f : 0.7f);
+                    if (copy.HasProperty("_Metallic")) copy.SetFloat("_Metallic", rubber ? 0f : 0.15f);
+                    // the exporter leaves a white glow switched on, which washes the livery out
+                    copy.DisableKeyword("_EMISSION");
+                    if (copy.HasProperty("_EmissionColor")) copy.SetColor("_EmissionColor", Color.black);
+                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    s_texturedMats[source] = copy;
+                }
+                return copy;
+            }
+
+            if (n.StartsWith("windows") || n == "tint" || (Has(n, "glass", "windscreen", "window") && !Has(n, "mirror")))
+                return Prims.Mat(GlassColor, Surface.Glass);
+            if (n.StartsWith("tires") || Has(n, "tyre", "tire", "rubber"))
+                return CarMat(new Color(0.04f, 0.04f, 0.045f), 0f, 0.32f, Color.black);
+            if (Has(n, "light_rear", "lamp_red", "lens_red", "rear light", "tail", "brake") || n == "red")
+                return CarMat(new Color(0.55f, 0.03f, 0.03f), 0f, 0.92f, new Color(0.45f, 0.02f, 0.02f));
+            if (Has(n, "amber"))
+                return CarMat(new Color(0.9f, 0.45f, 0.05f), 0f, 0.92f, new Color(0.35f, 0.16f, 0.01f));
+            if (Has(n, "bar_blue", "beacon") || n == "blue")
+                return CarMat(new Color(0.05f, 0.15f, 0.9f), 0f, 0.9f, new Color(0.05f, 0.15f, 0.8f));
+            if (Has(n, "light_front", "projector", "headlight", "bar_white") || n == "lamp" || n.StartsWith("lamp."))
+                return CarMat(new Color(0.95f, 0.95f, 0.92f), 0f, 0.95f, new Color(0.4f, 0.39f, 0.36f));
+            if (Has(n, "lens", "frosted", "bar_lens"))
+                return CarMat(new Color(0.82f, 0.85f, 0.88f), 0.2f, 0.97f, new Color(0.12f, 0.12f, 0.12f));
+            if (n.EndsWith("lights"))
+                return Prims.Mat(c, Surface.Glass);
+            if (Has(n, "chrome", "reflector", "mirror", "alloy", "exhaust", "gold", "rim_machined", "lamp_housing"))
+                return CarMat(c, 1f, 0.9f, Color.black);
+            if (Has(n, "rim", "brake_disc", "caliper"))
+                return CarMat(c, 0.9f, 0.65f, Color.black);
+            if (Has(n, "paint", "livery"))
+                return CarMat(c, 0.45f, 0.88f, Color.black);
+            if (Has(n, "screen", "backlight", "trim_gloss", "carbon"))
+                return CarMat(c, 0.1f, 0.85f, Color.black);
+            if (Has(n, "trim_matte", "panel_gap", "interior", "leather", "fabric", "belt", "bedliner", "mesh", "grille"))
+                return CarMat(c, 0f, 0.25f, Color.black);
+            // anything else (the older low-poly pack): shiny, as before
+            return Prims.Mat(c, Surface.Paint);
+        }
+
         /// <summary>Name of the downloaded model used for the last car built, or null if it was built from code.</summary>
         public static string LastModelName { get; private set; }
         /// <summary>The body of the last downloaded model built (wheels hang outside it), or null.</summary>
@@ -698,7 +782,7 @@ namespace PalmCity
                 if (child.name.ToLowerInvariant().Contains("wheel"))
                     wheels.Add(child);
             // a motorbike's wheels are part of its single mesh, so it alone may have none
-            bool twoWheeler = name == "Hornet";
+            bool twoWheeler = name == "Hornet" || name == "Nomad";
             if (wheels.Count == 0 && !twoWheeler)
             {
                 Object.Destroy(body);
@@ -724,7 +808,8 @@ namespace PalmCity
                 wheelRadius = Mathf.Max(0.2f, local.y);
             }
 
-            // our own glass, rubber and paint, so the car matches the rest of the game and can be resprayed
+            // our own paint, glass, rubber, chrome and lamps, read from the model's material names, so the
+            // car matches the rest of the game and can be resprayed
             repaint = repaint && name != "Taxi" && name != "PalmCab";
             foreach (MeshRenderer r in t.GetComponentsInChildren<MeshRenderer>())
             {
@@ -732,19 +817,17 @@ namespace PalmCity
                 bool painted = false;
                 for (int i = 0; i < mats.Length; i++)
                 {
-                    string n = mats[i] != null ? mats[i].name.ToLowerInvariant() : "";
-                    if (n.StartsWith("windows")) mats[i] = Prims.Mat(GlassColor, Surface.Glass);
-                    else if (n.StartsWith("tires")) mats[i] = Prims.Mat(new Color(0.045f, 0.045f, 0.05f), Surface.Rubber);
-                    else if (repaint && !painted && n.StartsWith("body ") && n != "body black" && n != "body white")
+                    if (mats[i] == null)
+                        continue;
+                    string n = mats[i].name.ToLowerInvariant().Replace(" (instance)", "");
+                    bool paintSlot = n.StartsWith("body paint") || (n.StartsWith("body ") && n != "body black" && n != "body white");
+                    if (repaint && paintSlot && (!painted || n.StartsWith("body paint")))
                     {
                         mats[i] = Prims.Mat(paint, Surface.Paint);
                         painted = true;
                     }
-                    else if (mats[i] != null && mats[i].HasProperty("_Color"))
-                    {
-                        // one shared material per colour across every car, which the graphics card can draw together
-                        mats[i] = Prims.Mat(mats[i].color, n.EndsWith("lights") ? Surface.Glass : Surface.Paint);
-                    }
+                    else
+                        mats[i] = CarSurface(mats[i], n);
                 }
                 r.sharedMaterials = mats;
             }
