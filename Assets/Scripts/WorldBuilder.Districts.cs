@@ -20,6 +20,7 @@ namespace PalmCity
                     KerbPalms(r, g.curb, H(bx, bz, 4141), 16f, 2);
                     KerbClutter(r, g.curb, H(bx, bz, 5151), true, true);
                     Grime(r, g.curb, H(bx, bz, 6161), 5);
+                    GroundDirt(r, g.curb, 7f, H(bx, bz, 6262));
                     if (bx > 0 && bz > 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;

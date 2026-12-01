@@ -89,6 +89,9 @@ namespace PalmCity
             Check("the outer districts carry street furniture, power lines and back-lot mess", WorldBuilder.ClutterPlaced >= 1500,
                 $"pieces={WorldBuilder.ClutterPlaced}");
             Check("the hood, docks and alleys carry ground wear (cracks, oil, litter, puddles)", WorldBuilder.GrimePlaced >= 1200, $"decals={WorldBuilder.GrimePlaced}");
+            Check("hood and dock pavements, gutters and alleys have a grubby base between the decals (SA-style, not clean)",
+                WorldBuilder.DirtShaderOk && WorldBuilder.DirtBlocks >= 100 && WorldBuilder.DirtStrips >= WorldBuilder.DirtBlocks * 12,
+                $"shader ok={WorldBuilder.DirtShaderOk} blocks={WorldBuilder.DirtBlocks} strips={WorldBuilder.DirtStrips}");
             // parked cars sit mid-block: none on a crossing or in a junction (14 m from any junction centre along the kerb)
             {
                 int parked = 0, badPark = 0;
@@ -322,7 +325,9 @@ namespace PalmCity
                         && mf.GetComponent<Renderer>().sharedMaterial.name.StartsWith("Grime") && mf.GetComponent<Renderer>().bounds.Intersects(new Bounds(new Vector3(hr.center.x, 0f, hr.center.y), new Vector3(80f, 10f, 80f))))
                         near++;
                 Debug.Log($"SMOKE INFO: grime meshes near the grime shot: {near}");
-                Snapshot("world_close_grime", new Vector3(hr.xMin - 1f, hg.curb + 1.6f, hr.yMin - 4f), new Vector3(hr.xMin + 14f, hg.curb, hr.yMin + 1f));
+                // standing on the pavement by the kerb, looking along it: the ring, the kerb and the gutter fill the frame
+                Snapshot("world_close_grime", new Vector3(hr.xMin + 2f, hg.curb + 1.7f, hr.yMin + 1.2f), new Vector3(hr.xMin + 22f, hg.curb, hr.yMin + 3.2f));
+                Snapshot("world_close_grime_road", new Vector3(hr.xMin - 1f, hg.curb + 1.6f, hr.yMin - 4f), new Vector3(hr.xMin + 14f, hg.curb, hr.yMin + 1f));
             }
             {
                 // the suburbs: a row of house fronts from across the street, and the neighbourhood from up a slope

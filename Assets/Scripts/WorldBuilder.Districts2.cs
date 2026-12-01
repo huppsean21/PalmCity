@@ -16,6 +16,7 @@ namespace PalmCity
                     BlockLamps(r, g.curb, false);
                     KerbClutter(r, g.curb, H(bx, bz, 5353), true, false);
                     Grime(r, g.curb, H(bx, bz, 6363), 4);
+                    GroundDirt(r, g.curb, 7f, H(bx, bz, 6464));
                     if (bx > 0 && bz > 0 && bz % 2 == 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;

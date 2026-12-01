@@ -100,6 +100,8 @@ namespace PalmCity
                     k++;
                 }
             }
+            DirtStrip(new Vector3(inner.center.x, y + 0.026f, zc - half), inner.width + 14f, half, 0f, hash);
+            DirtStrip(new Vector3(inner.center.x, y + 0.026f, zc + half), inner.width + 14f, half, 180f, hash + 1);
             for (int i = 0; i < 4; i++)
                 Decal(new Vector3(inner.xMin + 4f + ((hash >> i) % 9) / 8f * (inner.width - 8f), y + 0.03f + i * 0.0005f, zc + ((i % 2) - 0.5f) * 1.4f),
                     i == 0 ? 3 : (i == 1 ? 1 : 2), i == 0 ? 2.6f : 2f, (hash >> (i * 3)) % 360);
@@ -203,6 +205,75 @@ namespace PalmCity
 
         /// <summary>Wear on and around a block: cracks and litter on the pavement ring, oil stains, cracks and a
         /// puddle on the road beside it.</summary>
+        // ---- the grubby base: multiply strips that dirty pavements, gutters and alleys between the decals ----
+        public static int DirtStrips { get; private set; }
+        public static int DirtBlocks { get; private set; }
+        static Material s_dirt;
+        static MaterialPropertyBlock s_dirtBlock;
+
+        public static bool DirtShaderOk => DirtMat() != null && s_dirt.shader.name == "PalmCity/GroundGrime" && s_dirt.shader.isSupported;
+
+        static Material DirtMat()
+        {
+            if (s_dirt != null) return s_dirt;
+            Shader sh = Resources.Load<Shader>("Shaders/GroundGrime");
+            Texture2D tex = Resources.Load<Texture2D>("Textures/Dirt");
+            if (sh == null || tex == null) return null;
+            tex.wrapModeU = TextureWrapMode.Repeat;
+            tex.wrapModeV = TextureWrapMode.Clamp;
+            s_dirt = new Material(sh) { name = "Dirt", mainTexture = tex };
+            return s_dirt;
+        }
+
+        /// <summary>A dirt strip lying flat: centred on its dirty edge's midpoint pushed in by half its width,
+        /// yaw turns it so the dirty edge (v = 0) faces the kerb or wall it hugs.</summary>
+        static void DirtStrip(Vector3 edgeMid, float length, float width, float yaw, int hash)
+        {
+            Material m = DirtMat();
+            if (m == null || length < 1f) return;
+            GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            q.name = "Dirt";
+            Object.Destroy(q.GetComponent<Collider>());
+            q.transform.SetParent(R, false);
+            Quaternion rot = Quaternion.Euler(90f, yaw, 0f);
+            q.transform.localPosition = edgeMid + rot * Vector3.up * (width * 0.5f);
+            q.transform.localRotation = rot;
+            q.transform.localScale = new Vector3(length, width, 1f);
+            var r = q.GetComponent<Renderer>();
+            r.sharedMaterial = m;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            if (s_dirtBlock == null) s_dirtBlock = new MaterialPropertyBlock();
+            s_dirtBlock.Clear();
+            // the texture repeats every 9 m along the strip; a per-strip offset so neighbours don't match
+            s_dirtBlock.SetVector("_MainTex_ST", new Vector4(length / 9f, 1f, ((hash & 0x7fffffff) % 97) / 97f, 0f));
+            r.SetPropertyBlock(s_dirtBlock);
+            DirtStrips++;
+        }
+
+        /// <summary>SA-style grubby ground round a block: the pavement ring darker at the kerb and at the walls and
+        /// patchy between, and the road gutters dark along the kerb where dirt and oil collect.</summary>
+        static void GroundDirt(Rect r, float curb, float ring, int hash)
+        {
+            float half = ring * 0.5f, py = curb + 0.008f, gy = 0.03f, gw = 2.2f;
+            Rect inner = Inset(r, ring);
+            // pavement: kerb half (dirty at the kerb) and wall half (dirty at the yard/wall edge) on each side
+            DirtStrip(new Vector3(r.center.x, py, r.yMin), r.width, half, 0f, hash);
+            DirtStrip(new Vector3(r.center.x, py, inner.yMin), r.width, half, 180f, hash + 1);
+            DirtStrip(new Vector3(r.center.x, py, r.yMax), r.width, half, 180f, hash + 2);
+            DirtStrip(new Vector3(r.center.x, py, inner.yMax), r.width, half, 0f, hash + 3);
+            DirtStrip(new Vector3(r.xMin, py, inner.center.y), inner.height, half, 90f, hash + 4);
+            DirtStrip(new Vector3(inner.xMin, py, inner.center.y), inner.height, half, -90f, hash + 5);
+            DirtStrip(new Vector3(r.xMax, py, inner.center.y), inner.height, half, -90f, hash + 6);
+            DirtStrip(new Vector3(inner.xMax, py, inner.center.y), inner.height, half, 90f, hash + 7);
+            // gutters: from the kerb face out into the road
+            DirtStrip(new Vector3(r.center.x, gy, r.yMin), r.width, gw, 180f, hash + 8);
+            DirtStrip(new Vector3(r.center.x, gy, r.yMax), r.width, gw, 0f, hash + 9);
+            DirtStrip(new Vector3(r.xMin, gy, r.center.y), r.height, gw, -90f, hash + 10);
+            DirtStrip(new Vector3(r.xMax, gy, r.center.y), r.height, gw, 90f, hash + 11);
+            DirtBlocks++;
+        }
+
         static int Mix(int x)
         {
             unchecked
