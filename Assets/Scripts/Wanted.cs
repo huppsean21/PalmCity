@@ -194,6 +194,11 @@ namespace PalmCity
                 if (d < 55f) seen = true;
                 if (d < 6f && cop.Target == p) close = true;
             }
+            // an officer on foot who has caught up makes the arrest too
+            foreach (Occupant officer in Occupant.All)
+                if (officer != null && officer.role == Occupant.Role.Cop && officer.OnFootChase && officer.phase == Occupant.Phase.OnFoot
+                    && Vector3.Distance(officer.transform.position, target) < 2.2f)
+                    close = true;
 
             // out of sight for long enough: one star fades at a time
             if (p.TickWanted(Time.deltaTime, seen) && p.Stars == 0 && p == PlayerState.Local)
@@ -291,14 +296,17 @@ namespace PalmCity
         public Car Car { get; private set; }
         /// <summary>True once the player has driven off in it.</summary>
         public bool Taken { get; private set; }
+        /// <summary>The officer at the wheel: gets out to chase a suspect on foot and back in to drive.</summary>
+        public Occupant Officer { get; private set; }
+        /// <summary>Times the officer has got out to chase on foot.</summary>
+        public int FootChases { get; private set; }
+        float m_nextFootChase;
         public float IdleFor { get; private set; }
         public float Driven { get; private set; }
         /// <summary>The player this car is after. Online, every police car is assigned to one player.</summary>
         public PlayerState Target;
         /// <summary>True while the target is wanted and this car is after them.</summary>
         public bool Chasing { get; private set; }
-        /// <summary>The officer at the wheel (Quaternius police model); gets out to aim during an arrest.</summary>
-        public Officer Officer { get; private set; }
         /// <summary>Parked across the road as part of a roadblock: never drives, officers wait behind it.</summary>
         public bool Roadblock { get; private set; }
         /// <summary>A SWAT van (five stars): black-clad officers.</summary>
@@ -317,6 +325,7 @@ namespace PalmCity
             Car car = Car.Spawn(VehicleClass.Police, position, rotation, 2, model ?? Models[Random.Range(0, Models.Length)]);
             car.name = "Police Car";
             car.ai = true;
+            car.Locked = false;   // an officer is at the wheel: the door opens (and the car can be jacked)
             car.maxSpeed = 38f;
             car.acceleration = 17f;
 
@@ -327,6 +336,9 @@ namespace PalmCity
             cop.Roadblock = roadblock;
             cop.SetUpAt = Time.time;
             if (swat) car.name = "SWAT Van";
+            // one officer per car: feature/carjack's Occupant (can be dragged out, chases on foot, aims and shoots),
+            // wearing feature/characters' Quaternius police model
+            cop.Officer = Occupant.SeatIn(car, Occupant.Role.Cop, Car.DriverSide, null, swat);
 
             var lampObject = new GameObject("Siren Light");
             lampObject.transform.SetParent(car.transform, false);
@@ -336,7 +348,6 @@ namespace PalmCity
             cop.m_lamp.range = 16f;
             cop.m_lamp.intensity = 3f;
             cop.m_lamp.shadows = LightShadows.None;
-            cop.Officer = Officer.Create(car, swat);
             return cop;
         }
 
@@ -381,6 +392,26 @@ namespace PalmCity
             m_lamp.enabled = chasing;
             if (chasing)
                 m_lamp.color = Mathf.Repeat(Time.time * 3f, 1f) < 0.5f ? new Color(1f, 0.1f, 0.1f) : new Color(0.15f, 0.3f, 1f);
+
+            // the officer is out of the car (chasing on foot, or dragged out): the car waits
+            if (Officer != null && !Officer.Seated)
+            {
+                Car.aiMove = Vector2.zero;
+                Car.aiHandbrake = true;
+                return;
+            }
+            // pulled up by a suspect on foot: get out and give chase
+            if (Officer != null && chasing && suspect.Controller != null && suspect.Controller.CurrentCar == null && !suspect.Controller.Busy
+                && Time.time >= m_nextFootChase && Mathf.Abs(Car.Speed) < 1.5f && !Officer.Busy
+                && Vector3.Distance(transform.position, suspect.Controller.transform.position) < 14f)
+            {
+                m_nextFootChase = Time.time + 8f;
+                FootChases++;
+                Officer.ChaseOnFoot(suspect.Controller, this);
+                Car.aiMove = Vector2.zero;
+                Car.aiHandbrake = true;
+                return;
+            }
 
             if (!chasing)
             {
@@ -480,7 +511,6 @@ namespace PalmCity
             if (Sfx.Ready)
                 Sfx.PlayAt(Sfx.Shot, pos, 0.7f);
             Weapons.Tracer(from, to, new Color(1f, 0.85f, 0.6f));
-            if (Officer != null) Officer.Shoot();
             if (hits && player != null)
             {
                 if (player.CurrentCar != null) player.CurrentCar.Damage(30f);
@@ -488,26 +518,10 @@ namespace PalmCity
             }
         }
 
-        void Update()
-        {
-            if (Officer == null || Car == null)
-                return;
-            if (Taken)
-            {
-                // the player has the car now: the officer is gone
-                Destroy(Officer.gameObject);
-                Officer = null;
-                return;
-            }
-            PlayerState suspect = Target;
-            bool onFoot = suspect != null && suspect.Stars > 0 && suspect.Controller != null && suspect.Controller.CurrentCar == null;
-            Officer.Tick(onFoot ? suspect.Position : (Vector3?)null, Mathf.Abs(Car.Speed) < 1.5f, Roadblock ? 35f : 9f);
-        }
-
         void OnDestroy()
         {
-            // an officer standing in the street is not part of the car, so goes with it here
-            if (Officer != null)
+            // an officer still in the seat goes with the car; one out on foot walks off on his own (Occupant)
+            if (Officer != null && Officer.Seated)
                 Destroy(Officer.gameObject);
         }
 

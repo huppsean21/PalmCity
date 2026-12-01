@@ -392,7 +392,7 @@ namespace PalmCity
                 game.Me.SetStars(1);
 
                 {
-                    Officer o = cop != null ? cop.Officer : null;
+                    Occupant o = cop != null ? cop.Officer : null;
                     string why = "";
                     bool ok = o != null && o.Variant == "Officer" && o.Anim != null && o.Anim.isHuman && o.Anim.avatar != null && o.Anim.avatar.isValid
                         && CharacterKit.MaterialsOk(o.gameObject, out why);
@@ -411,7 +411,7 @@ namespace PalmCity
                 string armedWhy = "never measured";
                 for (float t = 0f; t < 3.5f; t += Time.deltaTime)
                 {
-                    Officer o = arresting != null ? arresting.Officer : null;
+                    Occupant o = arresting != null ? arresting.Officer : null;
                     if (o != null && o.HasAimed && o.Out)
                     {
                         aimed = true;
@@ -611,6 +611,11 @@ namespace PalmCity
 
             // riding: every bike, quad and work vehicle through the keyboard and a gamepad
             yield return StartCoroutine(RideChecks(game, player));
+
+            // car doors on hinges, getting in and out, carjacking
+            yield return StartCoroutine(DoorChecks(game, player));
+            yield return StartCoroutine(CarjackChecks(game, player));
+            yield return StartCoroutine(DriverChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

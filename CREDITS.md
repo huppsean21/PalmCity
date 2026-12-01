@@ -101,4 +101,8 @@ Rockstar brands). Lettering uses Google Fonts under the SIL Open Font License 1.
 Black Ops One, Anton, Bebas Neue, Carter One, Oswald); the OFL allows fonts to be used in images like these.
 
 Everything else (city layout, generated textures, sounds, shaders, weather, colour grade) is made by this project's own
+Car doors: where a model has its own door parts (the `door_*` nodes), they are hinged as they are; where it has none, `Blender/vehicles/tevy_convert.py` cuts each front door out of the body shell along the door lines and gives it a dark inner skin, so every car's doors swing on a hinge.
+
+Getting in and out, carjacking, bailing out and the people who drive (`Assets/Scripts/Occupant.cs`) are animated by this project's own code on top of the shared Humanoid animator (rider and driver poses are two-bone reaches to the seat, pedal and grip markers); no outside animation clips are used.
+
 code and Blender scripts.

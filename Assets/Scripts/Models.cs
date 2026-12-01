@@ -198,7 +198,34 @@ namespace PalmCity
         {
             if (seat != m_tSeat) m_chestLeanSet = false;
             m_tSeat = seat; m_tFootL = footL; m_tFootR = footR; m_tGripL = gripL; m_tGripR = gripR;
+            m_tBack = null; m_tRoof = null; m_driveScale = 1f;
         }
+
+        // ---- behind the wheel of a car (feature/carjack): seat back and roof lining too, and a body scaled to the cab ----
+        Transform m_tBack, m_tRoof;
+        float m_driveScale = 1f;
+        /// <summary>Hip joint above the feet in the seated pose; the top of the head above the head joint (Quaternius rig).</summary>
+        public const float SeatedHipHeight = 0.53f, HeadTop = 0.22f;
+
+        /// <summary>
+        /// Sits the body behind a steering wheel in plain view: hips on the cushion, back along the seat back, hands on the
+        /// rim, feet on the floor by the pedals; scale shrinks the body for a tight cab. Clear with SetRideTargets(null...).
+        /// </summary>
+        public void SetDriveTargets(Transform seat, Transform back, Transform roof, Transform footL, Transform footR, Transform gripL, Transform gripR, float scale)
+        {
+            SetRideTargets(seat, footL, footR, gripL, gripR);
+            m_tBack = back; m_tRoof = roof; m_driveScale = Mathf.Clamp(scale, 0.8f, 1.1f);
+        }
+        /// <summary>Skips the ease into the seat (a body posed once and then frozen, as traffic drivers are).</summary>
+        public void SnapRide() { m_ride = m_rideTarget; m_seat = m_seatTarget; }
+        /// <summary>Seated behind a wheel (rather than astride a saddle).</summary>
+        public bool AtWheel => m_tSeat != null && m_tBack != null;
+        /// <summary>The top of the hair, as drawn now.</summary>
+        public Vector3 HeadTopPosition { get { Transform h = Bone(HumanBodyBones.Head); return h != null ? h.position + transform.up * HeadTop * transform.lossyScale.y : transform.position; } }
+        /// <summary>Last pose: how far the roof lining is above the top of the head along the car's up (metres; -1 = no roof marker).</summary>
+        public float ContactHeadClear { get; private set; } = -1f;
+        /// <summary>Last pose: how far the back leans back from upright, degrees.</summary>
+        public float ContactRecline { get; private set; }
 
         /// <summary>
         /// Two-bone reach: turns <paramref name="a"/> and <paramref name="b"/> so the end bone <paramref name="c"/> lands on
@@ -230,6 +257,8 @@ namespace PalmCity
         public void ApplyRidePose()
         {
             Transform hips = Hips;
+            if (m_tSeat == null && transform.localScale != Vector3.one)
+                transform.localScale = Vector3.one;
             if (m_tSeat == null || m_ride < 0.5f || hips == null)
             {
                 if (m_rideTarget <= 0f && (transform.localPosition != Vector3.zero || transform.localRotation != Quaternion.identity))
@@ -239,11 +268,25 @@ namespace PalmCity
             }
             Vector3 up = m_tSeat.parent != null ? m_tSeat.parent.up : Vector3.up;
             if (m_tSeat.parent != null) transform.rotation = m_tSeat.parent.rotation;
-            transform.position += m_tSeat.position + up * HipClearance - hips.position;
+            bool wheel = m_tBack != null;
+            float hipClear = HipClearance * (wheel ? m_driveScale : 1f);
             Vector3 fwd = transform.forward, right = transform.right;
-            // a slight forward lean from the hips, as the vehicle asks
-            hips.rotation = Quaternion.AngleAxis(m_rideLean * 0.5f, right) * hips.rotation;
-            transform.position += m_tSeat.position + up * HipClearance - hips.position;
+            if (wheel)
+            {
+                // a car seat: the body at the cab's scale, the spine along the seat back (on top of the Animator's driving pose)
+                transform.localScale = Vector3.one * m_driveScale;
+                Quaternion frame = m_tSeat.parent != null ? m_tSeat.parent.rotation : Quaternion.identity;
+                Vector3 d = Quaternion.Inverse(frame) * (m_tBack.position - m_tSeat.position);
+                float recline = Mathf.Atan2(-d.z, Mathf.Max(0.01f, d.y)) * Mathf.Rad2Deg;
+                ContactRecline = recline;
+                hips.rotation = Quaternion.AngleAxis(-recline * 0.5f, right) * hips.rotation;
+            }
+            else
+            {
+                // a slight forward lean from the hips, as the vehicle asks
+                hips.rotation = Quaternion.AngleAxis(m_rideLean * 0.5f, right) * hips.rotation;
+            }
+            transform.position += m_tSeat.position + up * hipClear - hips.position;
 
             Transform footL = FootL, footR = FootR;
             if (m_tFootL != null) FootErrorL = TwoBone(m_thighL, m_kneeL, footL, m_tFootL.position + up * AnkleHeight, m_kneeL != null ? m_thighL.position + fwd + up * 0.3f - right * 0.1f : Vector3.zero);
@@ -255,7 +298,7 @@ namespace PalmCity
 
             // lean the chest over the bars until both grips are within a comfortable arm's reach
             Transform chest = Bone(HumanBodyBones.Chest) ?? m_spine;
-            if (m_tGripL != null && m_tGripR != null && chest != null && m_upperL != null && m_upperR != null)
+            if (m_tGripL != null && m_tGripR != null && !wheel && chest != null && m_upperL != null && m_upperR != null)
             {
                 Quaternion chest0 = chest.rotation;
                 float reach = 0.56f, bestA = 0f, bestD = float.MaxValue;
@@ -285,7 +328,8 @@ namespace PalmCity
 
             // measured on the final, drawn pose
             ContactTilt = Vector3.Angle(transform.up, up);
-            ContactHip = Vector3.Distance(hips.position, m_tSeat.position + up * HipClearance);
+            ContactHip = Vector3.Distance(hips.position, m_tSeat.position + up * hipClear);
+            ContactHeadClear = m_tRoof != null ? Vector3.Dot(m_tRoof.position - HeadTopPosition, up) : -1f;
             ContactFoot = m_tFootL == null || footL == null ? -1f : Mathf.Max(Vector3.Distance(footL.position - up * AnkleHeight, m_tFootL.position),
                 m_tFootR == null || footR == null ? 0f : Vector3.Distance(footR.position - up * AnkleHeight, m_tFootR.position));
             ContactHand = m_tGripL == null ? -1f : Mathf.Max(Vector3.Distance(PalmL, m_tGripL.position),
@@ -435,13 +479,21 @@ namespace PalmCity
             }
         }
 
-        public static CharacterAnimator Build(Transform parent)
+        /// <summary>Which model this body wears: "Player", or "Officer"/"SWAT" for police occupants.</summary>
+        public string Variant { get; private set; } = "Player";
+
+        /// <summary>
+        /// Builds a body on the shared Humanoid animator. By default the player's model; police occupants (feature/carjack's
+        /// Occupant, which now drives every police car) pass the Quaternius officer model and its uniform colours.
+        /// </summary>
+        public static CharacterAnimator Build(Transform parent, string prefabPath = null, string variant = "Player", Dictionary<string, Color> recolour = null)
         {
             var root = new GameObject("Body");
             root.transform.SetParent(parent, false);
             var body = root.AddComponent<CharacterAnimator>();
+            body.Variant = variant;
 
-            GameObject prefab = Resources.Load<GameObject>(CharacterKit.PlayerPath);
+            GameObject prefab = Resources.Load<GameObject>(prefabPath ?? CharacterKit.PlayerPath);
             if (prefab == null || CharacterKit.Controller == null)
             {
                 Debug.LogError("CHARACTER player model or animator controller missing from Resources/Characters");
@@ -454,7 +506,8 @@ namespace PalmCity
                 { "Shoe", new Color(0.92f, 0.92f, 0.90f) }, { "Sole", new Color(0.07f, 0.06f, 0.05f) }, { "Hair", new Color(0.07f, 0.06f, 0.05f) },
                 { "Eyebrows", new Color(0.07f, 0.06f, 0.05f) }, { "Eye", new Color(0.05f, 0.04f, 0.04f) },
             };
-            Animator anim = CharacterKit.Spawn(prefab, root.transform, "Player", colours);
+            if (recolour != null) colours = recolour;
+            Animator anim = CharacterKit.Spawn(prefab, root.transform, variant, colours);
             anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             // the camera is always on the player: keep the skinned bounds exact so no part is culled by mistake
             foreach (SkinnedMeshRenderer smr in anim.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -824,6 +877,20 @@ namespace PalmCity
             return m;
         }
 
+        static Material s_glass;
+        /// <summary>
+        /// Lightly tinted car glass you can see the driver through (as in San Andreas), turning mirror-like at a glancing
+        /// angle. Null if the shader is missing, and the old opaque glass is used.
+        /// </summary>
+        public static Material SeeThroughGlass()
+        {
+            if (s_glass != null) return s_glass;
+            Shader shader = Resources.Load<Shader>("Shaders/CarGlass");
+            if (shader == null || !shader.isSupported) return null;
+            s_glass = new Material(shader) { name = "Car Glass", color = new Color(GlassColor.r, GlassColor.g, GlassColor.b, 0.38f) };
+            return s_glass;
+        }
+
         static bool Has(string n, params string[] parts)
         {
             foreach (string p in parts)
@@ -838,6 +905,9 @@ namespace PalmCity
         static Material CarSurface(Material source, string n)
         {
             Color c = source.HasProperty("_Color") ? source.color : Color.grey;
+            // windows first (some models give their glass a texture): see-through, so drivers show
+            if (n.StartsWith("windows") || n == "tint" || (Has(n, "glass", "windscreen", "window") && !Has(n, "mirror")))
+                return SeeThroughGlass() ?? Prims.Mat(GlassColor, Surface.Glass);
             if (n.StartsWith("tex "))
             {
                 Material livery = Livery(source.name.Substring(4).Replace(" (Instance)", "").Trim(), n);
@@ -862,8 +932,6 @@ namespace PalmCity
                 return copy;
             }
 
-            if (n.StartsWith("windows") || n == "tint" || (Has(n, "glass", "windscreen", "window") && !Has(n, "mirror")))
-                return Prims.Mat(GlassColor, Surface.Glass);
             if (n.StartsWith("tires") || Has(n, "tyre", "tire", "rubber"))
                 return CarMat(new Color(0.04f, 0.04f, 0.045f), 0f, 0.32f, Color.black);
             if (Has(n, "light_rear", "lamp_red", "lens_red", "rear light", "tail", "brake") || n == "red")
@@ -939,7 +1007,7 @@ namespace PalmCity
 
             var wheels = new List<Transform>();
             foreach (Transform child in body.transform)
-                if (child.name.ToLowerInvariant().Contains("wheel"))
+                if (child.name.ToLowerInvariant().Contains("wheel") && !child.name.StartsWith("anchor ") && !child.name.ToLowerInvariant().Contains("steering"))
                     wheels.Add(child);
             // a motorbike's wheels are part of its single mesh, so it alone may have none
             bool twoWheeler = name == "Hornet" || name == "Nomad";

@@ -124,7 +124,10 @@ namespace PalmCity
                         yield return new WaitForSeconds(0.4f);
                         bool visible = spec.riderVisible;
                         float hipMax = 0f, footMax = 0f, handMax = 0f, minUp = 1f, minY = 1e9f, camMiss = 0f, frames = 0f;
-                        float leanMin = 0f, rollMax = 0f, riderTilt = 0f, contactFrames = 0f;
+                        float leanMin = 0f, rollMax = 0f, riderTilt = 0f, contactFrames = 0f, headClearMin = 9f;
+                        // a car's driver sits in plain view behind the wheel (San Andreas does): measured like a rider
+                        bool cab = !visible;
+                        Transform seatMark = visible ? car.AnchorSeat : car.CabinSeat;
                         void Sample()
                         {
                             frames++;
@@ -132,12 +135,12 @@ namespace PalmCity
                             minY = Mathf.Min(minY, Mathf.Min(car.transform.position.y, player.transform.position.y));
                             leanMin = Mathf.Min(leanMin, car.BodyRoll); rollMax = Mathf.Max(rollMax, car.BodyRoll);
                             // contacts are read off the pose as drawn last frame (the rider is posed in LateUpdate)
-                            if (visible && player.Body != null && car.AnchorSeat != null && player.Body.ContactFrame >= Time.frameCount - 1)
+                            if (player.Body != null && seatMark != null && player.Body.ContactFrame >= Time.frameCount - 1)
                             {
-                                Vector3 up = car.AnchorSeat.parent.up;
                                 hipMax = Mathf.Max(hipMax, player.Body.ContactHip);
                                 footMax = Mathf.Max(footMax, player.Body.ContactFoot);
                                 handMax = Mathf.Max(handMax, player.Body.ContactHand);
+                                if (cab) headClearMin = Mathf.Min(headClearMin, player.Body.ContactHeadClear);
                                 riderTilt = Mathf.Max(riderTilt, player.Body.ContactTilt);
                                 contactFrames++;
                             }
@@ -149,7 +152,8 @@ namespace PalmCity
                             }
                         }
                         if (visible && !player.Body.gameObject.activeInHierarchy) Fail("rider-hidden");
-                        if (!visible && player.Body.gameObject.activeInHierarchy) Fail("cab-rider-shown");
+                        // (this used to require a car's driver to be hidden in the cab; the driver is now shown, seated)
+                        if (cab && !player.Body.gameObject.activeInHierarchy) Fail("driver-hidden");
 
                         // ---- pull away to a minimum speed ----
                         float need = Mathf.Min(spec.maxSpeed * 0.5f, 12f);
@@ -194,6 +198,15 @@ namespace PalmCity
                             if (car.AnchorFootL == null || footMax > 0.05f) Fail($"feet-off({footMax:F3}m)");
                             if (car.AnchorGripL == null || handMax > 0.05f) Fail($"hands-off({handMax:F3}m)");
                             if (riderTilt > 3f) Fail($"rider-not-leaning-with-bike({riderTilt:F1}deg)");
+                        }
+                        if (cab)
+                        {
+                            if (!car.HasCabin) Fail("no-cab-markers");
+                            if (contactFrames < 30f) Fail($"driver-contacts-not-measured({contactFrames})");
+                            if (hipMax > 0.04f) Fail($"driver-hips-off-seat({hipMax:F3}m)");
+                            if (headClearMin < 0.02f) Fail($"driver-head-in-roof({headClearMin:F3}m)");
+                            if (handMax < 0f || handMax > 0.04f) Fail($"driver-hands-off-wheel({handMax:F3}m)");
+                            report.Append($" [{spec.name} driver hip={hipMax:F3} head={headClearMin:F3} hand={handMax:F3}]");
                         }
                         if (frames > 0f && camMiss / frames > 0.1f) Fail($"camera-lost({camMiss / frames * 100f:F0}%)");
 

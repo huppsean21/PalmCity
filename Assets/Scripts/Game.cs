@@ -136,7 +136,10 @@ namespace PalmCity
                 VehicleSpec spec = i == 0 ? Vehicles.Get(VehicleClass.Sports) : Vehicles.PickForStreet(sp.position, false);
                 if (spec.oversize)
                     spec = Vehicles.Get(VehicleClass.Sedan);   // parking bays are car-sized; bikes and quads fit
-                Car.Spawn(spec, sp.position, sp.rotation, i == 0 ? 0 : -1);
+                Car parked = Car.Spawn(spec, sp.position, sp.rotation, i == 0 ? 0 : -1);
+                // about one parked car in eight is locked (never the first one, by the player)
+                if (i >= 2 && !spec.riderVisible && UnityEngine.Random.value < 0.12f)
+                    parked.Locked = true;
             }
 
             Roads = gameObject.AddComponent<Traffic>();
