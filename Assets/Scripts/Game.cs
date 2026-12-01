@@ -488,6 +488,14 @@ if (parts.Length >= 12
 
         Camera m_camera;
         float m_distance = 6f;
+
+        // GTA V feel: the lens widens a touch at a flat-out sprint and a lot in a long fall, with a subtle shake
+        // that grows with the speed (Perlin, so it wanders rather than jitters)
+        public const float BaseFov = 65f, SprintFov = 71f, FallFovMax = 80f;
+        float m_fov = BaseFov, m_shake;
+        /// <summary>The lens's field of view and shake (degrees) this frame (tests).</summary>
+        public float Fov => m_fov;
+        public float Shake => m_shake;
         /// <summary>Development close-ups: a fixed camera distance and aim height (0 = normal camera).</summary>
         public float fixedDistance, fixedHeight;
 
@@ -555,6 +563,36 @@ if (parts.Length >= 12
             if (Physics.SphereCast(target, 0.3f, back, out RaycastHit hit, m_distance, ~0, QueryTriggerInteraction.Ignore)
                 && hit.rigidbody == null)
                 distance = Mathf.Max(1.2f, hit.distance);
+
+            // field of view and shake: sprint and fall (on foot, out of the water)
+            float wantFov = BaseFov, wantShake = 0f;
+            Swimmer sw = car == null ? player.GetComponent<Swimmer>() : null;
+            if (car == null && (sw == null || !sw.Swimming))
+            {
+                if (player.Sprinting)
+                {
+                    float run = Mathf.Clamp01(player.GroundSpeed / Mathf.Max(1f, player.sprintSpeed));
+                    wantFov = Mathf.Lerp(BaseFov, SprintFov, run);
+                    wantShake = 0.22f * run;
+                }
+                float drop = -player.VerticalSpeed;
+                if (!player.IsGrounded && drop > 6f)
+                {
+                    float fall = Mathf.Clamp01((drop - 6f) / 14f);
+                    wantFov = Mathf.Max(wantFov, Mathf.Lerp(BaseFov + 4f, FallFovMax, fall));
+                    wantShake = Mathf.Max(wantShake, Mathf.Lerp(0.25f, 0.9f, fall));
+                }
+            }
+            float dtc = Time.unscaledDeltaTime;
+            m_fov = Mathf.Lerp(m_fov, wantFov, 1f - Mathf.Exp(-(wantFov > m_fov ? 3.5f : 2.5f) * dtc));
+            m_shake = Mathf.Lerp(m_shake, wantShake, 1f - Mathf.Exp(-4f * dtc));
+            m_camera.fieldOfView = m_fov;
+            if (m_shake > 0.005f && !paused)
+            {
+                float tn = Time.time * 7f;
+                rotation *= Quaternion.Euler((Mathf.PerlinNoise(tn, 0.3f) - 0.5f) * 2f * m_shake,
+                    (Mathf.PerlinNoise(0.7f, tn) - 0.5f) * 2f * m_shake, (Mathf.PerlinNoise(tn, 5.1f) - 0.5f) * 1.2f * m_shake);
+            }
 
             transform.SetPositionAndRotation(target + back * distance, rotation);
         }

@@ -20,6 +20,8 @@ namespace PalmCity
 
         public Car CurrentCar { get; private set; }
         public bool IsGrounded => m_controller != null && m_controller.isGrounded;
+        /// <summary>Up (+) or down (-) speed, m/s (the camera widens on a long fall).</summary>
+        public float VerticalSpeed => m_verticalSpeed;
 
         /// <summary>Camera yaw in degrees; movement is relative to it.</summary>
         public float lookYaw;
