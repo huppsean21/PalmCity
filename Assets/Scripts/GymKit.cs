@@ -32,7 +32,7 @@ namespace PalmCity
                         float grime = TexNoise.Fbm(u, v, 4, 4, 71);          // broad dirty patches
                         float fine = TexNoise.Fbm(u, v, 32, 2, 72);          // grain
                         float scratch = Mathf.Abs(Mathf.Sin((u * 9f + v * 2.5f + TexNoise.Value(u, v, 8, 8, 73) * 1.5f) * 31f));
-                        float g = 1f - 0.30f * Mathf.SmoothStep(0.45f, 0.85f, grime) - 0.10f * fine + (scratch > 0.985f ? 0.10f : 0f);
+                        float g = 1f - 0.30f * Step(0.45f, 0.85f, grime) - 0.10f * fine + (scratch > 0.985f ? 0.10f : 0f);
                         g = Mathf.Clamp01(g);
                         px[y * N + x] = new Color(g, g * 0.985f, g * 0.96f, 1f);
                     }
@@ -43,6 +43,11 @@ namespace PalmCity
         }
 
         /// <summary>Worn rubber floor tiles: 1 m interlocking tiles with dark seams, fleck and scuffs. halfSize = the floor's half extents (m).</summary>
+        /// <summary>A smooth threshold: 0 below a, 1 above b, eased between (GLSL smoothstep). Unity's Mathf.SmoothStep(a, b, t)
+        /// is an interpolation from a to b instead, which made every tile 'seam' (0.008-0.022 everywhere): body18-20's floor
+        /// was the base tone times about 0.23, so black with only the fleck showing.</summary>
+        static float Step(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3f - 2f * t); }
+
         public static Material RubberFloor(Vector2 halfSize)
         {
             const int N = 512;   // two tiles across the texture
@@ -56,13 +61,13 @@ namespace PalmCity
                     float edge = Mathf.Min(Mathf.Min(tu, 1f - tu), Mathf.Min(tv, 1f - tv));
                     // a jigsaw-ish join: the seam wobbles a little
                     float wob = 0.006f * Mathf.Sin((tu + tv) * 6.283f * 6f);
-                    float seam = Mathf.SmoothStep(0.008f, 0.022f, edge + wob);   // ~2-4 cm joins: thick enough to survive mip-mapping at room distance
+                    float seam = Step(0.008f, 0.022f, edge + wob);   // ~2-4 cm joins: thick enough to survive mip-mapping at room distance
                     float fleck = TexNoise.Hash(x, y, 91) > 0.92f ? 0.09f : 0f;          // coloured EPDM fleck
                     float scuff = TexNoise.Fbm(u, v, 6, 4, 92);
                     float tileShade = 0.74f + 0.4f * TexNoise.Hash(Mathf.FloorToInt(u * 2f), Mathf.FloorToInt(v * 2f), 93);
-                    float g = (0.52f + 0.07f * TexNoise.Fbm(u, v, 48, 2, 94)) * tileShade;   // mid grey-charcoal, as gym rubber reads under tubes
-                    float lip = Mathf.SmoothStep(0.022f, 0.03f, edge + wob) * (1f - Mathf.SmoothStep(0.03f, 0.045f, edge + wob));   // the raised, lighter edge beside each join
-                    g += 0.07f * Mathf.SmoothStep(0.55f, 0.8f, scuff);                  // chalky, worn patches
+                    float g = (0.40f + 0.07f * TexNoise.Fbm(u, v, 48, 2, 94)) * tileShade;   // charcoal, as gym rubber reads under tubes
+                    float lip = Step(0.022f, 0.03f, edge + wob) * (1f - Step(0.03f, 0.045f, edge + wob));   // the raised, lighter edge beside each join
+                    g += 0.07f * Step(0.55f, 0.8f, scuff);                  // chalky, worn patches
                     g = g * Mathf.Lerp(0.22f, 1f, seam) + fleck + 0.12f * lip;
                     px[y * N + x] = new Color(g * 0.98f, g, g * 1.04f, 1f);
                 }
