@@ -25,7 +25,7 @@ namespace PalmCity
         /// <summary>Contact shadows: how far they reach (metres) and how dark they get.</summary>
         public bool ambientOcclusion = true;
         public float aoRadius = 0.65f;
-        public float aoStrength = 1.15f;
+        public float aoStrength = 1.4f;
         public float sharpen = 0.3f;
         public float grain = 0.012f;
         public bool AoRunning { get; private set; }
@@ -104,6 +104,10 @@ namespace PalmCity
         }
 
         public float sunFlare = 1f;
+        /// <summary>Strength of the light shafts that fall between buildings when the sun is on screen (0 = off).</summary>
+        public float godRays = 0.32f;
+        /// <summary>Rain on the lens, 0 (none) to 1 (soaked): round drops that bend the picture. Weather sets it.</summary>
+        public float lensDrops;
         /// <summary>The time-of-day and weather grade Weather sets each frame: gain tint and exposure, shadow lift and saturation.</summary>
         public Color moodGain = Color.white;
         /// <summary>Wet-street screen-space reflections (Weather sets this from how wet the roads are).</summary>
@@ -157,6 +161,8 @@ namespace PalmCity
             m_material.SetFloat("_Grade", grade);
             m_material.SetFloat("_HeatHaze", heatHaze);
             m_material.SetFloat("_Grain", grain);
+            m_material.SetFloat("_GodRays", godRays);
+            m_material.SetFloat("_LensDrops", lensDrops);
             m_material.SetVector("_MoodGain", new Vector4(moodGain.r, moodGain.g, moodGain.b, moodExposure));
             m_material.SetVector("_MoodLift", new Vector4(moodLift.r, moodLift.g, moodLift.b, moodSaturation));
             SetSun();
@@ -173,6 +179,7 @@ namespace PalmCity
             {
                 Vector3 up = m_camera.worldToCameraMatrix.MultiplyVector(Vector3.up);
                 m_material.SetVector("_UpView", new Vector4(up.x, up.y, -up.z, 0f));
+                m_material.SetMatrix("_CamToWorld", m_camera.cameraToWorldMatrix);
                 m_material.SetVector("_WetSSR", new Vector4(wetAmount, m_camera.transform.position.y - StreetLevel, Time.time, 0f));
                 wet = RenderTexture.GetTemporary(source.width, source.height, 0, source.format);
                 Graphics.Blit(source, wet, m_material, 5);

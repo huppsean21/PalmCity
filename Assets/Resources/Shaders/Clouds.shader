@@ -91,10 +91,12 @@ Shader "PalmCity/Clouds"
                 float hg = (1 - g * g) / pow(1 + g * g - 2 * g * cosA, 1.5) * 0.0796;
                 float phase = 0.7 + hg * 2.2;
 
-                const int STEPS = 56;
+                const int STEPS = 96;
+                span = min(span, 900.0);   // long grazing rays get the same step count over less distance: fewer, finer bands
                 float stepLen = span / STEPS;
-                // interleaved gradient noise: a fine, even dither that the eye reads as smooth, not white-noise speckle
-                float jitter = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+                // per-pixel white-noise offset: the interleaved-gradient pattern lined up into a visible diagonal hatching (like a
+                // fingerprint) on the cloud faces seen at a slant; unstructured grain does not read as a pattern
+                float jitter = frac(sin(dot(i.pos.xy, float2(12.9898, 78.233))) * 43758.5453);
                 float trans = 1.0;
                 float3 light = 0;
                 float3 sunCol = _Color.rgb * (0.45 + 0.75 * _LightColor0.rgb);
