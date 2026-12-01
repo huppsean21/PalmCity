@@ -738,6 +738,7 @@ namespace PalmCity
             Body.SetDriveTargets(car.CabinSeat, car.CabinBack, car.CabinRoof, car.CabinFootL, car.CabinFootR, car.CabinGripL, car.CabinGripR, car.CabinScale);
         }
 
+        public const float FatalThrowOffImpact = 45f;
         /// <summary>Thrown off a bike or quad by a crash: lands beside it, hurt, on foot.</summary>
         public void ThrowOff(Car car, float impact)
         {
@@ -749,7 +750,10 @@ namespace PalmCity
             Body.SetRideTargets(null, null, null, null, null);
             Body.SetSeated(0f);
             m_visual.gameObject.SetActive(true);
-            health -= Mathf.Min(60f, impact * 2f);
+            // a fall off a bike hurts but does not kill on its own (the tour's bike crash at 60% health was a Wasted); only a
+            // very hard impact is fatal. The same floor the driver's crash damage has.
+            float fall = Mathf.Min(60f, impact * 2f);
+            health = impact > FatalThrowOffImpact ? health - fall : Mathf.Max(1f, health - fall);
             Sfx.Play("Vehicles/CrashLight", 0.7f);
             Sfx.Play("Melee/BodyFall", 0.8f);
             Sfx.Play("Voice/Pain", 0.8f);
