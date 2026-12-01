@@ -91,6 +91,7 @@ namespace PalmCity
             public bool w, a, s, d, shift, space, h, lmb, rmb;
             public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
             public bool oneDown, twoDown, threeDown, cDown, minusDown, equalsDown, commaDown, periodDown, rHeld;
+            public bool tabHeld, qHeld, pDown;
             public Vector2 mouse;
             public float mouseScroll;
         }
@@ -101,7 +102,7 @@ namespace PalmCity
             public bool connected;
             public Vector2 leftStick, rightStick;
             public float leftTrigger, rightTrigger;
-            public bool aHeld, bHeld, lsHeld, rtHeld, rsDown;
+            public bool aHeld, bHeld, lsHeld, rtHeld, rsHeld, rsDown;
             public bool aDown, bDown, xDown, yDown, lbDown, rbDown, rtDown, startDown, selectDown;
             /// <summary>Menu edges: the d-pad or the left stick pushed past halfway this frame.</summary>
             public bool upDown, downDown;
@@ -119,6 +120,7 @@ namespace PalmCity
             public bool menuUp, menuDown, menuConfirm, menuBack;
             public bool choose1, choose2, choose3;
             public bool radioNextDown, radioPrevDown, radioWheelHeld;
+            public bool weaponWheelHeld, waypointDown;
         }
 
         /// <summary>Radial dead zone that rescales what is left to 0..1, so small drift is ignored
@@ -186,6 +188,9 @@ namespace PalmCity
             f.radioNextDown = k.equalsDown || k.periodDown || k.mouseScroll > 0.02f || (g && inCar && p.rbDown);
             f.radioPrevDown = k.minusDown || k.commaDown || k.mouseScroll < -0.02f || (g && inCar && p.lbDown);
             f.radioWheelHeld = k.rHeld || (g && p.dpadDownHeld);
+            // Tab, or R3 on a pad: the wheel itself waits a beat so a tap still does something else
+            f.weaponWheelHeld = k.tabHeld || (g && p.rsHeld);
+            f.waypointDown = k.pDown;
 
             f.pauseDown = k.escDown || (p.connected && p.startDown);
             f.saveDown = k.f5Down || (p.connected && p.selectDown);
@@ -242,6 +247,7 @@ namespace PalmCity
             p.aHeld = pad.buttonSouth.isPressed;
             p.bHeld = pad.buttonEast.isPressed;
             p.lsHeld = pad.leftStickButton.isPressed;
+            p.rsHeld = pad.rightStickButton.isPressed;
             p.rtHeld = pad.rightTrigger.isPressed;
 
             p.aDown = pad.buttonSouth.wasPressedThisFrame;
@@ -318,6 +324,9 @@ namespace PalmCity
                 commaDown = Input.GetKeyDown(KeyCode.Comma),
                 periodDown = Input.GetKeyDown(KeyCode.Period),
                 rHeld = Input.GetKey(KeyCode.R),
+                tabHeld = Input.GetKey(KeyCode.Tab),
+                qHeld = Input.GetKey(KeyCode.Q),
+                pDown = Input.GetKeyDown(KeyCode.P),
                 mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")),
                 mouseScroll = Input.mouseScrollDelta.y,
             };
@@ -427,5 +436,7 @@ namespace PalmCity
         public static bool RadioPrevDown => Current.radioPrevDown;
         /// <summary>R or d-pad down held: radio wheel.</summary>
         public static bool RadioWheelHeld => Current.radioWheelHeld;
+        public static bool WeaponWheelHeld => Current.weaponWheelHeld;
+        public static bool WaypointDown => Current.waypointDown;
     }
 }

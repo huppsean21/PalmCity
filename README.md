@@ -29,6 +29,9 @@ Keyboard and mouse, and any Xbox or PlayStation style gamepad (through Unity's I
 | Space while locked on | A / Cross while locked on | block (hold) |
 | Shift while locked on | B / Circle while locked on | kick |
 | Q | RB / LB (R1 / L1) | next / previous weapon |
+| Tab | R3 / right stick click (hold) | weapon wheel |
+| R | D-pad down (hold, in a car) | radio wheel (shows the current track) |
+| P | | set or clear a GPS waypoint where you are looking |
 | H | left stick click (L3) | horn |
 | [ ] | D-pad left / right | time of day back / forward |
 | F5 | Back / View (Share) | save |

@@ -779,6 +779,7 @@ namespace PalmCity
         }
 
         public bool OnFootChase { get; private set; }
+        public PlayerState ChaseSuspect { get; private set; }
 
         IEnumerator ChaseRoutine(PlayerController suspect, PoliceCar unit)
         {
@@ -786,6 +787,7 @@ namespace PalmCity
             Car car = Car;
             yield return GetOutRoutine(null);
             PlayerState state = PlayerState.Of(suspect);
+            ChaseSuspect = state;
             float onFoot = 0f;
             while (suspect != null && state != null && state.Stars > 0 && onFoot < 40f)
             {
@@ -798,6 +800,7 @@ namespace PalmCity
             if (car != null && !car.Wrecked && car.Driver == null && car.NpcDriver == null)
                 yield return GetInRoutine(car, Car.DriverSide, null);
             OnFootChase = false;
+            ChaseSuspect = null;
             if (!Seated)
             {
                 // no car to go back to (called off, or taken): walk away and go off duty

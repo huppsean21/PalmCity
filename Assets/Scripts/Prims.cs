@@ -623,8 +623,12 @@ namespace PalmCity
 
             if (mat.HasProperty("_Glossiness"))
                 mat.SetFloat("_Glossiness", smooth);
+            if (mat.HasProperty("_Smoothness"))
+                mat.SetFloat("_Smoothness", smooth);
             if (mat.HasProperty("_Metallic"))
                 mat.SetFloat("_Metallic", metallic);
+            if (mat.HasProperty("_EnvironmentReflections"))
+                mat.SetFloat("_EnvironmentReflections", 1f);
 
             if (s_gloss.TryGetValue(surface, out Texture2D glossMap) && glossMap != null && mat.HasProperty("_MetallicGlossMap"))
             {

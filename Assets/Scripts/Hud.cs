@@ -65,9 +65,8 @@ namespace PalmCity
             float w = Screen.width, h = Screen.height;
             PlayerController player = game.Player;
 
-            // money and health, top right
+            // money and the clock stay top right; health and armour live under the radar
             Shadowed(new Rect(w - 420, 20, 400, 44), "$" + game.Me.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
-            Bar(new Rect(w - 220, 70, 200, 16), player.health / player.maxHealth, new Color(0.8f, 0.15f, 0.15f));
 
             // the breath meter: under water, and while sprinting has used some
             Swimmer swim = player.Swim;
@@ -77,26 +76,23 @@ namespace PalmCity
                 Bar(new Rect(w - 220, 92, 200, 6), player.Breath, player.Winded ? new Color(0.9f, 0.5f, 0.2f) : new Color(0.85f, 0.85f, 0.3f));
 
             m_toast.alignment = TextAnchor.MiddleRight;
-            Shadowed(new Rect(w - 420, 150, 400, 30), game.Clock.ClockText, m_toast, Color.white);
+            Shadowed(new Rect(w - 420, 70, 400, 30), game.Clock.ClockText, m_toast, Color.white);
             m_toast.alignment = TextAnchor.MiddleCenter;
 
             Car car = player.CurrentCar;
             if (car != null)
-            {
-                Bar(new Rect(w - 220, 92, 200, 12), car.health / car.maxHealth, new Color(0.3f, 0.6f, 0.9f));
-                Shadowed(new Rect(w - 420, 108, 400, 44), Mathf.RoundToInt(Mathf.Abs(car.Speed) * 2.237f) + " mph", m_money, Color.white);
-            }
+                Shadowed(new Rect(w - 420, 100, 400, 44), Mathf.RoundToInt(Mathf.Abs(car.Speed) * 2.237f) + " mph", m_money, Color.white);
 
             // controls, bottom left (gamepad hints only while a gamepad is plugged in)
             string help;
             if (GameInput.PadConnected)
                 help = car != null
-                    ? "LS steer   RT gas   LT brake/reverse   A handbrake   L3 horn   Y exit   X spray   LB/RB radio   hold D-pad down wheel   D-pad L/R time   Start pause"
-                    : "LS move   RS look   B sprint   A jump   Y enter car   X use   RT fire   LT aim   LB/RB weapon   D-pad time   Start pause";
+                    ? "LS steer   RT gas   LT brake/reverse   A handbrake   L3 horn   Y exit   X spray   LB/RB radio   hold D-pad down radio wheel   R3 weapons   P waypoint   D-pad L/R time   Start pause"
+                    : "LS move   RS look   B sprint   A jump   Y enter car   X use   RT fire   LT aim   LB/RB weapon   hold R3 weapon wheel   P waypoint   D-pad time   Start pause";
             else
                 help = car != null
-                    ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   -/= radio   hold R wheel   [ ] time   Esc pause"
-                    : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   [ ] time   Esc pause";
+                    ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   -/= radio   hold R radio wheel   Tab weapons   P waypoint   [ ] time   Esc pause"
+                    : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   Tab weapon wheel   P waypoint   [ ] time   Esc pause";
             Shadowed(new Rect(20, h - 34, 1100, 24), help, m_label, Color.white);
 
             // messages, top centre
@@ -257,12 +253,13 @@ namespace PalmCity
 
         static readonly List<Cheat> s_cheats = new List<Cheat>
         {
-            new Cheat { code = "HESOYAM", description = "health, repair, $250,000", apply = g =>
+            new Cheat { code = "HESOYAM", description = "health, armour, repair, $250,000", apply = g =>
             {
                 g.Player.health = g.Player.maxHealth;
+                g.Player.armour = g.Player.maxArmour;
                 if (g.Player.CurrentCar != null) g.Player.CurrentCar.Repair();
                 g.Me.Earn(250000);
-                return "Health, repair and $250,000";
+                return "Health, armour, repair and $250,000";
             }},
             new Cheat { code = "AIWPRTON", description = "tank", apply = g => SpawnCar(g, CarType.Tank, "Tank") },
             new Cheat { code = "VROCKPOKEY", description = "sports car", apply = g => SpawnCar(g, CarType.Sports, "Sports car") },

@@ -390,7 +390,7 @@ namespace PalmCity
             Body.centerOfMass = new Vector3(0f, Spec != null ? Spec.centreOfMass : clearance, 0f);
             Body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
             Body.interpolation = RigidbodyInterpolation.Interpolate;
-            Body.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             Body.linearDamping = 0.05f;
             Body.angularDamping = 4f;
 
@@ -409,6 +409,8 @@ namespace PalmCity
             CarModel.Build(transform, type, paint, m_size, out m_spinWheels, out m_steerWheels, out m_wheelRadius,
                 out m_door, out m_seatLocal, out m_standLocal, paintIndex, model, Spec == null || Spec.paintable || Spec.cls == VehicleClass.Police);
             m_paint = paint;
+            Deform = VehicleDeform.Of(this);
+            PeakHeight = transform.position.y;
             ModelName = CarModel.LastModelName;
             m_bodyModel = CarModel.LastModelRoot;
             if (m_bodyModel != null && Spec != null)
@@ -704,6 +706,7 @@ namespace PalmCity
         }
 
         float m_lastDamage;
+        bool m_wasAirborne;
 
         /// <summary>A rider on a bike, quad or scooter is thrown off by a hard head-on hit at this closing speed.</summary>
         public const float ThrowOffSpeed = 9f;
@@ -713,17 +716,35 @@ namespace PalmCity
         /// <summary>Health the driver lost in the last hard crash (tests).</summary>
         public float LastDriverHurt { get; private set; }
 
+        /// <summary>Closing speed of the last crash, in metres a second (for tests).</summary>
+        public float LastCrashImpact { get; private set; }
+        /// <summary>True after a hit hard enough to crack lamps or glass.</summary>
+        public bool LightsBroken { get; private set; }
+
         void OnCollisionEnter(Collision collision)
         {
             float impact = collision.relativeVelocity.magnitude;
-            if (Spec != null && Spec.riderVisible && Driver != null && impact > ThrowOffSpeed
-                && (collision.contactCount == 0 || Mathf.Abs(collision.GetContact(0).normal.y) < 0.5f))
+            bool kerb = collision.contactCount > 0 && collision.GetContact(0).normal.y >= 0.5f;
+            if (Spec != null && Spec.riderVisible && Driver != null && impact > ThrowOffSpeed && !kerb)
                 Driver.ThrowOff(this, impact);
-            // hard knocks against walls and other cars do damage; bumping up kerbs does not
-            if (impact > 14f && Time.time - m_lastDamage > 0.3f && (collision.contactCount == 0 || collision.GetContact(0).normal.y < 0.5f))
+            // hard knocks against walls and other cars do damage; bumping up kerbs does not.
+            // Car-on-car starts taking damage from about 30 km/h (8 m/s) so a 50 km/h ram always shows.
+            bool hitCar = collision.rigidbody != null && collision.rigidbody.GetComponent<Car>() != null;
+            float dentMin = hitCar ? 8f : 14f;
+            if (impact > dentMin && Time.time - m_lastDamage > 0.2f && !kerb)
             {
                 m_lastDamage = Time.time;
-                Damage(Mathf.Min(220f, (impact - 14f) * 6f));
+                LastCrashImpact = impact;
+                float dmg = hitCar ? Mathf.Min(280f, (impact - 6f) * 8f) : Mathf.Min(220f, (impact - 14f) * 6f);
+                Damage(dmg);
+                if (collision.contactCount > 0 && Deform != null)
+                    Deform.DentAt(collision.GetContact(0).point, impact);
+                if (impact > 12f)
+                    CrashFx.Sparks(collision.GetContact(0).point, collision.GetContact(0).normal, impact);
+                if (impact > 16f)
+                    BreakLights();
+                if (NpcDriver != null && impact > 11f && Game.Instance != null)
+                    NpcDriver.Scram(Game.Instance.Player);
             }
             // GTA V: a hard crash hurts the player at the wheel too (belted in: well short of deadly in one hit)
             // and jolts the camera
@@ -735,10 +756,16 @@ namespace PalmCity
                 Driver.health = Mathf.Max(1f, Driver.health - LastDriverHurt);
                 if (Game.Instance != null && Game.Instance.Rig != null) Game.Instance.Rig.Jolt(Mathf.Clamp(impact / 12f, 0.5f, 3f));
             }
-            if (impact < 5f || Time.time - m_lastCrashTime < 0.25f || !Sfx.Ready)
+            // a long drop (tests lift the car; kerbs never reach this)
+            if (!Exploded && kerb && (impact > 22f || PeakHeight - transform.position.y > 12f))
+                Explode();
+            if (impact < 5f || Time.time - m_lastCrashTime < 0.25f)
                 return;
 
+            // record the hit even when audio is not ready, so steering yields to the collision
             m_lastCrashTime = Time.time;
+            if (!Sfx.Ready)
+                return;
             Vector3 at = collision.contactCount > 0 ? collision.GetContact(0).point : transform.position;
             if (impact > 13f)
             {
@@ -750,13 +777,78 @@ namespace PalmCity
             CrashSounds++;
         }
 
+        void BreakLights()
+        {
+            if (LightsBroken) return;
+            LightsBroken = true;
+            foreach (Renderer r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string n = r.sharedMaterial != null ? r.sharedMaterial.name.ToLowerInvariant() : r.name.ToLowerInvariant();
+                if (!(n.Contains("lamp") || n.Contains("light") || n.Contains("lens") || n.Contains("tail") || n.Contains("head")))
+                    continue;
+                var mats = r.materials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    mats[i].DisableKeyword("_EMISSION");
+                    if (mats[i].HasProperty("_EmissionColor")) mats[i].SetColor("_EmissionColor", Color.black);
+                    if (mats[i].HasProperty("_Color")) mats[i].color *= 0.25f;
+                }
+                r.materials = mats;
+            }
+            if (m_headlights != null) m_headlights.enabled = false;
+        }
+
         /// <summary>Position next to the driver's door where a player can stand.</summary>
         public Vector3 ExitPosition => transform.TransformPoint(m_standLocal);
 
-        public void Repair() { if (!Wrecked) health = maxHealth; }
+        public void Repair()
+        {
+            if (Wrecked) return;
+            health = maxHealth;
+            EngineDead = false;
+            if (Deform != null) Deform.Restore();
+        }
+
+        /// <summary>Kills the engine without blowing the car up. Repair brings it back.</summary>
+        public void KillEngine()
+        {
+            if (Wrecked) return;
+            EngineDead = true;
+        }
+
+        /// <summary>Detonates the car: wrecked, engine gone, a flash at its centre.</summary>
+        public void Explode()
+        {
+            if (Exploded) return;
+            Exploded = true;
+            EngineDead = true;
+            if (!Wrecked) Wreck();
+            Sfx.PlayAt("Vehicles/CrashHeavy", transform.position, 1f);
+            var flash = new GameObject("Blast");
+            flash.transform.position = transform.position + Vector3.up * 0.8f;
+            var light = flash.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = new Color(1f, 0.65f, 0.25f);
+            light.intensity = 8f;
+            light.range = 18f;
+            Object.Destroy(flash, 0.4f);
+        }
 
         /// <summary>True once the car has been destroyed. A wreck cannot be driven.</summary>
         public bool Wrecked { get; private set; }
+        /// <summary>The engine has died: the car will coast and steer, but it will not pull away.</summary>
+        public bool EngineDead { get; private set; }
+        /// <summary>The car exploded after a long drop or being wrecked from a hard fall.</summary>
+        public bool Exploded { get; private set; }
+        public float PeakHeight { get; private set; }
+        public VehicleDeform Deform { get; private set; }
+
+        /// <summary>Records the current height as a fall peak (used after a test lifts the car).</summary>
+        public void RecordHeight()
+        {
+            PeakHeight = Mathf.Max(PeakHeight, transform.position.y);
+        }
 
         /// <summary>Takes damage from bullets and hard crashes. At zero the car blows up.</summary>
         public void Damage(float amount)
@@ -764,6 +856,11 @@ namespace PalmCity
             if (Wrecked || amount <= 0f)
                 return;
             health -= amount;
+            if (!EngineDead && health <= maxHealth * 0.18f)
+            {
+                EngineDead = true;
+                CrashFx.EnsureSmoke(this);
+            }
             if (health <= 0f)
                 Wreck();
         }
@@ -842,9 +939,75 @@ namespace PalmCity
         /// <summary>Index of the current paint in the palette, or -1 for a special colour.</summary>
         public int PaintIndex => System.Array.IndexOf(Paints, m_paint);
 
+        /// <summary>True when at least one wheel or the body centre has a non-self ground contact.</summary>
+        public bool WheelsOnGround { get; private set; }
+        Vector3 m_groundNormal = Vector3.up;
+
+        // Ignore Raycast (2), Water (4) and UI (5): roads and scenery stay on Default.
+        static readonly int GroundMask = ~((1 << 2) | (1 << 4) | (1 << 5));
+
+        bool IsOwnCollider(Collider col)
+        {
+            if (col == null) return false;
+            if (col.attachedRigidbody != null && col.attachedRigidbody == Body) return true;
+            return col.transform == transform || col.transform.IsChildOf(transform);
+        }
+
+        bool HitGround(Vector3 origin, float distance, out RaycastHit best)
+        {
+            best = default;
+            RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, distance, GroundMask, QueryTriggerInteraction.Ignore);
+            float nearest = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                RaycastHit hit = hits[i];
+                if (IsOwnCollider(hit.collider)) continue;
+                // another car's roof is not the road
+                if (hit.collider.GetComponentInParent<Car>() != null) continue;
+                if (hit.normal.y < 0.35f) continue;
+                if (hit.distance < nearest)
+                {
+                    nearest = hit.distance;
+                    best = hit;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
         bool IsGrounded()
         {
-            return Physics.Raycast(transform.position + Vector3.up * 0.6f, Vector3.down, 1.2f, ~0, QueryTriggerInteraction.Ignore);
+            int contacts = 0;
+            m_groundNormal = Vector3.up;
+            float flattest = 0f;
+            float wx = Mathf.Max(0.2f, m_size.x * 0.5f - 0.15f);
+            float wz = Mathf.Max(0.2f, m_size.z * 0.33f);
+            float lift = 0.45f;
+            float reach = lift + 0.5f;
+            Vector3[] origins =
+            {
+                transform.TransformPoint(new Vector3(-wx, lift,  wz)),
+                transform.TransformPoint(new Vector3( wx, lift,  wz)),
+                transform.TransformPoint(new Vector3(-wx, lift, -wz)),
+                transform.TransformPoint(new Vector3( wx, lift, -wz)),
+                transform.position + Vector3.up * 0.6f
+            };
+            for (int i = 0; i < origins.Length; i++)
+            {
+                if (HitGround(origins[i], i == 4 ? 1.2f : reach, out RaycastHit hit))
+                {
+                    contacts++;
+                    // keep the steepest slope we are on (smallest normal.y)
+                    if (contacts == 1 || hit.normal.y < flattest)
+                    {
+                        flattest = hit.normal.y;
+                        m_groundNormal = hit.normal;
+                    }
+                }
+            }
+            WheelsOnGround = contacts > 0;
+            return WheelsOnGround;
         }
 
         void FixedUpdate()
@@ -866,18 +1029,36 @@ namespace PalmCity
             if (Wrecked)
             {
                 move = Vector2.zero;
-                handbrake = true;
+                // a wreck being towed must roll; the handbrake would fight the hook
+                handbrake = !Trailer.IsHooked(this);
+            }
+            else if (EngineDead)
+            {
+                // dead engine: you can still steer and coast, but the throttle does nothing
+                move = new Vector2(move.x, 0f);
             }
 
-            // there are no ramps yet, so a kerb must not launch the car into the air
-            Vector3 current = Body.linearVelocity;
-            if (current.y > 2f)
+            bool grounded = IsGrounded();
+            if (!grounded)
+                PeakHeight = Mathf.Max(PeakHeight, transform.position.y);
+            else if (Body != null && Body.linearVelocity.y > -1f)
+                PeakHeight = transform.position.y;
+
+            // a long drop also blows the car up here if the landing collision was missed
+            if (!Exploded && grounded && m_wasAirborne && PeakHeight - transform.position.y > 12f)
+                Explode();
+            m_wasAirborne = !grounded;
+
+            // curb hops: only clip a pop while sitting on almost-flat ground.
+            // on a ramp (or in the air) the upward speed is left alone.
+            if (grounded && m_groundNormal.y > 0.98f && Body.linearVelocity.y > 6f)
             {
-                current.y = 2f;
+                Vector3 current = Body.linearVelocity;
+                current.y = 6f;
                 Body.linearVelocity = current;
             }
 
-            if (!IsGrounded())
+            if (!grounded)
                 return;
 
             Vector3 v = Body.linearVelocity;
@@ -907,14 +1088,21 @@ namespace PalmCity
 
             // tyres resist sliding sideways; less so on the handbrake
             float g = handbrake && Driver != null ? grip * (Spec != null ? Spec.drift : 0.35f) : grip;
+            // a fresh collision's sideways impulse must stand; grip would cancel the bounce
+            bool yieldToCollision = Time.time < m_lastCrashTime + 0.18f;
+            if (yieldToCollision) g *= 0.2f;
             Body.AddForce(-right * sideSpeed * g / Time.fixedDeltaTime, ForceMode.Acceleration);
 
-            // steering only works while rolling, and flips in reverse
-            float steerFactor = Mathf.Clamp(forwardSpeed / 6f, -1f, 1f);
-            float yawRate = move.x * turnRate * steerFactor * Mathf.Deg2Rad;
-            Vector3 av = Body.angularVelocity;
-            av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
-            Body.angularVelocity = av;
+            // steering only works while rolling, and flips in reverse.
+            // do not overwrite yaw after a crash: the solver just set it
+            if (!yieldToCollision)
+            {
+                float steerFactor = Mathf.Clamp(forwardSpeed / 6f, -1f, 1f);
+                float yawRate = move.x * turnRate * steerFactor * Mathf.Deg2Rad;
+                Vector3 av = Body.angularVelocity;
+                av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
+                Body.angularVelocity = av;
+            }
         }
     }
 

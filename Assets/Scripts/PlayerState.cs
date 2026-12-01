@@ -46,6 +46,12 @@ namespace PalmCity
         /// <summary>Seconds this player has been out of police sight.</summary>
         public float Unseen => m_unseen;
 
+        /// <summary>Last place the police saw this player (the centre of the search circle on the radar).</summary>
+        public Vector3 SearchOrigin { get; private set; }
+        /// <summary>Seconds spent outside the search circle. At <see cref="Wanted.LoseCopsSeconds"/> the stars go.</summary>
+        public float OutsideSearch { get; private set; }
+        public bool HasSearch { get; private set; }
+
         public int TimesBusted { get; private set; }
         public int CrimesCommitted { get; private set; }
         public long TotalEarned { get; private set; }
@@ -64,6 +70,28 @@ namespace PalmCity
         internal float bustTimer, speed;
         internal Vector3 lastPosition;
         internal bool hasLastPosition;
+
+        public enum ArrestState { None, Held, Booked }
+        /// <summary>Physical arrest: <see cref="ArrestState.Held"/> while an officer has them in sight and close, then Booked.</summary>
+        public ArrestState Arrest { get; private set; }
+
+        public void BeginArrest()
+        {
+            if (!HasAuthority || Arrest == ArrestState.Booked) return;
+            Arrest = ArrestState.Held;
+        }
+
+        public void CancelArrest()
+        {
+            if (!HasAuthority || Arrest != ArrestState.Held) return;
+            Arrest = ArrestState.None;
+        }
+
+        public void FinishBooking()
+        {
+            if (!HasAuthority) return;
+            Arrest = ArrestState.None;
+        }
 
         /// <summary>Gets the state for a character, or null.</summary>
         public static PlayerState Of(PlayerController player) => player != null ? player.GetComponent<PlayerState>() : null;
@@ -132,6 +160,8 @@ namespace PalmCity
             int before = Stars;
             Stars = Mathf.Min(MaxStars, Stars + stars);
             m_unseen = 0f;
+            if (Stars > 0) MarkSeen();
+            else ClearSearch();
             CrimesCommitted++;
             if (Stars > before && this == Local && Game.Instance != null && Game.Instance.Hud != null)
             {
@@ -150,6 +180,9 @@ namespace PalmCity
             Stars = Mathf.Clamp(stars, 0, MaxStars);
             m_unseen = 0f;
             bustTimer = 0f;
+            if (Stars <= 0) Arrest = ArrestState.None;
+            if (Stars > 0) MarkSeen();
+            else ClearSearch();
             Notify();
             return true;
         }
@@ -164,6 +197,8 @@ namespace PalmCity
             Stars = 0;
             m_unseen = 0f;
             bustTimer = 0f;
+            Arrest = ArrestState.None;
+            ClearSearch();
             Notify();
             return true;
         }
@@ -186,6 +221,8 @@ namespace PalmCity
             Stars = 0;
             m_unseen = 0f;
             bustTimer = 0f;
+            Arrest = ArrestState.Booked;
+            ClearSearch();
             Notify();
             return fine;
         }
@@ -221,6 +258,8 @@ namespace PalmCity
             Stars = 0;
             m_unseen = 0f;
             bustTimer = 0f;
+            Arrest = ArrestState.None;
+            ClearSearch();
             TimesBusted = CrimesCommitted = 0;
             TotalEarned = TotalSpent = 0;
             m_lastCrime.Clear();
@@ -237,8 +276,53 @@ namespace PalmCity
             Stars = Mathf.Clamp(stars, 0, MaxStars);
             m_unseen = Stars > 0 ? (1f - Mathf.Clamp01(heat)) * EvadeSeconds : 0f;
             bustTimer = 0f;
+            Arrest = ArrestState.None;
             TimesBusted = Mathf.Max(0, timesBusted);
+            if (Stars > 0) MarkSeen();
+            else ClearSearch();
             Notify();
+            return true;
+        }
+
+        /// <summary>The police just saw this player: the search circle jumps to them.</summary>
+        public void MarkSeen()
+        {
+            SearchOrigin = Position;
+            OutsideSearch = 0f;
+            HasSearch = Stars > 0;
+        }
+
+        void ClearSearch()
+        {
+            HasSearch = false;
+            OutsideSearch = 0f;
+        }
+
+        /// <summary>
+        /// Search-circle escape: stay outside the last-seen area for <see cref="Wanted.LoseCopsSeconds"/>
+        /// and the wanted level is cleared. Being seen, or stepping back inside, restarts the clock.
+        /// Returns true when the player just got away.
+        /// </summary>
+        public bool TickSearch(float dt, float radius, bool seenByPolice)
+        {
+            if (!HasAuthority || Stars <= 0)
+            {
+                ClearSearch();
+                return false;
+            }
+            if (!HasSearch) MarkSeen();
+            if (seenByPolice)
+            {
+                MarkSeen();
+                return false;
+            }
+            Vector3 d = Position - SearchOrigin;
+            d.y = 0f;
+            if (d.magnitude > radius) OutsideSearch += dt;
+            else OutsideSearch = 0f;
+            if (OutsideSearch < Wanted.LoseCopsSeconds)
+                return false;
+            ClearWanted("You lost the police");
             return true;
         }
 

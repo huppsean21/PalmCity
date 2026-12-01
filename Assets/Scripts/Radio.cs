@@ -306,6 +306,15 @@ namespace PalmCity
         public void Next() => SetIndex(Index + 1, true);
         public void Prev() => SetIndex(Index - 1, true);
 
+        /// <summary>Tests and the HUD showcase can open or shut the wheel without holding a key.</summary>
+        public void SetWheelOpen(bool open, int highlight = -1)
+        {
+            WheelOpen = open;
+            if (highlight >= 0) m_wheelIndex = Wrap(highlight);
+            else m_wheelIndex = Index;
+            if (open) m_wheelHeld = 1f;
+        }
+
         public void SetIndex(int index, bool playerPicked = true)
         {
             if (Stations.Count == 0) return;
@@ -705,7 +714,13 @@ namespace PalmCity
 
             if (!WheelOpen) return;
             Shadow(new Rect(0, 70, w, 36), "Radio", style, Color.white);
-            float y = 120f;
+            Track playing = NowPlaying;
+            string track = playing != null
+                ? (string.IsNullOrEmpty(playing.artist) ? playing.title : playing.title + "  —  " + playing.artist)
+                : (Current != null && Current.kind == Kind.Off ? "Radio off" : "");
+            if (!string.IsNullOrEmpty(track))
+                Shadow(new Rect(w * 0.1f, 106, w * 0.8f, 28), track, small, new Color(0.85f, 0.9f, 1f));
+            float y = string.IsNullOrEmpty(track) ? 120f : 140f;
             for (int i = 0; i < Stations.Count; i++)
             {
                 bool sel = i == m_wheelIndex;

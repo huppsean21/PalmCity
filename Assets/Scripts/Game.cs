@@ -23,6 +23,8 @@ namespace PalmCity
         public CityBuilder City { get; private set; }
         public CameraRig Rig { get; private set; }
         public Hud Hud { get; private set; }
+        public Radar Radar { get; private set; }
+        public WeaponWheel Wheel { get; private set; }
         public DayNight Clock { get; private set; }
         public Lifestyle Life { get; private set; }
         public Traffic Roads { get; private set; }
@@ -69,7 +71,12 @@ namespace PalmCity
         public bool SoundOn => AudioListener.volume > 0f;
         public void SetSound(bool on) { AudioListener.volume = on ? 1f : 0f; }
 
-        public static string SavePath => Path.Combine(Application.persistentDataPath, "save.json");
+        /// <summary>Tests may point this at a throwaway file so they never touch the player's save.</summary>
+        public static string SavePathOverride;
+        public static string SavePath => string.IsNullOrEmpty(SavePathOverride)
+            ? Path.Combine(Application.persistentDataPath, "save.json")
+            : SavePathOverride;
+        public static string BackupPath => SavePath + ".bak";
 
         public const int SaveVersion = 2;
 
@@ -159,6 +166,9 @@ namespace PalmCity
             Rig.gameObject.AddComponent<BloodEdges>();   // after the post effects, so the blood sits on top
 
             Hud = gameObject.AddComponent<Hud>();
+            Radar = Radar.Create(transform);
+            Wheel = WeaponWheel.Create(transform);
+            WorldPickup.SeedCity();
             gameObject.AddComponent<CheatCodes>();
 
 #if UNITY_EDITOR
@@ -386,9 +396,13 @@ if (parts.Length >= 12
             // F5 or Back / View
             if (GameInput.SaveDown)
             {
-                Save();
-                Sfx.Play("UI/Save", 0.6f);
-                Hud.Toast("Game saved");
+                if (Save())
+                {
+                    Sfx.Play("UI/Save", 0.6f);
+                    Hud.Toast("Game saved");
+                }
+                else
+                    Hud.Toast("Save failed");
             }
 
 
@@ -430,6 +444,7 @@ if (parts.Length >= 12
             Life.SetStats(0f, 0f, 0f, false);
             Life.SetLook(null);
             Player.health = Player.maxHealth;
+            Player.armour = 0f;
             Player.Teleport(City.PlayerSpawn, Quaternion.identity);
             try { if (File.Exists(SavePath)) File.Delete(SavePath); } catch (Exception) { }
             Hud.Toast("New game started");
@@ -441,12 +456,13 @@ if (parts.Length >= 12
                 Player.ExitCar();
             Player.Teleport(City.PlayerSpawn, Quaternion.identity);
             Player.health = Player.maxHealth;
+            Player.armour = 0f;
             Hud.Toast(message);
         }
 
         // ---------- saving ----------
 
-        public void Save()
+        public bool Save()
         {
             try
             {
@@ -465,15 +481,22 @@ if (parts.Length >= 12
                     ammo = (int[])Arms.Ammo.Clone(),
                 };
 
+                string json = JsonUtility.ToJson(data, true);
                 string temp = SavePath + ".tmp";
-                File.WriteAllText(temp, JsonUtility.ToJson(data, true));
+                string dir = Path.GetDirectoryName(SavePath);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+                File.WriteAllText(temp, json);
                 if (File.Exists(SavePath))
-                    File.Delete(SavePath);
-                File.Move(temp, SavePath);
+                    File.Replace(temp, SavePath, BackupPath);
+                else
+                    File.Move(temp, SavePath);
+                return true;
             }
             catch (Exception e)
             {
                 Debug.LogError("Save failed: " + e.Message);
+                return false;
             }
         }
 
@@ -481,34 +504,75 @@ if (parts.Length >= 12
         {
             try
             {
-                if (!File.Exists(SavePath))
-                    return false;
-
-                var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
-                if (data == null)
-                    return false;
-
-                // version 1 saves have no wanted level: they load with none
-                bool hasWanted = data.version >= 2;
-                Me.Restore(data.money, hasWanted ? data.stars : 0, hasWanted ? data.heat : 1f, hasWanted ? data.timesBusted : 0);
-                Clock.SetHour(data.hour);
-                Life.SetStats(data.muscle, data.fat, data.stamina, false);
-                Life.SetLook(data.look);
-                Arms.SetAmmo(data.ammo);
-                Player.health = Mathf.Clamp(data.health, 1f, Player.maxHealth);
-
-                // only trust a saved position that is on land somewhere on the map
-                Vector3 p = data.position;
-                if (WorldMap.OnLand(p) && p.y > -1f && p.y < 400f)
-                    Player.Teleport(p + Vector3.up * 0.2f, Quaternion.Euler(0f, data.yaw, 0f));
-
-                return true;
+                SaveData data;
+                if (TryReadSave(SavePath, out data) || TryReadSave(BackupPath, out data))
+                {
+                    CommitSave(data);
+                    return true;
+                }
+                return false;
             }
             catch (Exception e)
             {
                 Debug.LogError("Load failed: " + e.Message);
                 return false;
             }
+        }
+
+        static bool TryReadSave(string path, out SaveData data)
+        {
+            data = null;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                return false;
+            return TryParseSave(File.ReadAllText(path), out data);
+        }
+
+        /// <summary>
+        /// Validates a save into a temporary model. Nothing on the live game is touched
+        /// until <see cref="CommitSave"/> runs. Incomplete or non-finite files are rejected.
+        /// </summary>
+        static bool TryParseSave(string json, out SaveData data)
+        {
+            data = null;
+            if (string.IsNullOrWhiteSpace(json))
+                return false;
+            SaveData parsed;
+            try { parsed = JsonUtility.FromJson<SaveData>(json); }
+            catch (Exception) { return false; }
+            if (parsed == null)
+                return false;
+            if (parsed.version < 1 || parsed.version > SaveVersion)
+                return false;
+            // a stub like {"version":2} would otherwise load as money=0 and wipe the current game
+            if (json.IndexOf("\"money\"", StringComparison.Ordinal) < 0
+                && json.IndexOf("\"health\"", StringComparison.Ordinal) < 0)
+                return false;
+            if (!IsFinite(parsed.health) || !IsFinite(parsed.hour) || !IsFinite(parsed.heat)
+                || !IsFinite(parsed.muscle) || !IsFinite(parsed.fat) || !IsFinite(parsed.stamina)
+                || !IsFinite(parsed.position.x) || !IsFinite(parsed.position.y) || !IsFinite(parsed.position.z)
+                || !IsFinite(parsed.yaw))
+                return false;
+            data = parsed;
+            return true;
+        }
+
+        static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
+
+        void CommitSave(SaveData data)
+        {
+            // version 1 saves have no wanted level: they load with none
+            bool hasWanted = data.version >= 2;
+            Me.Restore(data.money, hasWanted ? data.stars : 0, hasWanted ? data.heat : 1f, hasWanted ? data.timesBusted : 0);
+            Clock.SetHour(data.hour);
+            Life.SetStats(data.muscle, data.fat, data.stamina, false);
+            Life.SetLook(data.look);
+            Arms.SetAmmo(data.ammo);
+            Player.health = Mathf.Clamp(data.health, 1f, Player.maxHealth);
+
+            // only trust a saved position that is on land somewhere on the map (feature/world's WorldMap)
+            Vector3 p = data.position;
+            if (WorldMap.OnLand(p) && p.y > -1f && p.y < 400f)
+                Player.Teleport(p + Vector3.up * 0.2f, Quaternion.Euler(0f, data.yaw, 0f));
         }
 
         void OnApplicationQuit()
@@ -584,7 +648,7 @@ if (parts.Length >= 12
                 wantedDistance = car.type == CarType.Tank ? 13f : car.Spec != null ? car.Spec.cameraDistance : 9f;
 
                 // drift behind the car while it moves and the mouse (and right stick) is still
-                if (!paused && GameInput.Look.sqrMagnitude < 0.0001f && Mathf.Abs(car.Speed) > 3f)
+                if (!paused && !GameInput.Aim && GameInput.Look.sqrMagnitude < 0.0001f && Mathf.Abs(car.Speed) > 3f)
                 {
                     float behind = car.transform.eulerAngles.y + (car.Speed < 0f ? 180f : 0f);
                     yaw = Mathf.LerpAngle(yaw, behind, 2f * Time.deltaTime);
