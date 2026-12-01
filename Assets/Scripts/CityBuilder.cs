@@ -634,15 +634,21 @@ namespace PalmCity
                         if (glassTower)
                         {
                             // vertical fins at the corners and mid-faces catch the light and give the glass some relief
+                            // start above the shop storey so the fins do not sit inside the shopfront side walls (they z-fought: 20 pairs)
                             float fh2 = stepped ? lowerH : h;
-                            for (int fx = -1; fx <= 1; fx++)
-                                for (int fz = -1; fz <= 1; fz += 2)
-                                {
-                                    Prims.Box("Fin", block, new Vector3(cx + fx * w * 0.5f, baseY + fh2 * 0.5f, cz + fz * (d * 0.5f + 0.15f)), new Vector3(0.35f, fh2, 0.3f),
-                                        new Color(0.55f, 0.58f, 0.62f), false, Surface.Paint);
-                                    Prims.Box("Fin", block, new Vector3(cx + fz * (w * 0.5f + 0.15f), baseY + fh2 * 0.5f, cz + fx * d * 0.5f), new Vector3(0.3f, fh2, 0.35f),
-                                        new Color(0.55f, 0.58f, 0.62f), false, Surface.Paint);
-                                }
+                            float finBase = shopLot ? shopH : 0f;
+                            float finH = fh2 - finBase;
+                            if (finH > 2f)
+                            {
+                                for (int fx = -1; fx <= 1; fx++)
+                                    for (int fz = -1; fz <= 1; fz += 2)
+                                    {
+                                        Prims.Box("Fin", block, new Vector3(cx + fx * w * 0.5f, baseY + finBase + finH * 0.5f, cz + fz * (d * 0.5f + 0.15f)), new Vector3(0.35f, finH, 0.3f),
+                                            new Color(0.55f, 0.58f, 0.62f), false, Surface.Paint);
+                                        Prims.Box("Fin", block, new Vector3(cx + fz * (w * 0.5f + 0.15f), baseY + finBase + finH * 0.5f, cz + fx * d * 0.5f), new Vector3(0.3f, finH, 0.35f),
+                                            new Color(0.55f, 0.58f, 0.62f), false, Surface.Paint);
+                                    }
+                            }
                         }
                     }
                     if (dist <= 1 && h > 60f)
