@@ -116,7 +116,7 @@ namespace PalmCity
 
         static readonly Color[] Paints =
         {
-            new Color(0.85f, 0.1f, 0.1f), new Color(0.1f, 0.3f, 0.8f), new Color(0.62f, 0.62f, 0.61f),
+            new Color(0.85f, 0.1f, 0.1f), new Color(0.1f, 0.3f, 0.8f), new Color(0.58f, 0.58f, 0.57f),
             new Color(0.1f, 0.1f, 0.1f), new Color(0.95f, 0.75f, 0.1f), new Color(0.1f, 0.6f, 0.35f),
             new Color(0.95f, 0.45f, 0.7f), new Color(0.2f, 0.75f, 0.8f), new Color(0.70f, 0.72f, 0.74f),
             new Color(0.95f, 0.42f, 0.08f), new Color(0.74f, 0.64f, 0.46f), new Color(0.42f, 0.07f, 0.09f),

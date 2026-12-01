@@ -847,7 +847,7 @@ namespace PalmCity
         /// Car paint: a coloured base under a clear coat. Mostly dielectric, so a red stays red rather than going
         /// dark and mirror-like, and never brighter than <see cref="MaxAlbedo"/>.
         /// </summary>
-        public static Material PaintMat(Color paint) => CarMat(paint, 0.05f, 0.86f, Color.black);
+        public static Material PaintMat(Color paint) => CarMat(paint, 0.05f, 0.93f, Color.black);
 
         static Material CarMat(Color color, float metallic, float smooth, Color glow)
         {
