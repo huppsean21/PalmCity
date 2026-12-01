@@ -107,11 +107,11 @@ Starlite Inn, Port of Palm City, Bayside Freight, Palm City Intl, Valley Feed & 
 come from the same script and fonts.
 
 Everything else (city layout, generated textures, sounds, shaders, weather, colour grade) is made by this project's own
+code and Blender scripts.
+
 Car doors: where a model has its own door parts (the `door_*` nodes), they are hinged as they are; where it has none, `Blender/vehicles/tevy_convert.py` cuts each front door out of the body shell along the door lines and gives it a dark inner skin, so every car's doors swing on a hinge.
 
 Getting in and out, carjacking, bailing out and the people who drive (`Assets/Scripts/Occupant.cs`) are animated by this project's own code on top of the shared Humanoid animator (rider and driver poses are two-bone reaches to the seat, pedal and grip markers); no outside animation clips are used.
-
-code and Blender scripts.
 
 ## Graffiti tags (`Assets/Resources/Textures/Graffiti.png`)
 Made for this game by `Tools/graffiti.py` (seed 1986): four invented tags (ZUMA, REKS 86, VYBE, KASPER), no real crews or gangs.

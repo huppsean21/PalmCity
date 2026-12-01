@@ -316,6 +316,23 @@ Requirement for every mechanic. Today only the authority layer exists (`PlayerSt
 
 Visual: two clients side by side watching the same fight and crash; the same events at the same time.
 
+### Vehicle networking checks (ChatGPT vehicle-networking decision record, 2026-12-01)
+
+Decision: server-authoritative Rigidbody vehicles with interpolated replicas (Stage A); physics 60 Hz, NGO tick 30 Hz,
+100 ms interpolation buffer, ~100 ms extrapolation cap, 250 ms input expiry; driver prediction only later (Stage B) and only if
+NET-V05 fails. Player and police drive through one input interface (`IVehicleInput` / `VehicleCommand`: throttle, brake, steer,
+handbrake). All six are required Phase 1 checks and are MISSING (NOT RUN) until NGO exists.
+
+| ID | Ph | Status | Must-have | Smoke check |
+|---|---|---|---|---|
+| NET-V01 | P1 | MISSING | Ownership: two clients request one seat at once; exactly one succeeds. Non-driver input and spoofed transforms cannot change the car | NEW: `Net: one seat, two requests, one driver`, `Net: spoofed transform and non-driver input are ignored` |
+| NET-V02 | P1 | MISSING | Collision at 0/80/150/200 ms RTT: side and rear rams, head-on, ramp jumps, barrier contacts. The server resolves each impact once; no tunnelling, duplicate damage or divergent destruction | NEW: `Net: each impact resolved once at every RTT` |
+| NET-V03 | P1 | MISSING | Police and player use the same controller; LOS, target matching, Held-to-Booked arrest and water escape stay correct across latency and disconnects | NEW: `Net: police arrest rules hold at 150 ms RTT and through a disconnect` |
+| NET-V04 | P1 | MISSING | Recovery: 20–40 ms jitter, 1–5% loss; release controls, disconnect mid-chase, reconnect, late-join a damaged car. No stuck throttle, orphaned seats or stale deformation | NEW: `Net: no stuck throttle or orphaned seat after loss and reconnect`, `Net: late joiner sees current damage` |
+| NET-V05 | P1 | MISSING | Feel: remote vs host on the same slalom/drift course; log input-to-visible response, correction distance and frequency. Prediction gate: p95 non-impact correction < 0.25 m, no repeated snaps > 1 m | NEW: `Net: remote driving correction p95 < 0.25 m` |
+| NET-V06 | P1 | MISSING | Budget: 2, 4, then 8 players for two hours with traffic and police; on the agreed MacBook Pro at 1080p, p95 frame ≤ 16.7 ms; log physics time, tick overruns, bandwidth, memory; no sustained tick backlog or duplicate gameplay events | NEW: `Net: 8 players, 2 h, p95 ≤ 16.7 ms, no tick backlog` |
+
+
 ## P1-13 Night, weather and atmosphere
 
 Refs: R20, R21. Wet-road reflections, rain, night lighting, storms and many world checks exist on `feature/graphics` and `feature/world`. Dusk grade, fog and clouds are not fixed yet (GR-14).
@@ -346,6 +363,63 @@ Refs: R41.
 | CTL-03 | P1 | MISSING | Cheat codes are disabled in public multiplayer sessions and enabled in single player and authorized private sessions; the server decides | NEW: `Cheat: a cheat typed in a public session does nothing`, `Cheat: allowed in single player` |
 | CTL-04 | P2 | MISSING | Rebindable keyboard and gamepad controls, saved, with conflict warnings | NEW: `Controls: rebinding Jump to another key works and saves` |
 | CTL-05 | P1 | PARTIAL | Movement and vehicle transitions responsive with a controller: input to first motion under 100 ms | NEW: `Input: stick to movement within 0.1 s; vehicle enter to control within 2 s` |
+
+## P1-15 Integration test groups (INT-A/B/C) (from ChatGPT's Phase 1 architecture note, 2026-12-01)
+
+Named smoke checks. Each ID is the section/check name used in `SmokeTest` (`int.*`). Cases marked MP need netcode and are
+not run until multiplayer exists; they stay listed so the gate cannot pass without them.
+
+One authoritative player state machine owns movement, swimming, vehicle occupancy, ragdoll, combat and terminal states
+(Wasted/Busted). Components request transitions from it; none seizes or restores control on its own.
+
+### INT-A Player and vehicle state transitions
+| ID | Case | Pass only if |
+|---|---|---|
+| INT-A1 | Drive into deep water | the player leaves the sinking car and is swimming (state Swim), not respawned with "You can't swim yet"; the car's seat is clear |
+| INT-A2 | Exit a moving vehicle | the player keeps the car's momentum (bail-out), takes speed-scaled damage, recovers to OnFoot with controls back; the car rolls on driverless |
+| INT-A3 | Crash a motorcycle | a hard impact ejects the rider, the seat clears, the rider recovers (OnFoot) and can remount |
+| INT-A4 | Die inside a vehicle | Wasted from inside: seat released, one respawn at the hospital, controls restored once |
+| INT-A5 | Arrest while driving | Busted stops the car (no throttle input applied), seat released, one fine, respawn at the police station |
+| INT-A6 | Enter a vehicle while attacking | the attack is cancelled, the player is seated and drives; no stuck melee/aim state after leaving again |
+| INT-A7 (MP) | Two clients request one seat | exactly one succeeds |
+
+### INT-B Vehicle physics vs police
+Police drive through the same physical car controller as players (steering, throttle, brake commands); no artificial rotation or collision bypass.
+| ID | Case | Pass only if |
+|---|---|---|
+| INT-B1 | Rear and side ramming | contact impulses from the physics solver move the player's car; no scripted yaw/velocity set on impact |
+| INT-B2 | Ramp jump during pursuit | the player's car leaves the ramp with upward speed above 2 m/s and lands; police keep chasing |
+| INT-B3 | Police car overturns | the officer gets out (or the car rights itself) within 6 s; no officer stuck seated in an upside-down car |
+| INT-B4 | Player drives into water | police stop at the shore and do not drive in after him |
+| INT-B5 | Player hides behind a building | police lose direct line of sight (LOS check through a wall is false) and the search radius starts |
+| INT-B6 | Player stops behind a wall | no arrest through a wall: Busted needs line of sight and an officer physically beside him |
+| INT-B7 | Police car destroyed | the pursuit carries on with other units / respawns; the dead unit's seat and target are released |
+
+### INT-C Damage, crime, death and arrest
+Damage, crime attribution and terminal transitions are centralised, each with an event ID so nothing is processed twice.
+| ID | Case | Pass only if |
+|---|---|---|
+| INT-C1 | Vehicle strikes pedestrian | exactly one damage event per contact; a near miss (no contact) causes panic and no damage |
+| INT-C2 | Drive-by shooting | the victim takes the weapon's damage once per hit and the crime (and wanted level) goes to the shooter |
+| INT-C3 | Police shoot the player during an arrest | exactly one terminal outcome (Wasted or Busted, never both) |
+| INT-C4 | Player dies during a carjacking | the victim ends in a valid state (on foot / fled / down) and the player respawns once |
+| INT-C5 | Vehicle explodes during an arrest | one terminal outcome: no duplicate fines or respawns |
+| INT-C6 (MP) | Two players commit separate crimes | each player's wanted level counts only their own crimes |
+| INT-C7 (MP) | Disconnect during an arrest | no orphaned seat or police target |
+
+## P1-16 Phase 1 release gate
+Phase 1 is done only when all of these hold (measured, not estimated):
+- Combined smoke suite on `feature/integration` (and later `main`): 100% pass.
+- Every confirmed audit defect is fixed and has a regression test that failed before the fix.
+- Each critical state transition (INT-A, INT-B, INT-C): 20 consecutive passes in a row.
+- Multiplayer: 8 simultaneous players.
+- Multiplayer endurance: one continuous 2-hour session.
+- Save/load: 100 consecutive successful cycles.
+- Zero unauthorized state changes, zero duplicate damage or transactions, zero unrecoverable (stuck) player states.
+- Performance: stable 60 FPS at 1080p on the agreed hardware, Michael's Mac, with a p95 frame time of 16.7 ms or less.
+- Human controller feel: reviewed by a person playing the integrated build with a controller (automated input does not count). NOT RUN; mandatory for final Phase 1 approval.
+- Multiplayer acceptance: NET-V01..V06, INT-A7, INT-C6, INT-C7 with real clients. NOT RUN; mandatory for final Phase 1 approval.
+
 
 # PHASE 2: phone, recurring NPC identities, dating, interiors, economy, customization
 
