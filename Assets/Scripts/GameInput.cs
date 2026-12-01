@@ -87,7 +87,7 @@ namespace PalmCity
         public struct KeyState
         {
             public bool w, a, s, d, shift, space, h, lmb;
-            public bool spaceDown, eDown, fDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
+            public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
             public bool oneDown, twoDown, threeDown;
             public Vector2 mouse;
         }
@@ -102,14 +102,14 @@ namespace PalmCity
             public bool aDown, bDown, xDown, yDown, lbDown, rbDown, rtDown, startDown, selectDown;
             /// <summary>Menu edges: the d-pad or the left stick pushed past halfway this frame.</summary>
             public bool upDown, downDown;
-            public bool dpadLeftDown, dpadRightDown;
+            public bool dpadLeftDown, dpadRightDown, dpadUpDown;
         }
 
         /// <summary>Everything the game asks for, after keyboard and gamepad are combined.</summary>
         public struct Frame
         {
             public Vector2 move, look;
-            public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, useDown;
+            public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, enterPassengerDown, useDown;
             public bool mouseFire, mouseFireDown, padFire, padFireDown, aim;
             public bool weaponNextDown, weaponPrevDown;
             public bool pauseDown, saveDown, hourForwardDown, hourBackDown;
@@ -139,7 +139,7 @@ namespace PalmCity
         /// <summary>
         /// Turns raw device state into actions. San Andreas style gamepad defaults:
         /// left stick move / steer, right stick look, RT gas or fire, LT brake-reverse or aim,
-        /// A jump / handbrake, B sprint, Y car, X use, LB/RB weapon, L3 horn, d-pad left/right time,
+        /// A jump / handbrake, B sprint, Y car (d-pad up: passenger door), X use, LB/RB weapon, L3 horn, d-pad left/right time,
         /// Start pause, Back save. <paramref name="padGameplay"/> false keeps only the menu buttons
         /// (used while paused).
         /// </summary>
@@ -164,6 +164,7 @@ namespace PalmCity
             f.repDown = f.jumpDown;
             f.horn = k.h || (g && p.lsHeld);
             f.enterExitDown = k.fDown || (g && p.yDown);
+            f.enterPassengerDown = k.gDown || (g && p.dpadUpDown);
             f.useDown = k.eDown || (g && p.xDown);
 
             f.mouseFire = k.lmb;
@@ -246,6 +247,7 @@ namespace PalmCity
             p.downDown = pad.dpad.down.wasPressedThisFrame || pad.leftStick.down.wasPressedThisFrame;
             p.dpadLeftDown = pad.dpad.left.wasPressedThisFrame;
             p.dpadRightDown = pad.dpad.right.wasPressedThisFrame;
+            p.dpadUpDown = pad.dpad.up.wasPressedThisFrame;
             return p;
         }
 #endif
@@ -286,6 +288,7 @@ namespace PalmCity
                 spaceDown = Input.GetKeyDown(KeyCode.Space),
                 eDown = Input.GetKeyDown(KeyCode.E),
                 fDown = Input.GetKeyDown(KeyCode.F),
+                gDown = Input.GetKeyDown(KeyCode.G),
                 qDown = Input.GetKeyDown(KeyCode.Q),
                 escDown = Input.GetKeyDown(KeyCode.Escape),
                 f5Down = Input.GetKeyDown(KeyCode.F5),
@@ -351,6 +354,8 @@ namespace PalmCity
         public static bool JumpDown => Current.jumpDown;
         public static bool Horn => Current.horn;
         public static bool EnterExitDown => Current.enterExitDown;
+        /// <summary>G or d-pad up: get in by the passenger's door.</summary>
+        public static bool EnterPassengerDown => Current.enterPassengerDown;
         public static Vector2 Look => Current.look;
 
         /// <summary>E or X: use a shop, the gym or the spray garage, or leave it.</summary>

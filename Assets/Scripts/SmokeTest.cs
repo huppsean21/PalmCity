@@ -480,6 +480,11 @@ namespace PalmCity
             // riding: every bike, quad and work vehicle through the keyboard and a gamepad
             yield return StartCoroutine(RideChecks(game, player));
 
+            // car doors on hinges, getting in and out, carjacking
+            yield return StartCoroutine(DoorChecks(game, player));
+            yield return StartCoroutine(CarjackChecks(game, player));
+            yield return StartCoroutine(DriverChecks(game, player));
+
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
             int frames = Time.frameCount;

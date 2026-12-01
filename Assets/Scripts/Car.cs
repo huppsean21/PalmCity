@@ -30,6 +30,12 @@ namespace PalmCity
         public bool aiHandbrake;
 
         public PlayerController Driver { get; private set; }
+        /// <summary>A computer-controlled person in the driver's seat (a traffic driver, a police officer), or null.</summary>
+        public Occupant NpcDriver { get; set; }
+        /// <summary>The car's size (width, height, length).</summary>
+        public Vector3 Size => m_size;
+        /// <summary>Until this time an empty car rolls on instead of holding still (after someone dives out).</summary>
+        public float CoastUntil { get; set; }
         public Rigidbody Body { get; private set; }
         public float Speed => Body != null ? Vector3.Dot(Body.linearVelocity, transform.forward) : 0f;
 
@@ -43,29 +49,153 @@ namespace PalmCity
 
         Transform m_door;
         Vector3 m_seatLocal, m_standLocal;
-        float m_doorAngle, m_doorTarget;
 
-        public float DoorAngle => m_doorAngle;
+        // the two front doors: 0 = driver's (the car's left), 1 = passenger's; each turns on a hinge at its front edge
+        public const int DriverSide = 0, PassengerSide = 1;
+        public const float DoorOpenAngle = 64f;
+        readonly Transform[] m_doorPivots = new Transform[2];
+        readonly Quaternion[] m_doorRest = { Quaternion.identity, Quaternion.identity };
+        readonly float[] m_doorAngles = new float[2], m_doorTargets = new float[2];
+        readonly Renderer[][] m_doorRenderers = new Renderer[2][];
+
+        /// <summary>How far the driver's door is open, degrees.</summary>
+        public float DoorAngle => m_doorAngles[DriverSide];
+        public float DoorAngleOf(int side) => m_doorAngles[side];
         public int DoorOpenCount { get; private set; }
-        public bool HasDoor => m_door != null;
+        public int PassengerDoorOpenCount { get; private set; }
+        public bool HasDoor => m_doorPivots[DriverSide] != null;
+        public bool HasDoorOn(int side) => m_doorPivots[side] != null;
+        /// <summary>The door itself (its hinge), for tests and pictures.</summary>
+        public Transform DoorPivot(int side) => m_doorPivots[side];
+        /// <summary>The middle of a door's panel as it is drawn now (shows that it really swings).</summary>
+        public Vector3 DoorPanelCentre(int side)
+        {
+            Renderer[] rs = m_doorRenderers[side];
+            if (rs == null || rs.Length == 0) return transform.position;
+            Bounds b = rs[0].bounds;
+            foreach (Renderer r in rs) if (r != null) b.Encapsulate(r.bounds);
+            return b.center;
+        }
+
+        /// <summary>Front side windows wound down (as drivers keep them): a punch reaches in. Doors open let one in regardless.</summary>
+        public readonly bool[] WindowDown = { true, true };
+
+        /// <summary>Can a fist thrown from here reach whoever sits by this door: standing outside it, with the window down or the door open?</summary>
+        public bool CanReachIn(int side, Vector3 from)
+        {
+            Vector3 l = transform.InverseTransformPoint(from);
+            float hw = m_size.x * 0.5f;
+            bool outside = side == DriverSide ? l.x < -hw * 0.55f : l.x > hw * 0.55f;
+            return outside && Mathf.Abs(l.z - m_seatLocal.z) < 1.4f && (WindowDown[side] || DoorAngleOf(side) > 20f || !HasDoorOn(side));
+        }
+
+        /// <summary>A locked car: the handle rattles but the door stays shut (police cars and a few others).</summary>
+        public bool Locked { get; set; }
 
         /// <summary>Swings the driver's door open or shut.</summary>
-        public void SetDoor(bool open)
+        public void SetDoor(bool open) => SetDoor(DriverSide, open);
+
+        /// <summary>Swings one front door open or shut.</summary>
+        public void SetDoor(int side, bool open)
         {
-            if (open && m_doorTarget < 1f)
-                DoorOpenCount++;
-            m_doorTarget = open ? 64f : 0f;
+            if (open && m_doorTargets[side] < 1f)
+            {
+                if (side == DriverSide) DoorOpenCount++; else PassengerDoorOpenCount++;
+            }
+            m_doorTargets[side] = open ? DoorOpenAngle : 0f;
         }
 
         /// <summary>Where the driver's feet go when seated.</summary>
         public Vector3 SeatPosition => transform.TransformPoint(m_seatLocal);
+        /// <summary>Seat behind a front door: the driver's, or the passenger's beside it.</summary>
+        public Vector3 SeatPositionOf(int side) => transform.TransformPoint(side == DriverSide ? m_seatLocal : Mirror(m_seatLocal));
+        /// <summary>Where someone stands to use a front door: in the gap behind the opened door.</summary>
+        public Vector3 ExitPositionOf(int side) => transform.TransformPoint(side == DriverSide ? m_standLocal : Mirror(m_standLocal));
+        static Vector3 Mirror(Vector3 v) => new Vector3(-v.x, v.y, v.z);
+        /// <summary>The door handle, near the rear edge of the door.</summary>
+        public Vector3 HandlePosition(int side)
+        {
+            Vector3 stand = transform.InverseTransformPoint(ExitPositionOf(side));
+            float x = (side == DriverSide ? -1f : 1f) * (m_size.x * 0.5f + 0.02f);
+            return transform.TransformPoint(new Vector3(x, 1.0f, stand.z - 0.25f));
+        }
 
         void UpdateDoor()
         {
-            if (m_door == null)
-                return;
-            m_doorAngle = Mathf.MoveTowards(m_doorAngle, m_doorTarget, 260f * Time.deltaTime);
-            m_door.localRotation = Quaternion.Euler(0f, m_doorAngle, 0f);
+            for (int side = 0; side < 2; side++)
+            {
+                Transform pivot = m_doorPivots[side];
+                if (pivot == null)
+                    continue;
+                float a = Mathf.MoveTowards(m_doorAngles[side], m_doorTargets[side], 260f * Time.deltaTime);
+                if (a == m_doorAngles[side] && pivot.localRotation == m_doorRest[side] * Quaternion.Euler(0f, side == DriverSide ? a : -a, 0f))
+                    continue;
+                m_doorAngles[side] = a;
+                // the rear edge swings outwards: the left door turns one way, the right door the other
+                pivot.localRotation = m_doorRest[side] * Quaternion.Euler(0f, side == DriverSide ? a : -a, 0f);
+            }
+        }
+
+        /// <summary>Puts each front door of a downloaded model on a hinge, and the seats and standing spots by them.</summary>
+        void FindDoors()
+        {
+            Transform left = null, right = null;
+            foreach (Transform c in GetComponentsInChildren<Transform>(true))
+            {
+                string n = c.name;
+                if (n == "door left" || n == "Door Left") left = left ?? c;
+                else if (n == "door right" || n == "Door Right") right = right ?? c;
+            }
+            // which is which by where they really are (the car's left is -X)
+            if (left != null && right != null && transform.InverseTransformPoint(left.position).x > transform.InverseTransformPoint(right.position).x)
+                (left, right) = (right, left);
+            Transform[] doors = { left, right };
+            for (int side = 0; side < 2; side++)
+            {
+                Transform door = doors[side];
+                if (door == null)
+                    continue;
+                m_doorRenderers[side] = door.GetComponentsInChildren<Renderer>(true);
+                if (door.name.StartsWith("Door"))
+                {
+                    // a door built in code already hangs from its hinge
+                    m_doorPivots[side] = door;
+                    m_doorRest[side] = door.localRotation;
+                    continue;
+                }
+                // the model's door has its origin on the hinge line: turn it about the car's up axis there
+                var pivot = new GameObject(side == DriverSide ? "Door Hinge Left" : "Door Hinge Right").transform;
+                pivot.SetParent(door.parent, false);
+                pivot.SetPositionAndRotation(door.position, transform.rotation);
+                door.SetParent(pivot, true);
+                m_doorPivots[side] = pivot;
+                m_doorRest[side] = pivot.localRotation;
+            }
+
+            // stand in the gap behind the open driver's door; sit behind the wheel
+            if (left != null && m_doorPivots[DriverSide] != null && !left.name.StartsWith("Door") && Spec != null && !Spec.riderVisible
+                && m_doorRenderers[DriverSide] != null && m_doorRenderers[DriverSide].Length > 0)
+            {
+                Bounds b = LocalBounds(m_doorRenderers[DriverSide]);
+                Vector3 hinge = transform.InverseTransformPoint(m_doorPivots[DriverSide].position);
+                float length = Mathf.Max(0.6f, hinge.z - b.min.z);
+                float hw = m_size.x * 0.5f;
+                m_standLocal = new Vector3(-(hw + 0.55f), 0.3f, hinge.z - length * 0.62f);
+                m_seatLocal = new Vector3(-hw * 0.38f, m_seatLocal.y, hinge.z - length * 0.62f);
+            }
+        }
+
+        Bounds LocalBounds(Renderer[] rs)
+        {
+            var b = new Bounds(transform.InverseTransformPoint(rs[0].bounds.center), Vector3.zero);
+            foreach (Renderer r in rs)
+            {
+                if (r == null) continue;
+                Bounds w = r.bounds;
+                for (int i = 0; i < 8; i++)
+                    b.Encapsulate(transform.InverseTransformPoint(w.center + Vector3.Scale(w.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))));
+            }
+            return b;
         }
 
         MeshRenderer[] m_renderers = new MeshRenderer[0];
@@ -253,6 +383,10 @@ namespace PalmCity
             }
             if (m_bodyModel != null && Spec != null)
                 FindRiderParts();
+            FindDoors();
+            FindCabin();
+            // police cars and a few others are locked when left parked (a cop at the wheel unlocks it)
+            Locked = Spec != null && Spec.cls == VehicleClass.Police;
             m_renderers = GetComponentsInChildren<MeshRenderer>();
             m_nextDetailCheck = Random.value * 0.5f;
         }
@@ -312,6 +446,37 @@ namespace PalmCity
                 m_seatLocal = transform.InverseTransformPoint(AnchorSeat.position);
                 m_standLocal = new Vector3(-(m_size.x * 0.5f + 0.75f), 0.3f, m_seatLocal.z);
             }
+        }
+
+        /// <summary>
+        /// Driver's cab markers baked into the model by the converter (null where the model has none): the seat cushion,
+        /// a point up the seat back (its recline; its length is 0.5 m x the driver's body scale), the roof lining over the
+        /// head, the steering wheel, the two hand holds on its rim and the floor by the pedals.
+        /// </summary>
+        public Transform CabinSeat { get; private set; }
+        public Transform CabinBack { get; private set; }
+        public Transform CabinRoof { get; private set; }
+        public Transform CabinWheel { get; private set; }
+        public Transform CabinGripL { get; private set; }
+        public Transform CabinGripR { get; private set; }
+        public Transform CabinFootL { get; private set; }
+        public Transform CabinFootR { get; private set; }
+        /// <summary>How big a driver fits this cab (1 = full size; low sports cars seat a slightly smaller body).</summary>
+        public float CabinScale { get; private set; } = 1f;
+        /// <summary>A driver sits in plain view behind the wheel, San Andreas style (every car model with cab markers).</summary>
+        public bool HasCabin => CabinSeat != null && CabinBack != null && CabinGripL != null && CabinGripR != null;
+
+        void FindCabin()
+        {
+            if (m_bodyModel == null || (Spec != null && Spec.riderVisible))
+                return;
+            Cabin c = Cabin.Find(m_bodyModel, transform);
+            if (c == null)
+                return;
+            CabinSeat = c.seat; CabinBack = c.back; CabinRoof = c.roof; CabinWheel = c.wheel;
+            CabinGripL = c.gripL; CabinGripR = c.gripR; CabinFootL = c.footL; CabinFootR = c.footR;
+            CabinScale = c.scale;
+            m_seatLocal = c.RootLocal(transform);
         }
 
         /// <summary>Where a visible rider's feet-level root goes: the seat, leaning with the bike.</summary>
@@ -578,7 +743,7 @@ namespace PalmCity
         void FixedUpdate()
         {
             Vector2 move = Vector2.zero;
-            bool handbrake = true; // a parked car holds still
+            bool handbrake = Time.time >= CoastUntil; // a parked car holds still (one just bailed out of rolls on)
 
             if (Driver != null)
             {
@@ -643,6 +808,53 @@ namespace PalmCity
             Vector3 av = Body.angularVelocity;
             av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
             Body.angularVelocity = av;
+        }
+    }
+
+    /// <summary>
+    /// A car model's driving position, from the markers the converter bakes into it (Blender/vehicles/tevy_convert.py):
+    /// seat cushion, a point up the seat back, roof lining over the head, steering wheel, the two hand holds on its rim
+    /// and the floor by the pedals. Shared by parked cars and traffic.
+    /// </summary>
+    public class Cabin
+    {
+        public Transform seat, back, roof, wheel, gripL, gripR, footL, footR;
+        /// <summary>How big a driver fits (the seat back marker is 0.5 m x this from the seat).</summary>
+        public float scale = 1f;
+
+        /// <summary>The seated body's feet-level root in the car's space: hips (0.53 up when seated) just above the cushion.</summary>
+        public Vector3 RootLocal(Transform car) =>
+            car.InverseTransformPoint(seat.position) + Vector3.up * (CharacterAnimator.HipClearance - CharacterAnimator.SeatedHipHeight);
+
+        /// <summary>Puts a body at this wheel (call with the body's root already at RootLocal).</summary>
+        public void Pose(CharacterAnimator body)
+        {
+            body.SetSeated(0f);
+            body.SetRide(1f, 0f, 0f, 0f);
+            body.SetDriveTargets(seat, back, roof, footL, footR, gripL, gripR, scale);
+        }
+
+        public static Cabin Find(Transform model, Transform car)
+        {
+            var named = new Dictionary<string, Transform>();
+            foreach (Transform t in model.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("anchor cabin") && !named.ContainsKey(t.name)) named[t.name] = t;
+            Transform Get(string n) => named.TryGetValue(n, out Transform t) ? t : null;
+            void Pair(Transform a, Transform b, out Transform left, out Transform right)
+            {
+                // left and right by where they are (the car's left is -X)
+                if (a != null && b != null && car.InverseTransformPoint(a.position).x > car.InverseTransformPoint(b.position).x) (a, b) = (b, a);
+                left = a; right = b;
+            }
+            var c = new Cabin { seat = Get("anchor cabin seat"), back = Get("anchor cabin back"), roof = Get("anchor cabin roof"), wheel = Get("anchor cabin wheel") };
+            if (c.seat == null || c.back == null)
+                return null;
+            Pair(Get("anchor cabin grip left"), Get("anchor cabin grip right"), out c.gripL, out c.gripR);
+            Pair(Get("anchor cabin foot left"), Get("anchor cabin foot right"), out c.footL, out c.footR);
+            if (c.gripL == null || c.gripR == null)
+                return null;
+            c.scale = Mathf.Clamp(Vector3.Distance(c.back.position, c.seat.position) / 0.5f, 0.8f, 1.05f);
+            return c;
         }
     }
 }

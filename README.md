@@ -19,7 +19,8 @@ Keyboard and mouse, and any Xbox or PlayStation style gamepad (through Unity's I
 | A / D in a car | left stick | steer |
 | Shift | B / Circle (hold) | sprint |
 | Space | A / Cross | jump (handbrake in a car) |
-| F | Y / Triangle | get in or out of a car |
+| F | Y / Triangle | get in or out of a car by the driver's door (drags out anyone at the wheel; press it at speed to dive out) |
+| G | D-pad up | get in by the passenger's door and slide across to the wheel |
 | E | X / Square | use a shop, the gym or the spray garage (stand on a red marker); also leaves it |
 | 1 2 3 | D-pad up / down, then A / Cross; B / Circle leaves | choose from a shop menu |
 | Space at the gym | A / Cross | lift / sprint burst |
@@ -32,6 +33,8 @@ Keyboard and mouse, and any Xbox or PlayStation style gamepad (through Unity's I
 | Esc | Start / Menu (Options) | pause menu; navigate it with the d-pad or left stick, A / Cross to choose, B / Circle to resume |
 
 Gamepad tuning lives in `Assets/Scripts/GameInput.cs`: a stick dead zone (`stickDeadZone`, 0.15) and trigger dead zone (`triggerDeadZone`, 0.1). The right stick look speed can be changed in the pause menu ("Stick look speed", shown while a gamepad is plugged in) and is remembered.
+
+Cars work the San Andreas way: walk or run to the door (round the car if need be), open it on its hinge, climb in, sit, and shut it; getting out is the reverse. A driver in the seat is dragged out and thrown down, then flees, fights back, or (gang members) pulls a gun; a cop who sees it adds a star. Riders are shoved off bikes and quads. Parked police cars and some other parked cars are locked: the handle rattles and the door stays shut. Getting out above about 6 m/s is a dive and a tumble. Police officers get out of their cruisers to chase a suspect on foot and get back in to drive (roadblocks live on the density branch and can use the same `Occupant.GetOut`). The code is in `Assets/Scripts/Occupant.cs` (drivers, riders, officers) and `PlayerController.cs` (the player's side).
 
 Cheat codes are typed during play (no text box): HESOYAM, AIWPRTON, VROCKPOKEY, JQNTDMH, OLDSPEEDDEMON, NIGHTPROWLER, AFZLLQLL, GOODBYECRUELWORLD, BTCDBCB, JYSDSOD, KVGYZQK, VKYPQCF, OSRBLHH, ASNAEB, LJSPQK, LXGIWYL. The pause menu lists them.
 

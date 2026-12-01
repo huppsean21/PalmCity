@@ -43,4 +43,8 @@ The older Free Low Poly Vehicles Pack by Raphael Gonçalves (rgsdev, CC0) is sti
 - City Kit Commercial and City Kit Suburban by Kenney (CC0): `Assets/Resources/City/`
 - Animated Human by Quaternius (CC0): `Assets/Resources/People/`
 
+Car doors: where a model has its own door parts (the `door_*` nodes), they are hinged as they are; where it has none, `Blender/vehicles/tevy_convert.py` cuts each front door out of the body shell along the door lines and gives it a dark inner skin, so every car's doors swing on a hinge.
+
+Getting in and out, carjacking, bailing out and the people who drive (`Assets/Scripts/Occupant.cs`) are animated by this project's own code on the code-driven body rig; no outside animation clips are used.
+
 Everything else (city layout, textures, sounds, shaders, player model) is made by this project's own code and Blender scripts.

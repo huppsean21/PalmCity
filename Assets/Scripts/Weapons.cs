@@ -50,6 +50,15 @@ namespace PalmCity
             RefreshGun();
         }
 
+        /// <summary>Takes a weapon in hand (fists always; a gun only with rounds for it).</summary>
+        public void Select(Kind kind)
+        {
+            if (kind != Kind.Unarmed && Ammo[(int)kind] <= 0)
+                return;
+            Current = kind;
+            RefreshGun();
+        }
+
         public void Give(Kind kind, int rounds)
         {
             if (kind == Kind.Unarmed)
@@ -178,16 +187,42 @@ namespace PalmCity
 
             Pedestrian target = Pedestrians.Instance != null
                 ? Pedestrians.Instance.InFront(m_player.transform.position, m_player.transform.forward, 1.7f) : null;
-            if (target == null)
-                return false;
-
             float muscle = Game.Instance.Life != null ? Game.Instance.Life.Muscle / 100f : 0f;
-            target.Damage(14f * (1f + muscle), true, PlayerState.Of(m_player));
+            float damage = 14f * (1f + muscle);
+            if (target == null)
+            {
+                // a driver through the window or the open door (one in passing traffic is in a real car from then on)
+                Occupant person = Occupant.InReach(m_player.transform.position, m_player.transform.forward, 1.9f);
+                if (person == null && Traffic.Instance != null)
+                    foreach (TrafficCar tc in Traffic.Instance.Cars)
+                    {
+                        if (tc == null || tc.DriverBody == null) continue;
+                        Vector3 to = tc.DriverBody.Hips.position - m_player.transform.position; to.y = 0f;
+                        if (to.magnitude > 1.9f || Vector3.Dot(to.normalized, m_player.transform.forward) < 0.45f) continue;
+                        Vector3 l = tc.transform.InverseTransformPoint(m_player.transform.position);
+                        if (l.x > -0.5f) continue;   // from the driver's side only
+                        Car car = tc.Convert();
+                        person = car != null ? car.NpcDriver : null;
+                        break;
+                    }
+                if (person == null)
+                    return false;
+                person.Hurt(damage, true, PlayerState.Of(m_player), m_player.transform.position);
+                PunchesLanded++;
+                Sfx.Play(Sfx.Land, 0.7f);
+                return true;
+            }
+
+            target.Damage(damage, true, PlayerState.Of(m_player));
             Sfx.Play(Sfx.Land, 0.7f);
             return true;
         }
 
         float m_punching;
+        /// <summary>Punches that landed on a driver or officer (for tests).</summary>
+        public int PunchesLanded { get; private set; }
+        /// <summary>Bullets that hit a driver or officer (for tests).</summary>
+        public int ShotsOnPeople { get; private set; }
 
         /// <summary>Fires where the camera is pointing.</summary>
         public bool Fire()
@@ -238,7 +273,30 @@ namespace PalmCity
                 Vector3 d = Quaternion.Euler(Random.Range(-spec.spread, spec.spread), Random.Range(-spec.spread, spec.spread), 0f) * direction;
                 if (spec.pellets == 1 && spec.spread < 1f) d = direction;
                 Vector3 end = muzzle + d * spec.range;
-                if (Physics.Raycast(muzzle, d, out RaycastHit hit, spec.range, ~0, QueryTriggerInteraction.Ignore))
+                bool solid = Physics.Raycast(muzzle, d, out RaycastHit hit, spec.range, ~0, QueryTriggerInteraction.Ignore);
+                // people at the wheel (through the glass) and drivers on foot have no collider: test the ray against their bodies
+                Occupant person = Occupant.RayHit(muzzle, d, solid ? hit.distance : spec.range, solid ? hit.collider : null, out float at);
+                if (person == null && solid)
+                {
+                    TrafficCar tc = hit.collider.GetComponentInParent<TrafficCar>();
+                    if (tc != null && tc.DriverBody != null)
+                    {
+                        float t = Occupant.RayToBody(muzzle, d, tc.DriverBody);
+                        if (t >= 0f && t < hit.distance + 4f)
+                        {
+                            Car car = tc.Convert();
+                            person = car != null ? car.NpcDriver : null;
+                            at = t;
+                        }
+                    }
+                }
+                if (person != null)
+                {
+                    end = muzzle + d * at;
+                    person.Hurt(spec.damage * 1.6f, false, PlayerState.Of(m_player), muzzle);
+                    ShotsOnPeople++;
+                }
+                else if (solid)
                 {
                     end = hit.point;
                     Strike(hit, spec.damage, PlayerState.Of(m_player));
