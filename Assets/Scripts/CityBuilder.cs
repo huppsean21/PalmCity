@@ -366,7 +366,7 @@ namespace PalmCity
                         uint use = HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 5150) % 100u;
                         Vector3 lc = new Vector3(-BlockSize * 0.5f + margin + lot * (ix + 0.5f), baseY, -BlockSize * 0.5f + margin + lot * (iz + 0.5f));
                         if (use < 9u) { Plaza(block, lc, lot, (int)HouseStyle.Hash(bx, bz, 77 + ix * 2 + iz)); continue; }
-                        if (use < 18u) { Garage(block, lc, lot, iz == 0 ? -1f : 1f, (int)HouseStyle.Hash(bx, bz, 99 + ix * 2 + iz)); continue; }
+                        if (use < 22u) { Garage(block, lc, lot, iz == 0 ? -1f : 1f, (int)HouseStyle.Hash(bx, bz, 99 + ix * 2 + iz)); continue; }
                     }
                     float w = house ? 10f + 5f * (float)rng.NextDouble() : lot * (0.7f + 0.25f * (float)rng.NextDouble());
                     float d = house ? 9f + 5f * (float)rng.NextDouble() : lot * (0.7f + 0.25f * (float)rng.NextDouble());
@@ -374,7 +374,7 @@ namespace PalmCity
                     // a real skyline: the downtown towers stretched by a factor from the lot (no extra random numbers,
                     // so everything else in the city comes out the same)
                     if (dist <= 1)
-                        h *= 1.4f + 2.1f * ((HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 9191) % 1000u) / 1000f);
+                        h *= 1.3f + 1.5f * ((HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 9191) % 1000u) / 1000f);   // round 8: capped near SA Los Santos (~200 m), not needles
                     Color color = Walls[rng.Next(Walls.Length)];
 
                     float cx = -BlockSize * 0.5f + margin + lot * (ix + 0.5f);
