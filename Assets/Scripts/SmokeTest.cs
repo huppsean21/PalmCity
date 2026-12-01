@@ -820,6 +820,8 @@ namespace PalmCity
                 yield return StartCoroutine(RadioChecks(game, player));
             if (SmokeWant(only, "hud"))
                 yield return StartCoroutine(HudVehicleChecks(game, player));
+            if (SmokeWant(only, "hud") || SmokeWant(only, "crash"))
+                yield return StartCoroutine(CrashScaleChecks(game, player));
             if (SmokeWant(only, "audit"))
                 yield return StartCoroutine(AuditChecks(game, player));
             if (SmokeWant(only, "integration"))

@@ -724,13 +724,55 @@ namespace PalmCity
         /// <summary>Health the driver lost in the last hard crash (tests).</summary>
         public float LastDriverHurt { get; private set; }
 
+        /// <summary>
+        /// How hard a hit is for this car, in metres a second: the closing speed, weighted by the share of the crash
+        /// energy this car takes. Equal cars: the closing speed. A 4.2 t tractor into a 1.4 t car: the car feels about
+        /// 1.2x, the tractor 0.7x. Walls and other immovable things: the closing speed.
+        /// </summary>
+        public float CrashSeverity(float closingSpeed, Rigidbody other)
+        {
+            if (other == null || other.isKinematic || Body == null) return closingSpeed;
+            float m1 = Mathf.Max(1f, Body.mass), m2 = Mathf.Max(1f, other.mass);
+            return closingSpeed * Mathf.Sqrt(2f * m2 / (m1 + m2));
+        }
+
+        /// <summary>The weighted severity of the last collision (tests).</summary>
+        public float LastCrashSeverity { get; private set; }
+
         /// <summary>Closing speed of the last crash, in metres a second (for tests).</summary>
         public float LastCrashImpact { get; private set; }
         /// <summary>True after a hit hard enough to crack lamps or glass.</summary>
         public bool LightsBroken { get; private set; }
 
+        /// <summary>True for people of any kind: walkers, drivers and police on foot, ragdolls, the player.</summary>
+        public static bool IsPerson(Collider c)
+        {
+            if (c == null) return false;
+            if (c is CharacterController) return true;
+            Transform t = c.transform;
+            return t.GetComponentInParent<Pedestrian>() != null || t.GetComponentInParent<Occupant>() != null
+                || t.GetComponentInParent<Ragdoll>() != null || t.GetComponentInParent<PlayerController>() != null;
+        }
+
+        /// <summary>People this car has run into (tests).</summary>
+        public int PeopleHit { get; private set; }
+        Vector3 m_preVel, m_preAng;
+
         void OnCollisionEnter(Collision collision)
         {
+            // San Andreas: running people over never wrecks the car. A person is not a wall: no damage, no dent, no
+            // explosion, and the car keeps nearly all its speed (a walker's body is kinematic, so without this the
+            // car stopped dead or was thrown up as if it had hit a post)
+            if (IsPerson(collision.collider))
+            {
+                PeopleHit++;
+                if (Body != null && !Body.isKinematic)
+                {
+                    Body.linearVelocity = m_preVel * 0.93f;
+                    Body.angularVelocity = m_preAng;
+                }
+                return;
+            }
             float impact = collision.relativeVelocity.magnitude;
             bool kerb = collision.contactCount > 0 && collision.GetContact(0).normal.y >= 0.5f;
             if (Spec != null && Spec.riderVisible && Driver != null && impact > ThrowOffSpeed && !kerb)
@@ -739,14 +781,16 @@ namespace PalmCity
             // Car-on-car starts taking damage from about 30 km/h (8 m/s) so a 50 km/h ram always shows.
             bool hitCar = collision.rigidbody != null && collision.rigidbody.GetComponent<Car>() != null;
             float dentMin = hitCar ? 8f : 14f;
-            if (impact > dentMin && Time.time - m_lastDamage > 0.2f && !kerb)
+            float severity = CrashSeverity(impact, collision.rigidbody);
+            LastCrashSeverity = severity;
+            if (severity > dentMin && Time.time - m_lastDamage > 0.2f && !kerb)
             {
                 m_lastDamage = Time.time;
                 LastCrashImpact = impact;
-                float dmg = hitCar ? Mathf.Min(280f, (impact - 6f) * 8f) : Mathf.Min(220f, (impact - 14f) * 6f);
+                float dmg = hitCar ? Mathf.Min(280f, (severity - 6f) * 8f) : Mathf.Min(220f, (severity - 14f) * 6f);
                 Damage(dmg);
                 if (collision.contactCount > 0 && Deform != null)
-                    Deform.DentAt(collision.GetContact(0).point, impact);
+                    Deform.DentAt(collision.GetContact(0).point, severity);
                 if (impact > 12f)
                     CrashFx.Sparks(collision.GetContact(0).point, collision.GetContact(0).normal, impact);
                 if (impact > 16f)
@@ -1056,6 +1100,7 @@ namespace PalmCity
 
         void FixedUpdate()
         {
+            if (Body != null) { m_preVel = Body.linearVelocity; m_preAng = Body.angularVelocity; }
             Vector2 move = Vector2.zero;
             bool handbrake = Time.time >= CoastUntil; // a parked car holds still (one just bailed out of rolls on)
 
