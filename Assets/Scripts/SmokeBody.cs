@@ -376,11 +376,29 @@ namespace PalmCity
             // heights: every person stands at the height they were made at, inside the adult ranges
             {
                 int checkedPeople = 0, bad = 0;
+                var heights = new List<float>();
                 float tallestWoman = 0f, tallestMan = 0f, shortest = 9f;
                 foreach (Pedestrian p in people.All)
                 {
                     if (p == null || p.Dead) continue;
-                    float h = Pedestrians.MeshHeight(p.gameObject);
+                    // stature, as SA measures it: standing in the idle pose (a stride or a run crouches a little)
+                    Animation pa = p.GetComponentInChildren<Animation>();
+                    if (pa != null && p.IdleClip != null)
+                    {
+                        AnimationState idle = pa[p.IdleClip];
+                        bool wasOn = idle.enabled; float wasW = idle.weight, wasT = idle.time;
+                        var others = new List<(AnimationState st, float w)>();
+                        foreach (AnimationState st in pa) if (st != idle && st.enabled) { others.Add((st, st.weight)); st.weight = 0f; }
+                        idle.enabled = true; idle.weight = 1f; idle.time = 0f;
+                        pa.Sample();
+                        float hs = Pedestrians.MeshHeight(p.gameObject);
+                        idle.enabled = wasOn; idle.weight = wasW; idle.time = wasT;
+                        foreach (var o in others) o.st.weight = o.w;
+                        pa.Sample();
+                        heights.Add(hs);
+                    }
+                    else heights.Add(Pedestrians.MeshHeight(p.gameObject));
+                    float h = heights[heights.Count - 1];
                     checkedPeople++;
                     bool inRange = p.female ? h > 1.50f && h < 1.82f : h > 1.60f && h < 1.95f;
                     if (!inRange || Mathf.Abs(h - p.targetHeight) > p.targetHeight * 0.05f) bad++;
