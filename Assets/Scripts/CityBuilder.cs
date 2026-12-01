@@ -87,7 +87,7 @@ namespace PalmCity
             NightLights.Reset();
             StreetLife.Reset();
             StyledFacades = 0;
-            CoreTowers = TallTowers = Plazas = Garages = Landmarks = SlimTowers = 0;
+            CoreTowers = TallTowers = Plazas = Garages = Landmarks = SlimTowers = ConcreteTowers = 0;
             PlazaSpots.Clear(); GarageSpots.Clear();
             TallestTower = 0f;
             Foliage.Reset();
@@ -258,6 +258,12 @@ namespace PalmCity
             new Color(0.18f, 0.22f, 0.34f), new Color(0.20f, 0.34f, 0.22f), new Color(0.78f, 0.76f, 0.70f),
         };
 
+        static readonly Color[] ConcreteTints =
+        {
+            new Color(0.80f, 0.74f, 0.62f), new Color(0.72f, 0.70f, 0.66f), new Color(0.84f, 0.78f, 0.66f),
+            new Color(0.62f, 0.62f, 0.60f), new Color(0.76f, 0.68f, 0.56f), new Color(0.68f, 0.66f, 0.62f),
+        };
+
         static readonly Color[] GlassTints =
         {
             new Color(0.80f, 0.92f, 1.00f), new Color(0.78f, 1.00f, 0.92f), new Color(1.00f, 0.90f, 0.74f), new Color(0.90f, 0.92f, 0.96f),
@@ -383,7 +389,7 @@ namespace PalmCity
                     if (dist <= 1)
                     {
                         // Los Santos downtown: a compact cluster of chunky 100-200 m towers, tallest in the middle, a few
-                        // wide landmarks; no needles (a tower is never more than ~6.5 times as tall as it is wide)
+                        // wide landmarks; no needles (a tower is never more than ~6 times as tall as it is wide)
                         float f1 = (HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 9191) % 1000u) / 1000f;
                         float f2 = (HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 9292) % 1000u) / 1000f;
                         w = lot * (0.86f + 0.12f * f1);
@@ -399,7 +405,7 @@ namespace PalmCity
                         else
                         {
                             float lo = raw == 0 ? 110f : raw == 1 ? 95f : 55f, hi = raw <= 1 ? 175f : 130f;
-                            h = Mathf.Min(lo + (hi - lo) * f1 * f1 * 0.6f + (hi - lo) * f2 * 0.4f, 6.5f * Mathf.Min(w, d));
+                            h = Mathf.Min(lo + (hi - lo) * f1 * f1 * 0.6f + (hi - lo) * f2 * 0.4f, 6.0f * Mathf.Min(w, d));
                         }
                     }
                     Color color = Walls[rng.Next(Walls.Length)];
@@ -474,9 +480,21 @@ namespace PalmCity
                         skin = Surface.FacadeBrick;
                         color = BrickTints[lotHash % BrickTints.Length];
                     }
+                    // Los Santos downtown is mostly tan and grey concrete with some glass, not a wall of blue glass
+                    // (decided from the lot after the shared random numbers are drawn, so the rest of the city is unchanged)
+                    bool concrete = false;
+                    uint mixHash = HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 4747) % 100u;
+                    if (dist <= 1 && skin != Surface.FacadeBrick && mixHash < 45u)
+                    {
+                        concrete = true;
+                        glassTower = false;
+                        skin = Surface.Facade;
+                        color = ConcreteTints[(int)(mixHash % (uint)ConcreteTints.Length)];
+                        ConcreteTowers++;
+                    }
                     // never the same skin and colour as a neighbouring building
                     color = HouseStyle.DistinctBuilding(bx * 2 + ix, bz * 2 + iz, skin, color,
-                        skin == Surface.FacadeGlass ? GlassTints : skin == Surface.FacadeBrick ? BrickTints : Walls);
+                        skin == Surface.FacadeGlass ? GlassTints : skin == Surface.FacadeBrick ? BrickTints : concrete ? ConcreteTints : Walls);
 
                     // tall buildings step in part-way up
                     bool stepped = h > 34f;
@@ -505,7 +523,9 @@ namespace PalmCity
 
                     if (stepped)
                     {
-                        topW = w * 0.72f; topD = d * 0.72f;
+                        // downtown towers step in less, so the upper floors stay chunky from afar (no pencil tops)
+                        float inset = dist <= 1 ? 0.84f : 0.72f;
+                        topW = w * inset; topD = d * inset;
                         float upperH = h - lowerH;
                         GameObject upper = Prims.Box("Upper Floors", block, new Vector3(cx, baseY + lowerH + upperH * 0.5f, cz), new Vector3(topW, upperH, topD),
                             color, true, skin, TileX((topW + topD) * 0.5f), TileY(upperH));
@@ -521,7 +541,8 @@ namespace PalmCity
                         CoreTowers++;
                         if (top - baseY > 100f) TallTowers++;
                         TallestTower = Mathf.Max(TallestTower, top - baseY);
-                        if (h / Mathf.Min(w, d) > 7f) SlimTowers++;
+                        // slim = a needle at the base, or a pencil top above the setback
+                        if (h / Mathf.Min(w, d) > 7f || h / Mathf.Min(topW, topD) > 7.5f) SlimTowers++;
                     }
                     RoofClutter(block, rng, cx, top, cz, topW, topD, h);
                     if (!glassTower)
@@ -591,6 +612,7 @@ namespace PalmCity
         public static int Plazas { get; private set; }
         public static int Landmarks { get; private set; }
         public static int SlimTowers { get; private set; }
+        public static int ConcreteTowers { get; private set; }
         public static int Garages { get; private set; }
 
         public static readonly List<Vector3> PlazaSpots = new List<Vector3>(), GarageSpots = new List<Vector3>();
@@ -688,7 +710,8 @@ namespace PalmCity
         {
             hash &= 0x7fffffff;
             int levels = 4 + hash % 4;
-            float w = lot - 1f, d = lot - 1f, fh = 3.1f;
+            // tall open storeys (3.6 m) so the parked cars on the upper decks show through from the street
+            float w = lot - 1f, d = lot - 1f, fh = 3.6f;
             for (int l = 0; l <= levels; l++)
             {
                 float y = c.y + l * fh;
@@ -697,8 +720,8 @@ namespace PalmCity
                 // the low wall round each deck (the floors show through the gaps)
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    Prims.Box("Garage Wall", block, new Vector3(c.x, y - 0.45f, c.z + s * (d * 0.5f - 0.15f)), new Vector3(w, 1.0f, 0.3f), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, w / 4f, 0.3f);
-                    Prims.Box("Garage Wall", block, new Vector3(c.x + s * (w * 0.5f - 0.15f), y - 0.45f, c.z), new Vector3(0.3f, 1.0f, d), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, d / 4f, 0.3f);
+                    Prims.Box("Garage Wall", block, new Vector3(c.x, y + 0.75f, c.z + s * (d * 0.5f - 0.15f)), new Vector3(w, 0.7f, 0.3f), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, w / 4f, 0.3f);
+                    Prims.Box("Garage Wall", block, new Vector3(c.x + s * (w * 0.5f - 0.15f), y + 0.75f, c.z), new Vector3(0.3f, 0.7f, d), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, d / 4f, 0.3f);
                 }
             }
             for (int ix = 0; ix < 4; ix++)
@@ -726,7 +749,7 @@ namespace PalmCity
                     float x = c.x - w * 0.5f + 3f + k * (w - 6f) / 3f, y = c.y + l * fh + 0.4f;
                     Color pc = paints[(hash + l + k) % paints.Length];
                     // nose-in to the street-side wall, behind the ramp lane, so they show through the open decks
-                    float zc = c.z + streetSide * (d * 0.5f - 7.2f);
+                    float zc = c.z + streetSide * (d * 0.5f - 6.6f);
                     Prims.Box("Garage Car", block, new Vector3(x, y + 0.55f, zc), new Vector3(1.8f, 0.7f, 4.2f), pc, false, Surface.Paint);
                     Prims.Box("Garage Car Top", block, new Vector3(x, y + 1.15f, zc - streetSide * 0.2f), new Vector3(1.6f, 0.55f, 2.2f), Shade(pc, 0.8f), false, Surface.Glass);
                     for (int wh = 0; wh < 4; wh++)
