@@ -19,6 +19,8 @@ namespace PalmCity
         static List<Kit> s_kits;
         public static int Loaded => Kits.Count;
         public static int Placed { get; private set; }
+        /// <summary>World centre (ground) and outward street normal of every shopfront run, for cameras and video.</summary>
+        public static readonly List<Vector3> FrontCentres = new List<Vector3>(), FrontFacings = new List<Vector3>();
 
         static List<Kit> Kits
         {
@@ -111,6 +113,8 @@ namespace PalmCity
             float each = width / count;
             Vector3 along = Vector3.Cross(Vector3.up, facing).normalized;
             hash &= 0x7fffffff;
+            FrontCentres.Add(parent.TransformPoint(faceCentre));
+            FrontFacings.Add(parent.TransformDirection(facing).normalized);
             for (int k = 0; k < count; k++)
             {
                 Kit kit = kits[(hash / 3 + k * 7) % kits.Count];
@@ -138,6 +142,6 @@ namespace PalmCity
             return count;
         }
 
-        public static void ResetCounts() { Placed = 0; }
+        public static void ResetCounts() { Placed = 0; FrontCentres.Clear(); FrontFacings.Clear(); }
     }
 }

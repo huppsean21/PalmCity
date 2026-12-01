@@ -387,6 +387,19 @@ namespace PalmCity
             }
 #endif
             Snapshot("world_skyline_street", new Vector3(37f, 1.8f, -300f), new Vector3(37f, 60f, 0f));
+            {
+                // looking toward the sun from an open spot: glare and lens flare when it is up and not blocked
+                Light sunLight = RenderSettings.sun;
+                if (sunLight != null && -sunLight.transform.forward.y > 0.08f && PostFX.Instance != null && PostFX.Instance.Active)
+                {
+                    Vector3 eye = new Vector3(60f, 30f, -700f);
+                    Vector3 toSun = -sunLight.transform.forward;
+                    Snapshot("world_sun_flare", eye, eye + toSun * 100f + Vector3.down * 25f);
+                    float flare = PostFX.Instance.LastSunFlare;
+                    Check("the sun throws glare and a lens flare when you look toward it", flare > 0.15f, $"flare strength={flare:F2} sun height={toSun.y:F2}");
+                }
+                else Debug.Log("SMOKE INFO: sun flare not checked (sun down or post effects off)");
+            }
             if (CityBuilder.PlazaSpots.Count > 0)
             {
                 Vector3 pz = CityBuilder.PlazaSpots[0];

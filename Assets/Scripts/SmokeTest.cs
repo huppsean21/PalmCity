@@ -616,6 +616,10 @@ namespace PalmCity
             // the whole map: districts, roads, bridges, brands, full streets and police everywhere, the beach
             yield return StartCoroutine(WorldChecks(game, player));
 
+            // raw world footage for Michael (only when DevLog/world_video.request is present)
+            if (WorldVideo.ConsumeRequest())
+                yield return StartCoroutine(WorldVideo.Record(game, player));
+
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
         }

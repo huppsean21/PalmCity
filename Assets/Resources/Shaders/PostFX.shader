@@ -21,6 +21,42 @@ Shader "Hidden/PalmCity/PostFX"
     float _AoRadius, _AoStrength, _AoOn, _Sharpen, _Grain;
     sampler2D _LutTex;
     float _Grade, _HeatHaze;
+    float4 _Sun;           // xy = sun on screen (0-1), z = strength, w = aspect
+    static const float ghostAt[4] = { 0.55, 1.1, 1.45, 1.9 };
+    static const float ghostSize[4] = { 0.05, 0.09, 0.035, 0.14 };
+    static const float3 ghostTint[4] = { float3(0.6, 0.8, 1.0), float3(1.0, 0.7, 0.4), float3(0.6, 1.0, 0.7), float3(0.8, 0.6, 1.0) };
+
+    // sun glare and lens flare: a soft halo, a faint horizontal streak, and tinted ghosts mirrored through the centre,
+    // all scaled by how much of the sun disc the depth buffer shows (towers and trees block it)
+    half3 SunFlare (float2 uv, float2 depthUv)
+    {
+        if (_Sun.z <= 0.001) return 0;
+        float2 sp = _Sun.xy;
+        float vis = 0.0;
+        [unroll] for (int k = 0; k < 5; k++)
+        {
+            float2 o = float2(k == 1 ? 0.006 : k == 2 ? -0.006 : 0.0, k == 3 ? 0.008 : k == 4 ? -0.008 : 0.0);
+            float2 du = saturate(sp + o);
+            #if UNITY_UV_STARTS_AT_TOP
+            if (_MainTex_TexelSize.y < 0.0) du.y = 1.0 - du.y;
+            #endif
+            vis += step(0.999, Linear01Depth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(du, 0, 0)))) * 0.2;
+        }
+        float s = _Sun.z * vis;
+        if (s <= 0.001) return 0;
+        float2 d = (uv - sp) * float2(_Sun.w, 1.0);
+        float r = length(d);
+        half3 col = half3(1.0, 0.86, 0.62) * (exp(-r * 9.0) * 0.55 + exp(-r * 2.6) * 0.12);   // glare
+        col += half3(1.0, 0.8, 0.55) * exp(-abs(d.y) * 260.0) * exp(-abs(d.x) * 3.0) * 0.18;   // streak
+        float2 axis = 0.5 - sp;
+        [unroll] for (int g = 0; g < 4; g++)
+        {
+            float2 gp = sp + axis * ghostAt[g];
+            float gr = length((uv - gp) * float2(_Sun.w, 1.0));
+            col += ghostTint[g] * smoothstep(ghostSize[g], ghostSize[g] * 0.6, gr) * 0.05;
+        }
+        return col * s;
+    }
 
     // 32 x 32 x 32 colour lookup stored as a 1024 x 32 strip: blue picks the tile, red and green the texel
     half3 ApplyLut (half3 c)
@@ -147,6 +183,7 @@ Shader "Hidden/PalmCity/PostFX"
         c = max(0.0, c + (c - Box(i.uv, 1.0)) * _Sharpen);            // crisper edges
         c *= lerp(1.0, tex2D(_AoTex, bloomUv).r, _AoOn);              // contact shadows
         c += tex2D(_BloomTex, bloomUv).rgb * _Intensity;
+        c += SunFlare(i.uv, bloomUv);                                    // sun glare and lens flare
         if (_AoOn > 1.5) return half4(tex2D(_AoTex, bloomUv).rrr, 1.0);   // development view: contact shadows only
         c *= _Exposure;
         c = Filmic(c);

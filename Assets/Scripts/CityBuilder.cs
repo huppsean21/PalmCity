@@ -811,21 +811,22 @@ namespace PalmCity
                 ramp.transform.localRotation = Quaternion.Euler(0f, 0f, ((l % 2 == 0) ? 1f : -1f) * Mathf.Atan2(fh, 11f) * Mathf.Rad2Deg);
             }
             // parked cars on the decks
-            Color[] paints = { new Color(0.6f, 0.1f, 0.1f), new Color(0.15f, 0.2f, 0.35f), new Color(0.8f, 0.8f, 0.78f), new Color(0.1f, 0.1f, 0.1f), new Color(0.35f, 0.4f, 0.3f) };
             for (int l = 0; l < levels; l++)
                 for (int k = 0; k < 4; k++)
                 {
                     if (((hash >> ((l * 4 + k) % 28)) & 3) == 0) continue;   // about three bays in four taken
                     float x = c.x - w * 0.5f + 3f + k * (w - 6f) / 3f, y = c.y + l * fh + 0.4f;
-                    Color pc = paints[(hash + l + k) % paints.Length];
-                    // nose-in at the street-side rails, so they show through the open decks from the road
+                    // the game's own car roster (downloaded models where present), nose-in at the street-side rails
                     float zc = c.z + streetSide * (d * 0.5f - 2.7f);
+                    int pick = (hash >> (l + k)) & 7;
+                    CarType type = pick < 1 ? CarType.Sports : pick < 2 ? CarType.Truck : CarType.Sedan;
+                    Vector3 size = type == CarType.Sports ? new Vector3(2f, 0.55f, 4.3f) : type == CarType.Truck ? new Vector3(2.1f, 0.9f, 4.5f) : new Vector3(2f, 0.7f, 4.4f);
+                    var parked = new GameObject("Garage Car " + type).transform;
+                    parked.SetParent(block, false);
+                    parked.localPosition = new Vector3(x, y, zc);
+                    parked.localRotation = Quaternion.LookRotation(new Vector3(0f, 0f, streetSide));
+                    CarModel.Build(parked, type, Car.PaintAt(hash + l * 5 + k), size, out _, out _, out _, out _, out _, out _, (hash + l + k) & 0xffff);
                     GarageCars++;
-                    Prims.Box("Garage Car", block, new Vector3(x, y + 0.55f, zc), new Vector3(1.8f, 0.7f, 4.2f), pc, false, Surface.Paint);
-                    Prims.Box("Garage Car Top", block, new Vector3(x, y + 1.15f, zc - streetSide * 0.2f), new Vector3(1.6f, 0.55f, 2.2f), Shade(pc, 0.8f), false, Surface.Glass);
-                    for (int wh = 0; wh < 4; wh++)
-                        Prims.Make(PrimitiveType.Cylinder, "Garage Car Wheel", block, new Vector3(x + ((wh % 2) - 0.5f) * 1.7f, y + 0.32f, zc + ((wh / 2) - 0.5f) * 2.7f),
-                            new Vector3(0.62f, 0.12f, 0.62f), new Color(0.06f, 0.06f, 0.06f), false, Surface.Rubber).transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
                 }
             // P sign flat on the street-side wall of the first deck, and a dark entrance
             float face = c.z + streetSide * (d * 0.5f + 0.02f);

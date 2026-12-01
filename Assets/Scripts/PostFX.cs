@@ -101,6 +101,28 @@ namespace PalmCity
             return Mathf.Lerp(x, s, 0.25f);
         }
 
+        public float sunFlare = 1f;
+        /// <summary>How much sun flare the last frame drew (0 = sun off screen, below the horizon or dim).</summary>
+        public float LastSunFlare { get; private set; }
+
+        // the sun's place on screen and how strong its glare is; the shader checks the depth buffer for occlusion
+        void SetSun()
+        {
+            Light sun = RenderSettings.sun;
+            float strength = 0f;
+            Vector3 vp = Vector3.zero;
+            if (sun != null && sun.enabled && sunFlare > 0f)
+            {
+                Vector3 toSun = -sun.transform.forward;
+                vp = m_camera.WorldToViewportPoint(m_camera.transform.position + toSun * 1000f);
+                float above = Mathf.Clamp01(toSun.y * 6f);                                     // fades as it sets
+                float onScreen = vp.z > 0f ? Mathf.Clamp01(1.3f - 2.2f * Mathf.Max(Mathf.Abs(vp.x - 0.5f), Mathf.Abs(vp.y - 0.5f))) : 0f;
+                strength = sunFlare * above * onScreen * Mathf.Clamp01(sun.intensity) * (1f - 0.8f * Mathf.Clamp01(RenderSettings.fogDensity * 300f));
+            }
+            LastSunFlare = strength;
+            m_material.SetVector("_Sun", new Vector4(vp.x, vp.y, strength, m_camera.aspect));
+        }
+
         void OnRenderImage(RenderTexture source, RenderTexture destination)
         {
             if (m_material == null)
@@ -121,6 +143,7 @@ namespace PalmCity
             m_material.SetFloat("_Grade", grade);
             m_material.SetFloat("_HeatHaze", heatHaze);
             m_material.SetFloat("_Grain", grain);
+            SetSun();
 
             // contact shadows at half size, softened, then multiplied into the picture
             RenderTexture ao = null;
