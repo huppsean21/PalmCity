@@ -91,7 +91,7 @@ namespace PalmCity
             var lots = HouseStyle.Lots;
             int clashes = 0, wallTwins = 0, builtCount = 0;
             string clash = "";
-            var walls = new HashSet<int>(); var roofs = new HashSet<int>(); var combos = new HashSet<string>();
+            var walls = new System.Collections.Generic.HashSet<int>(); var roofs = new System.Collections.Generic.HashSet<int>(); var combos = new System.Collections.Generic.HashSet<string>();
             foreach (var a in lots)
             {
                 walls.Add(a.wall); roofs.Add(a.roof); combos.Add(a.model + a.wall + "/" + a.roof);
@@ -110,7 +110,7 @@ namespace PalmCity
                 $"walls={walls.Count}/{HouseStyle.Walls.Length} roofs={roofs.Count} combos={combos.Count}");
             Check("houses mix kit models and built archetypes, each with a dressed yard", builtCount >= 10 && lots.Count - builtCount >= 20 && HouseStyle.Dressings == lots.Count,
                 $"built={builtCount} kit={lots.Count - builtCount} yards={HouseStyle.Dressings}");
-            var paintedKits = new HashSet<string>();
+            var paintedKits = new System.Collections.Generic.HashSet<string>();
             foreach (Renderer r in FindObjectsByType<Renderer>())
                 foreach (Material m in r.sharedMaterials)
                     if (m != null && m.mainTexture != null && m.mainTexture.name.StartsWith("Colormap ")) paintedKits.Add(m.mainTexture.name);
