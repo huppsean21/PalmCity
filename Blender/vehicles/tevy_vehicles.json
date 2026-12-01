@@ -1,6 +1,9 @@
 {
  "Vortex": {
-  "slug": "supercar"
+  "slug": "supercar",
+  "cabin": {
+   "seat_z": 0.28
+  }
  },
  "Kestrel": {
   "slug": "electric-gt"
@@ -51,7 +54,10 @@
  },
  "PalmCab": {
   "slug": "yellow-taxi",
-  "paint": false
+  "paint": false,
+  "cabin": {
+   "y": 0.2
+  }
  },
  "PoliceCruiser": {
   "slug": "police-car",
@@ -71,7 +77,12 @@
  },
  "Lifeline": {
   "slug": "ambulance",
-  "paint": false
+  "paint": false,
+  "cabin": {
+   "y": -1.43,
+   "seat_z": 1.14,
+   "floor_z": 0.83
+  }
  },
  "Hornet": {
   "slug": "sport-motorcycle",
@@ -107,11 +118,23 @@
  },
  "Furrow": {
   "slug": "farm-tractor",
-  "doors": false
+  "doors": false,
+  "cabin": {
+   "x": 0.0,
+   "y": 0.85,
+   "seat_z": 1.56,
+   "floor_z": 1.08
+  }
  },
  "Reaper": {
   "slug": "combine-harvester",
-  "doors": false
+  "doors": false,
+  "cabin": {
+   "x": 0.0,
+   "y": -0.5,
+   "seat_z": 2.9,
+   "floor_z": 2.47
+  }
  },
  "Spoke": {
   "slug": "road-bicycle",
@@ -185,7 +208,13 @@
  },
  "Liftmaster": {
   "slug": "forklift",
-  "doors": false
+  "doors": false,
+  "cabin": {
+   "x": 0.0,
+   "y": 0.7,
+   "seat_z": 1.08,
+   "floor_z": 0.58
+  }
  },
  "Zipper": {
   "slug": "motor-scooter",

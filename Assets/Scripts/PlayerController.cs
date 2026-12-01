@@ -89,6 +89,12 @@ namespace PalmCity
                     Body.SetRide(1f, CurrentCar.PedalPhase, ride.pedal ? 1f : 0f, ride.riderLean);
                     Body.SetRideTargets(CurrentCar.AnchorSeat, CurrentCar.AnchorFootL, CurrentCar.AnchorFootR, CurrentCar.AnchorGripL, CurrentCar.AnchorGripR);
                 }
+                else if (CurrentCar.HasCabin)
+                {
+                    // in plain view behind the wheel, as in San Andreas
+                    transform.SetPositionAndRotation(CurrentCar.SeatPosition, CurrentCar.transform.rotation);
+                    SitAtWheel(CurrentCar);
+                }
                 else
                     transform.position = CurrentCar.transform.position;
                 if (GameInput.EnterExitDown)
@@ -553,12 +559,25 @@ namespace PalmCity
             Sfx.Play(Sfx.Door, 0.7f);
             m_controller.enabled = false;
             bool astride = car.Spec != null && car.Spec.riderVisible;
-            m_visual.gameObject.SetActive(astride);
+            m_visual.gameObject.SetActive(astride || car.HasCabin);
             if (astride)
             {
                 Body.SetSeated(0f);
                 Body.SetRide(1f, 0f, car.Spec.pedal ? 1f : 0f, car.Spec.riderLean);
             }
+            else if (car.HasCabin)
+            {
+                transform.SetPositionAndRotation(car.SeatPosition, car.transform.rotation);
+                SitAtWheel(car);
+            }
+        }
+
+        /// <summary>Seated behind the wheel: hips on the cushion, back on the seat back, hands on the rim, feet by the pedals.</summary>
+        void SitAtWheel(Car car)
+        {
+            Body.SetSeated(0f);
+            Body.SetRide(1f, 0f, 0f, 0f);
+            Body.SetDriveTargets(car.CabinSeat, car.CabinBack, car.CabinRoof, car.CabinFootL, car.CabinFootR, car.CabinGripL, car.CabinGripR, car.CabinScale);
         }
 
         /// <summary>Thrown off a bike or quad by a crash: lands beside it, hurt, on foot.</summary>

@@ -120,6 +120,17 @@ namespace PalmCity
         bool m_turning, m_gone;
         Vector3 m_goal;
 
+        // the driver, in plain view behind the wheel while the car is near (a pooled body, posed once and then frozen)
+        Cabin m_cabin;
+        Occupant.Role m_driverRole;
+        CharacterAnimator m_driver;
+        Vector3 m_driverRoot;
+        /// <summary>Distance within which a traffic car's driver is drawn.</summary>
+        public const float DriverRange = 65f;
+        public CharacterAnimator DriverBody => m_driver;
+        public bool HasCabin => m_cabin != null;
+        public Cabin Cabin => m_cabin;
+
         public static TrafficCar Create(Traffic traffic, CarType type, int paintIndex, Vector3 position, int dir, int ni, int nj)
             => Create(traffic, Vehicles.ForType(type), paintIndex, position, dir, ni, nj);
 
@@ -147,6 +158,11 @@ namespace PalmCity
             if (CarModel.LastModelRoot != null)
                 CarModel.LastModelRoot.localPosition += Vector3.up * spec.rideHeight;
             car.m_renderers = go.GetComponentsInChildren<Renderer>();
+            if (CarModel.LastModelRoot != null && !spec.riderVisible)
+                car.m_cabin = Cabin.Find(CarModel.LastModelRoot, go.transform);
+            if (car.m_cabin != null)
+                car.m_driverRoot = car.m_cabin.RootLocal(go.transform);
+            car.m_driverRole = Occupant.RoleFor(spec);
 
             var box = go.AddComponent<BoxCollider>();
             box.size = size;
@@ -173,6 +189,38 @@ namespace PalmCity
                 r.enabled = detail < 2;
                 r.shadowCastingMode = detail == 0 ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
             }
+            ShowDriver(detail == 0);
+        }
+
+        /// <summary>Draws the driver at the wheel (or puts the body back in the pool).</summary>
+        public void ShowDriver(bool show)
+        {
+            if (show && m_driver == null && m_cabin != null && !m_gone)
+            {
+                m_driver = TrafficDrivers.Take(m_driverRole);
+                // riding in the car itself, so it moves with it exactly
+                Transform holder = TrafficDrivers.Holder(m_driver);
+                holder.SetParent(transform, false);
+                holder.SetLocalPositionAndRotation(m_driverRoot, Quaternion.identity);
+                m_driver.enabled = true;
+                m_cabin.Pose(m_driver);
+                m_driver.SnapRide();
+                m_driver.ApplyRidePose();
+                // the pose never changes relative to the car: freeze it, and the body just rides along
+                m_driver.enabled = false;
+            }
+            else if (!show && m_driver != null)
+            {
+                TrafficDrivers.Give(m_driver);
+                m_driver = null;
+            }
+        }
+
+        void OnDestroy()
+        {
+            // the body goes with the car (it is a child of it)
+            if (m_driver != null) TrafficDrivers.Adopted(m_driver);
+            m_driver = null;
         }
 
         void PickNextDirection()
@@ -308,7 +356,10 @@ namespace PalmCity
             if (car.Body != null)
                 car.Body.linearVelocity = velocity;
             // whoever was driving is still in the seat (and can be dragged out of it)
-            Occupant.SeatIn(car, Occupant.RoleFor(Spec));
+            CharacterAnimator keep = m_driver;
+            m_driver = null;
+            if (keep != null) TrafficDrivers.Adopted(keep);
+            Occupant.SeatIn(car, m_driverRole, Car.DriverSide, keep);
             if (m_traffic != null)
                 m_traffic.NoteConverted(this);
             gameObject.SetActive(false);

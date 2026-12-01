@@ -67,8 +67,62 @@ namespace PalmCity
             }
             Check("every car model has both front doors on hinges", missing.Count == 0, $"models={models} missing: {string.Join(" ", missing)}");
             Check("doors swing open (about 64 degrees, panel swings out) and close flush again", stuck.Count == 0, string.Join(" | ", stuck));
+
+            // ---- in plain view at the wheel (San Andreas shows its drivers): the player and NPC drivers, every car model ----
+            var seatFails = new List<string>();
+            var heads = new List<string>();
+            int seatModels = 0;
+            x = -120f;
+            foreach (VehicleSpec spec in Vehicles.All)
+            {
+                if (spec.riderVisible)
+                    continue;
+                foreach (string model in spec.models)
+                {
+                    seatModels++;
+                    Car car = SpawnAt(spec, model, origin + new Vector3(x, 0f, 30f));
+                    x += 12f;
+                    yield return null;
+                    if (!car.HasCabin) { seatFails.Add(model + ":no-cab-markers"); Tidy(car); continue; }
+                    Occupant npc = Occupant.SeatIn(car, Occupant.Role.Civilian);
+                    yield return new WaitForSeconds(0.4f);
+                    string npcNote = AtWheelNote(npc != null ? npc.Body : null, car, out float npcHead);
+                    if (npcNote != null) seatFails.Add(model + ":npc " + npcNote);
+                    if (npc != null) Destroy(npc.gameObject);
+                    yield return null;
+                    player.Teleport(car.ExitPosition, Quaternion.identity);
+                    player.EnterCar(car);
+                    yield return new WaitForSeconds(0.4f);
+                    string meNote = player.CurrentCar != car ? "not-in" : AtWheelNote(player.Body, car, out float meHead);
+                    if (meNote != null) seatFails.Add(model + ":player " + meNote);
+                    heads.Add($"{model}={npcHead * 100f:F0}cm/x{car.CabinScale:F2}");
+                    player.ExitCar();
+                    yield return null;
+                    Tidy(car);
+                }
+            }
+            Check("drivers sit in plain view at the wheel, player and NPC, every car model (hips within 4 cm of the seat, hands on the wheel)",
+                seatFails.Count == 0 && seatModels >= 18, $"models={seatModels} {string.Join(" | ", seatFails)}");
+            Check("a driver's head clears the roof in every car model (per model: clearance, body scale)",
+                seatFails.FindAll(f => f.Contains("head")).Count == 0 && heads.Count >= 18, string.Join(" ", heads));
             Destroy(ground);
             yield return null;
+        }
+
+        /// <summary>Null if a body sits properly at a car's wheel (visible, hips on the seat, head under the roof, hands on the rim); else what is wrong.</summary>
+        static string AtWheelNote(CharacterAnimator body, Car car, out float headClear)
+        {
+            headClear = -1f;
+            if (body == null) return "no-body";
+            if (!body.gameObject.activeInHierarchy) return "hidden";
+            if (!body.AtWheel) return "not-at-wheel";
+            if (body.ContactFrame < Time.frameCount - 2) return "not-posed";
+            headClear = body.ContactHeadClear;
+            string note = "";
+            if (body.ContactHip > 0.04f) note += $" hips-off-seat({body.ContactHip:F3})";
+            if (body.ContactHeadClear < 0.02f) note += $" head-in-roof({body.ContactHeadClear:F3})";
+            if (body.ContactHand < 0f || body.ContactHand > 0.04f) note += $" hands-off-wheel({body.ContactHand:F3})";
+            return note.Length == 0 ? null : note.Trim();
         }
 
         static VehicleSpec SpecWithModel(string model)
@@ -489,6 +543,263 @@ namespace PalmCity
         }
 
         /// <summary>Three pictures of a carjack on a city street: the door open, the driver thrown out, the player in the seat.</summary>
+        /// <summary>
+        /// Drivers in plain view: passing traffic shows its drivers while it moves (pooled, posed once, cheap); drivers and
+        /// officers at the wheel can be punched through the window or the open door and shot, flinch, take damage and bail out.
+        /// </summary>
+        IEnumerator DriverChecks(Game game, PlayerController player)
+        {
+            game.Me.ClearWanted();
+            game.Heat.DismissAll();
+            Camera cam = Camera.main;
+
+            // ---- traffic: drivers at the wheel of moving cars near the camera, none far away ----
+            if (game.Roads != null && cam != null)
+            {
+                bool oldFrozen = game.Roads.frozen;
+                game.Roads.frozen = false;
+                player.Teleport(Traffic.Node(2, 2) + new Vector3(6f, 0.2f, 6f), Quaternion.identity);
+                int sampled = 0, near = 0, shown = 0, moving = 0, far = 0, farShown = 0;
+                float hipMax = 0f;
+                string bad = "";
+                float t0 = Time.realtimeSinceStartup; int f0 = Time.frameCount;
+                for (float t = 0f; t < 6f; t += Time.deltaTime)
+                {
+                    yield return null;
+                    if (Time.frameCount % 10 != 0) continue;
+                    sampled++;
+                    Vector3 eye = cam.transform.position;
+                    foreach (TrafficCar tc in game.Roads.Cars)
+                    {
+                        if (tc == null || !tc.HasCabin) continue;
+                        float d = Vector3.Distance(eye, tc.transform.position);
+                        if (d < TrafficCar.DriverRange - 15f)
+                        {
+                            near++;
+                            CharacterAnimator body = tc.DriverBody;
+                            if (body != null && body.gameObject.activeInHierarchy)
+                            {
+                                shown++;
+                                if (tc.Speed > 2f) moving++;
+                                Cabin c = tc.Cabin;
+                                float hip = Vector3.Distance(body.Hips.position, c.seat.position + c.seat.parent.up * CharacterAnimator.HipClearance * c.scale);
+                                hipMax = Mathf.Max(hipMax, hip);
+                                if (hip > 0.04f && bad.Length < 200) bad += $" {tc.ModelName}:hip{hip:F3}";
+                            }
+                            else if (bad.Length < 200) bad += $" {tc.ModelName}@{d:F0}m:no-driver";
+                        }
+                        else if (d > TrafficCar.DriverRange + 25f) { far++; if (tc.DriverBody != null) farShown++; }
+                    }
+                }
+                float fps = (Time.frameCount - f0) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
+                Debug.Log($"SMOKE INFO: traffic drivers fps={fps:F0} bodies built={TrafficDrivers.Built} in use={TrafficDrivers.InUse}");
+                Check("traffic cars show their driver at the wheel while moving (hips on the seat as the car drives)",
+                    near > 0 && shown == near && moving > 0 && hipMax <= 0.04f, $"samples={sampled} near={near} shown={shown} moving={moving} hip<={hipMax:F3}{bad}");
+                Check("distant traffic draws no driver, and driver bodies are pooled", farShown == 0 && TrafficDrivers.Built <= 30,
+                    $"far={far} farShown={farShown} built={TrafficDrivers.Built} inUse={TrafficDrivers.InUse}");
+
+                // a driver in passing traffic can be shot through the glass
+                TrafficCar target = null;
+                float targetD = 1e9f;
+                foreach (TrafficCar tc in game.Roads.Cars)
+                {
+                    if (tc == null || tc.DriverBody == null) continue;
+                    float d = Vector3.Distance(tc.transform.position, player.transform.position);
+                    if (d < targetD) { targetD = d; target = tc; }
+                }
+                game.Roads.frozen = true;
+                if (target != null)
+                {
+                    Weapons arms0 = game.Arms;
+                    int[] keep0 = (int[])arms0.Ammo.Clone(); Weapons.Kind cur0 = arms0.Current;
+                    arms0.Give(Weapons.Kind.Pistol, 5);
+                    player.Teleport(target.transform.position - target.transform.right * 5f + Vector3.up * 0.1f, Quaternion.LookRotation(target.transform.right));
+                    yield return new WaitForSeconds(0.6f);
+                    Vector3 aim = target.DriverBody.Hips.position + target.transform.up * 0.45f;
+                    int before = arms0.ShotsOnPeople;
+                    arms0.FireAt(aim);
+                    yield return new WaitForSeconds(0.3f);
+                    Occupant hitOne = null;
+                    foreach (Occupant o in Occupant.All) if (o != null && o.HitsTaken > 0 && o.HitBy == "shot") hitOne = o;
+                    Check("a traffic car's driver can be shot through the window (the car becomes a real one, the driver is hurt)",
+                        arms0.ShotsOnPeople == before + 1 && hitOne != null && hitOne.health < 100f, $"shots={arms0.ShotsOnPeople - before} hit={(hitOne != null ? hitOne.health.ToString("F0") : "none")}");
+                    arms0.SetAmmo(keep0); arms0.Select(cur0);
+                    yield return new WaitForSeconds(0.5f);
+                    foreach (Car c in new List<Car>(Car.All)) if (c != null && c.Driver == null && Vector3.Distance(c.transform.position, player.transform.position) < 15f) Tidy(c);
+                    TidyPeople();
+                }
+                else Check("a traffic car's driver can be shot through the window (the car becomes a real one, the driver is hurt)", false, "no traffic car with a driver near");
+                game.Roads.frozen = oldFrozen;
+                game.Me.ClearWanted();
+                game.Heat.DismissAll();
+            }
+
+            // ---- punched through the window, shot, flinch, damage, bail out: a civilian, a gang driver and an officer ----
+            Vector3 origin = new Vector3(-600f, 160f, 6000f);
+            var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            ground.name = "Smoke Driver Ground";
+            ground.transform.position = origin + new Vector3(0f, -0.5f, 0f);
+            ground.transform.localScale = new Vector3(200f, 1f, 200f);
+            ground.GetComponent<Renderer>().enabled = false;
+            Weapons arms = game.Arms;
+            int[] keep = (int[])arms.Ammo.Clone();
+            Weapons.Kind cur = arms.Current;
+
+            // punch: civilian at the wheel of a parked car, window down
+            {
+                Car car = SpawnAt(SpecWithModel("Mariner"), "Mariner", origin);
+                yield return null;
+                Occupant npc = Occupant.SeatIn(car, Occupant.Role.Civilian);
+                npc.reaction = Occupant.Reaction.Flee;
+                arms.Select(Weapons.Kind.Unarmed);
+                Vector3 stand = car.transform.TransformPoint(new Vector3(-(car.Size.x * 0.5f + 0.45f), 0f, car.transform.InverseTransformPoint(npc.Body.Hips.position).z));
+                player.Teleport(stand + Vector3.up * 0.1f, Quaternion.LookRotation(car.transform.right));
+                yield return new WaitForSeconds(0.7f);
+                float flinch = 0f;
+                int landed = arms.PunchesLanded;
+                bool punched = arms.Punch();
+                for (float t = 0f; t < 0.3f; t += Time.deltaTime) { yield return null; flinch = Mathf.Max(flinch, npc.FlinchAngle); }
+                for (float t = 0f; t < 4f && npc.phase != Occupant.Phase.OnFoot; t += Time.deltaTime) yield return null;
+                yield return new WaitForSeconds(0.3f);
+                Check("a driver can be punched through the open window: damage, a flinch, and they bail out",
+                    punched && arms.PunchesLanded == landed + 1 && npc.health < 100f && flinch > 3f && npc.BailedOut && npc.phase == Occupant.Phase.OnFoot && !npc.Seated && car.NpcDriver == null && npc.ReactedWith != "",
+                    $"punched={punched} hp={npc.health:F0} flinch={flinch:F1}deg bailed={npc.BailedOut} phase={npc.phase} react={npc.ReactedWith}");
+                // with the window up and the door shut, the fist stops at the glass
+                Occupant npc2 = Occupant.SeatIn(car, Occupant.Role.Civilian);
+                car.WindowDown[Car.DriverSide] = false;
+                yield return new WaitForSeconds(0.6f);
+                bool through = arms.Punch();
+                yield return null;
+                car.SetDoor(Car.DriverSide, true);
+                yield return new WaitForSeconds(0.6f);
+                bool door = arms.Punch();
+                yield return new WaitForSeconds(0.2f);
+                Check("a closed window stops a punch; an open door lets it in", !through && door && npc2.HitsTaken == 1, $"window={through} door={door} hits={npc2.HitsTaken}");
+                Tidy(car);
+                TidyPeople();
+                game.Me.ClearWanted();
+                game.Heat.DismissAll();
+            }
+
+            // shot: through the windscreen; the first bullet makes them flinch and bail, more kill
+            {
+                Car car = SpawnAt(SpecWithModel("Brawler"), "Brawler", origin + new Vector3(20f, 0f, 0f));
+                yield return null;
+                Occupant npc = Occupant.SeatIn(car, Occupant.Role.Gang);
+                npc.reaction = Occupant.Reaction.Flee;
+                arms.Give(Weapons.Kind.Pistol, 20);
+                player.Teleport(car.transform.position + car.transform.forward * 7f + Vector3.up * 0.1f, Quaternion.LookRotation(-car.transform.forward));
+                yield return new WaitForSeconds(0.7f);
+                float flinch = 0f;
+                arms.FireAt(npc.Body.Hips.position + car.transform.up * 0.45f);
+                for (float t = 0f; t < 0.3f; t += Time.deltaTime) { yield return null; flinch = Mathf.Max(flinch, npc.FlinchAngle); }
+                float hp1 = npc.health;
+                for (float t = 0f; t < 4f && npc.phase != Occupant.Phase.OnFoot; t += Time.deltaTime) yield return null;
+                Check("a driver can be shot through the windscreen: damage, a flinch, and they bail out",
+                    hp1 < 100f && npc.HitBy == "shot" && flinch > 3f && npc.BailedOut && npc.phase == Occupant.Phase.OnFoot,
+                    $"hp={hp1:F0} by={npc.HitBy} flinch={flinch:F1}deg bailed={npc.BailedOut} phase={npc.phase}");
+                for (int i = 0; i < 12 && !npc.Dead; i++)
+                {
+                    yield return new WaitForSeconds(0.5f);
+                    if (npc == null) break;
+                    arms.FireAt(npc.Body.Hips.position + Vector3.up * 0.4f);
+                }
+                yield return new WaitForSeconds(0.8f);
+                Check("enough bullets kill them: they fall and stay down", npc != null && npc.Dead && npc.Lying, $"dead={(npc != null && npc.Dead)} hp={(npc != null ? npc.health : -1f):F0}");
+                Tidy(car);
+                TidyPeople();
+                game.Me.ClearWanted();
+                game.Heat.DismissAll();
+            }
+
+            // an officer at the wheel: a punch is assault on the police, and they get out and draw
+            {
+                Car car = SpawnAt(Vehicles.Get(VehicleClass.Police), "PoliceCruiser", origin + new Vector3(40f, 0f, 0f));
+                yield return null;
+                Occupant cop = Occupant.SeatIn(car, Occupant.Role.Cop);
+                arms.Select(Weapons.Kind.Unarmed);
+                Vector3 stand = car.transform.TransformPoint(new Vector3(-(car.Size.x * 0.5f + 0.45f), 0f, car.transform.InverseTransformPoint(cop.Body.Hips.position).z));
+                player.Teleport(stand + Vector3.up * 0.1f, Quaternion.LookRotation(car.transform.right));
+                yield return new WaitForSeconds(0.7f);
+                float flinch = 0f;
+                bool punched = arms.Punch();
+                for (float t = 0f; t < 0.3f; t += Time.deltaTime) { yield return null; flinch = Mathf.Max(flinch, cop.FlinchAngle); }
+                for (float t = 0f; t < 4f && cop.phase != Occupant.Phase.OnFoot; t += Time.deltaTime) yield return null;
+                yield return new WaitForSeconds(0.6f);
+                Check("an officer at the wheel can be punched: flinch, damage, two stars, and they get out and draw",
+                    punched && cop.health < 100f && flinch > 3f && cop.BailedOut && game.Me.Stars >= 2 && cop.ReactedWith == "weapon",
+                    $"punched={punched} hp={cop.health:F0} flinch={flinch:F1} bailed={cop.BailedOut} stars={game.Me.Stars} react={cop.ReactedWith}");
+                Tidy(car);
+                TidyPeople();
+                game.Me.ClearWanted();
+                game.Heat.DismissAll();
+            }
+            arms.SetAmmo(keep);
+            arms.Select(cur);
+            Destroy(ground);
+
+            yield return DriverPictures(game, player);
+        }
+
+        /// <summary>Pictures: the player driving in plain view, and a passing traffic car with its driver at the wheel.</summary>
+        IEnumerator DriverPictures(Game game, PlayerController player)
+        {
+            Camera cam = Camera.main;
+            if (cam == null) yield break;
+            float oldHour = game.Clock != null ? game.Clock.hour : 12f;
+            bool oldClockFrozen = game.Clock != null && game.Clock.frozen;
+            if (game.Clock != null) { game.Clock.SetHour(16.5f); game.Clock.frozen = true; }
+            bool oldTraffic = game.Roads != null && game.Roads.frozen;
+            if (game.Roads != null) game.Roads.frozen = true;
+
+            Vector3 node = Traffic.Node(3, 3);
+            Vector3 at = node + new Vector3(-30f, 0.1f, -2.5f);
+            Car car = SpawnAt(SpecWithModel("Mariner"), "Mariner", at);
+            car.transform.rotation = Quaternion.LookRotation(Vector3.right);
+            yield return null;
+            player.Teleport(car.ExitPosition, Quaternion.identity);
+            player.EnterCar(car);
+            yield return new WaitForSeconds(0.5f);
+            // rolling along the street
+            if (car.Body != null) car.Body.linearVelocity = car.transform.forward * 6f;
+            yield return new WaitForSeconds(0.35f);
+            Vector3 seat = car.SeatPosition;
+            Texture2D drive = RenderView(cam, seat - car.transform.right * 3.0f + car.transform.forward * 2.6f + Vector3.up * 1.2f,
+                seat + Vector3.up * 0.75f + car.transform.forward * 0.2f, 40f, 1600, 1000);
+            SaveShot(drive, "carjack_4_player_driving.png");
+            // a cutaway with the driver's door hidden, to judge the seated pose itself
+            var hidden = new List<Renderer>();
+            if (car.DoorPivot(Car.DriverSide) != null)
+                foreach (Renderer r in car.DoorPivot(Car.DriverSide).GetComponentsInChildren<Renderer>())
+                    if (r.enabled) { r.enabled = false; hidden.Add(r); }
+            Texture2D cut = RenderView(cam, seat - car.transform.right * 3.2f + car.transform.forward * 0.4f + Vector3.up * 1.0f,
+                seat + Vector3.up * 0.7f + car.transform.forward * 0.3f, 40f, 1600, 1000);
+            SaveShot(cut, "carjack_debug_cutaway.png");
+            foreach (Renderer r in hidden) r.enabled = true;
+            CharacterAnimator me = player.Body;
+            Debug.Log($"SMOKE INFO: driving pose recline={me.ContactRecline:F0} hip={me.ContactHip:F3} hand={me.ContactHand:F3} head={me.ContactHeadClear:F3} foot={me.ContactFoot:F3} scale={car.CabinScale:F2}");
+            player.ExitCar();
+            yield return new WaitForSeconds(0.2f);
+            Tidy(car);
+            TidyPeople();
+
+            if (game.Roads != null)
+            {
+                VehicleSpec spec = SpecWithModel("PalmCab");
+                TrafficCar tc = TrafficCar.Create(game.Roads, spec, Vehicles.PickPaint(spec), node + new Vector3(-22f, 0f, -Traffic.LaneOffset), 0, 3, 3, "PalmCab");
+                tc.SetDetail(10f);
+                yield return null;
+                Vector3 p = tc.transform.position;
+                Texture2D pic = RenderView(cam, p - tc.transform.right * 4.6f + tc.transform.forward * 3.6f + Vector3.up * 1.6f,
+                    p + Vector3.up * 1.0f - tc.transform.right * 0.3f, 42f, 1600, 1000);
+                SaveShot(pic, "carjack_5_traffic_driver.png");
+                Destroy(tc.gameObject);
+            }
+            Debug.Log("SMOKE INFO: driver pictures saved");
+            if (game.Roads != null) game.Roads.frozen = oldTraffic;
+            if (game.Clock != null) { game.Clock.SetHour(oldHour); game.Clock.frozen = oldClockFrozen; }
+        }
+
         IEnumerator JackPictures(Game game, PlayerController player)
         {
             Camera cam = Camera.main;

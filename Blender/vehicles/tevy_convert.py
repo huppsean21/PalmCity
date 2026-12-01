@@ -191,6 +191,141 @@ def rider_anchors(spec, s, hubs, part_origin, parts, bars_names, skip):
         if k in out: out[k] = out[k] + Vector(d) * s
     return out
 
+def head_top(x, yy, zs, t, bs, s):
+    import math
+    # the game's driver: spine reclined by t from the hips (head joint 0.635 up it), the head itself tipped forward
+    # to 0.3 t so the eyes stay on the road; the top of the hair 0.262 above the head joint
+    th = 0.3 * t
+    return Vector((x, yy + (0.635 * math.sin(t) + 0.262 * math.sin(th)) * bs * s,
+                   zs + (0.10 + 0.635 * math.cos(t) + 0.262 * math.cos(th)) * bs * s))
+
+
+def cabin_anchors(spec, s, parts, body_parts, steer_names):
+    # Where a driver sits in a car, worked out from the car's own shape (game space: left +X, front -Y, Z up):
+    # hips on the seat cushion, the back reclined just enough that the head clears the roof lining, hands on
+    # the wheel at a quarter to three, feet on the floor by the pedals. The rig's measurements (metres): hip
+    # joint 0.10 above the seat, head top 0.895 and shoulders 0.545 up the spine, shoulders 0.225 out, arm
+    # reach 0.58. Markers: seat, back (a point up the spine), roof (lining above the head), wheel, grips, feet.
+    from mathutils.bvhtree import BVHTree
+    import math
+    bm = bmesh.new()
+    for o in body_parts:
+        if o.name in steer_names: continue
+        bm.from_mesh(o.data)
+    bm.normal_update()
+    tree = BVHTree.FromBMesh(bm)
+    vs = [v.co for v in bm.verts]
+    hw = max(v.x for v in vs); top = max(v.z for v in vs); bottom = min(v.z for v in vs)
+    def hits(x, y, z0, up):
+        out = []
+        o = Vector((x, y, z0))
+        d = Vector((0, 0, 1 if up else -1))
+        for _ in range(40):
+            loc, nrm, idx, dist = tree.ray_cast(o, d)
+            if loc is None: break
+            out.append((loc.z, nrm.z))
+            o = loc + d * 0.002 * s
+        return out
+    steer = verts_of(steer_names) if steer_names else []
+    door = parts.get('door left')
+    dvs = [v.co for m in door for v in m.data.vertices] if door else []
+    ov = spec.get('cabin', {})
+    wheel = None
+    if steer:
+        mn = Vector((min(v.x for v in steer), min(v.y for v in steer), min(v.z for v in steer)))
+        mx = Vector((max(v.x for v in steer), max(v.y for v in steer), max(v.z for v in steer)))
+        if mx.x > 0.05 * s:
+            wheel = ((mn + mx) / 2, max(mx.x - mn.x, mx.z - mn.z) / 2)
+    x = ov['x'] * s if 'x' in ov else (wheel[0].x if wheel else 0.40 * hw)
+    y0 = ov['y'] * s if 'y' in ov else (wheel[0].y + 0.52 * s if wheel else (max(v.y for v in dvs) - 0.34 * s if dvs else 0.0))
+
+    def cushion(y, near=None):
+        col = hits(x, y, top + 0.1 * s, False)
+        roof_top = col[0][0] if col else top
+        cands = [z for z, nz in col if nz > 0.5 and roof_top - 0.55 * s > z > bottom + 0.3 * s]
+        if near is not None:
+            cands = [z for z in cands if abs(z - near) < 0.12 * s]
+            return max(cands) if cands else near
+        if 'seat_z' in ov: return ov['seat_z'] * s
+        if wheel:
+            c2 = [z for z in cands if wheel[0].z - 0.62 * s < z < wheel[0].z - 0.12 * s]
+            return max(c2) if c2 else wheel[0].z - 0.36 * s
+        return max(cands) if cands else bottom + 0.5 * s
+
+    zc0 = cushion(y0)
+    if os.environ.get('CABIN_COLS'):
+        for dy in [k * 0.25 for k in range(-12, 13)]:
+            print('COL', spec['slug'], 'x', round(x / s, 2), 'y', round((y0 + dy * s) / s, 2), [(round(z / s, 2), round(nz, 1)) for z, nz in hits(x, y0 + dy * s, top + 0.1 * s, False)][:12])
+    if wheel is None:
+        wheel = (Vector((x, y0 - 0.48 * s, zc0 + 0.36 * s)), 0.19 * s)
+    c, r = wheel
+    grips = [c + Vector((0.92 * r, 0, -0.1 * r)), c + Vector((-0.92 * r, 0, -0.1 * r))]
+
+    def roof_over(px, py, pz):
+        up = [z for z, nz in hits(px, py, pz - 0.35 * s, True)]
+        return min(up) if up else top + 1.0 * s
+
+    best = None
+    D = (y0 - c.y)
+    for bs in (1.0, 0.97, 0.94, 0.91, 0.88):          # body scale: a big driver in a tiny coupe sits a touch smaller
+        for step in range(0, 18):
+            yy = c.y + D - step * 0.02 * s
+            if yy - c.y < (0.26 if bs > 0.9 else 0.2) * s: break
+            zs = cushion(yy, zc0) - 0.03 * s           # the cushion gives a little under the driver
+            for th in range(4, 40 if bs > 0.9 else 50, 2):
+                t = math.radians(th)
+                head = head_top(x, yy, zs, t, bs, s)
+                clear = roof_over(head.x, head.y, head.z) - head.z
+                sh = [Vector((x + sd * 0.225 * bs * s, yy + 0.545 * bs * s * math.sin(t), zs + (0.10 + 0.545 * math.cos(t)) * bs * s)) for sd in (1, -1)]
+                reach = max((sh[0] - grips[0]).length, (sh[1] - grips[1]).length)
+                if os.environ.get('CABIN_DBG') and bs < 0.9 and th % 8 == 0: print('DBG', step, th, round(clear / s, 3), round(reach / s, 3))
+                if clear >= 0.045 * s and reach <= 0.58 * bs * s:
+                    score = abs(th - 16) + step * 2.5
+                    if best is None or score < best[0]:
+                        best = (score, yy, zs, th, clear, reach, bs)
+        if best is not None: break
+    if best is None:
+        # nothing fits both: the smallest driver, head clear, as close to the wheel as the cushion allows
+        bs = 0.88; yy = c.y + 0.30 * s; zs = cushion(yy, zc0) - 0.03 * s
+        for th in range(4, 50, 2):
+            t = math.radians(th)
+            head = head_top(x, yy, zs, t, bs, s)
+            clear = roof_over(head.x, head.y, head.z) - head.z
+            if clear >= 0.045 * s: break
+        sh = Vector((x + 0.225 * bs * s, yy + 0.545 * bs * s * math.sin(t), zs + (0.10 + 0.545 * math.cos(t)) * bs * s))
+        best = (0, yy, zs, th, clear, (sh - grips[0]).length, bs)
+    _, yy, zs, th, clear, reach, bs = best
+    t = math.radians(th)
+    seat = Vector((x, yy, zs))
+    head = head_top(x, yy, zs, t, bs, s)
+    out = {}
+    out['anchor cabin seat'] = seat
+    out['anchor cabin back'] = seat + Vector((0, 0.5 * bs * s * math.sin(t), 0.5 * bs * s * math.cos(t)))   # its length is 0.5 m x body scale
+    out['anchor cabin roof'] = Vector((head.x, head.y, roof_over(head.x, head.y, head.z)))
+    out['anchor cabin wheel'] = c.copy()
+    out['anchor cabin grip left'] = grips[0]
+    out['anchor cabin grip right'] = grips[1]
+    fy = yy - 0.80 * s
+    fl = [z for z, nz in hits(x, fy, zs, False) if nz > 0.4]
+    floor_z = ov['floor_z'] * s if 'floor_z' in ov else (fl[0] if fl else zs - 0.35 * s)
+    out['anchor cabin foot left'] = Vector((x + 0.1 * s, fy, floor_z))
+    out['anchor cabin foot right'] = Vector((x - 0.1 * s, fy, floor_z))
+    if os.environ.get('CABIN_DUMP'):
+        segs = []
+        for f in bm.faces:
+            cs = [v.co for v in f.verts]
+            if all(abs(v.x - x) > 0.12 * s for v in cs): continue
+            if not any(abs(v.x - x) < 0.12 * s for v in cs): continue
+            for k in range(len(cs)):
+                a1, b1 = cs[k], cs[(k + 1) % len(cs)]
+                segs.append([round(a1.y / s, 3), round(a1.z / s, 3), round(b1.y / s, 3), round(b1.z / s, 3)])
+        json.dump({'segs': segs[:60000], 'marks': {k: [v.y / s, v.z / s] for k, v in out.items()}, 'steer': [[v.y / s, v.z / s] for v in steer][:3000], 'th': th, 'bs': bs},
+                  open('/tmp/cab_%s.json' % spec['slug'], 'w'))
+    print('CABIN', spec['slug'], 'seat', [round(v / s, 3) for v in seat], 'recline', th, 'scale', bs, 'head clear', round(clear / s, 3),
+          'reach', round(reach / s, 3), 'hip behind wheel', round((yy - c.y) / s, 3), 'steer' if steer else 'nosteer', 'floor drop', round((zs - floor_z) / s, 3))
+    bm.free()
+    return out
+
 for name, spec in SPECS.items():
     if ONLY and name not in ONLY.split(','):
         continue
@@ -281,7 +416,10 @@ for name, spec in SPECS.items():
     bpy.context.view_layer.update()
 
     # where the rider touches the vehicle: seat, feet (pegs or floor) and hands (grips), as named markers
-    anchors = rider_anchors(spec, s, hubs, part_origin, parts, bars_names, in_wheel) if spec.get('rider') else {}
+    if spec.get('rider'):
+        anchors = rider_anchors(spec, s, hubs, part_origin, parts, bars_names, in_wheel)
+    else:
+        anchors = cabin_anchors(spec, s, parts, body_parts, bars_names)
 
     body = join(body_parts, name)
     part_objs = {}

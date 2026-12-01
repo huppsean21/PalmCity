@@ -77,6 +77,18 @@ namespace PalmCity
             return b.center;
         }
 
+        /// <summary>Front side windows wound down (as drivers keep them): a punch reaches in. Doors open let one in regardless.</summary>
+        public readonly bool[] WindowDown = { true, true };
+
+        /// <summary>Can a fist thrown from here reach whoever sits by this door: standing outside it, with the window down or the door open?</summary>
+        public bool CanReachIn(int side, Vector3 from)
+        {
+            Vector3 l = transform.InverseTransformPoint(from);
+            float hw = m_size.x * 0.5f;
+            bool outside = side == DriverSide ? l.x < -hw * 0.55f : l.x > hw * 0.55f;
+            return outside && Mathf.Abs(l.z - m_seatLocal.z) < 1.4f && (WindowDown[side] || DoorAngleOf(side) > 20f || !HasDoorOn(side));
+        }
+
         /// <summary>A locked car: the handle rattles but the door stays shut (police cars and a few others).</summary>
         public bool Locked { get; set; }
 
@@ -372,6 +384,7 @@ namespace PalmCity
             if (m_bodyModel != null && Spec != null)
                 FindRiderParts();
             FindDoors();
+            FindCabin();
             // police cars and a few others are locked when left parked (a cop at the wheel unlocks it)
             Locked = Spec != null && Spec.cls == VehicleClass.Police;
             m_renderers = GetComponentsInChildren<MeshRenderer>();
@@ -433,6 +446,37 @@ namespace PalmCity
                 m_seatLocal = transform.InverseTransformPoint(AnchorSeat.position);
                 m_standLocal = new Vector3(-(m_size.x * 0.5f + 0.75f), 0.3f, m_seatLocal.z);
             }
+        }
+
+        /// <summary>
+        /// Driver's cab markers baked into the model by the converter (null where the model has none): the seat cushion,
+        /// a point up the seat back (its recline; its length is 0.5 m x the driver's body scale), the roof lining over the
+        /// head, the steering wheel, the two hand holds on its rim and the floor by the pedals.
+        /// </summary>
+        public Transform CabinSeat { get; private set; }
+        public Transform CabinBack { get; private set; }
+        public Transform CabinRoof { get; private set; }
+        public Transform CabinWheel { get; private set; }
+        public Transform CabinGripL { get; private set; }
+        public Transform CabinGripR { get; private set; }
+        public Transform CabinFootL { get; private set; }
+        public Transform CabinFootR { get; private set; }
+        /// <summary>How big a driver fits this cab (1 = full size; low sports cars seat a slightly smaller body).</summary>
+        public float CabinScale { get; private set; } = 1f;
+        /// <summary>A driver sits in plain view behind the wheel, San Andreas style (every car model with cab markers).</summary>
+        public bool HasCabin => CabinSeat != null && CabinBack != null && CabinGripL != null && CabinGripR != null;
+
+        void FindCabin()
+        {
+            if (m_bodyModel == null || (Spec != null && Spec.riderVisible))
+                return;
+            Cabin c = Cabin.Find(m_bodyModel, transform);
+            if (c == null)
+                return;
+            CabinSeat = c.seat; CabinBack = c.back; CabinRoof = c.roof; CabinWheel = c.wheel;
+            CabinGripL = c.gripL; CabinGripR = c.gripR; CabinFootL = c.footL; CabinFootR = c.footR;
+            CabinScale = c.scale;
+            m_seatLocal = c.RootLocal(transform);
         }
 
         /// <summary>Where a visible rider's feet-level root goes: the seat, leaning with the bike.</summary>
@@ -764,6 +808,53 @@ namespace PalmCity
             Vector3 av = Body.angularVelocity;
             av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
             Body.angularVelocity = av;
+        }
+    }
+
+    /// <summary>
+    /// A car model's driving position, from the markers the converter bakes into it (Blender/vehicles/tevy_convert.py):
+    /// seat cushion, a point up the seat back, roof lining over the head, steering wheel, the two hand holds on its rim
+    /// and the floor by the pedals. Shared by parked cars and traffic.
+    /// </summary>
+    public class Cabin
+    {
+        public Transform seat, back, roof, wheel, gripL, gripR, footL, footR;
+        /// <summary>How big a driver fits (the seat back marker is 0.5 m x this from the seat).</summary>
+        public float scale = 1f;
+
+        /// <summary>The seated body's feet-level root in the car's space: hips (0.53 up when seated) just above the cushion.</summary>
+        public Vector3 RootLocal(Transform car) =>
+            car.InverseTransformPoint(seat.position) + Vector3.up * (CharacterAnimator.HipClearance - CharacterAnimator.SeatedHipHeight);
+
+        /// <summary>Puts a body at this wheel (call with the body's root already at RootLocal).</summary>
+        public void Pose(CharacterAnimator body)
+        {
+            body.SetSeated(0f);
+            body.SetRide(1f, 0f, 0f, 0f);
+            body.SetDriveTargets(seat, back, roof, footL, footR, gripL, gripR, scale);
+        }
+
+        public static Cabin Find(Transform model, Transform car)
+        {
+            var named = new Dictionary<string, Transform>();
+            foreach (Transform t in model.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("anchor cabin") && !named.ContainsKey(t.name)) named[t.name] = t;
+            Transform Get(string n) => named.TryGetValue(n, out Transform t) ? t : null;
+            void Pair(Transform a, Transform b, out Transform left, out Transform right)
+            {
+                // left and right by where they are (the car's left is -X)
+                if (a != null && b != null && car.InverseTransformPoint(a.position).x > car.InverseTransformPoint(b.position).x) (a, b) = (b, a);
+                left = a; right = b;
+            }
+            var c = new Cabin { seat = Get("anchor cabin seat"), back = Get("anchor cabin back"), roof = Get("anchor cabin roof"), wheel = Get("anchor cabin wheel") };
+            if (c.seat == null || c.back == null)
+                return null;
+            Pair(Get("anchor cabin grip left"), Get("anchor cabin grip right"), out c.gripL, out c.gripR);
+            Pair(Get("anchor cabin foot left"), Get("anchor cabin foot right"), out c.footL, out c.footR);
+            if (c.gripL == null || c.gripR == null)
+                return null;
+            c.scale = Mathf.Clamp(Vector3.Distance(c.back.position, c.seat.position) / 0.5f, 0.8f, 1.05f);
+            return c;
         }
     }
 }

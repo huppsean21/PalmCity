@@ -177,7 +177,34 @@ namespace PalmCity
         {
             if (seat != m_tSeat) { m_ikSeeded = false; m_chestLeanSet = false; }
             m_tSeat = seat; m_tFootL = footL; m_tFootR = footR; m_tGripL = gripL; m_tGripR = gripR;
+            m_tBack = null; m_tRoof = null; m_driveScale = 1f;
         }
+
+        // ---- behind the wheel of a car: seat back (recline) and roof lining too, and a body scaled to the cab ----
+        Transform m_tBack, m_tRoof;
+        float m_driveScale = 1f;
+        /// <summary>Hip joint above the feet when sitting in the seated pose; the top of the head above the head joint.</summary>
+        public const float SeatedHipHeight = HipHeight - 0.42f, HeadTop = 0.262f;
+
+        /// <summary>
+        /// Sits the body behind a steering wheel in plain view: hips on the cushion, back along the seat back, hands on the
+        /// rim, feet on the floor by the pedals; scale shrinks the body for a tight cab. Clear with SetRideTargets(null...).
+        /// </summary>
+        public void SetDriveTargets(Transform seat, Transform back, Transform roof, Transform footL, Transform footR, Transform gripL, Transform gripR, float scale)
+        {
+            SetRideTargets(seat, footL, footR, gripL, gripR);
+            m_tBack = back; m_tRoof = roof; m_driveScale = Mathf.Clamp(scale, 0.8f, 1.1f);
+        }
+        /// <summary>Skips the ease into the seat (a body posed once and then frozen, as traffic drivers are).</summary>
+        public void SnapRide() { m_ride = m_rideTarget; m_seat = m_seatTarget; }
+        /// <summary>Seated behind a wheel (rather than astride a saddle).</summary>
+        public bool AtWheel => m_tSeat != null && m_tBack != null;
+        /// <summary>The top of the hair, as drawn now.</summary>
+        public Vector3 HeadTopPosition => m_head.TransformPoint(0f, HeadTop, 0f);
+        /// <summary>Last pose: how far the roof lining is above the top of the head along the car's up (metres; -1 = no roof marker).</summary>
+        public float ContactHeadClear { get; private set; } = -1f;
+        /// <summary>Last pose: how far the back leans back from upright, degrees.</summary>
+        public float ContactRecline { get; private set; }
 
         static float Signed(float a) => a > 180f ? a - 360f : a;
 
@@ -248,6 +275,8 @@ namespace PalmCity
         /// </summary>
         public void ApplyRidePose()
         {
+            if (m_tSeat == null && transform.localScale != Vector3.one)
+                transform.localScale = Vector3.one;
             if (m_tSeat == null || m_ride < 0.5f)
             {
                 if (m_rideTarget <= 0f && (transform.localPosition != Vector3.zero || transform.localRotation != Quaternion.identity))
@@ -259,7 +288,21 @@ namespace PalmCity
             // sit square to the vehicle as it is drawn this frame (it leans after the player has moved)
             if (m_tSeat.parent != null) transform.rotation = m_tSeat.parent.rotation;
             // hips onto the saddle: move the whole body, so legs and arms then only have to reach
-            transform.position += m_tSeat.position + up * HipClearance - m_hips.position;
+            bool wheel = m_tBack != null;
+            float hipClear = HipClearance * (wheel ? m_driveScale : 1f);
+            if (wheel)
+            {
+                // a car seat: the body at the cab's scale, the spine along the seat back, eyes level on the road
+                transform.localScale = Vector3.one * m_driveScale;
+                Quaternion frame = m_tSeat.parent != null ? m_tSeat.parent.rotation : Quaternion.identity;
+                Vector3 d = Quaternion.Inverse(frame) * (m_tBack.position - m_tSeat.position);
+                float recline = Mathf.Atan2(-d.z, Mathf.Max(0.01f, d.y)) * Mathf.Rad2Deg;
+                ContactRecline = recline;
+                m_hips.localRotation = Quaternion.Euler(-recline, 0f, 0f);
+                m_chest.localRotation = Quaternion.identity;
+                m_head.localRotation = Quaternion.Euler(recline * 0.7f, 0f, 0f);
+            }
+            transform.position += m_tSeat.position + up * hipClear - m_hips.position;
 
             if (!m_ikSeeded)
             {
@@ -275,7 +318,7 @@ namespace PalmCity
             if (m_tFootL != null) FootErrorL = SolveFoot(m_thighL, m_shinL, m_footL, m_tFootL.position, flat, ref m_ikLegL, ref m_contactL, legLo, legHi);
             if (m_tFootR != null) FootErrorR = SolveFoot(m_thighR, m_shinR, m_footR, m_tFootR.position, flat, ref m_ikLegR, ref m_contactR, legLo, legHi);
             // lean the chest over the bars until both grips are within a comfortable arm's reach
-            if (m_tGripL != null && m_tGripR != null)
+            if (m_tGripL != null && m_tGripR != null && !wheel)
             {
                 Quaternion chest0 = m_chest.localRotation;
                 float reach = 0.56f, bestA = 0f, bestD = float.MaxValue;
@@ -296,7 +339,8 @@ namespace PalmCity
 
             // measured on the final, drawn pose (independent of the solver's own bookkeeping)
             ContactTilt = Vector3.Angle(transform.up, up);
-            ContactHip = Vector3.Distance(m_hips.position, m_tSeat.position + up * HipClearance);
+            ContactHip = Vector3.Distance(m_hips.position, m_tSeat.position + up * hipClear);
+            ContactHeadClear = m_tRoof != null ? Vector3.Dot(m_tRoof.position - HeadTopPosition, up) : -1f;
             ContactFoot = m_tFootL == null ? -1f : Mathf.Max(Vector3.Distance(m_footL.TransformPoint(m_contactL), m_tFootL.position),
                 m_tFootR == null ? 0f : Vector3.Distance(m_footR.TransformPoint(m_contactR), m_tFootR.position));
             ContactHand = m_tGripL == null ? -1f : Mathf.Max(Vector3.Distance(PalmL, m_tGripL.position),
@@ -903,6 +947,20 @@ namespace PalmCity
             return m;
         }
 
+        static Material s_glass;
+        /// <summary>
+        /// Lightly tinted car glass you can see the driver through (as in San Andreas), turning mirror-like at a glancing
+        /// angle. Null if the shader is missing, and the old opaque glass is used.
+        /// </summary>
+        public static Material SeeThroughGlass()
+        {
+            if (s_glass != null) return s_glass;
+            Shader shader = Resources.Load<Shader>("Shaders/CarGlass");
+            if (shader == null || !shader.isSupported) return null;
+            s_glass = new Material(shader) { name = "Car Glass", color = new Color(GlassColor.r, GlassColor.g, GlassColor.b, 0.38f) };
+            return s_glass;
+        }
+
         static bool Has(string n, params string[] parts)
         {
             foreach (string p in parts)
@@ -942,7 +1000,7 @@ namespace PalmCity
             }
 
             if (n.StartsWith("windows") || n == "tint" || (Has(n, "glass", "windscreen", "window") && !Has(n, "mirror")))
-                return Prims.Mat(GlassColor, Surface.Glass);
+                return SeeThroughGlass() ?? Prims.Mat(GlassColor, Surface.Glass);
             if (n.StartsWith("tires") || Has(n, "tyre", "tire", "rubber"))
                 return CarMat(new Color(0.04f, 0.04f, 0.045f), 0f, 0.32f, Color.black);
             if (Has(n, "light_rear", "lamp_red", "lens_red", "rear light", "tail", "brake") || n == "red")
@@ -1018,7 +1076,7 @@ namespace PalmCity
 
             var wheels = new List<Transform>();
             foreach (Transform child in body.transform)
-                if (child.name.ToLowerInvariant().Contains("wheel"))
+                if (child.name.ToLowerInvariant().Contains("wheel") && !child.name.StartsWith("anchor ") && !child.name.ToLowerInvariant().Contains("steering"))
                     wheels.Add(child);
             // a motorbike's wheels are part of its single mesh, so it alone may have none
             bool twoWheeler = name == "Hornet" || name == "Nomad";

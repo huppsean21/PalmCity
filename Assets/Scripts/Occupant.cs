@@ -46,26 +46,41 @@ namespace PalmCity
         float m_lie;          // 0 standing .. 1 lying on the back
         float m_lieDir;       // which way they fell (yaw)
         float m_bornAt;
-        bool m_riding;
+        bool m_riding, m_driving;
 
         /// <summary>How high above the car's seat point the body's feet sit when seated.</summary>
-        public const float SeatLift = 0.04f;
+        public const float SeatLift = 0f;
         /// <summary>Stars a cop adds for a carjacking they saw, and how far they see.</summary>
         public const float WitnessRange = 45f;
 
         // ---- making people ----
 
-        public static Occupant Create(Role role, Vector3 position, Quaternion rotation)
+        public static Occupant Create(Role role, Vector3 position, Quaternion rotation, CharacterAnimator body = null)
         {
             var go = new GameObject(role == Role.Cop ? "Police Officer" : role == Role.Gang ? "Gang Driver" : "Driver");
             go.transform.SetPositionAndRotation(position, rotation);
             var o = go.AddComponent<Occupant>();
             o.role = role;
             o.m_bornAt = Time.time;
-            o.m_visual = new GameObject("Visual").transform;
-            o.m_visual.SetParent(go.transform, false);
-            o.Body = CharacterAnimator.Build(o.m_visual);
-            o.Dress();
+            if (body != null && body.transform.parent != null)
+            {
+                // the traffic driver who was already at the wheel: same person, same clothes
+                Transform holder = body.transform.parent.parent;
+                o.m_visual = body.transform.parent;
+                o.m_visual.SetParent(go.transform, false);
+                o.m_visual.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                body.enabled = true;
+                foreach (Renderer r in o.m_visual.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                if (holder != null) Destroy(holder.gameObject);
+                o.Body = body;
+            }
+            else
+            {
+                o.m_visual = new GameObject("Visual").transform;
+                o.m_visual.SetParent(go.transform, false);
+                o.Body = CharacterAnimator.Build(o.m_visual);
+                o.Dress();
+            }
             o.reaction = role == Role.Cop ? Reaction.Weapon
                 : role == Role.Gang ? (Random.value < 0.8f ? Reaction.Weapon : Reaction.Fight)
                 : (Random.value < 0.68f ? Reaction.Flee : Reaction.Fight);
@@ -73,7 +88,10 @@ namespace PalmCity
             return o;
         }
 
-        void Dress()
+        void Dress() => Dress(Body, role);
+
+        /// <summary>Skin, hair and clothes for a driver: officers in uniform, gang members in their colours.</summary>
+        public static void Dress(CharacterAnimator Body, Role role)
         {
             if (Body == null) return;
             Color[] skins = { new Color(0.93f, 0.76f, 0.62f), new Color(0.78f, 0.57f, 0.42f), new Color(0.55f, 0.38f, 0.26f), new Color(0.36f, 0.24f, 0.16f) };
@@ -110,10 +128,10 @@ namespace PalmCity
         }
 
         /// <summary>Puts a new driver straight into a car's seat (behind the wheel, or astride a bike).</summary>
-        public static Occupant SeatIn(Car car, Role role, int side = Car.DriverSide)
+        public static Occupant SeatIn(Car car, Role role, int side = Car.DriverSide, CharacterAnimator body = null)
         {
             if (car == null) return null;
-            Occupant o = Create(role, car.SeatPositionOf(side), car.transform.rotation);
+            Occupant o = Create(role, car.SeatPositionOf(side), car.transform.rotation, body);
             o.Sit(car, side);
             return o;
         }
@@ -126,11 +144,18 @@ namespace PalmCity
             if (side == Car.DriverSide) car.NpcDriver = this;
             phase = Phase.Seated;
             m_lie = 0f;
+            m_driving = !m_riding && side == Car.DriverSide && car.HasCabin;
             if (m_riding)
             {
                 Body.SetSeated(0f);
                 Body.SetRide(1f, 0f, car.Spec.pedal ? 1f : 0f, car.Spec.riderLean);
                 Body.SetRideTargets(car.AnchorSeat, car.AnchorFootL, car.AnchorFootR, car.AnchorGripL, car.AnchorGripR);
+            }
+            else if (m_driving)
+            {
+                AtWheel(Body, car);
+                FollowSeat();
+                Body.SnapRide();
             }
             else
             {
@@ -142,19 +167,32 @@ namespace PalmCity
         void LeaveSeat()
         {
             if (Car != null && Car.NpcDriver == this) Car.NpcDriver = null;
-            if (m_riding)
+            if (m_riding || m_driving)
             {
                 Body.SetRide(0f);
                 Body.SetRideTargets(null, null, null, null, null);
             }
-            m_riding = false;
+            m_riding = m_driving = false;
         }
+
+        /// <summary>Puts a body behind a car's wheel in plain view (the same pose as the player's).</summary>
+        public static void AtWheel(CharacterAnimator body, Car car)
+        {
+            body.SetSeated(0f);
+            body.SetRide(1f, 0f, 0f, 0f);
+            body.SetDriveTargets(car.CabinSeat, car.CabinBack, car.CabinRoof, car.CabinFootL, car.CabinFootR, car.CabinGripL, car.CabinGripR, car.CabinScale);
+        }
+
+        /// <summary>Sitting behind the wheel in plain view (a car with cab markers).</summary>
+        public bool AtTheWheel => m_driving;
 
         void FollowSeat()
         {
             if (Car == null) return;
             if (m_riding)
                 transform.SetPositionAndRotation(Car.RiderSeatPosition, Car.RiderRotation);
+            else if (m_driving)
+                transform.SetPositionAndRotation(Car.SeatPosition, Car.transform.rotation);
             else
                 transform.SetPositionAndRotation(Car.SeatPositionOf(Side) + Car.transform.up * SeatLift, Car.transform.rotation);
         }
@@ -174,6 +212,14 @@ namespace PalmCity
                 }
             }
             m_visual.localRotation = Quaternion.Euler(0f, m_lieDir, 0f) * Quaternion.Euler(-88f * m_lie, 0f, 0f) * Quaternion.Euler(0f, -m_lieDir, 0f);
+            if (m_flinch > 0f)
+            {
+                // a jolt away from the blow that settles back in a third of a second
+                m_flinch = Mathf.MoveTowards(m_flinch, 0f, Time.deltaTime * 3f);
+                FlinchAngle = 11f * Mathf.Sin(m_flinch * Mathf.PI * 0.5f) * (Dead ? 0f : 1f);
+                m_visual.localRotation = Quaternion.AngleAxis(FlinchAngle, m_flinchAxis) * m_visual.localRotation;
+            }
+            else FlinchAngle = 0f;
             m_visual.localPosition = new Vector3(0f, 0.12f * m_lie, 0f);
 
             // people left behind far from everyone tidy themselves away
@@ -182,6 +228,146 @@ namespace PalmCity
                 Camera cam = Camera.main;
                 if (cam == null || Vector3.Distance(cam.transform.position, transform.position) > 90f) Destroy(gameObject);
             }
+        }
+
+        // ---- getting hurt: punched through the window or the open door, or shot ----
+
+        public bool Dead { get; private set; }
+        public int HitsTaken { get; private set; }
+        public float HitAt { get; private set; } = -100f;
+        /// <summary>"punch" or "shot": what last hurt them.</summary>
+        public string HitBy { get; private set; } = "";
+        /// <summary>True once a hit made them jump out of their seat.</summary>
+        public bool BailedOut { get; private set; }
+        /// <summary>How far the body is jolted by the last hit right now, degrees (0 when still).</summary>
+        public float FlinchAngle { get; private set; }
+        float m_flinch;
+        Vector3 m_flinchAxis = Vector3.right;
+
+        /// <summary>
+        /// A punch or a bullet. They flinch away from it; at the wheel they then bail out of the car and react
+        /// (run, fight, or shoot back); with no health left they slump out of the car or fall where they stand.
+        /// </summary>
+        public void Hurt(float damage, bool punch, PlayerState by, Vector3 from)
+        {
+            if (Dead) return;
+            health -= damage;
+            HitsTaken++;
+            HitAt = Time.time;
+            HitBy = punch ? "punch" : "shot";
+            Vector3 away = transform.position - from; away.y = 0f;
+            Vector3 local = transform.InverseTransformDirection(away.sqrMagnitude > 0.001f ? away.normalized : -transform.forward);
+            // tip away from the blow: about the axis square to it
+            m_flinchAxis = new Vector3(local.z, 0f, -local.x);
+            if (m_flinchAxis.sqrMagnitude < 0.01f) m_flinchAxis = Vector3.right;
+            m_flinchAxis.Normalize();
+            m_flinch = 1f;
+            Sfx.PlayAt(Sfx.Land, transform.position, punch ? 0.9f : 0.6f);
+            PlayerController foe = by != null ? by.GetComponent<PlayerController>() : null;
+            if (by != null)
+            {
+                if (health <= 0f) by.AddHeat(role == Role.Cop ? "Killed a police officer" : "Killed someone", role == Role.Cop ? 2 : 1, 4f);
+                else if (role == Role.Cop) by.AddHeat("Assaulted a police officer", 2, 10f);
+                else by.AddHeat("Assault", 1, 25f);
+            }
+            if (health <= 0f) { Die(); return; }
+            if (phase == Phase.Seated) Run(BailOut(foe));
+        }
+
+        IEnumerator BailOut(PlayerController foe)
+        {
+            BailedOut = true;
+            yield return new WaitForSeconds(0.25f);   // the flinch first
+            yield return GetOutRoutine(null);
+            yield return React(foe);
+        }
+
+        void Die()
+        {
+            Dead = true;
+            health = 0f;
+            if (m_routine != null) { StopCoroutine(m_routine); m_routine = null; }
+            Car car = Car;
+            int side = Side;
+            bool inSeat = phase == Phase.Seated || phase == Phase.Climbing;
+            LeaveSeat();
+            Body.SetSeated(0f);
+            Body.SetAim(0f);
+            Body.SetMotion(0f, true);
+            if (inSeat && car != null)
+            {
+                // slumps out through the door
+                car.SetDoor(side, true);
+                transform.SetPositionAndRotation(Grounded(car.ExitPositionOf(side)), FacingOut(car, side));
+            }
+            m_lieDir = Random.Range(-30f, 30f);
+            Run(Collapse());
+        }
+
+        IEnumerator Collapse()
+        {
+            phase = Phase.Down;
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 0.5f)
+            {
+                m_lie = Mathf.SmoothStep(0f, 1f, t);
+                yield return null;
+            }
+            m_lie = 1f;
+            LandedAt = Time.time;
+        }
+
+        /// <summary>The person a punch thrown from here lands on: in front, within range, and reachable (a seated one only through their window or open door).</summary>
+        public static Occupant InReach(Vector3 from, Vector3 forward, float range)
+        {
+            Occupant best = null;
+            float bestD = range;
+            forward.y = 0f;
+            forward.Normalize();
+            foreach (Occupant o in All)
+            {
+                if (o == null || o.Dead || o.Body == null) continue;
+                Vector3 to = o.Body.Hips.position - from; to.y = 0f;
+                float d = to.magnitude;
+                if (d > bestD || (d > 0.1f && Vector3.Dot(to / d, forward) < 0.45f)) continue;
+                if (o.phase == Phase.Seated && (o.Car == null || !o.Car.CanReachIn(o.Side, from))) continue;
+                best = o; bestD = d;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// The person a bullet hits: the closest whose body (hips to head) passes within a torso's width of the ray,
+        /// before anything solid; a seated one is also hit through their own car's glass and doors.
+        /// </summary>
+        public static Occupant RayHit(Vector3 origin, Vector3 dir, float solidDistance, Collider solid, out float at)
+        {
+            Occupant best = null;
+            at = float.MaxValue;
+            Car shell = solid != null ? solid.GetComponentInParent<Car>() : null;
+            foreach (Occupant o in All)
+            {
+                if (o == null || o.Dead || o.Body == null) continue;
+                float t = RayToBody(origin, dir, o.Body);
+                if (t < 0f) continue;
+                float limit = solidDistance + (shell != null && shell == o.Car ? 4f : 0f);
+                if (t <= limit && t < at) { best = o; at = t; }
+            }
+            return best;
+        }
+
+        /// <summary>How far along a ray it passes through a body (hips to the top of the head, about a torso wide); -1 if it misses.</summary>
+        public static float RayToBody(Vector3 origin, Vector3 dir, CharacterAnimator body, float radius = 0.26f)
+        {
+            Vector3 a = body.Hips.position, b = body.HeadTopPosition;
+            Vector3 u = dir.normalized, v = b - a, w = origin - a;
+            float aa = 1f, bb = Vector3.Dot(u, v), cc = Vector3.Dot(v, v), dd = Vector3.Dot(u, w), ee = Vector3.Dot(v, w);
+            float den = aa * cc - bb * bb;
+            float sc = den < 1e-6f ? 0f : (bb * ee - cc * dd) / den;
+            float tc = den < 1e-6f ? 0f : (aa * ee - bb * dd) / den;
+            tc = Mathf.Clamp01(tc);
+            sc = Mathf.Max(0f, Vector3.Dot(a + v * tc - origin, u));
+            float dist = Vector3.Distance(origin + u * sc, a + v * tc);
+            return dist <= radius ? sc : -1f;
         }
 
         // ---- getting in and out ----
@@ -386,6 +572,12 @@ namespace PalmCity
             }
             m_lie = 0f;
             phase = Phase.OnFoot;
+            yield return React(foe);
+        }
+
+        /// <summary>What they do about the player once on their feet: run, fight, or (gang members, officers) shoot.</summary>
+        IEnumerator React(PlayerController foe)
+        {
             if (foe == null) { ReactedWith = "flee"; yield return Flee(null, 10f); yield break; }
             switch (reaction)
             {
