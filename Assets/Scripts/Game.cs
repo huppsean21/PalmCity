@@ -108,6 +108,11 @@ namespace PalmCity
 
         void Awake()
         {
+#if !UNITY_EDITOR
+            // a development build draws Unity's red error console over the game; errors still go to the Player log
+            Debug.developerConsoleEnabled = false;
+            Debug.developerConsoleVisible = false;
+#endif
             Instance = this;
             Application.targetFrameRate = 120;
             Prims.Reset();
