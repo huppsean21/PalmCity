@@ -504,6 +504,20 @@ namespace PalmCity
                 yield return new WaitForSeconds(10f);
                 Check("people wear many different outfits, women and men alike", people.OutfitsInCrowd >= 12,
                     $"outfits={people.OutfitsInCrowd} among {people.All.Count} people");
+                // everyone's feet on the pavement or road (nobody sunk into the ground or floating), and scales as spawned
+                {
+                    int sunk = 0, n = 0; string worst = "";
+                    foreach (Pedestrian q in people.All)
+                    {
+                        if (q == null || q.Dead) continue;
+                        n++;
+                        Vector3 top = q.transform.position + Vector3.up * 2f;
+                        float groundY = Physics.Raycast(top, Vector3.down, out RaycastHit gh, 4f, ~0, QueryTriggerInteraction.Ignore) && !gh.transform.IsChildOf(q.transform) ? gh.point.y : q.transform.position.y;
+                        float foot = Mathf.Min(q.Bone("LeftFoot").position.y, q.Bone("RightFoot").position.y);
+                        if (Mathf.Abs(foot - groundY) > 0.25f) { sunk++; worst = $"{q.name} foot={foot:F2} ground={groundY:F2}"; }
+                    }
+                    Check("everyone in the crowd has their feet on the ground", n >= 18 && sunk == 0, $"people={n} off-ground={sunk} {worst}");
+                }
                 // frame rate with the full crowd about
                 int f0 = Time.frameCount; float t0 = Time.realtimeSinceStartup;
                 yield return new WaitForSeconds(3f);
@@ -610,6 +624,16 @@ namespace PalmCity
                         }
                         Check("his hands sit on her back (behind her spine, between hips and shoulder blades) with elbows under her arms",
                             ok && player.Body.HugHandsReach < 0.16f, why + $"reach={player.Body.HugHandsReach:F2}");
+                    }
+                    {
+                        // she is a grown woman standing on the same pavement as him: her drawn height in range and on target,
+                        // and her feet on the ground he stands on (body11's hug partner looked a head too short)
+                        float hh = Pedestrians.MeshHeight(her.gameObject);
+                        float footY = Mathf.Min(her.Bone("LeftFoot").position.y, her.Bone("RightFoot").position.y);
+                        float lift = her.transform.position.y - player.transform.position.y;
+                        Check("the woman in the hug is adult height and stands on the same ground as him",
+                            hh > 1.45f && hh < 1.85f && Mathf.Abs(lift) < 0.2f && Mathf.Abs(footY - her.transform.position.y) < 0.2f,
+                            $"height={hh:F2} target={her.targetHeight:F2} scale={her.transform.localScale.y:F3} rootLift={lift:F2} foot-root={footY - her.transform.position.y:F2}");
                     }
                     Check("she stands for the hug (standing idle, feet down)", her.IdleClip != null && !her.IdleClip.ToLower().Contains("sit")
                         && Mathf.Abs(her.Bone("LeftFoot").position.y - her.Bone("RightFoot").position.y) < 0.12f, her.IdleClip);

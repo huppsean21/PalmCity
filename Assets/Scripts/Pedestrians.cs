@@ -120,6 +120,18 @@ namespace PalmCity
             const int N = 60;
             float dt = clip.length / N, travel = 0f, time = 0f;
             Vector3 lPrev = Vector3.zero, rPrev = Vector3.zero;
+            // first pass: how low a foot gets (the ground) and how high the hips sit, so that only frames with a foot
+            // actually on the ground count. A run has flight phases where the lower foot is in the air and not carrying
+            // the body; counting those made the run look 2-3x slower than it is, so joggers played it too fast and skated.
+            Transform hipsBone = FindBone(probe.transform, "Hips");
+            float ground = float.MaxValue, hipY = 0f;
+            for (int i = 0; i <= N; i++)
+            {
+                clip.SampleAnimation(anim.gameObject, i * dt);
+                ground = Mathf.Min(ground, probe.transform.InverseTransformPoint(left.position).y, probe.transform.InverseTransformPoint(right.position).y);
+                if (hipsBone != null) hipY = Mathf.Max(hipY, probe.transform.InverseTransformPoint(hipsBone.position).y);
+            }
+            float contact = ground + Mathf.Max(0.02f, (hipY - ground) * 0.035f);
             for (int i = 0; i <= N; i++)
             {
                 clip.SampleAnimation(anim.gameObject, i * dt);
@@ -127,8 +139,9 @@ namespace PalmCity
                 if (i > 0)
                 {
                     // the lower foot is the planted one; skip the moments both are at the same height (changeover)
+                    // and the moments neither is on the ground (flight)
                     float gap = Mathf.Abs(l.y - r.y);
-                    if (gap > 0.01f * probe.transform.lossyScale.y + 1e-4f)
+                    if (gap > 0.01f * probe.transform.lossyScale.y + 1e-4f && Mathf.Min(l.y, r.y) <= contact)
                     {
                         Vector3 a = l.y < r.y ? lPrev : rPrev, b = l.y < r.y ? l : r;
                         travel += -(b.z - a.z);
@@ -557,7 +570,7 @@ namespace PalmCity
         float Rate(bool run, float speed, float fallback)
         {
             float nat = run ? m_runNat : m_walkNat;
-            return nat > 0.2f ? Mathf.Clamp(speed / nat, 0.5f, 2.2f) : fallback;
+            return nat > 0.2f ? Mathf.Clamp(speed / nat, 0.2f, 2.2f) : fallback;
         }
 
         Vector3 Corner(int bx, int bz, int k)
