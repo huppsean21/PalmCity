@@ -26,6 +26,8 @@ namespace PalmCity
         public static bool OnlyMotion { get; private set; }
         public static bool OnlyVideo { get; private set; }
         public static bool OnlyCover { get; private set; }
+        /// <summary>True when the request asked only for car-vs-pedestrian impact checks (DMG-09).</summary>
+        public static bool OnlyPedHit { get; private set; }
 
         /// <summary>
         /// Checks for the request file and removes it, so the test runs once and never
@@ -50,6 +52,8 @@ namespace PalmCity
                 OnlyVideo = request.Contains("video");
                 // "cover": only cover, ragdoll deaths and the police and player-state checks they touch
                 OnlyCover = request.Contains("cover");
+                // "pedhit": only the car-vs-pedestrian impact checks
+                OnlyPedHit = request.Contains("pedhit");
                 File.Delete(path);
                 IsRequested = true;
             }
@@ -97,6 +101,13 @@ namespace PalmCity
             {
                 yield return StartCoroutine(CoverChecks(game, player));
                 yield return StartCoroutine(PlayerStateChecks(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
+            if (OnlyPedHit)
+            {
+                yield return StartCoroutine(CarHitPedestrianChecks(game, player));
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
                 GameInput.overrideEnabled = false;
                 yield break;
@@ -1372,9 +1383,122 @@ namespace PalmCity
                     player.health = player.maxHealth;
                     yield return null;
                 }
+                yield return StartCoroutine(CarHitPedestrianChecks(game, player));
                 yield return StartCoroutine(CoverChecks(game, player));
             }
             TrafficBack(game);
+        }
+
+        /// <summary>
+        /// A car only hurts a pedestrian it actually meets (DMG-09). Near miss, light vs heavy
+        /// impact, and a wall in between. Also the lean "pedhit" smoke mode.
+        /// </summary>
+        IEnumerator CarHitPedestrianChecks(Game game, PlayerController player)
+        {
+            Pedestrians people = game.People;
+            if (people == null || !people.Ready)
+            {
+                Check("a car hitting a pedestrian is tested (people ready)", false, "people not ready");
+                yield break;
+            }
+
+            for (float wait = 0f; wait < 6f && people.All.Count < 1; wait += Time.deltaTime)
+                yield return null;
+            Pedestrian ped = null;
+            foreach (Pedestrian p in people.All)
+                if (p != null && p.gameObject.activeInHierarchy) { ped = p; break; }
+            if (ped == null)
+            {
+                Check("a car hitting a pedestrian is tested (a pedestrian is available)", false);
+                yield break;
+            }
+
+            ToTrack(game, player);
+            yield return null;
+            Vector3 origin = player.transform.position + Vector3.forward * 8f;
+            origin.y = 0.15f;
+            Quaternion face = Quaternion.identity;
+            Car car = Car.Spawn(CarType.Sedan, origin, face, 0);
+            yield return null;
+
+            // hold the person still so they don't walk out of the trial
+            bool held = ped.HoldPace;
+            ped.HoldPace = true;
+            int starsBefore = game.Me.Stars;
+            game.Me.ClearWanted();
+
+            IEnumerator Prep(Vector3 at)
+            {
+                if (ped.Dead) ped.Revive();
+                ped.GetComponent<Collider>().enabled = true;
+                Place(ped, at, at + Vector3.forward);
+                ped.health = 100f;
+                Physics.SyncTransforms();
+                yield return null;
+            }
+
+            IEnumerator Drive(float speed, float seconds)
+            {
+                car.transform.SetPositionAndRotation(origin + Vector3.up * 0.4f, face);
+                car.Body.linearVelocity = Vector3.forward * speed;
+                car.Body.angularVelocity = Vector3.zero;
+                Physics.SyncTransforms();
+                for (float t = 0f; t < seconds; t += Time.deltaTime)
+                {
+                    if (car.Body.linearVelocity.magnitude < speed * 0.8f)
+                        car.Body.linearVelocity = Vector3.forward * speed;
+                    yield return null;
+                }
+            }
+
+            // 1) near miss: 1.7 m to the side of a 2 m-wide sedan (old code killed at 1.9 m from the centre)
+            yield return StartCoroutine(Prep(origin + new Vector3(1.7f, 0f, 0f)));
+            float missHp = ped.health;
+            yield return StartCoroutine(Drive(15f, 0.55f));
+            bool missOk = !ped.Dead && ped.health >= missHp - 0.01f;
+            Check("a near miss by a fast car does no damage (DMG-09)",
+                missOk, $"health {missHp:F0} -> {ped.health:F0}, dead={ped.Dead}, side 1.7 m at 15 m/s");
+
+            // 2) light impact: about 6.5 m/s into the person standing just ahead of the bumper
+            yield return StartCoroutine(Prep(origin + new Vector3(0f, 0f, 2.6f)));
+            yield return StartCoroutine(Drive(6.5f, 0.7f));
+            float lowHp = ped.health;
+            bool lowAlive = !ped.Dead && lowHp < 99f && lowHp > 0f;
+            Check("a light car impact hurts but does not kill (DMG-09)",
+                lowAlive, $"health {lowHp:F0}, dead={ped.Dead}, 6.5 m/s");
+
+            // 3) heavy impact
+            yield return StartCoroutine(Prep(origin + new Vector3(0f, 0f, 2.6f)));
+            yield return StartCoroutine(Drive(15f, 0.7f));
+            float highHp = ped.health;
+            bool highWorse = ped.Dead || highHp < lowHp - 20f;
+            Check("a heavy car impact does more harm than a light one (DMG-09)",
+                highWorse, $"light left {lowHp:F0}, heavy left {highHp:F0}, dead={ped.Dead}, 15 m/s");
+
+            // 4) barrier: person 1.6 m to the side (old centre-distance would kill) with a wall in between
+            GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "Smoke Ped Hit Wall";
+            wall.transform.position = origin + new Vector3(0.85f, 1f, 0f);
+            wall.transform.localScale = new Vector3(0.25f, 2f, 5f);
+            Physics.SyncTransforms();
+            yield return StartCoroutine(Prep(origin + new Vector3(1.6f, 0f, 0f)));
+            float wallHp = ped.health;
+            yield return StartCoroutine(Drive(15f, 0.55f));
+            bool wallOk = !ped.Dead && ped.health >= wallHp - 0.01f;
+            Check("a barrier between a car and a pedestrian prevents injury (DMG-09)",
+                wallOk, $"health {wallHp:F0} -> {ped.health:F0}, dead={ped.Dead}");
+
+            Destroy(wall);
+            Destroy(car.gameObject);
+            if (ped != null && ped.Dead) ped.Revive();
+            if (ped != null)
+            {
+                ped.health = 100f;
+                ped.HoldPace = held;
+            }
+            game.Me.ClearWanted();
+            if (game.Me.Stars != starsBefore) game.Me.ClearWanted();
+            yield return null;
         }
 
         /// <summary>GTA V cover and ragdoll deaths (also the "cover" smoke mode).</summary>

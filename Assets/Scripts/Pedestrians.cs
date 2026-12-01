@@ -107,6 +107,52 @@ namespace PalmCity
             }
         }
 
+        // one overlap query per moving car, not a pedestrian × cars scan (DMG-09, audit M12)
+        static readonly Collider[] s_carHits = new Collider[48];
+        public const float CarHitMinClosing = 5f;
+
+        void LateUpdate()
+        {
+            if (!Ready || Game.Instance == null)
+                return;
+            HitByCars();
+        }
+
+        /// <summary>
+        /// A car only hurts someone it actually meets, moving toward them. A near miss or a wall
+        /// in between does no damage; a light bump knocks them down, a heavy one can kill.
+        /// </summary>
+        void HitByCars()
+        {
+            for (int i = 0; i < Car.All.Count; i++)
+            {
+                Car car = Car.All[i];
+                if (car == null || car.Body == null)
+                    continue;
+                Vector3 velocity = car.Body.linearVelocity;
+                if (velocity.sqrMagnitude < CarHitMinClosing * CarHitMinClosing)
+                    continue;
+
+                BoxCollider box = car.GetComponent<BoxCollider>();
+                if (box == null)
+                    continue;
+                Vector3 centre = car.transform.TransformPoint(box.center);
+                // a thin skin so a flush bumper still counts, not wide enough to catch a near miss
+                Vector3 half = box.size * 0.5f + new Vector3(0.08f, 0.08f, 0.08f);
+                int n = Physics.OverlapBoxNonAlloc(centre, half, s_carHits, car.transform.rotation, ~0, QueryTriggerInteraction.Ignore);
+                for (int h = 0; h < n; h++)
+                {
+                    Collider col = s_carHits[h];
+                    if (col == null || col.transform == car.transform || col.transform.IsChildOf(car.transform))
+                        continue;
+                    Pedestrian ped = col.GetComponentInParent<Pedestrian>();
+                    if (ped == null || ped.Dead || ped.Down)
+                        continue;
+                    ped.HitByCar(car, velocity);
+                }
+            }
+        }
+
         void Despawn(Pedestrian p)
         {
             All.Remove(p);
@@ -331,6 +377,10 @@ namespace PalmCity
             HoldPace = false;
             FullDetail = false;
             Detail = -1;
+            state = State.Walk;
+            health = 100f;
+            Collider col = GetComponent<Collider>();
+            if (col != null) col.enabled = true;
 
             float roll = Random.value;
             mood = roll < 0.5f ? Mood.Calm : roll < 0.8f ? Mood.Nervous : Mood.Aggressive;
@@ -466,10 +516,6 @@ namespace PalmCity
                 Move(0f);
                 return;
             }
-
-            StruckByCars(player);
-            if (state == State.Dead)
-                return;
 
             // a sprinting player barging into someone
             if (state == State.Walk && player.CurrentCar == null && toPlayer < 0.75f && GameInput.Sprint)
@@ -614,26 +660,65 @@ namespace PalmCity
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(flat), 540f * dt);
         }
 
-        void StruckByCars(PlayerController player)
+        /// <summary>
+        /// Called by Pedestrians when this body overlaps a moving car. Closing speed is the
+        /// component of the car's velocity toward this person; a car sliding past or away does nothing.
+        /// </summary>
+        public void HitByCar(Car car, Vector3 velocity)
         {
-            foreach (Car car in Car.All)
-            {
-                if (car.Body == null)
-                    continue;
-                Vector3 v = car.Body.linearVelocity;
-                if (v.sqrMagnitude < 16f)
-                    continue;
-                Vector3 d = transform.position - car.transform.position;
-                if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).magnitude > 1.9f)
-                    continue;
+            if (Dead || Down || car == null)
+                return;
 
-                PlayerState driver = PlayerState.Of(car);
+            Collider mine = GetComponent<Collider>();
+            Collider theirs = car.GetComponent<BoxCollider>();
+            Vector3 from = theirs != null ? theirs.ClosestPoint(transform.position) : car.transform.position;
+            Vector3 to = mine != null ? mine.ClosestPoint(from) : transform.position;
+            Vector3 delta = to - from;
+            delta.y = 0f;
+            Vector3 dir = delta.sqrMagnitude > 0.0001f ? delta.normalized : (transform.position - car.transform.position);
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.0001f)
+                dir = car.transform.forward;
+            dir.Normalize();
+
+            float closing = Vector3.Dot(velocity, dir);
+            if (closing < Pedestrians.CarHitMinClosing)
+                return;
+
+            // a wall between the car and the person: the overlap box can still graze around a thin
+            // barrier, so a short line check refuses the hit when something solid is in the way
+            Vector3 eye = from + Vector3.up * 0.6f;
+            Vector3 aim = to + Vector3.up * 0.6f;
+            Vector3 span = aim - eye;
+            if (span.sqrMagnitude > 0.01f && Physics.Raycast(eye, span.normalized, out RaycastHit block, span.magnitude, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (block.collider != null && block.collider != mine && block.collider.GetComponentInParent<Car>() != car
+                    && block.collider.GetComponentInParent<Pedestrian>() == null)
+                    return;
+            }
+
+            float damage = (closing - 4f) * 12f;
+            Vector3 push = velocity * 0.7f + Vector3.up * Mathf.Lerp(1.2f, 2.5f, Mathf.InverseLerp(5f, 16f, closing));
+            PlayerState driver = PlayerState.Of(car);
+            health -= damage;
+            if (health <= 0f)
+            {
                 if (driver != null)
                     driver.AddHeat("Ran someone over", 1, 5f);
-                Die(driver, v * 0.7f + Vector3.up * 2.5f);
+                Die(driver, push);
                 m_owner.Alarm(transform.position, 25f);
                 return;
             }
+
+            if (driver != null)
+                driver.AddHeat("Ran someone over", 1, 8f);
+            if (!Down)
+            {
+                MeleeReactions.KnockDown(m_anim, transform, from);
+                m_downUntil = Time.time + MeleeReactions.DownSeconds;
+            }
+            React(car.transform.position, true);
+            m_owner.Alarm(transform.position, 16f);
         }
 
         /// <summary>Gunfire or violence nearby.</summary>
