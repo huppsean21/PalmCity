@@ -17,6 +17,16 @@ namespace PalmCity
         public readonly List<PoliceCar> Cops = new List<PoliceCar>();
         /// <summary>Tests switch this off so police only appear when the test asks for them.</summary>
         public bool spawning = true;
+        /// <summary>Tests: officers neither shoot nor make arrests (so a test can watch a big response).</summary>
+        public bool calm;
+
+        /// <summary>Police cars chasing one player at each wanted level, as in San Andreas: one car at one star,
+        /// a few more each star after, roadblocks from four stars and SWAT vans at five.</summary>
+        public static readonly int[] CarsFor = { 0, 1, 3, 4, 6, 8 };
+        public const int RoadblockStars = 4, SwatStars = 5;
+        /// <summary>Roadblocks set up so far (two cars across the road each).</summary>
+        public int Roadblocks { get; private set; }
+        readonly Dictionary<PlayerState, float> m_nextBlock = new Dictionary<PlayerState, float>();
 
         readonly Dictionary<PlayerState, float> m_nextSpawn = new Dictionary<PlayerState, float>();
         readonly List<PlayerState> m_players = new List<PlayerState>();
@@ -125,6 +135,21 @@ namespace PalmCity
                 }
             }
 
+            // a chase car left far behind is called off (another is sent from nearer); a roadblock the player
+            // has left behind is cleared
+            for (int i = Cops.Count - 1; i >= 0; i--)
+            {
+                PoliceCar cop = Cops[i];
+                if (cop.Taken || cop.Target == null || cop.Target.Stars <= 0)
+                    continue;
+                float d = Vector3.Distance(cop.transform.position, cop.Target.Position);
+                if (d > (cop.Roadblock ? 170f : 260f) || (cop.Roadblock && Time.time - cop.SetUpAt > 75f && d > 40f))
+                {
+                    Destroy(cop.gameObject);
+                    Cops.RemoveAt(i);
+                }
+            }
+
             foreach (PlayerState p in m_players)
             {
                 if (p != null && p.Stars > 0 && p.HasAuthority)
@@ -137,14 +162,26 @@ namespace PalmCity
             Vector3 target = p.Position;
 
             // more stars, more cars
-            int assigned = 0;
+            int assigned = 0, blocks = 0;
             foreach (PoliceCar cop in Cops)
-                if (cop.Target == p) assigned++;
-            m_nextSpawn.TryGetValue(p, out float next);
-            if (spawning && assigned < Mathf.Min(p.Stars, 4) && Time.time >= next)
             {
-                m_nextSpawn[p] = Time.time + 2.5f;
-                SpawnCop(target, p);
+                if (cop.Target != p || cop.Taken) continue;
+                if (cop.Roadblock) blocks++; else assigned++;
+            }
+            int stars = Mathf.Clamp(p.Stars, 0, CarsFor.Length - 1);
+            m_nextSpawn.TryGetValue(p, out float next);
+            if (spawning && assigned < CarsFor[stars] && Time.time >= next)
+            {
+                m_nextSpawn[p] = Time.time + (stars >= 3 ? 1.2f : 2.5f);
+                SpawnCop(target, p, stars >= SwatStars && assigned % 2 == 1);
+            }
+
+            // four stars and up: roadblocks across the road ahead
+            m_nextBlock.TryGetValue(p, out float nextBlock);
+            if (spawning && stars >= RoadblockStars && blocks < (stars >= SwatStars ? 4 : 2) && Time.time >= nextBlock)
+            {
+                m_nextBlock[p] = Time.time + 8f;
+                SpawnRoadblock(p);
             }
 
             // any officer can see a wanted player; only the ones after them make the arrest
@@ -163,12 +200,48 @@ namespace PalmCity
                 game.Hud.Toast("You lost the police");
 
             // a police car right beside a player who has stopped: busted
-            p.bustTimer = close && p.speed < 2.5f ? p.bustTimer + Time.deltaTime : 0f;
+            p.bustTimer = close && !calm && p.speed < 2.5f ? p.bustTimer + Time.deltaTime : 0f;
             if (p.bustTimer > 1.6f)
                 Bust(p);
         }
 
-        void SpawnCop(Vector3 target, PlayerState player)
+        /// <summary>
+        /// Two police cars parked across a road ahead of the player (in the way they are heading, or anywhere
+        /// close when standing still), officers out behind them.
+        /// </summary>
+        void SpawnRoadblock(PlayerState player)
+        {
+            Vector3 at = player.Position;
+            Vector3 heading = player.Position - player.lastPosition;
+            heading.y = 0f;
+            Vector3 ahead = heading.sqrMagnitude > 0.0001f ? heading.normalized : Vector3.zero;
+            for (int attempt = 0; attempt < 24; attempt++)
+            {
+                int i = Random.Range(0, CityBuilder.Blocks + 1), j = Random.Range(0, CityBuilder.Blocks + 1);
+                int ni = i + (Random.value < 0.5f ? 1 : 0), nj = ni == i ? j + 1 : j;
+                if (!Traffic.Valid(ni, nj))
+                    continue;
+                Vector3 a = Traffic.Node(i, j), b = Traffic.Node(ni, nj);
+                Vector3 centre = Vector3.Lerp(a, b, 0.5f);
+                float d = Vector3.Distance(centre, at);
+                if (d < 45f || d > 120f)
+                    continue;
+                if (ahead != Vector3.zero && attempt < 18 && Vector3.Dot((centre - at).normalized, ahead) < 0.4f)
+                    continue;
+                Vector3 along = (b - a).normalized, across = new Vector3(along.z, 0f, -along.x);
+                // each car sideways in its lane, nose to nose across the road
+                Vector3 p1 = centre + across * 2.4f, p2 = centre - across * 2.4f;
+                if (Physics.CheckBox(p1 + Vector3.up * 1.3f, new Vector3(2.4f, 0.8f, 2.4f)) || Physics.CheckBox(p2 + Vector3.up * 1.3f, new Vector3(2.4f, 0.8f, 2.4f)))
+                    continue;
+                Quaternion face = Quaternion.LookRotation(across);
+                Cops.Add(PoliceCar.Create(p1 + Vector3.up * 0.1f, face, player, null, false, true));
+                Cops.Add(PoliceCar.Create(p2 + Vector3.up * 0.1f, Quaternion.LookRotation(-across), player, null, false, true));
+                Roadblocks++;
+                return;
+            }
+        }
+
+        void SpawnCop(Vector3 target, PlayerState player, bool swat = false)
         {
             for (int attempt = 0; attempt < 16; attempt++)
             {
@@ -183,7 +256,7 @@ namespace PalmCity
                 Vector3 toward = target - node;
                 toward.y = 0f;
                 Cops.Add(PoliceCar.Create(node, Quaternion.LookRotation(Mathf.Abs(toward.x) > Mathf.Abs(toward.z)
-                    ? new Vector3(Mathf.Sign(toward.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(toward.z))), player));
+                    ? new Vector3(Mathf.Sign(toward.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(toward.z))), player, swat ? "PoliceSUV" : null, swat));
                 return;
             }
         }
@@ -226,6 +299,11 @@ namespace PalmCity
         public bool Chasing { get; private set; }
         /// <summary>The officer at the wheel (Quaternius police model); gets out to aim during an arrest.</summary>
         public Officer Officer { get; private set; }
+        /// <summary>Parked across the road as part of a roadblock: never drives, officers wait behind it.</summary>
+        public bool Roadblock { get; private set; }
+        /// <summary>A SWAT van (five stars): black-clad officers.</summary>
+        public bool Swat { get; private set; }
+        public float SetUpAt { get; private set; }
 
         int m_ni = -1, m_nj;
         float m_stuck, m_reverseUntil, m_nextShot;
@@ -234,7 +312,7 @@ namespace PalmCity
         public static readonly string[] ModelNames = Models;
 
         /// <summary>Spawns a police car after a player (the local player if none is given). model: one of ModelNames, or random.</summary>
-        public static PoliceCar Create(Vector3 position, Quaternion rotation, PlayerState target = null, string model = null)
+        public static PoliceCar Create(Vector3 position, Quaternion rotation, PlayerState target = null, string model = null, bool swat = false, bool roadblock = false)
         {
             Car car = Car.Spawn(VehicleClass.Police, position, rotation, 2, model ?? Models[Random.Range(0, Models.Length)]);
             car.name = "Police Car";
@@ -245,6 +323,10 @@ namespace PalmCity
             var cop = car.gameObject.AddComponent<PoliceCar>();
             cop.Car = car;
             cop.Target = target != null ? target : PlayerState.Local;
+            cop.Swat = swat;
+            cop.Roadblock = roadblock;
+            cop.SetUpAt = Time.time;
+            if (swat) car.name = "SWAT Van";
 
             var lampObject = new GameObject("Siren Light");
             lampObject.transform.SetParent(car.transform, false);
@@ -254,7 +336,7 @@ namespace PalmCity
             cop.m_lamp.range = 16f;
             cop.m_lamp.intensity = 3f;
             cop.m_lamp.shadows = LightShadows.None;
-            cop.Officer = Officer.Create(car);
+            cop.Officer = Officer.Create(car, swat);
             return cop;
         }
 
@@ -310,6 +392,13 @@ namespace PalmCity
             IdleFor = 0f;
 
             Vector3 pos = transform.position, target = suspect.Position;
+            if (Roadblock)
+            {
+                Car.aiMove = Vector2.zero;
+                Car.aiHandbrake = true;
+                Shoot(suspect, pos, target, Vector3.Distance(pos, target) < 38f);
+                return;
+            }
             float distance = Vector3.Distance(pos, target);
             Driven += Mathf.Abs(Car.Speed) * Time.fixedDeltaTime;
 
@@ -337,23 +426,7 @@ namespace PalmCity
             }
 
             // two stars and up: officers open fire when they have a clear shot
-            if (direct && suspect.Stars >= 2 && distance < 38f && Time.time >= m_nextShot)
-            {
-                m_nextShot = Time.time + Random.Range(0.7f, 1.3f);
-                PlayerController player = suspect.Controller;
-                Vector3 from = pos + Vector3.up * 1.3f;
-                bool hits = Random.value < 0.5f;
-                Vector3 to = target + Vector3.up * 1.1f + (hits ? Vector3.zero : Random.insideUnitSphere * 1.5f);
-                if (Sfx.Ready)
-                    Sfx.PlayAt(Sfx.Shot, pos, 0.7f);
-                Weapons.Tracer(from, to, new Color(1f, 0.85f, 0.6f));
-                if (Officer != null) Officer.Shoot();
-                if (hits && player != null)
-                {
-                    if (player.CurrentCar != null) player.CurrentCar.Damage(30f);
-                    else player.health -= 7f;
-                }
-            }
+            Shoot(suspect, pos, target, direct && distance < 38f);
 
             float maxThrottle = 1f;
             if (!(direct && distance < 12f))
@@ -392,6 +465,29 @@ namespace PalmCity
             Car.aiHandbrake = handbrake;
         }
 
+        /// <summary>Two stars and up: officers open fire when they have a clear shot.</summary>
+        void Shoot(PlayerState suspect, Vector3 pos, Vector3 target, bool clearShot)
+        {
+            Wanted wanted = Wanted.Instance;
+            if (!clearShot || suspect.Stars < 2 || Time.time < m_nextShot || (wanted != null && wanted.calm))
+                return;
+
+            m_nextShot = Time.time + Random.Range(0.7f, 1.3f);
+            PlayerController player = suspect.Controller;
+            Vector3 from = pos + Vector3.up * 1.3f;
+            bool hits = Random.value < 0.5f;
+            Vector3 to = target + Vector3.up * 1.1f + (hits ? Vector3.zero : Random.insideUnitSphere * 1.5f);
+            if (Sfx.Ready)
+                Sfx.PlayAt(Sfx.Shot, pos, 0.7f);
+            Weapons.Tracer(from, to, new Color(1f, 0.85f, 0.6f));
+            if (Officer != null) Officer.Shoot();
+            if (hits && player != null)
+            {
+                if (player.CurrentCar != null) player.CurrentCar.Damage(30f);
+                else player.health -= 7f;
+            }
+        }
+
         void Update()
         {
             if (Officer == null || Car == null)
@@ -405,7 +501,7 @@ namespace PalmCity
             }
             PlayerState suspect = Target;
             bool onFoot = suspect != null && suspect.Stars > 0 && suspect.Controller != null && suspect.Controller.CurrentCar == null;
-            Officer.Tick(onFoot ? suspect.Position : (Vector3?)null, Mathf.Abs(Car.Speed) < 1.5f);
+            Officer.Tick(onFoot ? suspect.Position : (Vector3?)null, Mathf.Abs(Car.Speed) < 1.5f, Roadblock ? 35f : 9f);
         }
 
         void OnDestroy()

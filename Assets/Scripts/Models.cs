@@ -361,52 +361,6 @@ namespace PalmCity
         /// <summary>The right hand bone itself (the gun mount hangs under it).</summary>
         public Transform HandBone => m_handR;
 
-        // foot sliding: while walking, the feet are sampled every frame; a foot counts as planted while it is
-        // within 4 cm of its lowest point in the window, and then it should not travel along the ground
-        struct FootSample { public Vector3 left, right, body; public Quaternion facing; public float dt; }
-        readonly List<FootSample> m_feet = new List<FootSample>();
-        /// <summary>Starts a new foot-slide measurement.</summary>
-        public void ResetFootSlide() { m_feet.Clear(); }
-
-        /// <summary>
-        /// Since ResetFootSlide: how fast the planted foot slides forward or back along the ground, over the
-        /// body's speed (for tests). Near 0 when the steps match the ground speed, near 1 when the feet skate
-        /// with the body. -1 if there was nothing to measure.
-        /// </summary>
-        public float FootSlide => MeasureFeet(out _);
-        /// <summary>The same measurement in words, with the sideways drift (for test details).</summary>
-        public string FootSlideDetail { get { MeasureFeet(out string d); return d; } }
-
-        float MeasureFeet(out string detail)
-        {
-            detail = "nothing measured";
-            if (m_feet.Count < 10) return -1f;
-            float lowL = float.MaxValue, lowR = float.MaxValue;
-            foreach (FootSample f in m_feet) { lowL = Mathf.Min(lowL, f.left.y - f.body.y); lowR = Mathf.Min(lowR, f.right.y - f.body.y); }
-            Vector3 foot = Vector3.zero, body = Vector3.zero;
-            float planted = 0f, total = 0f;
-            for (int i = 1; i < m_feet.Count; i++)
-            {
-                FootSample p = m_feet[i - 1], n = m_feet[i];
-                Quaternion toLocal = Quaternion.Inverse(n.facing);
-                Vector3 b = toLocal * (n.body - p.body);
-                total += n.dt;
-                if (n.left.y - n.body.y < lowL + 0.04f && p.left.y - p.body.y < lowL + 0.04f) { foot += toLocal * (n.left - p.left); body += b; planted += n.dt; }
-                if (n.right.y - n.body.y < lowR + 0.04f && p.right.y - p.body.y < lowR + 0.04f) { foot += toLocal * (n.right - p.right); body += b; planted += n.dt; }
-            }
-            if (planted < 0.02f || body.z < 0.05f) return -1f;
-            Vector3 fv = foot / planted, bv = body / planted;
-            detail = $"planted foot forward={fv.z:F2} sideways={fv.x:F2} m/s, body={bv.z:F2} m/s, planted {planted / Mathf.Max(total, 1e-4f) * 100f:F0}%, animSpeed={(Anim != null ? Anim.speed : 0f):F2}";
-            return Mathf.Abs(fv.z) / bv.z;
-        }
-
-        void TrackFeet()
-        {
-            Transform fl = Anim.GetBoneTransform(HumanBodyBones.LeftFoot), fr = Anim.GetBoneTransform(HumanBodyBones.RightFoot);
-            if (fl == null || fr == null) return;
-            if (m_grounded && m_seatTarget < 0.5f && m_speed > 0.5f && m_feet.Count < 600)
-                m_feet.Add(new FootSample { left = fl.position, right = fr.position, body = transform.position, facing = transform.rotation, dt = Time.deltaTime });
-        }
 
         /// <summary>0 = standing, 1 = sitting in a car seat.</summary>
         public void SetSeated(float amount) { m_seatTarget = Mathf.Clamp01(amount); }
@@ -686,7 +640,6 @@ namespace PalmCity
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
             ApplyRidePose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
-            TrackFeet();
         }
 
         /// <summary>Turns a bone so the line to its child points along dir, blended by weight.</summary>
