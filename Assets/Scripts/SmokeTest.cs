@@ -223,19 +223,23 @@ namespace PalmCity
 
             // the test is about the car itself, so the stretch of road it drives along is closed to traffic and
             // people for those few seconds (they come back after); anything it still hits gets logged
+            // (kept closed every frame of the test: traffic can turn in from a junction or spawn mid-test)
             var closed = new System.Collections.Generic.List<GameObject>();
+            float closeZc = CityBuilder.RoadCentre(CityBuilder.Blocks / 2), closeHalf = CityBuilder.RoadWidth * 0.5f + 3f;
+            float closeX0 = car.transform.position.x;
+            void CloseStretch()
             {
-                float zc = CityBuilder.RoadCentre(CityBuilder.Blocks / 2), half = CityBuilder.RoadWidth * 0.5f + 3f;
-                bool OnStretch(Vector3 qPos) => qPos.x < car.transform.position.x + 4f && qPos.x > car.transform.position.x - 95f && Mathf.Abs(qPos.z - zc) < half;
+                bool OnStretch(Vector3 qPos) => qPos.x < closeX0 + 4f && qPos.x > closeX0 - 95f && Mathf.Abs(qPos.z - closeZc) < closeHalf;
                 foreach (Car other in Car.All.ToArray())
                     if (other != null && other != car && other.gameObject.activeSelf && OnStretch(other.transform.position)) { other.gameObject.SetActive(false); closed.Add(other.gameObject); }
                 foreach (Pedestrian ped in FindObjectsByType<Pedestrian>(FindObjectsSortMode.None))
                     if (ped != null && ped.gameObject.activeSelf && OnStretch(ped.transform.position)) { ped.gameObject.SetActive(false); closed.Add(ped.gameObject); }
             }
+            CloseStretch();
             var crashLog = car.gameObject.AddComponent<SmokeCollisionLog>();
             Vector3 carStart = car.transform.position;
             GameInput.overrideMove = new Vector2(0f, 1f);
-            yield return new WaitForSeconds(3f);
+            for (float closeT = Time.time; Time.time - closeT < 3f;) { CloseStretch(); yield return null; }
             float driven = Vector3.Distance(carStart, car.transform.position);
             Check("drive forward", driven > 15f && car.Speed > 8f, $"moved={driven:F1} speed={car.Speed:F1}");
             Check("car has four turning wheels", car.WheelCount == 4 && car.WheelAngle != 0f, "wheels=" + car.WheelCount);
@@ -244,13 +248,13 @@ namespace PalmCity
             // steer left, toward the wide side of the road, and measure before reaching the kerb
             float headingBefore = car.transform.eulerAngles.y;
             GameInput.overrideMove = new Vector2(-1f, 1f);
-            yield return new WaitForSeconds(0.5f);
+            for (float closeT = Time.time; Time.time - closeT < 0.5f;) { CloseStretch(); yield return null; }
             float turned = Mathf.Abs(Mathf.DeltaAngle(headingBefore, car.transform.eulerAngles.y));
             Check("steer", turned > 15f, "turned=" + turned.ToString("F0"));
 
             // cars must be able to climb kerbs instead of sliding along them
             GameInput.overrideMove = new Vector2(0f, 1f);
-            yield return new WaitForSeconds(1.2f);
+            for (float closeT = Time.time; Time.time - closeT < 1.2f;) { CloseStretch(); yield return null; }
             Check("kerb does not launch the car", car.transform.position.y < 1.2f, "y=" + car.transform.position.y.ToString("F2"));
             Check("car mounts kerb", car.transform.position.z < CityBuilder.RoadCentre(CityBuilder.Blocks / 2) - CityBuilder.RoadWidth * 0.5f
                 || car.transform.position.y > 0.1f, "pos=" + car.transform.position);
