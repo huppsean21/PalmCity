@@ -483,6 +483,45 @@ namespace PalmCity
                     StorefrontKit.Placed > 0 && gDiff >= 0.03f && gFrac >= 0.08f, $"mean diff={gDiff:F3} changed={gFrac:P0} shops={StorefrontKit.Placed}");
             }
             skip_world_props: ;
+            if (!Sec("world.facades")) goto skip_world_facades;
+            {
+                // facade relief on the box buildings: the same street views with the facade parts hidden and shown. If the
+                // ledges, AC units and plinths are missing or too small to read, the pictures barely differ and this fails.
+                Debug.Log($"SMOKE INFO: facades dressed={FacadeKit.Dressed} ledges={FacadeKit.Ledges} window AC={FacadeKit.AcUnits} pipes={FacadeKit.Pipes} wall ads={FacadeKit.WallAds}");
+                Check("box buildings carry facade detail (ledges, window AC units, drainpipes, painted wall ads)",
+                    FacadeKit.Dressed >= 150 && FacadeKit.Ledges >= 400 && FacadeKit.AcUnits >= 600 && FacadeKit.WallAds >= 25,
+                    $"dressed={FacadeKit.Dressed} ledges={FacadeKit.Ledges} ac={FacadeKit.AcUnits} ads={FacadeKit.WallAds}");
+                game.Clock.SetHour(13f); yield return null;
+                var facadeParts = new List<Renderer>();
+                foreach (Renderer fr in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                    if (fr.enabled && FacadeKit.Materials.Contains(fr.sharedMaterial)) facadeParts.Add(fr);
+                var fViews = new (Vector3 eye, Vector3 at, string name)[]
+                {
+                    (new Vector3(37f, 2.2f, -200f), new Vector3(37f, 16f, 0f), "world_facades_downtown"),
+                    (DistrictSpot(District.Hood) + new Vector3(0f, 1.8f, 0f), DistrictSpot(District.Hood) + new Vector3(30f, 8f, 40f), "world_facades_hood"),
+                };
+                float worst = 1f; string fWhy = "";
+                foreach (var v in fViews)
+                {
+                    Color[] with = RenderPixels(v.eye, v.at, 320, 180);
+                    foreach (Renderer fr in facadeParts) fr.enabled = false;
+                    Color[] without = RenderPixels(v.eye, v.at, 320, 180);
+                    foreach (Renderer fr in facadeParts) fr.enabled = true;
+                    int ch = 0;
+                    for (int i = 0; i < with.Length; i++)
+                    {
+                        Color a = with[i], b = without[i];
+                        if ((Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f > 0.05f) ch++;
+                    }
+                    float frac = ch / (float)with.Length;
+                    worst = Mathf.Min(worst, frac);
+                    fWhy += $"{v.name}={frac:P1} ";
+                    Snapshot(v.name, v.eye, v.at);
+                }
+                Check("facade detail reads on screen: hiding it changes at least 3% of each street view", facadeParts.Count > 0 && worst >= 0.03f,
+                    fWhy + $"({facadeParts.Count} renderers)");
+            }
+            skip_world_facades: ;
             if (!Sec("world.light")) goto skip_world_light;
             if (Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
             {

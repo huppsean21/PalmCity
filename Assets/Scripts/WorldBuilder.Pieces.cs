@@ -13,7 +13,10 @@ namespace PalmCity
             float ty = windows ? Mathf.Max(1f, Mathf.Round(h / 3.2f)) / Prims.FacadeWindows : h / 4f;
             GameObject go = Box("Building", basePos + Vector3.up * (h * 0.5f), new Vector3(w, h, dd), col, true, skin, tx, ty);
             if (glows != null && windows)
+            {
                 CityBuilder.StyleFacade(go, hash, glows);
+                FacadeKit.Dress(R, basePos, w, dd, h, col, skin, hash, Vector3.back);
+            }
             if (parapet)
                 Box("Parapet", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 0.3f, 0.4f, dd + 0.3f), ParapetC, false, Surface.Concrete, w / 4f, dd / 4f);
             if (parapet && h > 4f && w > 6f && dd > 6f)

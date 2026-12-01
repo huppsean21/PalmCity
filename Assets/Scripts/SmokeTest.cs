@@ -51,7 +51,7 @@ namespace PalmCity
         }
 
         /// <summary>Sections of a targeted pass (null = the full smoke). Names: graphics, world (all of it) or world.build,
-        /// world.perf, world.streets, world.beach, world.shots, world.sea, world.rain, world.props, world.light, world.draw,
+        /// world.perf, world.streets, world.beach, world.shots, world.sea, world.rain, world.props, world.facades, world.light, world.draw,
         /// world.flare, world.downtown; video records the world video too.</summary>
         static System.Collections.Generic.HashSet<string> Only;
 

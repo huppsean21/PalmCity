@@ -92,6 +92,7 @@ namespace PalmCity
             StyledFacades = 0;
             CoreTowers = TallTowers = Plazas = Garages = Landmarks = SlimTowers = ConcreteTowers = GarageCars = TowerBands = 0;
             StorefrontKit.ResetCounts();
+            FacadeKit.ResetCounts();
             PlazaSpots.Clear(); GarageSpots.Clear();
             TallestTower = 0f;
             Foliage.Reset();
@@ -529,6 +530,9 @@ namespace PalmCity
                     body.isStatic = true;
                     int lightHash = (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 4242) & 0x7fffffff);   // well mixed, unlike lotHash
                     StyleFacade(body, lightHash, glassTower ? GlassGlow : OfficeGlow);
+                    // ledges, window AC units, a drainpipe, a dirty plinth (not over the shopfronts) and sometimes a wall ad
+                    FacadeKit.Dress(block, new Vector3(cx, baseY + (shopLot ? shopH : 0f), cz), w, d, lowerH - (shopLot ? shopH : 0f), color, skin,
+                        lightHash, new Vector3(0f, 0f, streetSide), !shopLot);
                     Prims.Box("Parapet", block, new Vector3(cx, baseY + lowerH + 0.3f, cz), new Vector3(w + 0.8f, 0.6f, d + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
                     if (!glassTower)
                     {
