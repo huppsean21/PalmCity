@@ -280,6 +280,9 @@ namespace PalmCity
                 float line = g.xs[0];
                 foreach (float x in g.xs) if (Mathf.Abs(x - cp.x) < Mathf.Abs(line - cp.x)) line = x;
                 float side = Mathf.Sign(cp.x - line);
+                // parked cars hide their bodies past 320 m from the game camera: stand on the kerb by this one first
+                player.Teleport(new Vector3(cp.x + side * 4f, g.curb + 0.1f, cp.z - 6f), Quaternion.LookRotation(Vector3.forward));
+                yield return new WaitForSeconds(0.8f);
                 Snapshot("world_parked_" + d.ToString().ToLower(), new Vector3(line - side * 1.5f, g.curb + 1.8f, cp.z - 11f), new Vector3(cp.x + side * 7f, g.curb + 2f, cp.z + 8f));
             }
             Snapshot("world_close_alley", AlleySpot() + new Vector3(0f, 1.7f, 0f), AlleySpot() + new Vector3(20f, 1.2f, 0f));
