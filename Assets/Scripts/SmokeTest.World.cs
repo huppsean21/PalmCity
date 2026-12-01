@@ -451,7 +451,23 @@ namespace PalmCity
             if (!Sec("world.props")) goto skip_world_props;
             if (StorefrontKit.FrontCentres.Count > 0)
             {
-                Vector3 fc = StorefrontKit.FrontCentres[0], ff = StorefrontKit.FrontFacings[0];
+                // the first shop front whose window is in clear view (a bus shelter, tree or bin in the way hides the glass, and
+                // which props land there depends on what ran before, so the check must not depend on shop number 0)
+                int pick = 0;
+                for (int s = 0; s < Mathf.Min(24, StorefrontKit.FrontCentres.Count); s++)
+                {
+                    Vector3 sc = StorefrontKit.FrontCentres[s], sf = StorefrontKit.FrontFacings[s];
+                    Vector3 se = sc + sf * 12f + Vector3.up * 1.6f;
+                    bool clear = true;
+                    for (int k = -2; k <= 2 && clear; k++)
+                    {
+                        Vector3 target = sc + Vector3.Cross(Vector3.up, sf) * (k * 1.6f) + Vector3.up * 1.4f + sf * 0.4f;
+                        if (Physics.Linecast(se, target, out RaycastHit hit) && hit.distance < Vector3.Distance(se, target) - 0.6f) clear = false;
+                    }
+                    if (clear) { pick = s; break; }
+                }
+                Vector3 fc = StorefrontKit.FrontCentres[pick], ff = StorefrontKit.FrontFacings[pick];
+                Debug.Log($"SMOKE INFO: shop glass check uses shop front {pick} of {StorefrontKit.FrontCentres.Count}");
                 Vector3 along = Vector3.Cross(Vector3.up, ff);
                 Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
                 // shop windows: the same straight-on view with the real glass and with that glass made opaque (how it used
@@ -648,9 +664,9 @@ namespace PalmCity
                 // bellies), not smeared white blobs. Edge = gradient across cloud outlines / cloud-sky contrast.
                 WeatherKind wk = Weather.Instance.Current; float wh = game.Clock.hour;
                 // the everyday clear-noon sky as the player sees it: from street height out at sea level beyond the
-                // beach (no towers in frame), pitched up 30 degrees
+                // beach (no towers or hangars in frame: the full run's wider view caught the airport sheds at 30 degrees), pitched up 42 degrees
                 game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
-                Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(30f * Mathf.Deg2Rad), -1f) * 100f;
+                Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(42f * Mathf.Deg2Rad), -1f) * 100f;
                 Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
                 Snapshot("world_clouds_sky", skyEye, skyAt);
                 CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);
