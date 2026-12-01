@@ -1913,6 +1913,13 @@ namespace PalmCity
             float headUp = head != null ? head.position.y - Water.SeaLevel : -9f, hipsAt = hips != null ? hips.position.y - Water.SeaLevel : -9f;
             Check("swimming at the surface: the head and shoulders are out of the water, the back just under it", headUp > 0.05f && headUp < 0.5f && hipsAt > -0.35f && hipsAt < 0.1f,
                 $"head {headUp:F2} m, hips {hipsAt:F2} m from the surface");
+            {
+                SwimWake wake = player.GetComponent<SwimWake>();
+                int e0 = wake != null ? wake.Emitted : 0;
+                yield return new WaitForSeconds(1.5f);
+                int thrown = wake != null ? wake.Emitted - e0 : 0;
+                Check("swimming at the surface throws up spray from the strokes and foam behind (San Andreas white water)", thrown >= 20, $"{thrown} particles in 1.5 s");
+            }
             Vector3 p = player.transform.position;
             Snapshot("swim_breaststroke", p + new Vector3(3.6f, 1.1f, -2.2f), p + Vector3.up * 0.1f + Vector3.back * 0.4f);
 

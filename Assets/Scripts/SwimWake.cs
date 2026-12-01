@@ -1,0 +1,120 @@
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// White water round a swimmer at the surface, as San Andreas shows it: the hands throw up spray as they break the
+    /// surface on each stroke and a little foam trails off the shoulders while moving. Watches the body's own bones,
+    /// so it works on the player and on beach swimmers alike.
+    /// </summary>
+    public class SwimWake : MonoBehaviour
+    {
+        public Animator anim;
+        /// <summary>Particles thrown so far (tests).</summary>
+        public int Emitted { get; private set; }
+
+        ParticleSystem m_ps;
+        Vector3 m_last, m_lastL, m_lastR;
+        float m_speed, m_trail;
+        static Material s_mat;
+
+        void Start()
+        {
+            if (anim == null) anim = GetComponentInChildren<Animator>();
+            var go = new GameObject("Wake");
+            go.transform.SetParent(transform, false);
+            m_ps = go.AddComponent<ParticleSystem>();
+            m_ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = m_ps.main;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.playOnAwake = false;
+            main.maxParticles = 400;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.9f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.26f);
+            main.startColor = new Color(0.95f, 0.98f, 1f, 0.8f);
+            main.gravityModifier = 0.9f;
+            var emission = m_ps.emission; emission.rateOverTime = 0f;
+            var shape = m_ps.shape; shape.enabled = false;
+            var col = m_ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0.85f, 0f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var size = m_ps.sizeOverLifetime; size.enabled = true; size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 1.6f));
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = Mat();
+            r.renderMode = ParticleSystemRenderMode.Billboard;
+            m_ps.Play();
+            m_last = transform.position;
+        }
+
+        static Material Mat()
+        {
+            if (s_mat != null) return s_mat;
+            Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Transparent");
+            var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false) { name = "Foam", wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(15.5f, 15.5f)) / 15.5f;
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(1f - d * d) * 0.9f));
+                }
+            tex.Apply();
+            s_mat = new Material(sh) { name = "Foam", mainTexture = tex };
+            return s_mat;
+        }
+
+        void LateUpdate()
+        {
+            if (m_ps == null || anim == null) return;
+            float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+            Vector3 p = transform.position;
+            Vector3 d = p - m_last; d.y = 0f; m_last = p;
+            m_speed = Mathf.Lerp(m_speed, d.magnitude / dt, 1f - Mathf.Exp(-dt * 6f));
+            float? s = Water.Surface(p);
+            Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
+            if (!s.HasValue || head == null || Mathf.Abs(head.position.y - s.Value) > 0.7f) return;   // not at the surface
+            float surface = s.Value;
+            // the hands breaking the surface (coming up or going in) throw spray
+            Hand(HumanBodyBones.LeftHand, ref m_lastL, surface, dt);
+            Hand(HumanBodyBones.RightHand, ref m_lastR, surface, dt);
+            // foam off the shoulders while moving
+            if (m_speed > 0.4f)
+            {
+                m_trail += dt * Mathf.Lerp(8f, 30f, Mathf.InverseLerp(0.4f, 3.4f, m_speed));
+                Vector3 back = -transform.forward;
+                while (m_trail >= 1f)
+                {
+                    m_trail -= 1f;
+                    Vector3 at = new Vector3(head.position.x, surface + 0.02f, head.position.z) + back * Random.Range(0.1f, 0.6f)
+                        + transform.right * Random.Range(-0.3f, 0.3f);
+                    Emit(at, new Vector3(Random.Range(-0.2f, 0.2f), Random.Range(0.1f, 0.5f), Random.Range(-0.2f, 0.2f)), 0.6f);
+                }
+            }
+        }
+
+        void Hand(HumanBodyBones bone, ref Vector3 last, float surface, float dt)
+        {
+            Transform h = anim.GetBoneTransform(bone);
+            if (h == null) return;
+            Vector3 now = h.position;
+            bool crossed = (last.y - surface) * (now.y - surface) < 0f || Mathf.Abs(now.y - surface) < 0.06f && (now - last).magnitude / dt > 1.2f;
+            if (crossed)
+            {
+                Vector3 v = (now - last) / dt;
+                Vector3 at = new Vector3(now.x, surface + 0.03f, now.z);
+                for (int i = 0; i < 6; i++)
+                    Emit(at + Random.insideUnitSphere * 0.08f, new Vector3(v.x * 0.15f, Random.Range(0.6f, 1.4f), v.z * 0.15f) + Random.insideUnitSphere * 0.3f, 1f);
+            }
+            last = now;
+        }
+
+        void Emit(Vector3 at, Vector3 vel, float size)
+        {
+            var e = new ParticleSystem.EmitParams { position = at, velocity = vel, applyShapeToPosition = false };
+            e.startSize = Random.Range(0.08f, 0.24f) * size;
+            m_ps.Emit(e, 1);
+            Emitted++;
+        }
+    }
+}

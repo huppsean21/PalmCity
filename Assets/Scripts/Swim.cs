@@ -88,6 +88,7 @@ namespace PalmCity
         {
             m_player = GetComponent<PlayerController>();
             m_cc = GetComponent<CharacterController>();
+            if (GetComponent<SwimWake>() == null) gameObject.AddComponent<SwimWake>();
         }
 
         /// <summary>Dives under (the jump button on the surface).</summary>
@@ -335,6 +336,7 @@ namespace PalmCity
                 if (i < swimmers)
                 {
                     x.swimming = true;
+                    holder.AddComponent<SwimWake>().anim = anim;
                     Vector3 s = Pick(edge + 4f, edge + 18f, Water.SeaLevel - Swimmer.FloatDepth + Swimmer.BodyLift("Swim"));
                     float run = 6f + (float)rng.NextDouble() * 12f;
                     x.a = s; x.b = s + new Vector3(rng.NextDouble() < 0.5 ? run : -run, 0f, (float)(rng.NextDouble() * 6 - 3));
