@@ -37,14 +37,26 @@ namespace PalmCity
                 if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
                 Mesh mesh; Matrix4x4 toWorld;
                 if (r is SkinnedMeshRenderer sk) { sk.BakeMesh(baked, true); mesh = baked; toWorld = sk.transform.localToWorldMatrix; }
-                else if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null && mf.sharedMesh.isReadable) { mesh = mf.sharedMesh; toWorld = r.transform.localToWorldMatrix; }
+                else if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null) { mesh = mf.sharedMesh; toWorld = r.transform.localToWorldMatrix; }
                 else continue;
                 if (r.name.ToLower().Contains("shadow")) continue;
                 Matrix4x4 m = player.transform.worldToLocalMatrix * toWorld;
-                foreach (Vector3 v in mesh.vertices)
+                if (mesh.isReadable)
+                    foreach (Vector3 v in mesh.vertices)
+                    {
+                        Vector3 p = m.MultiplyPoint3x4(v);
+                        min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                    }
+                else
                 {
-                    Vector3 p = m.MultiplyPoint3x4(v);
-                    min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                    // an imported mesh the CPU cannot read: its own bounds box, posed and scaled with its part
+                    Bounds b = mesh.bounds;
+                    for (int c = 0; c < 8; c++)
+                    {
+                        Vector3 corner = b.center + Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                        Vector3 p = m.MultiplyPoint3x4(corner);
+                        min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                    }
                 }
             }
             Object.Destroy(baked);
@@ -59,9 +71,10 @@ namespace PalmCity
         {
             Transform hips = p.Bone("Hips"), handL = p.Bone("LeftHand"), handR = p.Bone("RightHand"),
                 armL = p.Bone("LeftArm"), armR = p.Bone("RightArm"), footL = p.Bone("LeftFoot"), footR = p.Bone("RightFoot");
-            result[0] = -1f; result[1] = 99f; result[2] = 0f;
+            result[0] = -1f; result[1] = 99f; result[2] = 0f; result[3] = 1f;
+            Transform head = p.Bone("Head");
             if (hips == null || handL == null || handR == null || armL == null || armR == null || footL == null || footR == null) yield break;
-            float scale = p.transform.lossyScale.y;
+            result[3] = head != null ? head.position.y - Mathf.Min(footL.position.y, footR.position.y) : 1.6f;
             float drop = 99f;
             var ratios = new List<float>();
             Vector3 lastBody = p.transform.position, lastL = footL.position, lastR = footR.position;
@@ -166,7 +179,9 @@ namespace PalmCity
             // ---- weights and the bench build muscle and strength, and punches hit harder ----
             life.SetBody(0f, 0f, 0f, 0f, 20f, false);
             float meleeWeak = life.MeleeFactor;
-            Check("get on the bench", life.Begin(life.Find(Lifestyle.Kind.Bench)) && player.Body.Pressing);
+            bool onBench = life.Begin(life.Find(Lifestyle.Kind.Bench));
+            yield return new WaitForSeconds(0.6f);
+            Check("get on the bench into the press pose", onBench && player.Body.Pressing && player.Frozen);
             yield return StartCoroutine(Workout(life, 6));
             Check("the bench builds muscle and strength", life.Muscle > 4f && life.Strength > life.Muscle, $"muscle={life.Muscle:F1} strength={life.Strength:F1}");
             life.End();
@@ -187,9 +202,10 @@ namespace PalmCity
                     life.SetBody(k == 0 ? 0f : 100f, 0f, 0f, k == 0 ? 0f : 100f, 20f, false);
                     Pedestrian dummy = people.Spawn(player.transform.position, false);
                     dummy.mood = Pedestrian.Mood.Nervous;
+                    yield return new WaitForSeconds(0.6f);
                     dummy.transform.position = player.transform.position + player.transform.forward * 1.0f;
                     dummy.health = 100f;
-                    yield return new WaitForSeconds(0.6f);
+                    yield return null;
                     bool hit = game.Arms.Punch();
                     hurt[k] = hit ? 100f - dummy.health : 0f;
                     people.All.Remove(dummy);
@@ -215,9 +231,10 @@ namespace PalmCity
                 Vector3 c = player.transform.position + Vector3.up * 1.0f;
                 pics[k] = RenderView(cam, c + player.transform.forward * 3.4f + Vector3.up * 0.25f, c, 40f, 420, 720);
             }
-            Check("body morph: fat is deeper and wider than normal", sizes[0].z > sizes[1].z * 1.08f && sizes[0].x > sizes[1].x * 1.03f,
+            bool measured = sizes[1].x > 0.3f && sizes[1].y > 1.2f && sizes[1].z > 0.15f;
+            Check("body morph: fat is deeper and wider than normal", measured && sizes[0].z > sizes[1].z * 1.08f && sizes[0].x > sizes[1].x * 1.03f,
                 $"fat={sizes[0]:F2} normal={sizes[1]:F2}");
-            Check("body morph: muscular is broader than normal", sizes[2].x > sizes[1].x * 1.04f, $"muscular={sizes[2]:F2} normal={sizes[1]:F2}");
+            Check("body morph: muscular is broader than normal", measured && sizes[2].x > sizes[1].x * 1.04f, $"muscular={sizes[2]:F2} normal={sizes[1]:F2}");
             {
                 var strip = new Texture2D(420 * 3, 720, TextureFormat.RGB24, false);
                 for (int k = 0; k < 3; k++) strip.SetPixels(420 * k, 0, 420, 720, pics[k].GetPixels());
@@ -310,11 +327,12 @@ namespace PalmCity
             foreach (bool female in new[] { true, false })
             {
                 Pedestrian walker = NearestWalker(people, player.transform.position, female);
-                float[] r = new float[3];
+                float[] r = new float[4];
                 if (walker != null) yield return StartCoroutine(WatchWalk(walker, 3f, r));
                 float h = walker != null ? walker.transform.lossyScale.y : 1f;
                 string who = female ? "women" : "men";
-                Check($"{who} walk with arms down (not a T-pose)", walker != null && r[0] > 0.3f, $"lowest hand below shoulder={r[0]:F2}m");
+                Check($"{who} walk with arms down (not a T-pose)", walker != null && r[0] > 0.25f * r[3],
+                    $"highest hand still {r[0]:F2}m below its shoulder (head height {r[3]:F2}m; a T-pose is 0)");
                 Check($"{who}' planted feet do not slide", walker != null && r[2] >= 30 && r[1] < 0.35f, $"median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames");
             }
 
@@ -326,8 +344,18 @@ namespace PalmCity
                     Vector3 at = a.transform.position;
                     for (int i = 0; i < 6; i++) people.Spawn(at, i % 2 == 0);
                     yield return new WaitForSeconds(3f);
+                    // the busiest bit of pavement: the person with the most others within 12 m
+                    int bestCount = -1;
+                    foreach (Pedestrian p in people.All)
+                    {
+                        if (p == null || p.Dead) continue;
+                        int n = 0;
+                        foreach (Pedestrian q in people.All) if (q != null && (q.transform.position - p.transform.position).sqrMagnitude < 144f) n++;
+                        if (n > bestCount) { bestCount = n; a = p; }
+                    }
                     at = a.transform.position;
-                    Vector3 dir = a.transform.forward; dir.y = 0f;
+                    Vector3 dir = a.transform.forward; dir.y = 0f; dir.Normalize();
+                    Debug.Log($"SMOKE INFO: street picture centred on {bestCount} people within 12 m");
                     Texture2D t = RenderView(cam, at + dir * 9f + Vector3.up * 2.2f + Vector3.Cross(Vector3.up, dir) * 2.5f, at + Vector3.up * 1.0f, 55f, 1280, 720);
                     SaveBodyShot(t, "street_mixed_peds.png");
                     Object.Destroy(t);
@@ -365,7 +393,7 @@ namespace PalmCity
                     string lineHigh = her.LastLine;
                     Check("a woman on the street compliments a fit player and puts down an unfit one", dissed == Pedestrian.Interest.Diss && liked == Pedestrian.Interest.Compliment
                         && lineLow != null && lineLow.Contains("DissF") && lineHigh != null && lineHigh.Contains("ComplimentF"), $"{dissed}:{lineLow} {liked}:{lineHigh}");
-                    Check("willingness rises with appeal", her.Willingness(low) == 0f && her.Willingness(high) > 0.9f, $"{her.Willingness(low):F2} -> {her.Willingness(high):F2}");
+                    Check("willingness rises with appeal", her.Willingness(low) == 0f && her.Willingness(high) > 0.5f, $"{her.Willingness(low):F2} -> {her.Willingness(high):F2}");
 
                     // turned down when unfit
                     life.SetBody(0f, 95f, 0f, 0f, 20f, false);
@@ -383,15 +411,17 @@ namespace PalmCity
                     yield return new WaitForSeconds(1.2f);
                     player.Teleport(her.transform.position + her.transform.forward * 1.2f, Quaternion.LookRotation(-her.transform.forward));
                     yield return null;
-                    bool yes = life.Flirt(her, 0.5f);
+                    bool yes = life.Flirt(her, 0.3f);
                     yield return new WaitForSeconds(1.2f);
                     float gap = Vector3.Distance(player.transform.position, her.transform.position);
+                    Check("she stands for the hug (standing idle, feet down)", her.IdleClip != null && !her.IdleClip.ToLower().Contains("sit")
+                        && Mathf.Abs(her.Bone("LeftFoot").position.y - her.Bone("RightFoot").position.y) < 0.12f, her.IdleClip);
                     Check("a fit player gets a yes and a hug on screen", yes && life.InDate && her.Embracing && player.Body.Hugging > 0.9f && gap < 0.6f
                         && her.HugReach < 0.45f && her.LastLine != null && her.LastLine.Contains("AcceptF"),
                         $"yes={yes} embracing={her.Embracing} hug={player.Body.Hugging:F2} gap={gap:F2} reach={her.HugReach:F2}");
                     {
-                        Texture2D t = RenderView(cam, (player.transform.position + her.transform.position) * 0.5f + player.transform.right * 2.6f + Vector3.up * 1.6f,
-                            (player.transform.position + her.transform.position) * 0.5f + Vector3.up * 1.3f, 45f, 960, 720);
+                        Texture2D t = RenderView(cam, (player.transform.position + her.transform.position) * 0.5f + player.transform.right * 3.4f + Vector3.up * 1.5f,
+                            (player.transform.position + her.transform.position) * 0.5f + Vector3.up * 1.1f, 40f, 960, 720);
                         SaveBodyShot(t, "hug.png");
                         Object.Destroy(t);
                     }

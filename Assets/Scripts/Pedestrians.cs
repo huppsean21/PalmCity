@@ -323,12 +323,15 @@ namespace PalmCity
             m_anim = anim;
             if (anim != null)
             {
+                // always animate, as San Andreas does: no frozen pose when someone walks into view, and the
+                // walk cycle stays in step with how far they have moved
+                anim.cullingType = AnimationCullingType.AlwaysAnimate;
                 foreach (AnimationState s in anim)
                 {
                     string n = s.name.ToLowerInvariant();
                     if (n.Contains("walk")) m_walk = s.name;
                     else if (n.Contains("run")) m_run = s.name;
-                    else if (n.Contains("idle")) m_idle = s.name;
+                    else if (n.Contains("idle") && !n.Contains("sit") && (m_idle == null || n == "idle")) m_idle = s.name;   // standing, not SitIdle
                     else if (n.Contains("punch")) m_punch = s.name;
                     else if (n.Contains("death")) m_death = s.name;
                     s.wrapMode = n.Contains("death") ? WrapMode.ClampForever : WrapMode.Loop;
@@ -346,6 +349,7 @@ namespace PalmCity
         /// <summary>World speeds the walk and run clips carry this body at clip speed 1 (0 if unknown).</summary>
         public void SetGait(float walk, float run) { m_walkNat = walk; m_runNat = run; }
         public float WalkClipSpeed => m_walkNat;
+        public string IdleClip => m_idle;
         public float RunClipSpeed => m_runNat;
         /// <summary>The bones the street checks look at.</summary>
         public Transform Bone(string name) => Pedestrians.FindBone(transform, name);
