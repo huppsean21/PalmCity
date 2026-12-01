@@ -147,8 +147,9 @@ namespace PalmCity
                         float u = Mathf.SmoothStep(0f, 1f, (t - 0.45f) / 0.55f);
                         eye = Vector3.Lerp(entrance, inside - toStreet * 4f, u);
                         // turn round toward the street-side rails, where the cars are parked nose-in
-                        Vector3 fwd = Vector3.Slerp(-toStreet, toStreet + Vector3.down * 0.25f, u);
-                        look = eye + fwd * 10f;
+                        // and end nearly level, over the parked cars and out across the street (it used to end on the floor)
+                        Vector3 fwd = Vector3.Slerp(-toStreet, (toStreet + Vector3.down * 0.07f).normalized, u);
+                        look = eye + fwd * 24f;
                     }
                     yield return null;   // WaitForEndOfFrame never fires in -batchmode; we render by hand anyway
                     Grab(cam, eye, look, rt, tex, frame++);
