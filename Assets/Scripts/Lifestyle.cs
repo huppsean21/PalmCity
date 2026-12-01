@@ -402,10 +402,9 @@ namespace PalmCity
             AddPlace(root, Kind.Weights, "lift weights", new Vector3(-8.3f, y, 0.55f), 180f);
             AddPlace(root, Kind.Treadmill, "run on the treadmill", new Vector3(-8.3f, y + 0.2f, 2.7f), 0f);
 
-            // the gym's name over the east side, facing the park centre: Iron Grotto (a parody, not a real gym)
-            for (int side = -1; side <= 1; side += 2)
-                Prims.Box("Sign Post", gym, new Vector3(3.6f, 1.75f, side * 3.1f), new Vector3(0.14f, 3.5f, 0.14f), steel);
-            Sign(gym, "gym_sign", new Vector3(3.62f, 3.55f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector2(6.4f, 1.6f));
+            // the gym's name over the entrance on the east wall, facing the park centre: Iron Grotto (a parody, not a real gym)
+            GymRoom(gym, steel, black);
+            Sign(gym, "gym_sign", new Vector3(GymHalfX + 0.13f, 3.25f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector2(5.2f, 1.3f));
 
             // exercise bike: frame, saddle, cranks that turn, bars
             Transform bike = new GameObject("Exercise Bike").transform;
@@ -556,6 +555,90 @@ namespace PalmCity
         }
 
         /// <summary>A flat painted sign board (its picture under Resources/City/Signs) facing local -z, turned by rot.</summary>
+        /// <summary>Half size of the gym room inside its walls (x across, z along), and the wall height.</summary>
+        public const float GymHalfX = 3.6f, GymHalfZ = 4.6f, GymWallHeight = 4.2f, GymDoorWidth = 2.0f, GymDoorHeight = 2.5f;
+        public static int GymLights { get; private set; }
+
+        /// <summary>
+        /// The Iron Grotto as a room, like San Andreas's gyms: brick-red walls, a mirror wall behind the weights,
+        /// a ceiling with strip lights, a glass entrance door on the east side under the sign, and posters.
+        /// </summary>
+        void GymRoom(Transform gym, Color steel, Color black)
+        {
+            Transform room = new GameObject("Gym Room").transform;
+            room.SetParent(gym, false);
+            Color wall = new Color(0.55f, 0.24f, 0.18f), trim = new Color(0.12f, 0.12f, 0.13f), ceiling = new Color(0.82f, 0.82f, 0.80f);
+            float t = 0.2f, h = GymWallHeight, hx = GymHalfX, hz = GymHalfZ;
+            Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Facade, 4f, 2f);
+            Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Facade, 4f, 2f);
+            Prims.Box("Wall South", room, new Vector3(0f, h * 0.5f, -hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Facade, 4f, 2f);
+            // east wall with the doorway in the middle
+            float side = (hz * 2f + t - GymDoorWidth) * 0.5f;
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (GymDoorWidth * 0.5f + side * 0.5f)), new Vector3(t, h, side), wall, true, Surface.Facade, 2f, 2f);
+            Prims.Box("Wall East Lintel", room, new Vector3(hx, (h + GymDoorHeight) * 0.5f, 0f), new Vector3(t, h - GymDoorHeight, GymDoorWidth), wall, true, Surface.Facade);
+            Prims.Box("Roof", room, new Vector3(0f, h + 0.1f, 0f), new Vector3(hx * 2f + 0.6f, 0.2f, hz * 2f + 0.6f), new Color(0.3f, 0.3f, 0.32f), true, Surface.Concrete);
+            Prims.Box("Ceiling", room, new Vector3(0f, h - 0.01f, 0f), new Vector3(hx * 2f - t, 0.02f, hz * 2f - t), ceiling, false);
+            Prims.Box("Skirting", room, new Vector3(-hx + 0.12f, 0.08f, 0f), new Vector3(0.04f, 0.16f, hz * 2f - t), trim, false);
+
+            // the door: a glass door standing open on its hinge, with a dark frame
+            Prims.Box("Door Frame", room, new Vector3(hx, GymDoorHeight + 0.04f, 0f), new Vector3(t + 0.04f, 0.08f, GymDoorWidth), trim, false);
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Door Frame", room, new Vector3(hx, GymDoorHeight * 0.5f, s * (GymDoorWidth * 0.5f - 0.04f)), new Vector3(t + 0.04f, GymDoorHeight, 0.08f), trim, false);
+            Transform hinge = new GameObject("Entrance Door").transform;
+            hinge.SetParent(room, false);
+            hinge.localPosition = new Vector3(hx + t * 0.5f, 0f, GymDoorWidth * 0.5f - 0.08f);
+            hinge.localRotation = Quaternion.Euler(0f, -80f, 0f);   // swung open outward
+            Prims.Box("Door Glass", hinge, new Vector3(0f, GymDoorHeight * 0.5f - 0.02f, -0.45f), new Vector3(0.04f, GymDoorHeight - 0.12f, 0.86f), new Color(0.55f, 0.7f, 0.75f), false, Surface.Glass);
+            Prims.Box("Door Bar", hinge, new Vector3(0.05f, 1.05f, -0.75f), new Vector3(0.04f, 0.04f, 0.3f), steel, false);
+
+            // mirror wall behind the weights (west), framed, with a reflection probe so it shows the room
+            Prims.Box("Mirror Frame", room, new Vector3(-hx + 0.11f, 1.45f, 0f), new Vector3(0.02f, 1.9f, hz * 2f - 1.0f), trim, false);
+            GameObject mirror = Prims.Box("Mirror", room, new Vector3(-hx + 0.125f, 1.45f, 0f), new Vector3(0.012f, 1.78f, hz * 2f - 1.15f), new Color(0.85f, 0.88f, 0.9f), false);
+            Renderer mr = mirror.GetComponent<Renderer>();
+            if (mr != null)
+            {
+                Material m = new Material(mr.sharedMaterial);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 1f);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.97f);
+                mr.sharedMaterial = m;
+            }
+            var probeGo = new GameObject("Gym Reflections");
+            probeGo.transform.SetParent(room, false);
+            probeGo.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+            ReflectionProbe probe = probeGo.AddComponent<ReflectionProbe>();
+            probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+            probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.OnAwake;
+            probe.size = new Vector3(hx * 2f, h, hz * 2f);
+            probe.boxProjection = true;
+            probe.resolution = 128;
+
+            // strip lights on the ceiling, each a glowing panel with a real light under it
+            GymLights = 0;
+            for (int i = -1; i <= 1; i++)
+            {
+                GameObject panel = Prims.Box("Strip Light", room, new Vector3(0f, h - 0.05f, i * 2.8f), new Vector3(2.6f, 0.05f, 0.3f), new Color(1f, 0.98f, 0.92f), false);
+                Renderer pr = panel.GetComponent<Renderer>();
+                if (pr != null)
+                {
+                    Material m = new Material(pr.sharedMaterial);
+                    m.EnableKeyword("_EMISSION");
+                    m.SetColor("_EmissionColor", new Color(1f, 0.97f, 0.9f) * 2.2f);
+                    pr.sharedMaterial = m;
+                }
+                var lightGo = new GameObject("Gym Light");
+                lightGo.transform.SetParent(room, false);
+                lightGo.transform.localPosition = new Vector3(0f, h - 0.35f, i * 2.8f);
+                Light l = lightGo.AddComponent<Light>();
+                l.type = LightType.Point; l.range = 7.5f; l.intensity = 1.6f; l.color = new Color(1f, 0.96f, 0.88f);
+                l.shadows = LightShadows.None;
+                GymLights++;
+            }
+
+            // posters: the gym's own name inside over the mirror, and a pump-up poster by the door
+            Sign(room, "gym_sign", new Vector3(-hx + 0.13f, 3.15f, 0f), Quaternion.Euler(0f, 90f, 0f), new Vector2(3.6f, 0.9f));
+        }
+
         static void Sign(Transform parent, string picture, Vector3 pos, Quaternion rot, Vector2 size)
         {
             Texture2D tex = Resources.Load<Texture2D>("City/Signs/" + picture);

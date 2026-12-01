@@ -554,15 +554,17 @@ namespace PalmCity
                 return;
 
             float m = m_muscle, f = m_fat;
-            // max muscle is San Andreas's built CJ: broad shoulders and chest, thick arms, a waist that stays narrow
-            float chest = 1f + 0.34f * m + 0.14f * f;
-            Grow(m_torsoVis, chest, 1f + 0.04f * m, 1f + 0.24f * m + 0.22f * f);
+            // max muscle is San Andreas's built CJ: the smooth "Muscle" shape on the torso and limbs (capped delts,
+            // peaked biceps, pecs, lats, traps, quads) does the sculpting; a light overall scale adds the frame
+            SetMuscleShape(m);
+            float chest = 1f + 0.16f * m + 0.14f * f;
+            Grow(m_torsoVis, chest, 1f + 0.03f * m, 1f + 0.10f * m + 0.22f * f);
             Grow(m_bellyVis, 0.95f + 0.30f * f, 1f, 0.55f + 1.15f * f);
             Grow(m_pelvisVis, 1f + 0.04f * m + 0.18f * f, 1f, 1f + 0.25f * f);
             for (int i = 0; i < 2; i++)
             {
-                float arm = 1f + 0.85f * m + 0.22f * f, fore = 1f + 0.55f * m + 0.15f * f;
-                float thigh = 1f + 0.28f * m + 0.24f * f, shin = 1f + 0.14f * m + 0.12f * f;
+                float arm = 1f + 0.30f * m + 0.22f * f, fore = 1f + 0.22f * m + 0.15f * f;
+                float thigh = 1f + 0.12f * m + 0.24f * f, shin = 1f + 0.06f * m + 0.12f * f;
                 Grow(m_upperVis[i], arm, 1f, arm);
                 Grow(m_lowerVis[i], fore, 1f, fore);
                 Grow(m_thighVis[i], thigh, 1f, thigh);
@@ -572,6 +574,31 @@ namespace PalmCity
             m_armR.localPosition = new Vector3(0.225f * chest + 0.03f * m, 0.545f, 0f);
             m_thighL.localPosition = new Vector3(-0.092f * (1f + 0.2f * f), -0.02f, 0f);
             m_thighR.localPosition = new Vector3(0.092f * (1f + 0.2f * f), -0.02f, 0f);
+        }
+
+        readonly List<(SkinnedMeshRenderer r, int index)> m_muscleShapes = new List<(SkinnedMeshRenderer, int)>();
+        bool m_muscleShapesFound;
+        /// <summary>How many body parts carry the smooth muscle shape (torso, both upper arms, forearms, thighs, shins).</summary>
+        public int MuscleShapeParts { get { FindMuscleShapes(); return m_muscleShapes.Count; } }
+        public float MuscleShapeWeight { get; private set; }
+
+        void FindMuscleShapes()
+        {
+            if (m_muscleShapesFound) return;
+            m_muscleShapesFound = true;
+            foreach (SkinnedMeshRenderer r in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                int i = r.sharedMesh != null ? r.sharedMesh.GetBlendShapeIndex("Muscle") : -1;
+                if (i >= 0) m_muscleShapes.Add((r, i));
+            }
+        }
+
+        void SetMuscleShape(float m)
+        {
+            FindMuscleShapes();
+            MuscleShapeWeight = 100f * m;
+            foreach (var (r, i) in m_muscleShapes)
+                if (r != null) r.SetBlendShapeWeight(i, MuscleShapeWeight);
         }
 
         public static CharacterAnimator Build(Transform parent)

@@ -36,7 +36,7 @@ namespace PalmCity
             {
                 if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
                 Mesh mesh; Matrix4x4 toWorld;
-                if (r is SkinnedMeshRenderer sk) { sk.BakeMesh(baked, true); mesh = baked; toWorld = sk.transform.localToWorldMatrix; }
+                if (r is SkinnedMeshRenderer sk) { sk.BakeMesh(baked, false); mesh = baked; toWorld = sk.transform.localToWorldMatrix; }
                 else if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null) { mesh = mf.sharedMesh; toWorld = r.transform.localToWorldMatrix; }
                 else continue;
                 if (r.name.ToLower().Contains("shadow")) continue;
@@ -175,13 +175,34 @@ namespace PalmCity
             {
                 Transform gym = GameObject.Find("Gym").transform;
                 yield return new WaitForSeconds(0.3f);
-                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(5.2f, 2.3f, -1.2f)), gym.TransformPoint(new Vector3(0.6f, 0.9f, 1.4f)), 50f, 1280, 720);
+                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(3.0f, 2.5f, -4.0f)), gym.TransformPoint(new Vector3(-0.4f, 0.9f, 1.2f)), 62f, 1280, 720);
                 SaveBodyShot(t, "gym_in_use.png");
                 Object.Destroy(t);
             }
             life.End();
 
-            // ---- weights and the bench build muscle and strength, and punches hit harder ----
+            // ---- the gym is a room: walls you cannot walk through, a doorway you can, a roof, lights, a mirror ----
+            {
+                Transform gymT = GameObject.Find("Gym").transform;
+                Vector3 outside = gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 2f, 1.2f, 0f));
+                Vector3 inside = gymT.TransformPoint(new Vector3(0f, 1.2f, 0f));
+                Vector3 throughWall = gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 2f, 1.2f, -3f));
+                Vector3 behindWall = gymT.TransformPoint(new Vector3(0f, 1.2f, -3f));
+                bool doorOpen = !Physics.Linecast(outside, inside, out RaycastHit doorHit) || doorHit.transform.IsChildOf(gymT) && !doorHit.collider.name.StartsWith("Wall");
+                bool wallBlocks = Physics.Linecast(throughWall, behindWall, out RaycastHit wallHit) && wallHit.collider.name.StartsWith("Wall");
+                bool roofed = Physics.Raycast(inside, Vector3.up, out RaycastHit roofHit, 6f) && roofHit.collider.name == "Roof";
+                Check("the gym is a room: solid walls, an open doorway under the sign, a roof, strip lights, a mirror wall and posters",
+                    doorOpen && wallBlocks && roofed && Lifestyle.GymLights >= 3 && GameObject.Find("Mirror") != null && GameObject.Find("Entrance Door") != null
+                    && GameObject.Find("Gym Reflections") != null && Lifestyle.SignsBuilt >= 3,
+                    $"door={doorOpen}({(doorHit.collider != null ? doorHit.collider.name : "-")}) wall={wallBlocks}({(wallHit.collider != null ? wallHit.collider.name : "-")}) roof={roofed} lights={Lifestyle.GymLights} signs={Lifestyle.SignsBuilt}");
+                {
+                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX, 1.8f, 0f)), 55f, 1280, 720);
+                    SaveBodyShot(t, "gym_outside.png");
+                    Object.Destroy(t);
+                }
+            }
+
+            // ---- weights and the bench build muscle            // ---- weights and the bench build muscle and strength, and punches hit harder ----
             life.SetBody(0f, 0f, 0f, 0f, 20f, false);
             float meleeWeak = life.MeleeFactor;
             bool onBench = life.Begin(life.Find(Lifestyle.Kind.Bench));
@@ -260,6 +281,9 @@ namespace PalmCity
             bool measured = sizes[1].x > 0.3f && sizes[1].y > 1.2f && sizes[1].z > 0.15f;
             Check("body morph: fat is deeper and wider than normal", measured && sizes[0].z > sizes[1].z * 1.08f && sizes[0].x > sizes[1].x * 1.03f,
                 $"fat={sizes[0]:F2} normal={sizes[1]:F2}");
+            Check("muscle is a smooth sculpted shape on the torso and all eight limb parts, not just scaled boxes",
+                player.Body.MuscleShapeParts >= 9 && Mathf.Abs(player.Body.MuscleShapeWeight - 100f * builds[2].muscle / 100f) < 0.5f,
+                $"parts={player.Body.MuscleShapeParts} weight={player.Body.MuscleShapeWeight:F0}");
             Check("body morph: muscular is broader than normal", measured && sizes[2].x > sizes[1].x * 1.04f, $"muscular={sizes[2]:F2} normal={sizes[1]:F2}");
             {
                 var strip = new Texture2D(420 * 3, 720, TextureFormat.RGB24, false);
