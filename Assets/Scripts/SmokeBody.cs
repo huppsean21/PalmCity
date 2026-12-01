@@ -530,8 +530,11 @@ namespace PalmCity
                     {
                         if (q == null || q.Dead) continue;
                         n++;
-                        Vector3 top = q.transform.position + Vector3.up * 2f;
-                        float groundY = Physics.Raycast(top, Vector3.down, out RaycastHit gh, 4f, ~0, QueryTriggerInteraction.Ignore) && !gh.transform.IsChildOf(q.transform) ? gh.point.y : q.transform.position.y;
+                        // the ground under them: the highest surface below knee height (an awning or shelter roof overhead is not ground)
+                        float groundY = float.NegativeInfinity;
+                        foreach (RaycastHit gh in Physics.RaycastAll(q.transform.position + Vector3.up * 0.5f, Vector3.down, 3f, ~0, QueryTriggerInteraction.Ignore))
+                            if (!gh.transform.IsChildOf(q.transform) && gh.point.y > groundY) groundY = gh.point.y;
+                        if (float.IsNegativeInfinity(groundY)) groundY = -99f;   // nothing under them at all: off the ground
                         float foot = Mathf.Min(q.Bone("LeftFoot").position.y, q.Bone("RightFoot").position.y);
                         if (Mathf.Abs(foot - groundY) > 0.25f) { sunk++; worst = $"{q.name} foot={foot:F2} ground={groundY:F2}"; }
                     }

@@ -859,7 +859,9 @@ namespace PalmCity
             {
                 // lean in a little from the hips, head tipped toward her (the arms are aimed after this, so they still land)
                 m_hips.localRotation = m_hips.localRotation * Quaternion.Euler(5f * m_hug, 0f, 0f);
-                m_chest.localRotation = m_chest.localRotation * Quaternion.Euler(6f * m_hug, 0f, 0f);
+                // a shorter partner: lean further down to her (up to 12 degrees more), so the elbows can go under her arms
+                float drop = m_hugPartner != null ? Mathf.Clamp01((m_armL.position.y - HugTorso(m_hugPartner, 1f).y - 0.15f) / 0.3f) : 0f;
+                m_chest.localRotation = m_chest.localRotation * Quaternion.Euler((6f + 12f * drop) * m_hug, 0f, 0f);
                 m_head.localRotation = m_head.localRotation * Quaternion.Euler(8f * m_hug, 0f, 0f);
                 m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, Quaternion.Euler(-72f, 0f, 28f), m_hug);
                 m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-72f, 0f, -28f), m_hug);
@@ -870,7 +872,7 @@ namespace PalmCity
                     // wrap her: elbows past her sides, hands meeting low across her back
                     Vector3 back = HugBackPoint, right = transform.right;
                     // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
-                    Vector3 side = HugTorso(m_hugPartner, 0.38f);
+                    Vector3 side = HugTorso(m_hugPartner, 0.28f);
                     for (int i = 0; i < 2; i++)
                     {
                         float sgn = i == 0 ? -1f : 1f;
