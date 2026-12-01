@@ -722,6 +722,9 @@ namespace PalmCity
         public const float DriverHurtFrom = 12f, DriverHurtMax = 45f;
         /// <summary>Speed into the ground that destroys a car: about a 13 m fall.</summary>
         public const float LongDropLanding = 16f;
+        /// <summary>The landing speed only counts after a real drop this high, in metres (a kerb, a ramp or a slope hit at
+        /// speed is a crash, not a fall: full2 showed police cars and the player's car exploding at 0 m of fall).</summary>
+        public const float MinDropForLanding = 4f;
         /// <summary>Why the car last blew up (death log, tests).</summary>
         public string LastExplodeReason { get; private set; } = "";
         float m_lastDriverHurt = -10f;
@@ -773,7 +776,7 @@ namespace PalmCity
             // a kerb top, a seam between road pieces) blew the car up and killed the driver (the "random deaths", Dec 1)
             float landing = collision.contactCount > 0 ? -Vector3.Dot(collision.relativeVelocity, collision.GetContact(0).normal) : 0f;
             landing = Mathf.Abs(landing);
-            if (!Exploded && kerb && (landing > LongDropLanding || PeakHeight - transform.position.y > 12f))
+            if (!Exploded && kerb && ((landing > LongDropLanding && PeakHeight - transform.position.y > MinDropForLanding) || PeakHeight - transform.position.y > 12f))
             {
                 LastExplodeReason = $"long drop: landing {landing:F1} m/s, fell {PeakHeight - transform.position.y:F1} m (closing {impact:F1} m/s)";
                 Explode();
