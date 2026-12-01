@@ -838,31 +838,6 @@ namespace PalmCity
                 m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, lower, m_lift);
             }
 
-            // a hug: both arms forward and round the other person's back
-            m_hug = Mathf.MoveTowards(m_hug, m_hugTarget, dt * 3f);
-            if (m_hug > 0.001f)
-            {
-                m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, Quaternion.Euler(-72f, 0f, 28f), m_hug);
-                m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-72f, 0f, -28f), m_hug);
-                m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, Quaternion.Euler(-30f, 0f, 55f), m_hug);
-                m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, Quaternion.Euler(-30f, 0f, -55f), m_hug);
-                if (m_hugPartner != null && m_hug > 0.98f)
-                {
-                    // wrap her: elbows past her sides, hands meeting low across her back
-                    Vector3 back = HugBackPoint, right = transform.right;
-                    // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
-                    Vector3 side = HugTorso(m_hugPartner, 0.38f);
-                    for (int i = 0; i < 2; i++)
-                    {
-                        float sgn = i == 0 ? -1f : 1f;
-                        Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
-                        Vector3 hugElbow = side + right * sgn * 0.27f - m_hugPartner.forward * 0.02f;
-                        AimJoint(arm, fore.position, hugElbow);
-                        AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
-                    }
-                }
-            }
-
             // aiming a gun: right arm straight out in front
             m_aim = Mathf.MoveTowards(m_aim, m_aimTarget, dt * 9f);
             if (m_aim > 0.001f)
@@ -877,6 +852,37 @@ namespace PalmCity
             m_hips.localRotation = Quaternion.Euler(Mathf.Lerp(3f, 11f, run) * m_blend + m_rideLean * m_ride, -s * 5f * m_blend, 0f);
             m_chest.localRotation = Quaternion.Euler(breathe * 0.8f, s * 10f * m_blend, 0f);
             m_head.localRotation = Quaternion.Euler(-Mathf.Lerp(2f, 8f, run) * m_blend, -s * 5f * m_blend, 0f);
+
+            // a hug: both arms forward and round the other person's back
+            m_hug = Mathf.MoveTowards(m_hug, m_hugTarget, dt * 3f);
+            if (m_hug > 0.001f)
+            {
+                // lean in a little from the hips, head tipped toward her (the arms are aimed after this, so they still land)
+                m_hips.localRotation = m_hips.localRotation * Quaternion.Euler(5f * m_hug, 0f, 0f);
+                m_chest.localRotation = m_chest.localRotation * Quaternion.Euler(6f * m_hug, 0f, 0f);
+                m_head.localRotation = m_head.localRotation * Quaternion.Euler(8f * m_hug, 0f, 0f);
+                m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, Quaternion.Euler(-72f, 0f, 28f), m_hug);
+                m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-72f, 0f, -28f), m_hug);
+                m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, Quaternion.Euler(-30f, 0f, 55f), m_hug);
+                m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, Quaternion.Euler(-30f, 0f, -55f), m_hug);
+                if (m_hugPartner != null && m_hug > 0.98f)
+                {
+                    // wrap her: elbows past her sides, hands meeting low across her back
+                    Vector3 back = HugBackPoint, right = transform.right;
+                    // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
+                    Vector3 side = HugTorso(m_hugPartner, 0.38f);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float sgn = i == 0 ? -1f : 1f;
+                        Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
+                        // elbows out round her sides and a little low, so the forearms bend up and in round her back instead of a straight bar
+                        Vector3 hugElbow = side + right * sgn * 0.31f - m_hugPartner.forward * 0.03f - Vector3.up * 0.04f;
+                        AimJoint(arm, fore.position, hugElbow);
+                        AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
+                    }
+                }
+            }
+
 
             // lying bench press: flat on the back (head toward the rack), thighs along the bench, shins down to the floor,
             // and the arms driven by aiming: elbows flared low beside the chest, then the bar pressed straight up
