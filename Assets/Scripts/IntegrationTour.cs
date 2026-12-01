@@ -569,6 +569,12 @@ namespace PalmCity
             {
                 PadSet(new Vector2(Mathf.Sin(i * 1.3f) * 0.5f, 0f), default, 0f, 0.6f);
                 yield return Hold(5f, player, game);
+                if (roam != null && player.CurrentCar == roam && Mathf.Abs(roam.Speed) < 2f)
+                {
+                    // stuck against something: back off with the brake/reverse trigger, wheel turned, then carry on
+                    PadSet(new Vector2(i % 2 == 0 ? 1f : -1f, 0f), default, 1f, 0f);
+                    yield return Hold(2f, player, game);
+                }
             }
             PadSet(default, default, 1f, 0f);
             yield return Hold(3f, player, game);
