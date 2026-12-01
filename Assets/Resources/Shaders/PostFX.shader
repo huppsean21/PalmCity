@@ -19,6 +19,19 @@ Shader "Hidden/PalmCity/PostFX"
     sampler2D _AoTex;
     float4 _ProjInfo;      // x = 1 / projection[0][0], y = 1 / projection[1][1]
     float _AoRadius, _AoStrength, _AoOn, _Sharpen, _Grain;
+    sampler2D _LutTex;
+    float _Grade, _HeatHaze;
+
+    // 32 x 32 x 32 colour lookup stored as a 1024 x 32 strip: blue picks the tile, red and green the texel
+    half3 ApplyLut (half3 c)
+    {
+        c = saturate(c) * 31.0;
+        float b0 = floor(c.b), b1 = min(b0 + 1.0, 31.0);
+        float2 uv = float2((c.r + 0.5) / 1024.0, (c.g + 0.5) / 32.0);
+        half3 a = tex2D(_LutTex, uv + float2(b0 / 32.0, 0)).rgb;
+        half3 b = tex2D(_LutTex, uv + float2(b1 / 32.0, 0)).rgb;
+        return lerp(a, b, c.b - b0);
+    }
 
     struct v2f
     {
@@ -122,13 +135,21 @@ Shader "Hidden/PalmCity/PostFX"
             bloomUv.y = 1.0 - bloomUv.y;
         #endif
 
-        half3 c = tex2D(_MainTex, i.uv).rgb;
+        float2 uv = i.uv;
+        if (_HeatHaze > 0.001)
+        {
+            // hot air shimmers over distant ground: wobble the picture where it is far away
+            float far = saturate(Linear01Depth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, bloomUv)) * 12.0 - 0.15);
+            uv.x += sin(uv.y * 160.0 + _Time.y * 4.0) * cos(uv.x * 37.0 + _Time.y * 2.3) * 0.0016 * _HeatHaze * far;
+        }
+        half3 c = tex2D(_MainTex, uv).rgb;
         c = max(0.0, c + (c - Box(i.uv, 1.0)) * _Sharpen);            // crisper edges
         c *= lerp(1.0, tex2D(_AoTex, bloomUv).r, _AoOn);              // contact shadows
         c += tex2D(_BloomTex, bloomUv).rgb * _Intensity;
         if (_AoOn > 1.5) return half4(tex2D(_AoTex, bloomUv).rrr, 1.0);   // development view: contact shadows only
         c *= _Exposure;
         c = Filmic(c);
+        c = lerp(c, ApplyLut(c), _Grade);                               // San Andreas colour grade
 
         half grey = dot(c, half3(0.2126, 0.7152, 0.0722));
         c = lerp(grey.xxx, c, _Saturation);

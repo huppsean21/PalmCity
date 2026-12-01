@@ -1,0 +1,223 @@
+using System.Collections;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Graphics checks: real textures everywhere, no broken (pink) materials, shop signs instead of roof emblems,
+    /// the photographed sky and colour grade, every weather state, lightning, wet roads and the frame-rate floor.
+    /// Also takes pictures from fixed camera spots (DevLog/shots/gfx_*.png) for before-and-after comparisons.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        /// <summary>Fixed camera spots: name, camera position, look-at point. Keep these stable so pictures compare.</summary>
+        public static readonly (string name, Vector3 from, Vector3 at)[] GfxSpots =
+        {
+            ("street",   new Vector3(-188.5f, 1.8f, -150f), new Vector3(-192f, 4f, -40f)),
+            ("downtown", new Vector3(40.5f, 1.8f, -112f),   new Vector3(37f, 22f, 10f)),
+            ("shop",     new Vector3(13f, 1.7f, 12.5f),     new Vector3(16f, 2.6f, 22.5f)),
+            ("haze",     new Vector3(-330f, 55f, -330f),    new Vector3(60f, 0f, 60f)),
+        };
+
+        /// <summary>The lowest acceptable frame rate in the editor test, looking down a street in a storm.</summary>
+        public const float FpsFloor = 60f;
+
+        IEnumerator GraphicsChecks(Game game, PlayerController player)
+        {
+            float oldHour = game.Clock.hour;
+            bool oldFrozen = game.Clock.frozen;
+            game.Clock.frozen = true;
+            game.Clock.SetHour(16.5f);
+            player.Teleport(game.City.PlayerSpawn + new Vector3(0f, 0f, -6f), Quaternion.identity);
+            Weather weather = Weather.Instance;
+            if (weather != null) { weather.autoCycle = false; weather.Set(WeatherKind.Clear, true); }
+            yield return new WaitForSeconds(1f);
+
+            // --- materials and textures ---
+            int broken = 0, untextured = 0, checkedSurfaces = 0;
+            string firstBroken = "", firstBare = "";
+            foreach (Renderer r in FindObjectsByType<Renderer>())
+            {
+                foreach (Material m in r.sharedMaterials)
+                {
+                    if (m == null || m.shader == null || !m.shader.isSupported || m.shader.name == "Hidden/InternalErrorShader")
+                    {
+                        if (broken++ == 0) firstBroken = r.name;
+                    }
+                }
+                string n = r.gameObject.name;
+                if (n == "Road" || n == "Building" || n == "Upper Floors" || n == "Sidewalk" || n == "Crossing")
+                {
+                    checkedSurfaces++;
+                    bool needsBump = n != "Building" && n != "Upper Floors";   // glass towers are smooth on purpose
+                    if (r.sharedMaterial == null || r.sharedMaterial.mainTexture == null || (needsBump && r.sharedMaterial.GetTexture("_BumpMap") == null))
+                        if (untextured++ == 0) firstBare = n;
+                }
+            }
+            Check("no broken (pink) materials", broken == 0, $"broken={broken} first={firstBroken}");
+            Check("every road, pavement and building has a textured, bumpy material", checkedSurfaces > 300 && untextured == 0,
+                $"checked={checkedSurfaces} bare={untextured} first={firstBare}");
+            bool allReal = true;
+            string missing = "";
+            foreach (Surface s in new[] { Surface.Road, Surface.Crosswalk, Surface.Asphalt, Surface.Concrete, Surface.Grass, Surface.Sand, Surface.Facade, Surface.FacadeBrick, Surface.Stucco, Surface.Awning })
+            {
+                Prims.Mat(Color.white, s);
+                if (!Prims.RealSurfaces.Contains(s)) { allReal = false; missing += s + " "; }
+            }
+            Check("roads, pavements, walls and ground use photographed CC0 textures", allReal, "missing=" + missing);
+
+            // --- storefronts: real signs, no giant emblems on the roofs ---
+            string[] emblems = { "Shirt Body", "Sleeve", "Roof Burger", "Top Bun", "Blade", "Sign Barrel", "Sign Grip", "Can", "Nozzle" };
+            string found = "";
+            foreach (string e in emblems)
+                if (GameObject.Find(e) != null) found += e + " ";
+            Check("roof emblem icons are gone", found.Length == 0, "found=" + found);
+            bool shopSigns = GameObject.Find("Sign Food") != null && GameObject.Find("Sign Barber") != null && GameObject.Find("Sign Clothes") != null
+                && GameObject.Find("Sign Guns") != null && GameObject.Find("Sign Spray") != null && GameObject.Find("Sign Gym") != null;
+            Check("every shop has a named sign with its picture", shopSigns && GameObject.Find("Sign Food").GetComponent<Renderer>().sharedMaterial.mainTexture != null);
+            Check("downtown shop signs and street clutter placed", Grit.SignsPlaced > 40 && Grit.PropsPlaced > 150,
+                $"signs={Grit.SignsPlaced} props={Grit.PropsPlaced}");
+
+            // --- sky and colour ---
+            Check("photographed sky in use", RenderSettings.skybox != null && RenderSettings.skybox.shader.name == "PalmCity/Sky");
+            Check("colour grade LUT built", PostFX.Instance != null && PostFX.Instance.Lut != null && PostFX.Instance.Lut.width == 1024);
+
+            // pictures from the fixed spots in clear weather
+            foreach (var spot in GfxSpots)
+            {
+                yield return null;
+                Snapshot("gfx_" + spot.name, spot.from, spot.at);
+            }
+
+            // development pictures: the street with parts of the picture chain switched off, to find colour faults
+            if (System.IO.File.Exists(System.IO.Path.Combine(Application.dataPath, "..", "DevLog", "gfxdebug.request")))
+            {
+                PostFX fx = PostFX.Instance;
+                var st = GfxSpots[0];
+                float g = fx.grade; fx.grade = 0f; Snapshot("dbg_nograde", st.from, st.at); fx.grade = g;
+                fx.ambientOcclusion = false; Snapshot("dbg_noao", st.from, st.at); fx.ambientOcclusion = true;
+                fx.enabled = false; Snapshot("dbg_nofx", st.from, st.at); fx.enabled = true;
+                Material road = Prims.Mat(Color.white, Surface.Road);
+                Texture bump = road.GetTexture("_BumpMap");
+                road.SetTexture("_BumpMap", null); road.DisableKeyword("_NORMALMAP");
+                Snapshot("dbg_nobump", st.from, st.at);
+                road.SetTexture("_BumpMap", bump); road.EnableKeyword("_NORMALMAP");
+                Material sky = RenderSettings.skybox;
+                RenderSettings.skybox = new Material(Shader.Find("Skybox/Procedural"));
+                DynamicGI.UpdateEnvironment();
+                yield return null;
+                Snapshot("dbg_procsky", st.from, st.at);
+                RenderSettings.skybox = sky;
+                DynamicGI.UpdateEnvironment();
+                yield return null;
+            }
+
+            // --- weather: every state can be entered and renders a sensible picture ---
+            if (weather == null)
+            {
+                Check("weather system present", false);
+            }
+            else
+            {
+                var anchor = new GameObject("Rain Anchor").transform;
+                weather.rainAnchor = anchor;
+                foreach (WeatherKind kind in System.Enum.GetValues(typeof(WeatherKind)))
+                {
+                    weather.Set(kind, true);
+                    var spot = kind == WeatherKind.Storm || kind == WeatherKind.Fog ? GfxSpots[1] : GfxSpots[0];
+                    anchor.SetPositionAndRotation(spot.from, Quaternion.LookRotation(spot.at - spot.from));
+                    yield return new WaitForSeconds(kind == WeatherKind.Rain || kind == WeatherKind.Storm ? 1.3f : 0.3f);
+                    float lum = MeanBrightness(spot.from, spot.at);
+                    bool stateOk = weather.Current == kind && lum > 0.03f && lum < 0.97f;
+                    if (kind == WeatherKind.Rain || kind == WeatherKind.Storm)
+                        stateOk &= weather.RainParticles > 300 && weather.Wetness > 0.9f;
+                    Check("weather " + kind + " enters and renders", stateOk,
+                        $"brightness={lum:F2} rain={weather.RainParticles} wet={weather.Wetness:F2} fog={RenderSettings.fogDensity:F4}");
+                    if (kind == WeatherKind.Rain) Snapshot("gfx_rain", spot.from, spot.at);
+                    if (kind == WeatherKind.Fog) Snapshot("gfx_fog", spot.from, spot.at);
+                }
+
+                // wet roads shine
+                weather.Set(WeatherKind.Rain, true);
+                yield return null;
+                yield return null;
+                Material road = Prims.Mat(Color.white, Surface.Road);
+                Check("rain makes the roads wet and shiny", road.GetFloat("_Glossiness") > 0.8f, "gloss=" + road.GetFloat("_Glossiness").ToString("F2"));
+
+                // storm: lightning on its own, and a flash brightens the sun
+                weather.Set(WeatherKind.Storm, true);
+                int strikes = weather.LightningStrikes;
+                yield return new WaitForSeconds(2.2f);
+                bool autoStrike = weather.LightningStrikes > strikes;
+                yield return new WaitForSeconds(0.4f);
+                yield return new WaitForEndOfFrame();   // after the weather has dimmed the sun this frame
+                float dark = game.Clock.sun.intensity;
+                weather.Strike();
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                float lit = game.Clock.sun.intensity;
+                Check("a lightning flash happens in a storm", autoStrike && weather.Flash > 0.5f && lit > dark + 1f,
+                    $"auto={autoStrike} flash={weather.Flash:F2} sun {dark:F2}->{lit:F2}");
+                Snapshot("gfx_storm_flash", GfxSpots[1].from, GfxSpots[1].at);
+                yield return new WaitForSeconds(0.6f);
+                Snapshot("gfx_storm", GfxSpots[1].from, GfxSpots[1].at);
+
+                // frame-rate floor in the heaviest weather, standing in a street
+                player.Teleport(new Vector3(-189f, CityBuilder.CurbHeight + 0.1f, -150f), Quaternion.identity);
+                weather.rainAnchor = null;
+                yield return new WaitForSeconds(1.5f);
+                int frames = Time.frameCount;
+                float t0 = Time.realtimeSinceStartup;
+                yield return new WaitForSeconds(3f);
+                float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
+                Debug.Log($"SMOKE INFO: frames per second in a storm, street level={fps:F0} at {Screen.width}x{Screen.height}");
+                Check("frame rate holds in a storm", fps >= FpsFloor, $"fps={fps:F0} floor={FpsFloor}");
+
+                weather.Set(WeatherKind.Clear, true);
+                Destroy(anchor.gameObject);
+            }
+
+            game.Clock.SetHour(21.5f);
+            yield return null;
+            Snapshot("gfx_night", GfxSpots[1].from, GfxSpots[1].at);
+
+            game.Clock.SetHour(oldHour);
+            game.Clock.frozen = oldFrozen;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+        }
+
+        /// <summary>Renders a small picture from a spot and returns its average brightness, 0..1.</summary>
+        float MeanBrightness(Vector3 from, Vector3 at)
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return 0f;
+            var rt = RenderTexture.GetTemporary(160, 90, 24);
+            Vector3 oldPos = cam.transform.position;
+            Quaternion oldRot = cam.transform.rotation;
+            RenderTexture oldTarget = cam.targetTexture;
+            float sum = 0f;
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(160, 90, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, 160, 90), 0, 0);
+                tex.Apply();
+                foreach (Color c in tex.GetPixels()) sum += c.grayscale;
+                sum /= 160 * 90;
+                Destroy(tex);
+            }
+            finally
+            {
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                RenderTexture.ReleaseTemporary(rt);
+            }
+            return sum;
+        }
+    }
+}

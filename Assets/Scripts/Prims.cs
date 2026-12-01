@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PalmCity
 {
     /// <summary>Kinds of surface. Each has its own material settings and, for most, a generated texture.</summary>
-    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk }
+    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk, FacadeBrick, Awning, Stucco }
 
     /// <summary>
     /// Helpers for building the world out of simple shapes. Textures are made in code, and each
@@ -33,6 +33,37 @@ namespace PalmCity
             s_normal.Clear();
             s_facadeGloss = null;
             s_facadeGlow = null;
+            RealSurfaces.Clear();
+            WetMaterials.Clear();
+        }
+
+        /// <summary>Surfaces drawn with a real photographed texture from Assets/Resources/Textures (CC0, see CREDITS.md).</summary>
+        public static readonly HashSet<Surface> RealSurfaces = new HashSet<Surface>();
+
+        /// <summary>Ground materials that darken and turn shiny when it rains: the material, its dry smoothness and its dry colour.</summary>
+        public static readonly List<(Material mat, float smooth, Color color)> WetMaterials = new List<(Material, float, Color)>();
+
+        /// <summary>
+        /// Loads the photographed version of a surface if the project has one: Textures/Name (colour),
+        /// Name_n (normal), and for buildings Name_g (metal and gloss) and Name_e (which windows light up).
+        /// </summary>
+        static bool LoadReal(Surface surface)
+        {
+            Texture2D tex = Resources.Load<Texture2D>("Textures/" + surface);
+            if (tex == null)
+                return false;
+            s_textures[surface] = tex;
+            Texture2D normal = Resources.Load<Texture2D>("Textures/" + surface + "_n");
+            if (normal != null) s_normal[surface] = normal;
+            Texture2D gloss = Resources.Load<Texture2D>("Textures/" + surface + "_g");
+            Texture2D glow = Resources.Load<Texture2D>("Textures/" + surface + "_e");
+            if (gloss != null && glow != null)
+            {
+                s_gloss[surface] = gloss;
+                s_glow[surface] = glow;
+            }
+            RealSurfaces.Add(surface);
+            return true;
         }
         static MaterialPropertyBlock s_block;
         static Shader s_shader;
@@ -54,7 +85,8 @@ namespace PalmCity
         static bool HasTexture(Surface surface)
         {
             return surface == Surface.Asphalt || surface == Surface.Concrete || surface == Surface.Grass
-                || surface == Surface.Sand || surface == Surface.Facade || surface == Surface.Bark || IsExtra(surface);
+                || surface == Surface.Sand || surface == Surface.Facade || surface == Surface.Bark || IsExtra(surface)
+                || surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco;
         }
 
         static Texture2D Finish(Texture2D tex, Color[] pixels, string name)
@@ -322,6 +354,17 @@ namespace PalmCity
                 return null;
             if (s_textures.TryGetValue(surface, out Texture2D tex) && tex != null)
                 return tex;
+            if (LoadReal(surface))
+                return s_textures[surface];
+            if (surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco)
+            {
+                // no photographed version in this build: borrow the generated wall
+                Texture2D wall = GetTexture(Surface.Facade);
+                s_textures[surface] = wall;
+                if (s_normal.TryGetValue(Surface.Facade, out Texture2D n)) s_normal[surface] = n;
+                if (surface == Surface.FacadeBrick) { s_gloss[surface] = s_gloss[Surface.Facade]; s_glow[surface] = s_glow[Surface.Facade]; }
+                return wall;
+            }
 
             if (surface == Surface.Facade)
             {
@@ -486,6 +529,8 @@ namespace PalmCity
                 case Surface.Road: smooth = 0.32f; break;
                 case Surface.Crosswalk: smooth = 0.30f; break;
                 case Surface.RoofTile: smooth = 0.22f; break;
+                case Surface.Awning: smooth = 0.08f; break;
+                case Surface.Stucco: smooth = 0.12f; break;
             }
 
             if (mat.HasProperty("_Glossiness"))
@@ -516,6 +561,8 @@ namespace PalmCity
             }
 
             mat.enableInstancing = true;
+            if (surface == Surface.Asphalt || surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Concrete)
+                WetMaterials.Add((mat, smooth, mat.color));
             s_materials[(color, surface)] = mat;
             return mat;
         }

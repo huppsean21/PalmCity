@@ -13,7 +13,7 @@ namespace PalmCity
     /// Assets folder. It plays the game through code and logs PASS or FAIL for each check,
     /// so a regression shows up without anyone having to play.
     /// </summary>
-    public class SmokeTest : MonoBehaviour
+    public partial class SmokeTest : MonoBehaviour
     {
         /// <summary>True for the whole session when this run is an automated test.</summary>
         public static bool IsRequested { get; private set; }
@@ -582,6 +582,9 @@ namespace PalmCity
             float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
             Debug.Log($"SMOKE INFO: frames per second={fps:F0} at {Screen.width}x{Screen.height}");
             yield return StartCoroutine(CrowdSpeed(game, player));
+
+            // the look of the city: fixed camera spots, weather states, and pictures for before-and-after comparisons
+            yield return StartCoroutine(GraphicsChecks(game, player));
 
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;

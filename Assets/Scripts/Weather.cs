@@ -1,0 +1,287 @@
+using UnityEngine;
+
+namespace PalmCity
+{
+    public enum WeatherKind { Clear, Cloudy, Rain, Fog, HeatHaze, Storm }
+
+    /// <summary>
+    /// Dynamic weather that cycles on its own: clear, cloudy, rain, fog, heat haze and thunderstorms.
+    /// Runs after the clock each frame and adjusts its sun, haze and sky; wets the roads; drives cheap
+    /// camera-following rain, lightning flashes and thunder.
+    /// </summary>
+    [DefaultExecutionOrder(100)]
+    public class Weather : MonoBehaviour
+    {
+        public static Weather Instance { get; private set; }
+
+        public WeatherKind Current { get; private set; } = WeatherKind.Clear;
+        public bool autoCycle = true;
+        /// <summary>Seconds between changes when cycling on its own.</summary>
+        public Vector2 holdSeconds = new Vector2(150f, 330f);
+        /// <summary>How quickly the sky moves toward the new weather (per second).</summary>
+        public float changeRate = 0.06f;
+        /// <summary>Normal smog haze density (exponential squared fog).</summary>
+        public float baseFog = 0.0021f;
+
+        // smoothed state, 0..1
+        public float Cloud { get; private set; }
+        public float RainAmount { get; private set; }
+        public float FogAmount { get; private set; }
+        public float Haze { get; private set; }
+        public float StormAmount { get; private set; }
+        public float Wetness { get; private set; }
+        public float Flash { get; private set; }
+        public int LightningStrikes { get; private set; }
+        public int RainParticles => m_rain != null ? m_rain.particleCount : 0;
+        /// <summary>When set, rain falls around this instead of the main camera (pictures from fixed spots).</summary>
+        public Transform rainAnchor;
+
+        ParticleSystem m_rain;
+        AudioSource m_rainLoop, m_thunderSource;
+        AudioClip m_thunder;
+        float m_nextChange, m_nextStrike, m_thunderAt = -1f, m_flashStart = -10f;
+        System.Random m_rng = new System.Random(1986);
+
+        void Awake()
+        {
+            Instance = this;
+            m_nextChange = Time.time + 90f;
+            BuildRain();
+            BuildSounds();
+        }
+
+        /// <summary>Changes the weather; instant skips the slow blend (used by tests and saves).</summary>
+        public void Set(WeatherKind kind, bool instant = false)
+        {
+            Current = kind;
+            m_nextChange = Time.time + Mathf.Lerp(holdSeconds.x, holdSeconds.y, (float)m_rng.NextDouble());
+            m_nextStrike = Time.time + 1.5f;
+            if (instant)
+            {
+                Targets(kind, out float c, out float r, out float f, out float h, out float s);
+                Cloud = c; RainAmount = r; FogAmount = f; Haze = h; StormAmount = s;
+                Wetness = r > 0f ? 1f : 0f;
+            }
+        }
+
+        /// <summary>Makes a lightning strike now (tests, and the storm itself).</summary>
+        public void Strike()
+        {
+            m_flashStart = Time.time;
+            LightningStrikes++;
+            m_thunderAt = Time.time + 0.4f + 2.2f * (float)m_rng.NextDouble();
+        }
+
+        static void Targets(WeatherKind k, out float cloud, out float rain, out float fog, out float haze, out float storm)
+        {
+            cloud = rain = fog = haze = storm = 0f;
+            switch (k)
+            {
+                case WeatherKind.Cloudy: cloud = 0.75f; break;
+                case WeatherKind.Rain: cloud = 0.95f; rain = 0.7f; break;
+                case WeatherKind.Fog: cloud = 0.6f; fog = 1f; break;
+                case WeatherKind.HeatHaze: haze = 1f; break;
+                case WeatherKind.Storm: cloud = 1f; rain = 1f; storm = 1f; break;
+            }
+        }
+
+        void Update()
+        {
+            if (autoCycle && Time.time >= m_nextChange && !SmokeTest.IsRequested)
+            {
+                // clear and hazy days are the most common, storms the rarest
+                int r = m_rng.Next(100);
+                Set(r < 34 ? WeatherKind.Clear : r < 52 ? WeatherKind.Cloudy : r < 66 ? WeatherKind.HeatHaze
+                    : r < 80 ? WeatherKind.Rain : r < 90 ? WeatherKind.Fog : WeatherKind.Storm);
+            }
+
+            Targets(Current, out float tc, out float tr, out float tf, out float th, out float ts);
+            float step = changeRate * Time.deltaTime;
+            Cloud = Mathf.MoveTowards(Cloud, tc, step);
+            RainAmount = Mathf.MoveTowards(RainAmount, tr, step * 1.5f);
+            FogAmount = Mathf.MoveTowards(FogAmount, tf, step);
+            Haze = Mathf.MoveTowards(Haze, th, step);
+            StormAmount = Mathf.MoveTowards(StormAmount, ts, step);
+            // roads soak up quickly and dry slowly
+            Wetness = RainAmount > 0.05f ? Mathf.MoveTowards(Wetness, 1f, Time.deltaTime / 20f) : Mathf.MoveTowards(Wetness, 0f, Time.deltaTime / 90f);
+
+            if (StormAmount > 0.5f && Time.time >= m_nextStrike)
+            {
+                Strike();
+                m_nextStrike = Time.time + 5f + 10f * (float)m_rng.NextDouble();
+            }
+            if (m_thunderAt > 0f && Time.time >= m_thunderAt)
+            {
+                m_thunderAt = -1f;
+                if (m_thunderSource != null && m_thunder != null)
+                {
+                    m_thunderSource.pitch = 0.8f + 0.4f * (float)m_rng.NextDouble();
+                    m_thunderSource.PlayOneShot(m_thunder, 0.9f);
+                }
+            }
+
+            // a flash flickers twice over a quarter of a second
+            float t = Time.time - m_flashStart;
+            Flash = t < 0f || t > 0.35f ? 0f : (t < 0.06f ? 1f : t < 0.12f ? 0.25f : t < 0.18f ? 0.8f : Mathf.Lerp(0.8f, 0f, (t - 0.18f) / 0.17f));
+        }
+
+        void LateUpdate()
+        {
+            DayNight clock = DayNight.Instance;
+            Light sun = clock != null ? clock.sun : RenderSettings.sun;
+            float night = clock != null ? clock.Night01 : 0f;
+
+            if (sun != null)
+            {
+                sun.intensity *= 1f - 0.78f * Cloud;
+                sun.shadowStrength = Mathf.Lerp(0.85f, 0.25f, Cloud);
+                if (Flash > 0f)
+                {
+                    sun.intensity += Flash * 2.2f;
+                    sun.color = Color.Lerp(sun.color, new Color(0.78f, 0.84f, 1f), Flash);
+                }
+            }
+
+            // haze: smog by default, grey under cloud and rain, thick in fog, a hot pale shimmer on haze days
+            Color fog = RenderSettings.fogColor;
+            Color grey = Color.Lerp(new Color(0.56f, 0.58f, 0.60f), new Color(0.04f, 0.045f, 0.06f), night);
+            fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * 0.7f, FogAmount));
+            fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
+            RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
+            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze);
+            RenderSettings.ambientIntensity *= 1f - 0.25f * Cloud;
+            RenderSettings.ambientIntensity += Flash * 1.5f;
+
+            Material sky = RenderSettings.skybox;
+            if (sky != null && sky.HasProperty("_Cloud"))
+            {
+                sky.SetFloat("_Cloud", Mathf.Max(Cloud, FogAmount));
+                sky.SetFloat("_Flash", Flash);
+                sky.SetFloat("_HazeAmount", 0.35f + 0.5f * FogAmount + 0.25f * Haze);
+                sky.SetColor("_HorizonHaze", RenderSettings.fogColor);
+            }
+
+            foreach (var (mat, smooth, color) in Prims.WetMaterials)
+            {
+                if (mat == null) continue;
+                mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, 0.9f, Wetness));
+                mat.color = color * Mathf.Lerp(1f, 0.62f, Wetness);
+            }
+
+            PostFX fx = PostFX.Instance;
+            if (fx != null)
+                fx.heatHaze = Haze * (1f - night);
+
+            // rain follows the camera: a box of falling streaks just above it
+            Camera cam = Camera.main;
+            if (m_rain != null)
+            {
+                Transform anchor = rainAnchor != null ? rainAnchor : (cam != null ? cam.transform : null);
+                if (anchor != null)
+                    m_rain.transform.position = anchor.position + Vector3.up * 12f + anchor.forward * 8f;
+                var emission = m_rain.emission;
+                emission.rateOverTime = 2600f * RainAmount;
+            }
+            if (m_rainLoop != null)
+            {
+                m_rainLoop.volume = 0.5f * RainAmount;
+                if (RainAmount > 0.01f && !m_rainLoop.isPlaying) m_rainLoop.Play();
+                else if (RainAmount <= 0.01f && m_rainLoop.isPlaying) m_rainLoop.Stop();
+            }
+        }
+
+        void BuildRain()
+        {
+            var go = new GameObject("Rain");
+            go.transform.SetParent(transform, false);
+            m_rain = go.AddComponent<ParticleSystem>();
+            m_rain.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = m_rain.main;
+            main.loop = true;
+            main.duration = 1f;
+            main.startLifetime = 0.9f;
+            main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.045f, 0.07f);
+            main.startColor = new Color(0.78f, 0.80f, 0.85f, 0.55f);
+            main.maxParticles = 2600;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.gravityModifier = 0f;
+            var vel = m_rain.velocityOverLifetime;
+            vel.enabled = true;
+            vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(1.2f);
+            vel.y = new ParticleSystem.MinMaxCurve(-24f);
+            vel.z = new ParticleSystem.MinMaxCurve(0.6f);
+            var shape = m_rain.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(44f, 1f, 44f);
+            var emission = m_rain.emission;
+            emission.rateOverTime = 0f;
+
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.Stretch;
+            r.velocityScale = 0.05f;
+            r.lengthScale = 1f;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            Shader shader = Shader.Find("Legacy Shaders/Particles/Alpha Blended") ?? Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Sprites/Default");
+            var tex = new Texture2D(4, 32, TextureFormat.RGBA32, false) { name = "Rain Streak", wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[4 * 32];
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 4; x++)
+                    px[y * 4 + x] = new Color(1f, 1f, 1f, Mathf.Sin(Mathf.PI * y / 31f) * (x == 1 || x == 2 ? 1f : 0.35f));
+            tex.SetPixels(px);
+            tex.Apply();
+            r.sharedMaterial = new Material(shader) { mainTexture = tex, name = "Rain" };
+            if (r.sharedMaterial.HasProperty("_TintColor"))
+                r.sharedMaterial.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));
+            m_rain.Play();
+        }
+
+        void BuildSounds()
+        {
+            const int rate = 22050;
+            var rng = new System.Random(7);
+            // rain: soft filtered noise, two seconds, loops
+            var rain = new float[rate * 2];
+            float lp = 0f;
+            for (int i = 0; i < rain.Length; i++)
+            {
+                float n = (float)rng.NextDouble() * 2f - 1f;
+                lp += (n - lp) * 0.35f;
+                rain[i] = lp * 0.5f + n * 0.08f * ((rng.Next(400) == 0) ? 4f : 1f);
+            }
+            for (int i = 0; i < 2000; i++)   // cross-fade the loop point
+            {
+                float t = i / 2000f;
+                rain[i] = rain[i] * t + rain[rain.Length - 2000 + i] * (1f - t);
+            }
+            var rainClip = AudioClip.Create("Rain", rain.Length, 1, rate, false);
+            rainClip.SetData(rain, 0);
+            m_rainLoop = gameObject.AddComponent<AudioSource>();
+            m_rainLoop.clip = rainClip;
+            m_rainLoop.loop = true;
+            m_rainLoop.volume = 0f;
+            m_rainLoop.spatialBlend = 0f;
+
+            // thunder: a crack, then low rolling rumble that dies away over four seconds
+            var thunder = new float[rate * 4];
+            float b = 0f, b2 = 0f;
+            for (int i = 0; i < thunder.Length; i++)
+            {
+                float t = i / (float)rate;
+                float n = (float)rng.NextDouble() * 2f - 1f;
+                b += (n - b) * 0.02f;
+                b2 += (b - b2) * 0.05f;
+                float roll = 0.6f + 0.4f * Mathf.Sin(t * 7.3f) * Mathf.Sin(t * 2.1f);
+                float env = Mathf.Exp(-t * 0.9f) * roll;
+                float crack = t < 0.25f ? n * Mathf.Exp(-t * 18f) * 0.6f : 0f;
+                thunder[i] = Mathf.Clamp(b2 * 9f * env + crack, -1f, 1f);
+            }
+            m_thunder = AudioClip.Create("Thunder", thunder.Length, 1, rate, false);
+            m_thunder.SetData(thunder, 0);
+            m_thunderSource = gameObject.AddComponent<AudioSource>();
+            m_thunderSource.spatialBlend = 0f;
+        }
+    }
+}

@@ -14,8 +14,13 @@ namespace PalmCity
         public float threshold = 1.05f;
         public float intensity = 0.55f;
         public float exposure = 1.30f;
-        public float saturation = 1.04f;
-        public float contrast = 1.02f;
+        public float saturation = 0.96f;
+        public float contrast = 1.04f;
+        /// <summary>How much of the San Andreas colour grade (a generated 32x32x32 LUT) is applied, 0..1.</summary>
+        public float grade = 1f;
+        /// <summary>Shimmer in the distance on hot days, 0..1 (set by the weather).</summary>
+        public float heatHaze;
+        public Texture2D Lut { get; private set; }
         public float vignette = 0.35f;
         /// <summary>Contact shadows: how far they reach (metres) and how dark they get.</summary>
         public bool ambientOcclusion = true;
@@ -47,6 +52,7 @@ namespace PalmCity
             }
 
             m_material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            Lut = BuildGradeLut();
             m_camera = GetComponent<Camera>();
             m_camera.allowHDR = true;
             m_camera.depthTextureMode |= DepthTextureMode.Depth;   // needed for contact shadows
@@ -54,6 +60,45 @@ namespace PalmCity
             string debug = System.IO.Path.Combine(Application.dataPath, "..", "DevLog", "ao.request");
             if (System.IO.File.Exists(debug)) { System.IO.File.Delete(debug); showOnlyAo = true; }
 #endif
+        }
+
+        /// <summary>
+        /// The colour grade, baked into a 32 x 32 x 32 lookup strip (1024 x 32): warm brown shadows, slightly
+        /// yellowed highlights, a gentle S curve and softer colour, the late-afternoon smog look of San Andreas.
+        /// </summary>
+        public static Texture2D BuildGradeLut()
+        {
+            const int n = 32;
+            var tex = new Texture2D(n * n, n, TextureFormat.RGBA32, false, true) { name = "Grade LUT", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[n * n * n];
+            for (int b = 0; b < n; b++)
+                for (int g = 0; g < n; g++)
+                    for (int r = 0; r < n; r++)
+                    {
+                        var c = new Vector3(r / (n - 1f), g / (n - 1f), b / (n - 1f));
+                        float l = 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z;
+                        // softer colour, greens and blues more than warm tones
+                        float warm = Mathf.Clamp01((c.x - c.z) * 2f + 0.5f);
+                        float keep = Mathf.Lerp(0.70f, 0.88f, warm);
+                        c = new Vector3(l, l, l) + (c - new Vector3(l, l, l)) * keep;
+                        // lift the shadows toward brown, push highlights a little yellow
+                        float shadow = 1f - Mathf.Clamp01(l * 2.2f);
+                        c += new Vector3(0.030f, 0.020f, 0.004f) * shadow;
+                        c = Vector3.Scale(c, Vector3.Lerp(Vector3.one, new Vector3(1.03f, 1.0f, 0.90f), Mathf.Clamp01(l * 1.4f)));
+                        // gentle S curve
+                        c = new Vector3(S(c.x), S(c.y), S(c.z));
+                        px[g * n * n + b * n + r] = new Color(Mathf.Clamp01(c.x), Mathf.Clamp01(c.y), Mathf.Clamp01(c.z), 1f);
+                    }
+            tex.SetPixels(px);
+            tex.Apply(false);
+            return tex;
+        }
+
+        static float S(float x)
+        {
+            x = Mathf.Clamp01(x);
+            float s = x * x * (3f - 2f * x);
+            return Mathf.Lerp(x, s, 0.25f);
         }
 
         void OnRenderImage(RenderTexture source, RenderTexture destination)
@@ -72,6 +117,9 @@ namespace PalmCity
             m_material.SetFloat("_Vignette", vignette);
 
             m_material.SetFloat("_Sharpen", sharpen);
+            m_material.SetTexture("_LutTex", Lut);
+            m_material.SetFloat("_Grade", grade);
+            m_material.SetFloat("_HeatHaze", heatHaze);
             m_material.SetFloat("_Grain", grain);
 
             // contact shadows at half size, softened, then multiplied into the picture

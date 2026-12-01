@@ -297,6 +297,11 @@ namespace PalmCity
             Prims.Box("Console", mill, new Vector3(0f, 1.38f, 0.85f), new Vector3(0.9f, 0.3f, 0.1f), new Color(0.15f, 0.16f, 0.18f), false);
             Prims.Box("Screen", mill, new Vector3(0f, 1.38f, 0.79f), new Vector3(0.5f, 0.18f, 0.02f), new Color(0.2f, 0.7f, 0.9f), false, Surface.Glass);
 
+            // a sign on two posts at the back of the gym, facing the park
+            Prims.Box("Sign Post", gym, new Vector3(-3.7f, 1.4f, -1.9f), new Vector3(0.12f, 2.8f, 0.12f), steel, false);
+            Prims.Box("Sign Post", gym, new Vector3(-3.7f, 1.4f, 1.9f), new Vector3(0.12f, 2.8f, 0.12f), steel, false);
+            Grit.StoreSign(gym, "Gym", new Vector3(-3.62f, 2.75f, 0f), 4.2f, Vector3.right);
+
             AddPlace(root, Kind.Weights, "lift weights", new Vector3(-8.3f, y, 0.55f), 180f);
             AddPlace(root, Kind.Treadmill, "run on the treadmill", new Vector3(-8.3f, y + 0.2f, 2.7f), 0f);
 
@@ -305,7 +310,7 @@ namespace PalmCity
             stand.SetParent(root, false);
             stand.localPosition = new Vector3(9.5f, y, 0f);
             Color cream = new Color(0.95f, 0.90f, 0.78f), green = new Color(0.16f, 0.50f, 0.26f);
-            Prims.Box("Kiosk", stand, new Vector3(0f, 1.3f, 0f), new Vector3(2.6f, 2.6f, 3.6f), cream, true, Surface.Paint);
+            Prims.Box("Kiosk", stand, new Vector3(0f, 1.3f, 0f), new Vector3(2.6f, 2.6f, 3.6f), cream, true, Surface.Stucco);
             Prims.Box("Stripe", stand, new Vector3(0f, 0.45f, 0f), new Vector3(2.64f, 0.9f, 3.64f), green, false, Surface.Paint);
             Prims.Box("Window", stand, new Vector3(-1.31f, 1.6f, 0f), new Vector3(0.04f, 0.9f, 2.4f), CarModel.GlassColor, false, Surface.Glass);
             Prims.Box("Counter", stand, new Vector3(-1.55f, 1.05f, 0f), new Vector3(0.5f, 0.08f, 2.8f), new Color(0.8f, 0.8f, 0.82f), false);
@@ -313,16 +318,10 @@ namespace PalmCity
             awning.transform.localRotation = Quaternion.Euler(0f, 0f, 14f);
             Prims.Box("Roof", stand, new Vector3(0f, 2.66f, 0f), new Vector3(2.9f, 0.14f, 3.9f), green, false, Surface.Paint);
 
-            // a giant burger on the roof, so the stand reads from across the park
-            Transform burger = new GameObject("Roof Burger").transform;
-            burger.SetParent(stand, false);
-            burger.localPosition = new Vector3(0f, 2.75f, 0f);
-            Color bun = new Color(0.85f, 0.58f, 0.25f);
-            Prims.Make(PrimitiveType.Cylinder, "Bun", burger, new Vector3(0f, 0.2f, 0f), new Vector3(1.9f, 0.2f, 1.9f), bun, false);
-            Prims.Make(PrimitiveType.Cylinder, "Lettuce", burger, new Vector3(0f, 0.44f, 0f), new Vector3(2.05f, 0.04f, 2.05f), new Color(0.35f, 0.7f, 0.2f), false);
-            Prims.Make(PrimitiveType.Cylinder, "Patty", burger, new Vector3(0f, 0.6f, 0f), new Vector3(1.95f, 0.13f, 1.95f), new Color(0.32f, 0.17f, 0.10f), false);
-            Prims.Make(PrimitiveType.Cylinder, "Cheese", burger, new Vector3(0f, 0.75f, 0f), new Vector3(2.0f, 0.025f, 2.0f), new Color(0.98f, 0.75f, 0.15f), false);
-            Prims.Make(PrimitiveType.Sphere, "Top Bun", burger, new Vector3(0f, 0.8f, 0f), new Vector3(1.9f, 1.1f, 1.9f), bun, false);
+            // a roof sign, so the stand reads from across the park (parody brand, not a real chain)
+            Grit.StoreSign(stand, "Food", new Vector3(-1.0f, 3.35f, 0f), 3.6f, Vector3.left);
+            Grit.StoreSign(stand, "Food", new Vector3(1.0f, 3.35f, 0f), 3.6f, Vector3.right);
+            Prims.Box("Sign Frame", stand, new Vector3(0f, 3.0f, 0f), new Vector3(1.9f, 0.12f, 0.12f), black, false);
 
             // picnic table
             Prims.Box("Table", stand, new Vector3(-3.6f, 0.75f, 3.2f), new Vector3(1.8f, 0.08f, 0.8f), new Color(0.5f, 0.33f, 0.2f));
@@ -339,32 +338,17 @@ namespace PalmCity
                 Prims.Make(PrimitiveType.Cylinder, "Pole", barber, new Vector3(-3.3f, 0.5f + i * 0.25f, -2.2f), new Vector3(0.22f, 0.125f, 0.22f),
                     i % 3 == 0 ? red : (i % 3 == 1 ? Color.white : new Color(0.15f, 0.25f, 0.7f)), false, Surface.Paint);
             Prims.Make(PrimitiveType.Sphere, "Pole Cap", barber, new Vector3(-3.3f, 2.5f, -2.2f), new Vector3(0.3f, 0.3f, 0.3f), steel, false);
-            // giant scissors on the roof
-            for (int side = -1; side <= 1; side += 2)
-            {
-                GameObject blade = Prims.Box("Blade", barber, new Vector3(0.5f, 4.1f, -1.2f), new Vector3(2.6f, 0.22f, 0.06f), steel, false);
-                blade.transform.localRotation = Quaternion.Euler(0f, 0f, side * 14f);
-                Prims.Make(PrimitiveType.Cylinder, "Handle", barber, new Vector3(-1.1f, 4.1f + side * 0.42f, -1.2f), new Vector3(0.55f, 0.04f, 0.55f), red, false)
-                    .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            }
+            Grit.StoreSign(barber, "Barber", new Vector3(0f, 3.95f, -2.62f), 6.0f, Vector3.back);
             AddPlace(root, Kind.Barber, "get a haircut", new Vector3(-16f, y, 18.6f), 180f);
 
-            Transform clothes = Hut(root, "Clothes Shop", new Vector3(16f, y, 22.5f), new Color(0.20f, 0.20f, 0.22f), new Color(0.85f, 0.30f, 0.55f));
-            // a giant T-shirt on the roof
-            Color tee = new Color(0.95f, 0.75f, 0.1f);
-            Prims.Box("Shirt Body", clothes, new Vector3(0f, 4.3f, -1.2f), new Vector3(1.5f, 1.7f, 0.2f), tee, false, Surface.Paint);
-            for (int side = -1; side <= 1; side += 2)
-                Prims.Box("Sleeve", clothes, new Vector3(side * 1.0f, 4.85f, -1.2f), new Vector3(0.9f, 0.55f, 0.2f), tee, false, Surface.Paint)
-                    .transform.localRotation = Quaternion.Euler(0f, 0f, side * -28f);
+            Transform clothes = Hut(root, "Clothes Shop", new Vector3(16f, y, 22.5f), new Color(0.30f, 0.30f, 0.32f), new Color(0.50f, 0.22f, 0.28f));
+            Grit.StoreSign(clothes, "Clothes", new Vector3(0f, 3.95f, -2.62f), 6.0f, Vector3.back);
             AddPlace(root, Kind.Clothes, "buy clothes", new Vector3(16f, y, 18.6f), 180f);
 
             // --- gun store on the south-west side, facing the park centre ---
             Transform gunStore = Hut(root, "Gun Store", new Vector3(-16f, y, -22.5f), new Color(0.32f, 0.30f, 0.27f), new Color(0.70f, 0.10f, 0.08f));
             gunStore.localRotation = Quaternion.Euler(0f, 180f, 0f);
-            // a giant pistol on the roof
-            Prims.Box("Sign Barrel", gunStore, new Vector3(0.3f, 4.6f, -1.2f), new Vector3(2.6f, 0.5f, 0.3f), black, false);
-            Prims.Box("Sign Grip", gunStore, new Vector3(1.25f, 3.95f, -1.2f), new Vector3(0.6f, 1.1f, 0.3f), new Color(0.35f, 0.2f, 0.1f), false).transform.localRotation = Quaternion.Euler(0f, 0f, -12f);
-            Prims.Box("Sign Guard", gunStore, new Vector3(0.65f, 4.25f, -1.2f), new Vector3(0.5f, 0.08f, 0.2f), black, false);
+            Grit.StoreSign(gunStore, "Guns", new Vector3(0f, 3.95f, -2.62f), 6.0f, Vector3.back);
             AddPlace(root, Kind.Guns, "buy guns", new Vector3(-16f, y, -18.6f), 0f);
 
             // --- spray garage on the east side: drive in from the road ---
@@ -372,16 +356,14 @@ namespace PalmCity
             garage.SetParent(root, false);
             garage.localPosition = new Vector3(22f, y, -18f);
             Color wall = new Color(0.78f, 0.74f, 0.66f), trim = new Color(0.10f, 0.45f, 0.75f);
-            Prims.Box("Back Wall", garage, new Vector3(-4.6f, 2f, 0f), new Vector3(0.3f, 4f, 7.6f), wall, true, Surface.Concrete, 2f, 1f);
-            Prims.Box("Side Wall", garage, new Vector3(0f, 2f, 3.65f), new Vector3(9.5f, 4f, 0.3f), wall, true, Surface.Concrete, 3f, 1f);
-            Prims.Box("Side Wall", garage, new Vector3(0f, 2f, -3.65f), new Vector3(9.5f, 4f, 0.3f), wall, true, Surface.Concrete, 3f, 1f);
-            Prims.Box("Roof", garage, new Vector3(0f, 4.1f, 0f), new Vector3(9.9f, 0.25f, 7.9f), trim, true, Surface.Paint);
+            Prims.Box("Back Wall", garage, new Vector3(-4.6f, 2f, 0f), new Vector3(0.3f, 4f, 7.6f), wall, true, Surface.Stucco, 2f, 1f);
+            Prims.Box("Side Wall", garage, new Vector3(0f, 2f, 3.65f), new Vector3(9.5f, 4f, 0.3f), wall, true, Surface.Stucco, 3f, 1f);
+            Prims.Box("Side Wall", garage, new Vector3(0f, 2f, -3.65f), new Vector3(9.5f, 4f, 0.3f), wall, true, Surface.Stucco, 3f, 1f);
+            Prims.Box("Roof", garage, new Vector3(0f, 4.1f, 0f), new Vector3(9.9f, 0.25f, 7.9f), trim, true, Surface.Asphalt, 3f, 3f);
             Prims.Box("Floor", garage, new Vector3(1.5f, 0.02f, 0f), new Vector3(12.5f, 0.04f, 7f), new Color(0.30f, 0.30f, 0.32f), false, Surface.Concrete, 4f, 2f);
             Prims.Box("Door Band", garage, new Vector3(4.8f, 3.6f, 0f), new Vector3(0.2f, 0.8f, 7.6f), trim, false, Surface.Paint);
-            // a giant spray can on the roof
-            Prims.Make(PrimitiveType.Cylinder, "Can", garage, new Vector3(2.5f, 5.4f, 0f), new Vector3(1.3f, 1.2f, 1.3f), red, false, Surface.Paint);
-            Prims.Make(PrimitiveType.Cylinder, "Can Top", garage, new Vector3(2.5f, 6.7f, 0f), new Vector3(0.9f, 0.12f, 0.9f), steel, false);
-            Prims.Make(PrimitiveType.Cylinder, "Nozzle", garage, new Vector3(2.5f, 6.95f, 0f), new Vector3(0.3f, 0.15f, 0.3f), Color.white, false);
+            Grit.StoreSign(garage, "Spray", new Vector3(4.95f, 4.75f, 0f), 6.5f, Vector3.right);
+            Prims.Box("Sign Frame", garage, new Vector3(4.6f, 4.35f, 0f), new Vector3(0.6f, 0.2f, 6.6f), black, false);
             AddPlace(root, Kind.Spray, "respray and repair", new Vector3(21.5f, y, -18f), 270f).size = 3.4f;
 
             ApplyToPlayer();
@@ -394,10 +376,11 @@ namespace PalmCity
             Transform hut = new GameObject(name).transform;
             hut.SetParent(root, false);
             hut.localPosition = pos;
-            Prims.Box("Walls", hut, new Vector3(0f, 1.6f, 0f), new Vector3(7f, 3.2f, 5f), wall, true, Surface.Paint);
+            Prims.Box("Walls", hut, new Vector3(0f, 1.6f, 0f), new Vector3(7f, 3.2f, 5f), wall, true, Surface.Stucco, 2f, 1f);
+            Prims.Box("Parapet", hut, new Vector3(0f, 3.95f, -2.45f), new Vector3(7.2f, 1.5f, 0.2f), wall, false, Surface.Stucco, 2f, 0.5f);
             Prims.Box("Front", hut, new Vector3(0f, 1.45f, -2.52f), new Vector3(6.4f, 2.5f, 0.06f), Color.white, false, Surface.Storefront, 2f, 1f);
-            Prims.Box("Roof", hut, new Vector3(0f, 3.3f, 0f), new Vector3(7.4f, 0.2f, 5.4f), accent, false, Surface.Paint);
-            GameObject awning = Prims.Box("Awning", hut, new Vector3(0f, 2.85f, -3.1f), new Vector3(7f, 0.06f, 1.4f), accent, false, Surface.Paint);
+            Prims.Box("Roof", hut, new Vector3(0f, 3.3f, 0f), new Vector3(7.4f, 0.2f, 5.4f), new Color(0.35f, 0.34f, 0.33f), false, Surface.Asphalt, 2f, 2f);
+            GameObject awning = Prims.Box("Awning", hut, new Vector3(0f, 2.85f, -3.1f), new Vector3(7f, 0.06f, 1.4f), accent, false, Surface.Awning, 6f, 1f);
             awning.transform.localRotation = Quaternion.Euler(-14f, 0f, 0f);
             Prims.Box("Step", hut, new Vector3(0f, 0.04f, -3.2f), new Vector3(7f, 0.08f, 1.6f), new Color(0.6f, 0.6f, 0.6f), false, Surface.Concrete, 3f, 1f);
             return hut;
