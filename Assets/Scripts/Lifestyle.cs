@@ -149,7 +149,7 @@ namespace PalmCity
             bool barber = Active.kind == Kind.Barber;
             int price = barber ? new[] { HaircutPrice, HairDyePrice, BeardPrice }[index] : new[] { TopPrice, TrousersPrice, ShoesPrice }[index];
             Game game = Game.Instance;
-            if (!game.TrySpend(price))
+            if (!Wallet.TrySpend(price))
             {
                 game.Hud.Toast("Not enough money");
                 return false;
@@ -170,7 +170,7 @@ namespace PalmCity
             Car car = m_player.CurrentCar;
             if (car == null)
                 return false;
-            if (!game.TrySpend(SprayPrice))
+            if (!Wallet.TrySpend(SprayPrice))
             {
                 game.Hud.Toast("A respray costs $" + SprayPrice);
                 return false;
@@ -179,9 +179,9 @@ namespace PalmCity
             int next = car.PaintIndex + 1 + Random.Range(0, Car.PaintCount - 1);
             bool painted = car.Respray(next);
             Sfx.Play(Sfx.Skid, 0.35f);
-            bool wasWanted = game.Heat != null && game.Heat.Stars > 0;
+            bool wasWanted = Wallet.Stars > 0;
             if (wasWanted)
-                game.Heat.Clear();
+                Wallet.ClearWanted();
             game.Hud.Toast((painted ? "Resprayed and repaired." : "Repaired. This one keeps its paint job.") + (wasWanted ? " The police no longer recognise you." : " Looking fresh."));
             return true;
         }
@@ -201,6 +201,8 @@ namespace PalmCity
         public bool RepInProgress => m_repTime > 0f;
 
         PlayerController m_player;
+        /// <summary>The money and wanted level of the player using the shops.</summary>
+        PlayerState Wallet => PlayerState.Of(m_player);
         Transform m_barbell, m_barbellRest;
         float m_repTime, m_workedToday, m_lastHour = -1f, m_showUntil, m_runBoost;
         readonly List<float> m_mealTimes = new List<float>();
@@ -527,7 +529,7 @@ namespace PalmCity
 
             Game game = Game.Instance;
             Meal meal = Menu[index];
-            if (!game.TrySpend(meal.price))
+            if (!Wallet.TrySpend(meal.price))
             {
                 game.Hud.Toast("Not enough money for the " + meal.name);
                 return false;

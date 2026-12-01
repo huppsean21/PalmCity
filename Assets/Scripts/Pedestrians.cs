@@ -6,7 +6,9 @@ namespace PalmCity
     /// <summary>
     /// People on the pavements. Each walks a circuit of a city block and sometimes crosses the road
     /// to the next one. Each has a temperament that decides how they react to bumps, punches,
-    /// gunfire and cars. The body is Quaternius's "Animated Human" (CC0).
+    /// gunfire and cars. The bodies are Quaternius's Ultimate Modular Men and Women (CC0): several
+    /// body types and outfits, with skin and hair tones mixed for variety, all on the shared Humanoid
+    /// animations (see CharacterKit).
     /// </summary>
     public class Pedestrians : MonoBehaviour
     {
@@ -20,47 +22,42 @@ namespace PalmCity
         public int Killed { get; private set; }
         public string ClipNames { get; private set; } = "";
 
-        GameObject m_prefab;
-        Texture2D[] m_skins;
-        float m_modelHeight = 1.8f;
+        GameObject[] m_variants = new GameObject[0];
+        float[] m_heights = new float[0];
+        int m_spawned;
         float m_nextSpawn;
+        /// <summary>How many different people models there are to choose from.</summary>
+        public int VariantCount => m_variants.Length;
 
         void Awake()
         {
             Instance = this;
-            m_prefab = Resources.Load<GameObject>("People/AnimatedHuman");
-            var skins = new List<Texture2D>();
-            foreach (Texture2D t in Resources.LoadAll<Texture2D>("People/Textures"))
+            GameObject[] all = Resources.LoadAll<GameObject>(CharacterKit.CrowdFolder);
+            System.Array.Sort(all, (a, b) => string.CompareOrdinal(a.name, b.name));
+            RuntimeAnimatorController controller = CharacterKit.Controller;
+            if (all.Length == 0 || controller == null)
             {
-                t.filterMode = FilterMode.Point;
-                skins.Add(t);
-            }
-            m_skins = skins.ToArray();
-            if (m_prefab == null)
+                Debug.LogError("PEOPLE no crowd models or animator controller in Resources/" + CharacterKit.CrowdFolder);
                 return;
-
-            GameObject probe = Instantiate(m_prefab, Vector3.zero, Quaternion.identity);
-            Renderer r = probe.GetComponentInChildren<Renderer>();
-            Animation anim = probe.GetComponentInChildren<Animation>();
-            if (r != null && anim != null)
-            {
-                // measure the skeleton itself: a skinned model's reported bounds can be far too big
-                float low = float.MaxValue, high = float.MinValue;
-                foreach (Transform bone in probe.GetComponentsInChildren<Transform>())
-                {
-                    if (bone == probe.transform || bone.GetComponent<Renderer>() != null) continue;
-                    low = Mathf.Min(low, bone.position.y);
-                    high = Mathf.Max(high, bone.position.y);
-                }
-                m_modelHeight = high > low ? Mathf.Max(0.01f, (high - low) * 0.72f) : Mathf.Max(0.01f, r.bounds.size.y);
-                Debug.Log($"PEOPLE skeleton from y={low:F3} to y={high:F3}, root scale={probe.transform.localScale}, mesh scale={r.transform.lossyScale}");
-                var names = new List<string>();
-                foreach (AnimationState state in anim) names.Add(state.name);
-                ClipNames = string.Join(", ", names);
-                Ready = names.Count >= 3;
-                Debug.Log($"PEOPLE model height={m_modelHeight:F2} bounds={r.bounds.size} skins={m_skins.Length} clips={ClipNames}");
             }
-            DestroyImmediate(probe);
+
+            // measure each body standing in its rest pose
+            m_variants = all;
+            m_heights = new float[all.Length];
+            for (int i = 0; i < all.Length; i++)
+            {
+                GameObject probe = Instantiate(all[i], Vector3.zero, Quaternion.identity);
+                Animator a = probe.GetComponent<Animator>();
+                m_heights[i] = CharacterKit.Height(a);
+                DestroyImmediate(probe);
+            }
+
+            var names = new List<string>();
+            foreach (AnimationClip clip in controller.animationClips)
+                if (clip != null && !names.Contains(clip.name)) names.Add(clip.name);
+            ClipNames = string.Join(", ", names);
+            Ready = names.Count >= 3;
+            Debug.Log($"PEOPLE variants={all.Length} heights={string.Join("/", System.Array.ConvertAll(m_heights, h => h.ToString("F2")))} clips={ClipNames}");
         }
 
         void Update()
@@ -88,27 +85,21 @@ namespace PalmCity
 
         void Spawn(Vector3 centre)
         {
-            GameObject go = Instantiate(m_prefab);
-            go.name = "Pedestrian";
-            float height = Random.Range(1.62f, 1.9f);
-            go.transform.localScale = m_prefab.transform.localScale * (height / m_modelHeight);
-
-            if (m_skins.Length > 0)
+            // take the models in turn, so the street always shows a mix
+            int v = m_spawned++ % m_variants.Length;
+            GameObject prefab = m_variants[v];
+            var go = new GameObject("Pedestrian");
+            var recolour = new Dictionary<string, Color>
             {
-                Texture2D skin = m_skins[Random.Range(0, m_skins.Length)];
-                foreach (Renderer r in go.GetComponentsInChildren<Renderer>())
-                {
-                    foreach (Material m in r.materials)
-                    {
-                        m.mainTexture = skin;
-                        m.color = Color.white;
-                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.15f);
-                    }
-                }
-            }
-
-            foreach (SkinnedMeshRenderer smr in go.GetComponentsInChildren<SkinnedMeshRenderer>())
-                smr.updateWhenOffscreen = true;
+                { "Skin", CharacterKit.SkinTones[Random.Range(0, CharacterKit.SkinTones.Length)] },
+            };
+            Color hair = CharacterKit.HairTones[Random.Range(0, CharacterKit.HairTones.Length)];
+            foreach (string h in new[] { "Hair", "Hair_Brown", "Hair_Blond", "Eyebrows", "Moustache" })
+                recolour[h] = hair;
+            Animator anim = CharacterKit.Spawn(prefab, go.transform, prefab.name, recolour);
+            anim.cullingMode = AnimatorCullingMode.CullCompletely;
+            float height = Random.Range(1.62f, 1.9f);
+            go.transform.localScale = Vector3.one * (height / m_heights[v]);
 
             var capsule = go.AddComponent<CapsuleCollider>();
             float s = go.transform.localScale.y;
@@ -120,7 +111,7 @@ namespace PalmCity
             body.isKinematic = true;
 
             Pedestrian p = go.AddComponent<Pedestrian>();
-            p.Init(this, go.GetComponentInChildren<Animation>());
+            p.Init(this, anim, prefab.name);
             All.Add(p);
             Place(p, centre);
         }
@@ -196,32 +187,22 @@ namespace PalmCity
         public float Walked { get; private set; }
 
         Pedestrians m_owner;
-        Animation m_anim;
-        string m_walk, m_run, m_idle, m_punch, m_death, m_playing;
+        Animator m_anim;
+        const string m_walk = "Walk", m_run = "Run", m_idle = "Idle", m_punch = "Punch", m_death = "Death";
+        string m_playing;
+        /// <summary>Which body model this person wears.</summary>
+        public string Variant { get; private set; }
         int m_bx, m_bz, m_from, m_to, m_dir;
         float m_lane, m_speed, m_stateUntil, m_nextPunch, m_pause, m_deadAt;
         bool m_jogger;
 
         static readonly int[] Sx = { -1, 1, 1, -1 }, Sz = { -1, -1, 1, 1 };
 
-        public void Init(Pedestrians owner, Animation anim)
+        public void Init(Pedestrians owner, Animator anim, string variant)
         {
             m_owner = owner;
             m_anim = anim;
-            if (anim != null)
-            {
-                foreach (AnimationState s in anim)
-                {
-                    string n = s.name.ToLowerInvariant();
-                    if (n.Contains("walk")) m_walk = s.name;
-                    else if (n.Contains("run")) m_run = s.name;
-                    else if (n.Contains("idle")) m_idle = s.name;
-                    else if (n.Contains("punch")) m_punch = s.name;
-                    else if (n.Contains("death")) m_death = s.name;
-                    s.wrapMode = n.Contains("death") ? WrapMode.ClampForever : WrapMode.Loop;
-                }
-                anim.playAutomatically = false;
-            }
+            Variant = variant;
 
             float roll = Random.value;
             mood = roll < 0.5f ? Mood.Calm : roll < 0.8f ? Mood.Nervous : Mood.Aggressive;
@@ -256,11 +237,11 @@ namespace PalmCity
         {
             if (m_anim == null || string.IsNullOrEmpty(clip))
                 return;
-            m_anim[clip].speed = speed;
+            m_anim.speed = speed;
             if (m_playing == clip)
                 return;
             m_playing = clip;
-            m_anim.CrossFade(clip, 0.15f);
+            m_anim.CrossFadeInFixedTime(clip, 0.15f, 0);
         }
 
         void Update()
@@ -309,7 +290,7 @@ namespace PalmCity
                 else if (toPlayer > 1.25f)
                 {
                     MoveTowards(player.transform.position, 4.6f, dt);
-                    Play(m_run, 1.25f);
+                    Play(m_run, 1.0f);
                     return;
                 }
                 else
@@ -342,7 +323,7 @@ namespace PalmCity
             goal.y = transform.position.y;
             if (MoveTowards(goal, speed, dt))
                 NextCorner();
-            Play(fleeing || m_jogger ? m_run : m_walk, fleeing ? 1.3f : (m_jogger ? 1f : m_speed / 1.5f));
+            Play(fleeing || m_jogger ? m_run : m_walk, fleeing ? 1.1f : (m_jogger ? m_speed / 4.2f : m_speed / 1.5f));
         }
 
         void NextCorner()
@@ -411,10 +392,10 @@ namespace PalmCity
                 if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).magnitude > 1.9f)
                     continue;
 
-                bool byPlayer = car.Driver != null;
-                if (byPlayer && Wanted.Instance != null)
-                    Wanted.Instance.Commit("Ran someone over", 1, 5f);
-                Die(byPlayer);
+                PlayerState driver = PlayerState.Of(car);
+                if (driver != null)
+                    driver.AddHeat("Ran someone over", 1, 5f);
+                Die(driver);
                 m_owner.Alarm(transform.position, 25f);
                 return;
             }
@@ -459,26 +440,28 @@ namespace PalmCity
             }
         }
 
-        public void Damage(float amount, bool byPlayer)
+        /// <summary>Hurts this person. byPlayer: a player did it, the attacker if known (else the local player).</summary>
+        public void Damage(float amount, bool byPlayer, PlayerState attacker = null)
         {
             if (Dead)
                 return;
+            PlayerState by = !byPlayer ? null : attacker != null ? attacker : PlayerState.Local;
             health -= amount;
             if (health <= 0f)
             {
-                if (byPlayer && Wanted.Instance != null)
-                    Wanted.Instance.Commit("Killed someone", 1, 4f);
-                Die(byPlayer);
+                if (by != null)
+                    by.AddHeat("Killed someone", 1, 4f);
+                Die(by);
             }
             else
             {
-                if (byPlayer && Wanted.Instance != null)
-                    Wanted.Instance.Commit("Assault", 1, 25f);
+                if (by != null)
+                    by.AddHeat("Assault", 1, 25f);
                 React(Game.Instance.Player.transform.position, true);
             }
         }
 
-        void Die(bool byPlayer)
+        void Die(PlayerState byPlayer)
         {
             state = State.Dead;
             m_deadAt = Time.time;
@@ -489,11 +472,12 @@ namespace PalmCity
             Play(m_death, 1f);
             m_owner.NoteKilled();
 
-            if (byPlayer)
+            if (byPlayer != null)
             {
                 int cash = Random.Range(15, 140);
-                Game.Instance.AddMoney(cash);
-                Game.Instance.Hud.Toast("Picked up $" + cash, 2.5f);
+                byPlayer.Earn(cash);
+                if (byPlayer == PlayerState.Local)
+                    Game.Instance.Hud.Toast("Picked up $" + cash, 2.5f);
             }
         }
     }

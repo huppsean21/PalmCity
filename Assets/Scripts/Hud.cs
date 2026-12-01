@@ -66,7 +66,7 @@ namespace PalmCity
             PlayerController player = game.Player;
 
             // money and health, top right
-            Shadowed(new Rect(w - 420, 20, 400, 44), "$" + game.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
+            Shadowed(new Rect(w - 420, 20, 400, 44), "$" + game.Me.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
             Bar(new Rect(w - 220, 70, 200, 16), player.health / player.maxHealth, new Color(0.8f, 0.15f, 0.15f));
 
             m_toast.alignment = TextAnchor.MiddleRight;
@@ -248,7 +248,7 @@ namespace PalmCity
             {
                 g.Player.health = g.Player.maxHealth;
                 if (g.Player.CurrentCar != null) g.Player.CurrentCar.Repair();
-                g.AddMoney(250000);
+                g.Me.Earn(250000);
                 return "Health, repair and $250,000";
             }},
             new Cheat { code = "AIWPRTON", description = "tank", apply = g => SpawnCar(g, CarType.Tank, "Tank") },
@@ -266,9 +266,9 @@ namespace PalmCity
                 g.Arms.Give(Weapons.Kind.Shotgun, 60); g.Arms.Give(Weapons.Kind.Smg, 300); g.Arms.Give(Weapons.Kind.Pistol, 120);
                 return "Weapons";
             }},
-            new Cheat { code = "OSRBLHH", description = "wanted +2", apply = g => { g.Heat.SetStars(g.Heat.Stars + 2); return "Wanted level up"; } },
-            new Cheat { code = "ASNAEB", description = "clear wanted", apply = g => { g.Heat.Clear(); return "Wanted level cleared"; } },
-            new Cheat { code = "LJSPQK", description = "max wanted", apply = g => { g.Heat.SetStars(Wanted.MaxStars); return "Most wanted"; } },
+            new Cheat { code = "OSRBLHH", description = "wanted +2", apply = g => { g.Me.SetStars(g.Me.Stars + 2); return "Wanted level up"; } },
+            new Cheat { code = "ASNAEB", description = "clear wanted", apply = g => { g.Me.ClearWanted(); return "Wanted level cleared"; } },
+            new Cheat { code = "LJSPQK", description = "max wanted", apply = g => { g.Me.SetStars(Wanted.MaxStars); return "Most wanted"; } },
             new Cheat { code = "GOODBYECRUELWORLD", description = "respawn", apply = g => { g.Respawn("Wasted"); return null; } },
         };
 

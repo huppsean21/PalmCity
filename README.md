@@ -41,7 +41,9 @@ Cheat codes are typed during play (no text box): HESOYAM, AIWPRTON, VROCKPOKEY, 
 
 1. Create an empty file `DevLog/smoke.request` in the project folder (make the `DevLog` folder if it is missing).
 2. Press Play and wait about two minutes.
-3. In the Console, every line should read `SMOKE PASS`; the last is `SMOKE DONE pass=122 fail=0` (or higher as checks are added). 28 of those check keyboard and gamepad input, using a virtual gamepad added through the Input System.
+3. In the Console, every line should read `SMOKE PASS`; the last is `SMOKE DONE pass=140 fail=0` (or higher as checks are added). 28 of those check keyboard and gamepad input, using a virtual gamepad added through the Input System, and 18 check each player's money and wanted level.
+
+The check `contact shadows running` needs a visible Game view, so it fails in a headless (`-batchmode`) run; that one failure is expected there and only there.
 
 The test backs up and restores your save file. It drives the game by code, so it does not replace playing it by hand.
 
@@ -51,7 +53,8 @@ Rule: every new feature adds its own checks to `SmokeTest.cs`, and nothing is me
 
 | Area | File |
 |---|---|
-| Start-up, camera, money, saving | `Assets/Scripts/Game.cs` |
+| Start-up, camera, saving | `Assets/Scripts/Game.cs` |
+| Each player's money, wanted level and counters | `Assets/Scripts/PlayerState.cs` |
 | City layout, buildings, street detail | `Assets/Scripts/CityBuilder.cs`, `CityKit.cs` |
 | Trees, palms, grass | `Assets/Scripts/Foliage.cs` |
 | Day and night, lamps, traffic lights | `Assets/Scripts/World.cs` |
@@ -62,24 +65,57 @@ Rule: every new feature adds its own checks to `SmokeTest.cs`, and nothing is me
 | Car physics and damage | `Assets/Scripts/Car.cs` |
 | Gym, food, shops, body stats | `Assets/Scripts/Lifestyle.cs` |
 | Traffic | `Assets/Scripts/Traffic.cs` |
-| Wanted level and police | `Assets/Scripts/Wanted.cs` |
+| Police: dispatch, chases, fading stars, busts | `Assets/Scripts/Wanted.cs` |
 | Guns and fists | `Assets/Scripts/Weapons.cs` |
 | Pedestrians | `Assets/Scripts/Pedestrians.cs` |
+| Character models, animator and police officers | `Assets/Scripts/Characters.cs`, `Assets/Scripts/Models.cs` (`CharacterAnimator`), `Assets/DevTools/Editor/CharacterImport.cs` |
 | HUD, pause menu, cheat codes | `Assets/Scripts/Hud.cs` |
 | Sound (all generated) | `Assets/Scripts/Sfx.cs` |
 | Picture effects and shaders | `Assets/Scripts/PostFX.cs`, `Assets/Resources/Shaders/` |
 | Automated test | `Assets/Scripts/SmokeTest.cs` |
 | Editor helper for automated runs | `Assets/DevTools/Editor/DevBridge.cs` |
-| Blender scripts for the player model | `Blender/` |
+| Blender scripts that trim the player model and animations | `Blender/` |
+
+## Players: money and the wanted level
+
+Each player has a `PlayerState` component (`Assets/Scripts/PlayerState.cs`) on their character. It holds their money (starts at $5,000), wanted stars (0-5) and heat, times busted, crimes committed and money earned and spent. `Game.Me` and `PlayerState.Local` are the player on this machine; `PlayerState.All` lists everyone.
+
+Nothing else writes those values. Every change goes through one small API on `PlayerState`:
+
+| Call | Used for |
+|---|---|
+| `TrySpend(amount)` | shops, food, barber, clothes, guns, respray. Refuses when the player can't afford it |
+| `Earn(amount)` | cash dropped by people, cheats. Capped at $999,999,999 |
+| `AddHeat(crime, stars, cooldown)` | every crime, credited to the player who did it |
+| `SetStars`, `ClearWanted` | cheats, respray, new game |
+| `Bust()` | the fine: $150 a star (at least one), never more than the player has |
+| `TickWanted(dt, seen)` | stars fade one at a time after 10 s + 4 s a star out of police sight |
+| `ResetToNew`, `Restore` | new game and loading |
+
+Heat runs from 1 (just seen or just committed a crime) down to 0, when a star fades. Each call first checks `HasAuthority`. In single player that is always true. For online play (Netcode for GameObjects with the host in charge) only the host will have authority: a client's call is refused locally, the network layer sends it to the host as a request, the host runs the same method, and the values sync back (the `Changed` event is the hook for that).
+
+The police (`Wanted.cs`) work per player: every `PoliceCar` has a `Target` player, chases that player's position and reads that player's stars. Cars are sent for each wanted player, an idle car takes up a wanted player close by, and a bust only fines and moves the player who was caught.
+
+The save file (`save.json`, version 2) now keeps the wanted level, heat and times busted. Version 1 saves still load, with no wanted level, and out-of-range values are clamped.
+
+## Characters
+
+The player, the police and the crowd are CC0 Quaternius models (see `CREDITS.md`) in `Assets/Resources/Characters/`, all on Unity Humanoid rigs and one shared animator, `Animations/Human.controller`.
+
+- **Player**: `Player/Player.fbx` (Universal Base Characters). Gym muscle and belly still scale the arm and spine bones, the barber swaps the hair and beard meshes, and the clothes shop and spray colours tint the materials.
+- **Police**: `Police/Officer.fbx` sits in every police car. When the car stops near a wanted player on foot, he steps out and aims, fires when the car shoots, and gets back in when it drives on. If the player takes the car, he's gone.
+- **Crowd**: ten men and women from Ultimate Modular Men and Women (`Crowd/`), each spawned with a random skin and hair tint.
+- **Animator**: a speed blend tree on the base layer (idle, walk, run, sprint), plus jump, driving, punch and death. An upper-body layer handles pistol aim and shoot. Clip speed follows ground speed so feet don't skate. Gameplay code only sets `Speed`, `Grounded` and `Seated` and the layer weight, so movement and AI logic didn't change.
+- **Import**: `CharacterImport.cs` sets the rig and clip settings on every import. To rebuild the controller from the command line, run `-executeMethod PalmCity.DevTools.CharacterImport.BuildFromCommandLine`. `CharacterProbe.Run` lines everyone up in a test scene and saves pictures to `DevLog/shots/`.
 
 ## Third-party assets (all CC0, licence files kept beside them)
 
 - Free Low Poly Vehicles Pack by rgsdev: `Assets/Resources/Vehicles/`
 - City Kit Commercial and City Kit Suburban by Kenney: `Assets/Resources/City/`
-- Animated Human by Quaternius: `Assets/Resources/People/`
+- Universal Base Characters, Universal Animation Library, Ultimate Modular Men and Ultimate Modular Women by Quaternius: `Assets/Resources/Characters/` (details in `CREDITS.md`)
 
-Everything else (city, textures, sounds, shaders, player model) is made by this project's own code and Blender scripts.
+Everything else (city, textures, sounds, shaders) is made by this project's own code and Blender scripts.
 
 ## Not built yet
 
-Online play, buying houses, gas station, missions, swimming, bikes, boats and planes, radio, and more of the San Andreas list.
+Online play (the per-player state above is ready for it), buying houses, gas station, missions, swimming, bikes, boats and planes, radio, and more of the San Andreas list.

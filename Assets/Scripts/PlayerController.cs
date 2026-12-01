@@ -95,8 +95,9 @@ namespace PalmCity
                 if (car == null && Traffic.Instance != null)
                 {
                     car = Traffic.Instance.ConvertNear(transform.position, enterCarDistance);
-                    if (car != null && Wanted.Instance != null)
-                        Wanted.Instance.Commit("Car theft", 1);
+                    PlayerState thief = PlayerState.Of(this);
+                    if (car != null && thief != null)
+                        thief.AddHeat("Car theft", 1);
                 }
                 if (car != null)
                 {

@@ -67,7 +67,7 @@ namespace PalmCity
                 return false;
             Game game = Game.Instance;
             Spec spec = Specs[(int)kind];
-            if (!game.TrySpend(spec.price))
+            if (!PlayerState.Of(m_player).TrySpend(spec.price))
             {
                 game.Hud.Toast("Not enough money for the " + spec.name);
                 return false;
@@ -119,7 +119,7 @@ namespace PalmCity
                 // a simple gun in the right hand; its barrel runs down the forearm, which points forward when aiming
                 m_gun = new GameObject("Gun").transform;
                 m_gun.SetParent(m_player.Body.RightHand, false);
-                m_gun.localPosition = new Vector3(0f, -0.36f, 0.05f);
+                m_gun.localPosition = Vector3.zero;   // the mount keeps the grip in the palm
                 Color metal = new Color(0.09f, 0.09f, 0.10f);
                 Prims.Box("Barrel", m_gun, new Vector3(0f, -0.5f, 0.02f), new Vector3(0.035f, 1f, 0.05f), metal, false);
                 Prims.Box("Grip", m_gun, new Vector3(0f, 0f, -0.035f), new Vector3(0.035f, 0.05f, 0.11f), metal, false);
@@ -175,6 +175,8 @@ namespace PalmCity
             m_nextShot = Time.time + 0.45f;
             m_aimUntil = Time.time + 0.3f;
             m_punching = Time.time + 0.3f;
+            if (m_player.Body != null)
+                m_player.Body.PlayPunch();
 
             Pedestrian target = Pedestrians.Instance != null
                 ? Pedestrians.Instance.InFront(m_player.transform.position, m_player.transform.forward, 1.7f) : null;
@@ -182,7 +184,7 @@ namespace PalmCity
                 return false;
 
             float muscle = Game.Instance.Life != null ? Game.Instance.Life.Muscle / 100f : 0f;
-            target.Damage(14f * (1f + muscle), true);
+            target.Damage(14f * (1f + muscle), true, PlayerState.Of(m_player));
             Sfx.Play(Sfx.Land, 0.7f);
             return true;
         }
@@ -219,6 +221,8 @@ namespace PalmCity
             m_aimUntil = Time.time + 1.5f;
             Ammo[(int)Current]--;
             ShotsFired++;
+            if (m_player.Body != null)
+                m_player.Body.PlayShoot();
 
             // turn to face the shot
             Vector3 flat = point - m_player.transform.position;
@@ -241,7 +245,7 @@ namespace PalmCity
                 if (Physics.Raycast(muzzle, d, out RaycastHit hit, spec.range, ~0, QueryTriggerInteraction.Ignore))
                 {
                     end = hit.point;
-                    Strike(hit, spec.damage);
+                    Strike(hit, spec.damage, PlayerState.Of(m_player));
                 }
                 if (i < 3)
                     Tracer(muzzle, end, new Color(1f, 0.9f, 0.5f));
@@ -252,12 +256,12 @@ namespace PalmCity
             return true;
         }
 
-        static void Strike(RaycastHit hit, float damage)
+        static void Strike(RaycastHit hit, float damage, PlayerState shooter)
         {
             Pedestrian person = hit.collider.GetComponent<Pedestrian>();
             if (person != null)
             {
-                person.Damage(damage * 1.6f, true);
+                person.Damage(damage * 1.6f, true, shooter);
                 return;
             }
 
@@ -273,10 +277,10 @@ namespace PalmCity
 
             bool police = car.GetComponent<PoliceCar>() != null;
             car.Damage(damage);
-            if (Wanted.Instance != null)
+            if (shooter != null)
             {
-                if (police) Wanted.Instance.Commit("Shot at the police", 2, 10f);
-                else Wanted.Instance.Commit("Shot a vehicle", 1, 10f);
+                if (police) shooter.AddHeat("Shot at the police", 2, 10f);
+                else shooter.AddHeat("Shot a vehicle", 1, 10f);
             }
         }
 
