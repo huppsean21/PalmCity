@@ -25,6 +25,9 @@ namespace PalmCity
 
         /// <summary>Haze thins with height: the ground-level murk stays, but from a plane or a rooftop the far city
         /// and the mountains stay readable instead of washing out (fog density is scaled by this).</summary>
+        /// <summary>How far you can see (m) through the current exponential-squared fog until 5% of the scene shows (ATM-05).</summary>
+        public static float ViewRange() => RenderSettings.fogDensity > 1e-5f ? 1.73f / RenderSettings.fogDensity : 99999f;
+
         public static float AltitudeFog(float y) => Mathf.Lerp(1f, 0.3f, Mathf.InverseLerp(15f, 250f, y));
 
         // smoothed state, 0..1
@@ -210,7 +213,7 @@ namespace PalmCity
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
             Camera eye = Camera.main;
-            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze)
+            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 15f * FogAmount + 0.5f * Haze)
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             RenderSettings.ambientIntensity *= (1f - 0.25f * Cloud) * (1f - 0.2f * RainAmount - 0.25f * StormAmount);
             RenderSettings.ambientIntensity += Flash * 1.5f;
