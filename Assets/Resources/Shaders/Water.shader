@@ -20,6 +20,8 @@ Shader "PalmCity/Water"
 
         fixed4 _Color, _Deep;
         half _Smooth;
+        sampler2D _PcShoreTex;
+        float4 _PcShoreRect;   // x0, z0, 1/size, max metres
 
         static const float2 dirs[8] = { float2(0.80, 0.60), float2(-0.47, 0.88), float2(0.29, -0.96), float2(-0.93, -0.37),
                                         float2(0.62, -0.78), float2(-0.13, 0.99), float2(0.97, 0.24), float2(-0.71, -0.70) };
@@ -91,8 +93,35 @@ Shader "PalmCity/Water"
             float crest = saturate((n2.z + n1.z * 0.6) * 1.6 - 0.95) * keep(0.73, footprint) * saturate(1.0 - dist / 260.0);
             col = lerp(col, float3(0.86, 0.90, 0.90), crest * 0.55);
 
+            // shallows and surf: distance to the nearest land, baked once for the whole map
+            float shore = tex2D(_PcShoreTex, (p - _PcShoreRect.xy) * _PcShoreRect.z).r * _PcShoreRect.w;
+            float shallow = saturate(1.0 - shore / 45.0);
+            col = lerp(col, float3(0.10, 0.42, 0.42), shallow * shallow * 0.75);
+            // bands of surf roll toward the shore, broken up by the chop so they never read as clean stripes
+            float brk = n1.z * 2.2 + gnoise(p * 0.05 + t * 0.02).z * 3.0;
+            float band = saturate(sin(shore * 0.55 - t * 1.4 + brk) * 2.0 - 1.1) * saturate(1.0 - shore / 22.0);
+            float edge = saturate(1.0 - shore / 3.5);
+            float foam = saturate(max(band * (0.55 + 0.45 * n2.z), edge * (0.7 + 0.3 * n3.z))) * saturate(1.0 - dist / 900.0);
+            col = lerp(col, float3(0.90, 0.93, 0.92), foam * 0.85);
+            crest = max(crest, foam);
+
+            // sky mirror: a Fresnel reflection of the environment, strong at grazing angles like real open water
+            float3 N = normalize(float3(-slope.x, 1.0, -slope.y));
+            float3 V = normalize(_WorldSpaceCameraPos - IN.worldPos);
+            float fres = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
+            half4 env = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, reflect(-V, N), 1.5 + saturate(footprint / 2.0) * 2.0);
+            float3 sky = DecodeHDR(env, unity_SpecCube0_HDR);
+            o.Emission = sky * fres * 0.55 * (1.0 - foam);
+            col *= 1.0 - fres * 0.7 * (1.0 - foam);
+
+            // sun glitter: a tight, sparkling highlight off the sharpest ripple facets, a glare path toward the sun
+            float3 L = normalize(_WorldSpaceLightPos0.xyz);
+            float3 sn = normalize(float3(-(slope.x + n3.x * 0.05), 1.0, -(slope.y + n3.y * 0.05)));
+            float glint = pow(saturate(dot(sn, normalize(L + V))), 700.0) * 18.0 * saturate(L.y * 5.0 + 0.2) * (1.0 - foam);
+            o.Emission += min(glint, 6.0) * _LightColor0.rgb;
+
             o.Albedo = col;
-            o.Metallic = 0.08;
+            o.Metallic = 0.04;
             // rougher far away: the filtered-out ripples still scatter the sun, as a soft glare path rather than stripes
             o.Smoothness = lerp(_Smooth, _Smooth - 0.18, saturate(footprint / 2.5)) - crest * 0.4;
             o.Alpha = 1.0;

@@ -207,6 +207,7 @@ namespace PalmCity
 
             // the rest of the map: districts, bridges and the highway loop round the old city
             WorldBuilder.Build(root, seed, this);
+            Sea.BakeShore();   // after every island and road exists: the water shader reads it for shallows and surf
 
             return root;
         }

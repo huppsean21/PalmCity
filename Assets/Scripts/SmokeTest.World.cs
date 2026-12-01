@@ -398,6 +398,14 @@ namespace PalmCity
                 Check("the sea seen from the bridge has no repeating stripes or moire", stripes >= 0f && stripes < 0.07f, seaWhy);
             }
 #endif
+            {
+                // shallows and surf: the shore map is baked and the sea uses the shader that reads it
+                Shader ws = Shader.Find("PalmCity/Water");
+                Check("the sea has shallows and surf along every shore (shore map baked, water shader live)",
+                    Sea.ShoreTex != null && Sea.ShoreTexels > 300 && ws != null && ws.isSupported, $"shoreTexels={Sea.ShoreTexels} shader={(ws != null && ws.isSupported)}");
+                Snapshot("world_shore_surf", new Vector3(800f, 6f, -60f), new Vector3(880f, -2f, 20f));
+                Snapshot("world_sea_mirror", new Vector3(700f, 4f, 300f), new Vector3(1400f, 10f, 300f));
+            }
             Snapshot("world_skyline_street", new Vector3(37f, 1.8f, -300f), new Vector3(37f, 60f, 0f));
             if (Weather.Instance != null && game.Roads != null)
             {

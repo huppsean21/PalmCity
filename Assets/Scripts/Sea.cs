@@ -62,6 +62,67 @@ namespace PalmCity
         /// <summary>Shallow enough to stand: on the beach shelf and no deeper than WadeDepth.</summary>
         public static bool CanWade(Vector3 p) => OnShelf(p) && Depth(p) <= WadeDepth;
 
+        public const int ShoreRes = 512;
+        public const float ShoreMax = 60f;
+        /// <summary>Distance to the nearest dry land in metres (0..ShoreMax), over the whole map, for the water shader.</summary>
+        public static Texture2D ShoreTex { get; private set; }
+        /// <summary>Water texels within 15 m of a shore after the last bake (surf and shallows go there).</summary>
+        public static int ShoreTexels { get; private set; }
+
+        /// <summary>
+        /// Bakes a coarse distance-to-shore map (two-pass chamfer over a land mask) and hands it to the water shader,
+        /// which turns it into turquoise shallows and bands of surf that roll in toward every beach and quay.
+        /// </summary>
+        public static void BakeShore()
+        {
+            const int N = ShoreRes;
+            float size = WorldMap.Half * 2f + 200f, x0 = -size * 0.5f, cell = size / N;
+            var d = new float[N * N];
+            for (int j = 0; j < N; j++)
+                for (int i = 0; i < N; i++)
+                {
+                    var p = new Vector3(x0 + (i + 0.5f) * cell, 0f, x0 + (j + 0.5f) * cell);
+                    d[j * N + i] = GroundAt(p) >= Level - 0.02f ? 0f : 1e6f;
+                }
+            float a = cell, b = cell * 1.4142f;
+            for (int j = 0; j < N; j++)
+                for (int i = 0; i < N; i++)
+                {
+                    float v = d[j * N + i];
+                    if (i > 0) v = Mathf.Min(v, d[j * N + i - 1] + a);
+                    if (j > 0) v = Mathf.Min(v, d[(j - 1) * N + i] + a);
+                    if (i > 0 && j > 0) v = Mathf.Min(v, d[(j - 1) * N + i - 1] + b);
+                    if (i < N - 1 && j > 0) v = Mathf.Min(v, d[(j - 1) * N + i + 1] + b);
+                    d[j * N + i] = v;
+                }
+            for (int j = N - 1; j >= 0; j--)
+                for (int i = N - 1; i >= 0; i--)
+                {
+                    float v = d[j * N + i];
+                    if (i < N - 1) v = Mathf.Min(v, d[j * N + i + 1] + a);
+                    if (j < N - 1) v = Mathf.Min(v, d[(j + 1) * N + i] + a);
+                    if (i < N - 1 && j < N - 1) v = Mathf.Min(v, d[(j + 1) * N + i + 1] + b);
+                    if (i > 0 && j < N - 1) v = Mathf.Min(v, d[(j + 1) * N + i - 1] + b);
+                    d[j * N + i] = v;
+                }
+            var tex = new Texture2D(N, N, TextureFormat.R8, false, true) { name = "Shore Distance", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[N * N];
+            int near = 0;
+            for (int k = 0; k < px.Length; k++)
+            {
+                // land texels read as half a cell out to sea so the surf hugs the actual edge after filtering
+                float m = d[k] <= 0f ? 0f : d[k] - cell * 0.5f;
+                if (d[k] > 0f && d[k] < 15f + cell) near++;
+                px[k] = new Color32((byte)Mathf.RoundToInt(Mathf.Clamp01(m / ShoreMax) * 255f), 0, 0, 255);
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            ShoreTex = tex;
+            ShoreTexels = near;
+            Shader.SetGlobalTexture("_PcShoreTex", tex);
+            Shader.SetGlobalVector("_PcShoreRect", new Vector4(x0, x0, 1f / size, ShoreMax));
+        }
+
         /// <summary>The player has gone into water too deep to stand in (and can't swim yet).</summary>
         public static bool TooDeep(Vector3 feet) => feet.y < -1.6f && !PlayerCanSwim && !CanWade(feet);
     }
