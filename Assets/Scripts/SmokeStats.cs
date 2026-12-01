@@ -26,6 +26,11 @@ namespace PalmCity
             // ---- weights build muscle and strength ----
             life.SetBody(0f, 0f, 0f, 0f, 20f, false);
             float meleeWeak = life.MeleeFactor;
+            // the same training as before the port (a 6-rep session, then the 4 measured reps); the 6 were on the
+            // bench, which comes with the bench-press PR, so here they are on the weights
+            life.Begin(life.Find(Lifestyle.Kind.Weights));
+            yield return StartCoroutine(Workout(life, 6));
+            life.End();
             life.Begin(life.Find(Lifestyle.Kind.Weights));
             float m0 = life.Muscle, s0 = life.Strength;
             yield return StartCoroutine(Workout(life, 4));
@@ -139,9 +144,9 @@ namespace PalmCity
                     $"strength={life.Strength:F1} hunger={life.Hunger:F1}");
                 // an old (version 2) save: no strength or hunger in it
                 string v3 = File.ReadAllText(path);
-                string v2 = v3.Replace("\"version\":3", "\"version\":2");
-                int cut = v2.IndexOf(",\"strength\"");
-                if (cut > 0) { int end = v2.IndexOf(",\"look\"", cut); if (end > cut) v2 = v2.Remove(cut, end - cut); }
+                // the save is pretty-printed JSON: set the version to 2 and take the strength and hunger fields out
+                string v2 = System.Text.RegularExpressions.Regex.Replace(v3, "\"version\"\\s*:\\s*3", "\"version\": 2");
+                v2 = System.Text.RegularExpressions.Regex.Replace(v2, ",\\s*\"(strength|hunger)\"\\s*:\\s*[-0-9.eE]+", "");
                 File.WriteAllText(path, v2);
                 life.SetBody(0f, 80f, 0f, 0f, 0f, false);
                 bool oldLoaded = game.Load();
