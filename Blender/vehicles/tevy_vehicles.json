@@ -1,0 +1,218 @@
+{
+ "Vortex": {
+  "slug": "supercar"
+ },
+ "Kestrel": {
+  "slug": "electric-gt"
+ },
+ "Brawler": {
+  "slug": "muscle-car"
+ },
+ "Cruzado": {
+  "slug": "classic-coupe"
+ },
+ "Mariner": {
+  "slug": "family-sedan"
+ },
+ "MarinerEstate": {
+  "slug": "estate-car"
+ },
+ "Pipsqueak": {
+  "slug": "hatchback"
+ },
+ "Bisonte": {
+  "slug": "pickup-truck",
+  "rename": {
+   "bumper": "chrome"
+  },
+  "recolor": {
+   "bumper": [
+    0.72,
+    0.72,
+    0.74
+   ]
+  }
+ },
+ "Landstrider": {
+  "slug": "suv"
+ },
+ "Ridgeback": {
+  "slug": "offroad-4x4"
+ },
+ "Haulmaster": {
+  "slug": "delivery-van"
+ },
+ "Caravel": {
+  "slug": "family-minivan"
+ },
+ "Cargomax": {
+  "slug": "cargo-hauler-van",
+  "paint": false
+ },
+ "PalmCab": {
+  "slug": "yellow-taxi",
+  "paint": false
+ },
+ "PoliceCruiser": {
+  "slug": "police-car",
+  "paint": false,
+  "recolor": {
+   "livery_blue": [
+    0.02,
+    0.02,
+    0.025
+   ],
+   "livery_yellow": [
+    0.92,
+    0.92,
+    0.92
+   ]
+  }
+ },
+ "Lifeline": {
+  "slug": "ambulance",
+  "paint": false
+ },
+ "Hornet": {
+  "slug": "sport-motorcycle",
+  "delete": [
+   "kickstand"
+  ],
+  "rider": true,
+  "seat": [
+   0.74,
+   1.0
+  ],
+  "feet": [
+   0.7,
+   0.17,
+   0.42
+  ]
+ },
+ "Nomad": {
+  "slug": "cruiser-motorcycle",
+  "delete": [
+   "kickstand"
+  ],
+  "rider": true,
+  "seat": [
+   0.6,
+   0.9
+  ],
+  "feet": [
+   0.2,
+   0.3,
+   0.33
+  ]
+ },
+ "Furrow": {
+  "slug": "farm-tractor"
+ },
+ "Reaper": {
+  "slug": "combine-harvester"
+ },
+ "Spoke": {
+  "slug": "road-bicycle",
+  "rider": true
+ },
+ "Promenade": {
+  "slug": "city-bicycle",
+  "delete": [
+   "kickstand"
+  ],
+  "rider": true,
+  "lower": [
+   {
+    "nodes": [
+     "body",
+     "fittings"
+    ],
+    "above": 0.84,
+    "y": [
+     0.05,
+     0.5
+    ],
+    "dz": -0.09
+   }
+  ]
+ },
+ "Ridgeline": {
+  "slug": "mountain-bicycle",
+  "rider": true
+ },
+ "Mudlark": {
+  "slug": "dirt-bike",
+  "rider": true,
+  "seat": [
+   0.64,
+   1.2
+  ],
+  "feet": [
+   0.55,
+   0.17,
+   0.38
+  ]
+ },
+ "Burrow": {
+  "slug": "quad-bike",
+  "rider": true,
+  "feet": [
+   0.49,
+   0.33,
+   0.33
+  ],
+  "seat": [
+   0.62,
+   1.1
+  ]
+ },
+ "Caddie": {
+  "slug": "golf-cart",
+  "rider": true,
+  "bars": "steering_wheel",
+  "seat_x": 0.3,
+  "seat": [
+   0.62,
+   0.8
+  ],
+  "feet": [
+   0.28,
+   0.15,
+   0.25
+  ]
+ },
+ "Liftmaster": {
+  "slug": "forklift"
+ },
+ "Zipper": {
+  "slug": "motor-scooter",
+  "delete": [
+   "kickstand"
+  ],
+  "rider": true,
+  "seat": [
+   0.74,
+   0.9
+  ],
+  "feet": [
+   0.45,
+   0.12,
+   0.3
+  ]
+ },
+ "Wrecker": {
+  "slug": "tow-truck"
+ },
+ "Kickflip": {
+  "slug": "bmx-bike",
+  "rider": true,
+  "bars": "bmx-bike_steering",
+  "pedal_markers": true,
+  "rename_nodes": {
+   "bmx-bike_wheel_front": "wheel_F",
+   "bmx-bike_wheel_rear": "wheel_R",
+   "bmx-bike_crank": "cranks",
+   "bmx-bike_steering": "bmx-bike_steering"
+  }
+ }
+}

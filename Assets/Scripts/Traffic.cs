@@ -71,8 +71,9 @@ namespace PalmCity
                 if (Physics.CheckBox(pos + Vector3.up * 1.2f, new Vector3(2.6f, 0.7f, 2.6f)))
                     continue;
 
-                CarType type = Random.value < 0.2f ? CarType.Sports : (Random.value < 0.2f ? CarType.Truck : CarType.Sedan);
-                Cars.Add(TrafficCar.Create(this, type, Random.Range(0, 40), pos, dir, ni, nj));
+                // downtown sees more cabs and fast cars, the outskirts more pickups, vans and lowriders
+                VehicleSpec spec = Vehicles.PickForStreet(pos);
+                Cars.Add(TrafficCar.Create(this, spec, Vehicles.PickPaint(spec), pos, dir, ni, nj));
                 return;
             }
         }
@@ -103,6 +104,8 @@ namespace PalmCity
     public class TrafficCar : MonoBehaviour
     {
         public CarType type;
+        public VehicleSpec Spec { get; private set; }
+        public string ModelName { get; private set; }
         public int paintIndex;
         public float Speed { get; private set; }
         public float Travelled { get; private set; }
@@ -118,20 +121,31 @@ namespace PalmCity
         Vector3 m_goal;
 
         public static TrafficCar Create(Traffic traffic, CarType type, int paintIndex, Vector3 position, int dir, int ni, int nj)
+            => Create(traffic, Vehicles.ForType(type), paintIndex, position, dir, ni, nj);
+
+        public static TrafficCar Create(Traffic traffic, VehicleSpec spec, int paintIndex, Vector3 position, int dir, int ni, int nj, string model = null)
         {
-            var go = new GameObject("Traffic " + type);
+            CarType type = spec.body;
+            var go = new GameObject("Traffic " + spec.name);
             go.transform.SetPositionAndRotation(new Vector3(position.x, 0.03f, position.z), Quaternion.LookRotation(Traffic.Forward(dir)));
             var car = go.AddComponent<TrafficCar>();
             car.m_traffic = traffic;
             car.type = type;
+            car.Spec = spec;
             car.paintIndex = paintIndex;
             car.m_dir = dir; car.m_ni = ni; car.m_nj = nj;
             car.m_yaw = go.transform.eulerAngles.y;
-            car.m_cruise = Random.Range(9f, 13f);
+            // heavy vehicles keep to a gentler pace, quick ones a little brisker
+            car.m_cruise = Random.Range(9f, 13f) * Mathf.Clamp(spec.maxSpeed / 38f, 0.8f, 1.12f);
 
-            Vector3 size = type == CarType.Sports ? new Vector3(2f, 0.55f, 4.3f) : type == CarType.Truck ? new Vector3(2.1f, 0.9f, 4.5f) : new Vector3(2f, 0.7f, 4.4f);
+            Vector3 size = spec.size;
             car.m_halfLength = size.z * 0.5f;
-            CarModel.Build(go.transform, type, Car.PaintAt(paintIndex), size, out car.m_spin, out _, out car.m_wheelRadius, out _, out _, out _, paintIndex);
+            model = model ?? spec.models[Random.Range(0, spec.models.Length)];
+            CarModel.Build(go.transform, type, Car.PaintAt(paintIndex), size, out car.m_spin, out _, out car.m_wheelRadius, out _, out _, out _, paintIndex,
+                model, spec.paintable || spec.cls == VehicleClass.Police);
+            car.ModelName = CarModel.LastModelName;
+            if (CarModel.LastModelRoot != null)
+                CarModel.LastModelRoot.localPosition += Vector3.up * spec.rideHeight;
             car.m_renderers = go.GetComponentsInChildren<Renderer>();
 
             var box = go.AddComponent<BoxCollider>();
@@ -289,7 +303,8 @@ namespace PalmCity
                 return null;
             m_gone = true;
             Vector3 velocity = transform.forward * Speed;
-            Car car = Car.Spawn(type, transform.position + Vector3.down * 0.36f, transform.rotation, paintIndex);
+            Car car = Spec != null ? Car.Spawn(Spec, transform.position + Vector3.down * 0.36f, transform.rotation, paintIndex, ModelName)
+                : Car.Spawn(type, transform.position + Vector3.down * 0.36f, transform.rotation, paintIndex);
             if (car.Body != null)
                 car.Body.linearVelocity = velocity;
             if (m_traffic != null)

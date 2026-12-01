@@ -151,6 +151,148 @@ namespace PalmCity
         /// <summary>How fast the body is being told it moves, in metres a second.</summary>
         public float Speed => m_speed;
 
+        // ---- riding astride a bike, quad or cart (feature/vehicles, ported to the Humanoid rig in feature/integration) ----
+        // feature/vehicles solved the rider's limbs on the old procedural figure's bone axes. The Quaternius rig has other
+        // bind rotations, so here each limb is a rig-agnostic two-bone reach from the animated seated pose: the hips go on
+        // the saddle, the feet on the pedals or pegs (pedalling follows the turning pedal markers) and the palms on the grips.
+        float m_ride, m_rideTarget, m_pedalPhase, m_pedalAmount, m_rideLean;
+        /// <summary>
+        /// Astride a bike, quad or cart: hips on the saddle, hands on the bars. <paramref name="pedal"/> &gt; 0 turns the
+        /// legs round with <paramref name="phase"/> (radians of crank); 0 keeps the feet on the pegs.
+        /// </summary>
+        public void SetRide(float amount, float phase = 0f, float pedal = 0f, float lean = 12f)
+        {
+            m_rideTarget = Mathf.Clamp01(amount); m_pedalPhase = phase; m_pedalAmount = Mathf.Clamp01(pedal); m_rideLean = lean;
+        }
+        public float Riding => m_ride;
+
+        Transform m_tSeat, m_tFootL, m_tFootR, m_tGripL, m_tGripR;
+        bool m_chestLeanSet;
+        float m_chestLean;
+        /// <summary>Hip joint above the seat surface, ankle above a pedal or peg, and palm beyond the wrist.</summary>
+        public const float HipClearance = 0.10f, AnkleHeight = 0.09f, PalmDrop = 0.08f;
+        public float FootErrorL { get; private set; }
+        public float FootErrorR { get; private set; }
+        public float HandErrorL { get; private set; }
+        public float HandErrorR { get; private set; }
+        Transform Bone(HumanBodyBones b) => Anim != null && Anim.isHuman ? Anim.GetBoneTransform(b) : null;
+        public Transform Hips => Bone(HumanBodyBones.Hips);
+        public Transform FootL => Bone(HumanBodyBones.LeftFoot);
+        public Transform FootR => Bone(HumanBodyBones.RightFoot);
+        static Vector3 Palm(Transform hand, Transform fore) => hand == null ? Vector3.zero
+            : fore == null ? hand.position : hand.position + (hand.position - fore.position).normalized * PalmDrop;
+        public Vector3 PalmL => Palm(m_handL, m_lowerL);
+        public Vector3 PalmR => Palm(m_handR, m_lowerR);
+        /// <summary>How far the drawn hips, feet and palms are from the seat, pegs and grips this frame (metres; -1 = no marker).</summary>
+        public float ContactHip { get; private set; }
+        /// <summary>Degrees between the rider's upright and the vehicle's this frame (they lean together).</summary>
+        public float ContactTilt { get; private set; }
+        public float ContactFoot { get; private set; } = -1f;
+        public float ContactHand { get; private set; } = -1f;
+        public int ContactFrame { get; private set; } = -1;
+        /// <summary>The left thigh's swing right now, degrees (lets a test see the legs pedal).</summary>
+        public float LeftThighAngle { get; private set; }
+
+        /// <summary>Where the rider's body meets the vehicle; null clears them (off the bike).</summary>
+        public void SetRideTargets(Transform seat, Transform footL, Transform footR, Transform gripL, Transform gripR)
+        {
+            if (seat != m_tSeat) m_chestLeanSet = false;
+            m_tSeat = seat; m_tFootL = footL; m_tFootR = footR; m_tGripL = gripL; m_tGripR = gripR;
+        }
+
+        /// <summary>
+        /// Two-bone reach: turns <paramref name="a"/> and <paramref name="b"/> so the end bone <paramref name="c"/> lands on
+        /// target, with the middle joint bent toward <paramref name="hint"/>. Works on any rig (only positions are used).
+        /// Returns how far <paramref name="c"/> still misses.
+        /// </summary>
+        static float TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 hint)
+        {
+            if (a == null || b == null || c == null) return 0f;
+            float la = Vector3.Distance(a.position, b.position), lb = Vector3.Distance(b.position, c.position);
+            Vector3 to = target - a.position;
+            float d = Mathf.Clamp(to.magnitude, Mathf.Abs(la - lb) + 0.01f, la + lb - 0.002f);
+            Vector3 dir = to.sqrMagnitude > 1e-8f ? to.normalized : (b.position - a.position).normalized;
+            Vector3 pole = Vector3.ProjectOnPlane(hint - a.position, dir);
+            if (pole.sqrMagnitude < 1e-8f) pole = Vector3.ProjectOnPlane(b.position - a.position, dir);
+            pole = pole.normalized;
+            float x = (la * la - lb * lb + d * d) / (2f * d);
+            float h = Mathf.Sqrt(Mathf.Max(0f, la * la - x * x));
+            Vector3 mid = a.position + dir * x + pole * h;
+            a.rotation = Quaternion.FromToRotation(b.position - a.position, mid - a.position) * a.rotation;
+            b.rotation = Quaternion.FromToRotation(c.position - b.position, target - b.position) * b.rotation;
+            return Vector3.Distance(c.position, target);
+        }
+
+        /// <summary>
+        /// Seats the rider: hips on the seat, feet on the pedals or pegs, hands on the grips. Runs every LateUpdate,
+        /// after the vehicle has moved and the Animator has posed the body; call it directly before drawing a picture outside the normal frame.
+        /// </summary>
+        public void ApplyRidePose()
+        {
+            Transform hips = Hips;
+            if (m_tSeat == null || m_ride < 0.5f || hips == null)
+            {
+                if (m_rideTarget <= 0f && (transform.localPosition != Vector3.zero || transform.localRotation != Quaternion.identity))
+                    transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                FootErrorL = FootErrorR = HandErrorL = HandErrorR = 0f;
+                return;
+            }
+            Vector3 up = m_tSeat.parent != null ? m_tSeat.parent.up : Vector3.up;
+            if (m_tSeat.parent != null) transform.rotation = m_tSeat.parent.rotation;
+            transform.position += m_tSeat.position + up * HipClearance - hips.position;
+            Vector3 fwd = transform.forward, right = transform.right;
+            // a slight forward lean from the hips, as the vehicle asks
+            hips.rotation = Quaternion.AngleAxis(m_rideLean * 0.5f, right) * hips.rotation;
+            transform.position += m_tSeat.position + up * HipClearance - hips.position;
+
+            Transform footL = FootL, footR = FootR;
+            if (m_tFootL != null) FootErrorL = TwoBone(m_thighL, m_kneeL, footL, m_tFootL.position + up * AnkleHeight, m_kneeL != null ? m_thighL.position + fwd + up * 0.3f - right * 0.1f : Vector3.zero);
+            if (m_tFootR != null) FootErrorR = TwoBone(m_thighR, m_kneeR, footR, m_tFootR.position + up * AnkleHeight, m_kneeR != null ? m_thighR.position + fwd + up * 0.3f + right * 0.1f : Vector3.zero);
+            // feet flat to the vehicle
+            Quaternion flat = Quaternion.LookRotation(Vector3.ProjectOnPlane(fwd, up), up);
+            if (footL != null && m_tFootL != null) footL.rotation = Quaternion.FromToRotation(footL.rotation * Vector3.up, up) * footL.rotation;
+            if (footR != null && m_tFootR != null) footR.rotation = Quaternion.FromToRotation(footR.rotation * Vector3.up, up) * footR.rotation;
+
+            // lean the chest over the bars until both grips are within a comfortable arm's reach
+            Transform chest = Bone(HumanBodyBones.Chest) ?? m_spine;
+            if (m_tGripL != null && m_tGripR != null && chest != null && m_upperL != null && m_upperR != null)
+            {
+                Quaternion chest0 = chest.rotation;
+                float reach = 0.56f, bestA = 0f, bestD = float.MaxValue;
+                for (float a = -10f; a <= 60f; a += 2.5f)
+                {
+                    chest.rotation = Quaternion.AngleAxis(a, right) * chest0;
+                    float dd = Mathf.Max(Vector3.Distance(m_upperL.position, m_tGripL.position), Vector3.Distance(m_upperR.position, m_tGripR.position));
+                    float score = dd <= reach ? Mathf.Abs(a) * 0.001f : 10f + dd;
+                    if (score < bestD) { bestD = score; bestA = a; }
+                }
+                m_chestLean = Mathf.Lerp(m_chestLean, bestA, m_chestLeanSet ? 0.35f : 1f);
+                m_chestLeanSet = true;
+                chest.rotation = Quaternion.AngleAxis(m_chestLean, right) * chest0;
+            }
+            // hands: aim the wrist so the palm lands on the grip (two passes settle the palm offset)
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (m_tGripL != null && m_handL != null)
+                    HandErrorL = TwoBone(m_upperL, m_lowerL, m_handL, m_tGripL.position - (PalmL - m_handL.position), m_upperL.position - up * 0.4f - fwd * 0.2f - right * 0.35f);
+                if (m_tGripR != null && m_handR != null)
+                    HandErrorR = TwoBone(m_upperR, m_lowerR, m_handR, m_tGripR.position - (PalmR - m_handR.position), m_upperR.position - up * 0.4f - fwd * 0.2f + right * 0.35f);
+            }
+            if (m_tGripL != null) HandErrorL = Vector3.Distance(PalmL, m_tGripL.position);
+            if (m_tGripR != null) HandErrorR = Vector3.Distance(PalmR, m_tGripR.position);
+            if (m_thighL != null && m_kneeL != null)
+                LeftThighAngle = Vector3.SignedAngle(-up, m_kneeL.position - m_thighL.position, right);
+
+            // measured on the final, drawn pose
+            ContactTilt = Vector3.Angle(transform.up, up);
+            ContactHip = Vector3.Distance(hips.position, m_tSeat.position + up * HipClearance);
+            ContactFoot = m_tFootL == null || footL == null ? -1f : Mathf.Max(Vector3.Distance(footL.position - up * AnkleHeight, m_tFootL.position),
+                m_tFootR == null || footR == null ? 0f : Vector3.Distance(footR.position - up * AnkleHeight, m_tFootR.position));
+            ContactHand = m_tGripL == null ? -1f : Mathf.Max(Vector3.Distance(PalmL, m_tGripL.position),
+                m_tGripR == null ? 0f : Vector3.Distance(PalmR, m_tGripR.position));
+            ContactFrame = Time.frameCount;
+        }
+
         struct Slot { public Renderer renderer; public int index; public string key; }
         readonly List<Slot> m_slots = new List<Slot>();
         readonly Transform[] m_hair = new Transform[5];
@@ -503,6 +645,7 @@ namespace PalmCity
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
+            m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
 
             // stride rate follows ground speed, so feet don't skate
             float stridesPerSecond = Mathf.Lerp(1.5f, 2.9f, Mathf.InverseLerp(1f, 9.5f, m_speed));
@@ -513,9 +656,9 @@ namespace PalmCity
             Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.08f, dt);
             // a character controller can lose touch with the ground for a frame or two: only a real fall counts
             m_airTime = m_grounded ? 0f : m_airTime + dt;
-            bool airborne = m_airTime > 0.2f && m_seatTarget < 0.5f;
+            bool airborne = m_airTime > 0.2f && m_seatTarget < 0.5f && m_rideTarget < 0.5f;
             Anim.SetBool(CharacterKit.GroundedId, !airborne);
-            Anim.SetBool(CharacterKit.SeatedId, m_seatTarget > 0.5f);
+            Anim.SetBool(CharacterKit.SeatedId, m_seatTarget > 0.5f || m_rideTarget > 0.5f);
             Anim.SetLayerWeight(1, m_aim * (1f - m_lift));
             // the blend tree thresholds are the clips' own ground speeds, so between walk and sprint the blend
             // already matches; only past a full sprint does the clip need to play faster
@@ -541,6 +684,7 @@ namespace PalmCity
             }
 
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
+            ApplyRidePose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
             TrackFeet();
         }
@@ -660,15 +804,152 @@ namespace PalmCity
             return hinge;
         }
 
+        static readonly Dictionary<(Color, float, float, Color), Material> s_carMats = new Dictionary<(Color, float, float, Color), Material>();
+        static readonly Dictionary<Material, Material> s_texturedMats = new Dictionary<Material, Material>();
+
+        /// <summary>One shared material per look (colour, metal, gloss, glow), so the graphics card can draw cars together.</summary>
+        /// <summary>Brightest colour a car surface may have: brighter reads as glowing white in the sun.</summary>
+        public const float MaxAlbedo = 0.82f;
+
+        /// <summary>
+        /// Car paint: a coloured base under a clear coat. Mostly dielectric, so a red stays red rather than going
+        /// dark and mirror-like, and never brighter than <see cref="MaxAlbedo"/>.
+        /// </summary>
+        public static Material PaintMat(Color paint) => CarMat(paint, 0.05f, 0.93f, Color.black);
+
+        static Material CarMat(Color color, float metallic, float smooth, Color glow)
+        {
+            // only lamps glow; every other surface is kept below the albedo limit
+            if (glow.maxColorComponent <= 0f && color.maxColorComponent > MaxAlbedo)
+                color *= MaxAlbedo / color.maxColorComponent;
+            var key = (color, metallic, smooth, glow);
+            if (s_carMats.TryGetValue(key, out Material m) && m != null)
+                return m;
+            m = new Material(Prims.Mat(Color.white).shader) { name = glow.maxColorComponent > 0f ? "Car Lamp" : "Car Surface", color = color, enableInstancing = true };
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smooth);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (glow.maxColorComponent > 0f && m.HasProperty("_EmissionColor"))
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", glow);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+            s_carMats[key] = m;
+            return m;
+        }
+
+        static readonly Dictionary<string, Material> s_liveries = new Dictionary<string, Material>();
+
+        /// <summary>
+        /// A material wearing one of the vehicle pictures in Resources/Vehicles/Textures (liveries, decals,
+        /// printed tyres). The converter names such materials "tex &lt;picture&gt;".
+        /// </summary>
+        static Material Livery(string key, string n)
+        {
+            if (s_liveries.TryGetValue(key, out Material m) && m != null)
+                return m;
+            var tex = Resources.Load<Texture2D>("Vehicles/Textures/" + key);
+            if (tex == null)
+                return null;
+            bool rubber = Has(n, "tyre", "tire"), decal = Has(n, "decal");
+            // a touch under white, so a white livery is not blown out in the sun
+            m = new Material(Prims.Mat(Color.white).shader) { name = "Car Livery " + key, mainTexture = tex, color = new Color(0.8f, 0.8f, 0.8f) };
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", rubber ? 0.3f : 0.72f);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", rubber ? 0f : 0.15f);
+            if (decal && m.HasProperty("_Mode"))
+            {
+                // stickers: only the printed part shows
+                m.SetFloat("_Mode", 1f);
+                m.SetFloat("_Cutoff", 0.5f);
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.SetOverrideTag("RenderType", "TransparentCutout");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            else
+                m.enableInstancing = true;
+            s_liveries[key] = m;
+            return m;
+        }
+
+        static bool Has(string n, params string[] parts)
+        {
+            foreach (string p in parts)
+                if (n.Contains(p)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The game's own version of one of a model's materials, picked by its name: clear-coated paint,
+        /// tinted glass, rubber, chrome, and lamps that glow. Painted liveries keep their picture.
+        /// </summary>
+        static Material CarSurface(Material source, string n)
+        {
+            Color c = source.HasProperty("_Color") ? source.color : Color.grey;
+            if (n.StartsWith("tex "))
+            {
+                Material livery = Livery(source.name.Substring(4).Replace(" (Instance)", "").Trim(), n);
+                if (livery != null)
+                    return livery;
+            }
+            if (source.mainTexture != null)
+            {
+                // liveries, decals and printed tyres keep their texture, with a car-like sheen
+                if (!s_texturedMats.TryGetValue(source, out Material copy) || copy == null)
+                {
+                    copy = new Material(source) { name = source.name + " (car)", enableInstancing = true };
+                    bool rubber = Has(n, "tyre", "tire");
+                    if (copy.HasProperty("_Glossiness")) copy.SetFloat("_Glossiness", rubber ? 0.3f : 0.7f);
+                    if (copy.HasProperty("_Metallic")) copy.SetFloat("_Metallic", rubber ? 0f : 0.15f);
+                    // the exporter leaves a white glow switched on, which washes the livery out
+                    copy.DisableKeyword("_EMISSION");
+                    if (copy.HasProperty("_EmissionColor")) copy.SetColor("_EmissionColor", Color.black);
+                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    s_texturedMats[source] = copy;
+                }
+                return copy;
+            }
+
+            if (n.StartsWith("windows") || n == "tint" || (Has(n, "glass", "windscreen", "window") && !Has(n, "mirror")))
+                return Prims.Mat(GlassColor, Surface.Glass);
+            if (n.StartsWith("tires") || Has(n, "tyre", "tire", "rubber"))
+                return CarMat(new Color(0.04f, 0.04f, 0.045f), 0f, 0.32f, Color.black);
+            if (Has(n, "light_rear", "lamp_red", "lens_red", "rear light", "tail", "brake") || n == "red")
+                return CarMat(new Color(0.55f, 0.03f, 0.03f), 0f, 0.92f, new Color(0.45f, 0.02f, 0.02f));
+            if (Has(n, "amber"))
+                return CarMat(new Color(0.9f, 0.45f, 0.05f), 0f, 0.92f, new Color(0.35f, 0.16f, 0.01f));
+            if (Has(n, "bar_blue", "beacon") || n == "blue")
+                return CarMat(new Color(0.05f, 0.15f, 0.9f), 0f, 0.9f, new Color(0.05f, 0.15f, 0.8f));
+            if (Has(n, "light_front", "projector", "headlight", "bar_white") || n == "lamp" || n.StartsWith("lamp."))
+                return CarMat(new Color(0.72f, 0.72f, 0.7f), 0f, 0.85f, new Color(0.1f, 0.1f, 0.09f));
+            if (Has(n, "lens", "frosted", "bar_lens"))
+                return CarMat(new Color(0.7f, 0.72f, 0.75f), 0.2f, 0.95f, new Color(0.06f, 0.06f, 0.06f));
+            if (n.EndsWith("lights"))
+                return Prims.Mat(c, Surface.Glass);
+            if (Has(n, "chrome", "reflector", "mirror", "alloy", "exhaust", "gold", "rim_machined", "lamp_housing"))
+                return CarMat(c, 1f, 0.9f, Color.black);
+            if (Has(n, "rim", "brake_disc", "caliper"))
+                return CarMat(c, 0.9f, 0.65f, Color.black);
+            if (Has(n, "paint", "livery"))
+                return CarMat(c, 0.45f, 0.88f, Color.black);
+            if (Has(n, "screen", "backlight", "trim_gloss", "carbon"))
+                return CarMat(c, 0.1f, 0.85f, Color.black);
+            if (Has(n, "trim_matte", "panel_gap", "interior", "leather", "fabric", "belt", "bedliner", "mesh", "grille"))
+                return CarMat(c, 0f, 0.25f, Color.black);
+            // anything else (plastics, seats, the older low-poly pack): a satin finish, kept under the albedo limit
+            return CarMat(c, 0.1f, 0.7f, Color.black);
+        }
+
         /// <summary>Name of the downloaded model used for the last car built, or null if it was built from code.</summary>
         public static string LastModelName { get; private set; }
+        /// <summary>The body of the last downloaded model built (wheels hang outside it), or null.</summary>
+        public static Transform LastModelRoot { get; private set; }
 
         /// <summary>
         /// Dresses the car in a downloaded model (CC0 pack by rgsdev, in Resources/Vehicles),
         /// if one is available. Its wheels are separate parts, so they are hung on pivots that
         /// spin and steer; its main body colour is swapped for this car's paint.
         /// </summary>
-        static bool BuildFromModel(Transform t, CarType type, Color paint, Vector3 size, int variant, out Transform[] spin, out Transform[] steer,
+        static bool BuildFromModel(Transform t, CarType type, Color paint, Vector3 size, int variant, string model, bool repaint, out Transform[] spin, out Transform[] steer,
             out float wheelRadius, out Vector3 seat, out Vector3 stand)
         {
             spin = new Transform[0];
@@ -681,7 +962,7 @@ namespace PalmCity
             string[] names = type == CarType.Sports ? new[] { "Sports", "Roadster", "Muscle" }
                 : type == CarType.Truck ? new[] { "Pickup", "Van" }
                 : new[] { "Sedan", "Hatchback", "SUV", "Taxi", "Muscle2" };
-            string name = ForceModel ?? names[Mathf.Abs(variant) % names.Length];
+            string name = ForceModel ?? model ?? names[Mathf.Abs(variant) % names.Length];
 
             GameObject prefab = Resources.Load<GameObject>("Vehicles/" + name);
             if (prefab == null)
@@ -689,19 +970,29 @@ namespace PalmCity
 
             // the pack's cars are a little oversized; this brings a sedan to about 4.3 m long
             const float scale = 0.87f;
-            GameObject model = Object.Instantiate(prefab, t);
-            model.name = "Model " + name;
-            model.transform.localPosition = Vector3.zero;
-            model.transform.localRotation = Quaternion.identity;
-            model.transform.localScale = Vector3.one * scale;
+            GameObject body = Object.Instantiate(prefab, t);
+            body.name = "Model " + name;
+            body.transform.localPosition = Vector3.zero;
+            body.transform.localRotation = Quaternion.identity;
+            body.transform.localScale = Vector3.one * scale;
+
+            // rider markers (seat, footpegs, grips) are positions only: drop their tiny cubes
+            foreach (Transform m in body.GetComponentsInChildren<Transform>(true))
+            {
+                if (!m.name.StartsWith("anchor ")) continue;
+                Object.DestroyImmediate(m.GetComponent<MeshRenderer>());
+                Object.DestroyImmediate(m.GetComponent<MeshFilter>());
+            }
 
             var wheels = new List<Transform>();
-            foreach (Transform child in model.transform)
+            foreach (Transform child in body.transform)
                 if (child.name.ToLowerInvariant().Contains("wheel"))
                     wheels.Add(child);
-            if (wheels.Count == 0)
+            // a motorbike's wheels are part of its single mesh, so it alone may have none
+            bool twoWheeler = name == "Hornet" || name == "Nomad";
+            if (wheels.Count == 0 && !twoWheeler)
             {
-                Object.Destroy(model);
+                Object.Destroy(body);
                 return false;
             }
 
@@ -724,27 +1015,26 @@ namespace PalmCity
                 wheelRadius = Mathf.Max(0.2f, local.y);
             }
 
-            // our own glass, rubber and paint, so the car matches the rest of the game and can be resprayed
-            bool repaint = name != "Taxi";
+            // our own paint, glass, rubber, chrome and lamps, read from the model's material names, so the
+            // car matches the rest of the game and can be resprayed
+            repaint = repaint && name != "Taxi" && name != "PalmCab";
             foreach (MeshRenderer r in t.GetComponentsInChildren<MeshRenderer>())
             {
                 Material[] mats = r.sharedMaterials;
                 bool painted = false;
                 for (int i = 0; i < mats.Length; i++)
                 {
-                    string n = mats[i] != null ? mats[i].name.ToLowerInvariant() : "";
-                    if (n.StartsWith("windows")) mats[i] = Prims.Mat(GlassColor, Surface.Glass);
-                    else if (n.StartsWith("tires")) mats[i] = Prims.Mat(new Color(0.045f, 0.045f, 0.05f), Surface.Rubber);
-                    else if (repaint && !painted && n.StartsWith("body ") && n != "body black" && n != "body white")
+                    if (mats[i] == null)
+                        continue;
+                    string n = mats[i].name.ToLowerInvariant().Replace(" (instance)", "");
+                    bool paintSlot = n.StartsWith("body paint") || (n.StartsWith("body ") && n != "body black" && n != "body white");
+                    if (repaint && paintSlot && (!painted || n.StartsWith("body paint")))
                     {
-                        mats[i] = Prims.Mat(paint, Surface.Paint);
+                        mats[i] = PaintMat(paint);
                         painted = true;
                     }
-                    else if (mats[i] != null && mats[i].HasProperty("_Color"))
-                    {
-                        // one shared material per colour across every car, which the graphics card can draw together
-                        mats[i] = Prims.Mat(mats[i].color, n.EndsWith("lights") ? Surface.Glass : Surface.Paint);
-                    }
+                    else
+                        mats[i] = CarSurface(mats[i], n);
                 }
                 r.sharedMaterials = mats;
             }
@@ -752,6 +1042,7 @@ namespace PalmCity
             spin = spinList.ToArray();
             steer = steerList.ToArray();
             LastModelName = name;
+            LastModelRoot = body.transform;
             return true;
         }
 
@@ -761,9 +1052,10 @@ namespace PalmCity
         /// A tank has none of these.
         /// </summary>
         public static void Build(Transform t, CarType type, Color paint, Vector3 size, out Transform[] spin, out Transform[] steer,
-            out float wheelRadius, out Transform driverDoor, out Vector3 seat, out Vector3 stand, int variant = 0)
+            out float wheelRadius, out Transform driverDoor, out Vector3 seat, out Vector3 stand, int variant = 0, string model = null, bool repaint = true)
         {
-            if (type != CarType.Tank && BuildFromModel(t, type, paint, size, variant, out spin, out steer, out wheelRadius, out seat, out stand))
+            LastModelRoot = null;
+            if (type != CarType.Tank && BuildFromModel(t, type, paint, size, variant, model, repaint, out spin, out steer, out wheelRadius, out seat, out stand))
             {
                 driverDoor = null;   // downloaded models have no separate door parts yet
                 return;
