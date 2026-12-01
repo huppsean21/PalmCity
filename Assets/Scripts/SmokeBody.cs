@@ -430,41 +430,37 @@ namespace PalmCity
 
             // picture: a street with both
             {
-                Pedestrian a = NearestWalker(people, player.transform.position, true);
+                // a busy afternoon: twice the usual crowd walking their own routes on the pavements, then the camera
+                // goes to the busiest stretch and looks along it (nobody is moved into place)
+                int oldTarget = people.target;
+                people.target = oldTarget * 2 + 8;
+                yield return new WaitForSeconds(9f);
+                Check("people wear many different outfits, women and men alike", people.OutfitsInCrowd >= 12,
+                    $"outfits={people.OutfitsInCrowd} among {people.All.Count} people");
+                Pedestrian a = null;
+                int bestCount = -1;
+                foreach (Pedestrian p in people.All)
+                {
+                    if (p == null || p.Dead) continue;
+                    int n = 0, w = 0;
+                    foreach (Pedestrian q in people.All)
+                        if (q != null && (q.transform.position - p.transform.position).sqrMagnitude < 225f) { n++; if (q.female) w++; }
+                    if (w == 0 || w == n) continue;
+                    if (n > bestCount) { bestCount = n; a = p; }
+                }
                 if (a != null)
                 {
                     Vector3 at = a.transform.position;
-                    for (int i = 0; i < 6; i++) people.Spawn(at, i % 2 == 0);
-                    yield return new WaitForSeconds(1f);
-                    // the busiest bit of pavement: the person with the most others within 12 m
-                    int bestCount = -1;
-                    foreach (Pedestrian p in people.All)
-                    {
-                        if (p == null || p.Dead) continue;
-                        int n = 0;
-                        foreach (Pedestrian q in people.All) if (q != null && (q.transform.position - p.transform.position).sqrMagnitude < 144f) n++;
-                        if (n > bestCount) { bestCount = n; a = p; }
-                    }
-                    at = a.transform.position;
                     Vector3 dir = a.transform.forward; dir.y = 0f; dir.Normalize();
-                    // a busy pavement for the picture: bring the nearest dozen along this stretch, both ways, both sexes
                     Vector3 side = Vector3.Cross(Vector3.up, dir);
-                    var crowd = new List<Pedestrian>(people.All);
-                    crowd.RemoveAll(q => q == null || q.Dead || q == a);
-                    crowd.Sort((x, y) => (x.transform.position - at).sqrMagnitude.CompareTo((y.transform.position - at).sqrMagnitude));
-                    for (int i = 0; i < Mathf.Min(12, crowd.Count); i++)
-                    {
-                        Vector3 spot = at + dir * (1.5f + i * 1.1f) + side * ((i % 3) - 1) * 0.9f;
-                        spot.y = at.y;
-                        crowd[i].transform.SetPositionAndRotation(spot, Quaternion.LookRotation(i % 2 == 0 ? dir : -dir));
-                    }
-                    yield return null;
-                    yield return null;
-                    Debug.Log($"SMOKE INFO: street picture centred on {bestCount} people within 12 m");
-                    Texture2D t = RenderView(cam, at + dir * 19f + Vector3.up * 2.0f + side * 2.2f, at + dir * 6f + Vector3.up * 1.0f, 50f, 1280, 720);
+                    Debug.Log($"SMOKE INFO: street picture on {bestCount} people within 15 m");
+                    Texture2D t = RenderView(cam, at + dir * 13f + Vector3.up * 2.4f + side * 1.6f, at - dir * 2f + Vector3.up * 1.0f, 55f, 1280, 720);
                     SaveBodyShot(t, "street_mixed_peds.png");
                     Object.Destroy(t);
                 }
+                people.target = oldTarget;
+                people.Clear();
+                yield return new WaitForSeconds(5f);
             }
 
             // ---- sex appeal changes how women react ----

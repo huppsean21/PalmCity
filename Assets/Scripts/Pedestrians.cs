@@ -60,6 +60,15 @@ namespace PalmCity
                 t.filterMode = FilterMode.Point;
                 skins.Add(t);
             }
+            // more outfits: each skin's clothes recoloured (skin, hair and tan stay as they are)
+            int baseSkins = skins.Count;
+            var rng = new System.Random(female ? 4242 : 1717);
+            for (int i = 0; i < baseSkins; i++)
+                for (int v = 0; v < OutfitsPerSkin; v++)
+                {
+                    Texture2D outfit = Outfit(skins[i], rng);
+                    if (outfit != null) skins.Add(outfit);
+                }
             body.skins = skins.ToArray();
             if (body.prefab == null)
                 return null;
@@ -161,6 +170,68 @@ namespace PalmCity
             if (skeleton <= 0f) return hA;
             float want = skeleton * 0.8f;
             return Mathf.Abs(Mathf.Log(Mathf.Max(1e-4f, hA) / want)) <= Mathf.Abs(Mathf.Log(Mathf.Max(1e-4f, hB) / want)) ? hA : hB;
+        }
+
+        public const int OutfitsPerSkin = 5;
+        static readonly Color[] s_clothes =
+        {
+            new Color(0.85f, 0.12f, 0.15f), new Color(0.95f, 0.85f, 0.25f), new Color(0.10f, 0.12f, 0.15f), new Color(0.92f, 0.92f, 0.90f),
+            new Color(0.55f, 0.15f, 0.55f), new Color(0.95f, 0.45f, 0.65f), new Color(0.15f, 0.45f, 0.30f), new Color(0.25f, 0.30f, 0.55f),
+            new Color(0.95f, 0.55f, 0.15f), new Color(0.50f, 0.50f, 0.52f), new Color(0.30f, 0.65f, 0.85f), new Color(0.45f, 0.30f, 0.20f),
+            new Color(0.70f, 0.85f, 0.35f), new Color(0.15f, 0.20f, 0.35f), new Color(0.80f, 0.70f, 0.55f), new Color(0.60f, 0.10f, 0.25f),
+        };
+
+        /// <summary>
+        /// A copy of a person's colour atlas with the clothes in new colours. Skin tones, brown hair and tan cloth
+        /// (warm hues), and near-black hair are kept; every other flat colour block becomes a different garment colour.
+        /// </summary>
+        static Texture2D Outfit(Texture2D source, System.Random rng)
+        {
+            var rt = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            Graphics.Blit(source, rt);
+            RenderTexture old = RenderTexture.active;
+            RenderTexture.active = rt;
+            var copy = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0);
+            RenderTexture.active = old;
+            RenderTexture.ReleaseTemporary(rt);
+            Color[] px = copy.GetPixels();
+            var map = new Dictionary<Color32, Color>();
+            for (int i = 0; i < px.Length; i++)
+            {
+                Color32 key = px[i];
+                if (!map.TryGetValue(key, out Color to))
+                {
+                    Color.RGBToHSV(px[i], out float h, out float sat, out float val);
+                    bool warm = h * 360f >= 15f && h * 360f <= 42f && sat > 0.15f;
+                    bool dark = val < 0.22f;
+                    to = warm || dark ? px[i] : s_clothes[rng.Next(s_clothes.Length)];
+                    map[key] = to;
+                }
+                px[i] = new Color(to.r, to.g, to.b, px[i].a);
+            }
+            copy.SetPixels(px);
+            copy.filterMode = FilterMode.Point;
+            copy.wrapMode = source.wrapMode;
+            copy.name = source.name + " outfit";
+            copy.Apply(false, true);
+            return copy;
+        }
+
+        /// <summary>How many different outfits (colour atlases) the people around wear right now.</summary>
+        public int OutfitsInCrowd
+        {
+            get
+            {
+                var seen = new HashSet<Texture>();
+                foreach (Pedestrian p in All)
+                {
+                    if (p == null) continue;
+                    Renderer r = p.GetComponentInChildren<Renderer>();
+                    if (r != null && r.sharedMaterial != null && r.sharedMaterial.mainTexture != null) seen.Add(r.sharedMaterial.mainTexture);
+                }
+                return seen.Count;
+            }
         }
 
         public static Transform FindBone(Transform root, string name)
