@@ -63,7 +63,6 @@ namespace PalmCity
             Rig.yaw = 152f;
             Rig.pitch = 9f;
         }
-        AudioSource m_wind, m_ocean;
 
         public bool SoundOn => AudioListener.volume > 0f;
         public void SetSound(bool on) { AudioListener.volume = on ? 1f : 0f; }
@@ -113,10 +112,10 @@ namespace PalmCity
             BuildSky();
 
             Sfx.Init(gameObject);
-            m_wind = Sfx.AddLoop(gameObject, Sfx.Wind, false, 0.10f);
-            m_ocean = Sfx.AddLoop(gameObject, Sfx.Ocean, false, 0f);
-            m_wind.Play();
-            m_ocean.Play();
+            // the sound of the place: traffic, crowds, birds, crickets, surf, wind and rain
+            var ambience = new GameObject("Ambience");
+            ambience.transform.SetParent(transform, false);
+            ambience.AddComponent<Ambience>();
 
             City = new CityBuilder();
             m_cityRoot = City.Build(CitySeed);
@@ -344,18 +343,10 @@ if (parts.Length >= 12
             if (GameInput.SaveDown)
             {
                 Save();
-                Sfx.Play(Sfx.Blip, 0.5f);
+                Sfx.Play("UI/Save", 0.6f);
                 Hud.Toast("Game saved");
             }
 
-            // the sea gets louder toward the coast
-            if (Player != null && m_ocean != null)
-            {
-                Vector3 p = Player.transform.position;
-                float fromCentre = Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.z));
-                float coast = CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth;
-                m_ocean.volume = Mathf.Clamp01((fromCentre - (coast - 150f)) / 150f) * 0.45f;
-            }
 
             if (!SmokeTest.IsRequested && !m_devSession && Time.time >= m_nextAutosave)
             {
@@ -366,7 +357,7 @@ if (parts.Length >= 12
             // fell in the water or off the map
             if (Player != null && Player.transform.position.y < -1.6f)
             {
-                Sfx.Play(Sfx.Splash, 0.7f);
+                Sfx.Play("Water/SplashBig", 0.8f);
                 Respawn("You can't swim yet");
             }
 
