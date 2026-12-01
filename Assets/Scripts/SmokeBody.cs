@@ -561,8 +561,30 @@ namespace PalmCity
                     bool yes = life.Flirt(her, 0.3f);
                     yield return new WaitForSeconds(1.2f);
                     float gap = Vector3.Distance(player.transform.position, her.transform.position);
-                    Check("his arms wrap round her back (hands behind her, not sticking out over her)", player.Body.HugHandsReach < 0.16f
-                        && player.Body.PalmL.y < her.transform.position.y + her.targetHeight * 0.85f, $"hands from her back={player.Body.HugHandsReach:F2}m");
+                    {
+                        // measured on her torso from her own bones: both hands behind her spine, within her back's width, between hips and
+                        // shoulder blades; both elbows below her shoulders (arms under hers, not over them)
+                        Transform hb = her.Bone("Hips"), sl = her.Bone("LeftArm"), sr = her.Bone("RightArm");
+                        bool ok = hb != null && sl != null && sr != null;
+                        string why = ok ? "" : "no bones";
+                        if (ok)
+                        {
+                            float shoulderY = (sl.position.y + sr.position.y) * 0.5f, hipY = hb.position.y;
+                            Vector3 spine = (hb.position + (sl.position + sr.position) * 0.5f) * 0.5f;
+                            foreach (var (name, palm, elbow) in new[] { ("L", player.Body.PalmL, player.Body.ElbowL), ("R", player.Body.PalmR, player.Body.ElbowR) })
+                            {
+                                Vector3 d = palm - spine;
+                                float behind = -Vector3.Dot(d, her.transform.forward), across = Mathf.Abs(Vector3.Dot(d, her.transform.right));
+                                float level = (palm.y - hipY) / Mathf.Max(0.05f, shoulderY - hipY);
+                                bool handOk = behind > 0.06f && across < 0.22f && level > 0.15f && level < 0.9f;
+                                bool elbowOk = elbow.y < shoulderY - 0.04f;
+                                ok &= handOk && elbowOk;
+                                why += $"{name}: behind={behind:F2} across={across:F2} level={level:F2} elbowBelow={(shoulderY - elbow.y):F2} ";
+                            }
+                        }
+                        Check("his hands sit on her back (behind her spine, between hips and shoulder blades) with elbows under her arms",
+                            ok && player.Body.HugHandsReach < 0.16f, why + $"reach={player.Body.HugHandsReach:F2}");
+                    }
                     Check("she stands for the hug (standing idle, feet down)", her.IdleClip != null && !her.IdleClip.ToLower().Contains("sit")
                         && Mathf.Abs(her.Bone("LeftFoot").position.y - her.Bone("RightFoot").position.y) < 0.12f, her.IdleClip);
                     Check("a fit player gets a yes and a hug on screen", yes && life.InDate && her.Embracing && player.Body.Hugging > 0.9f && gap < 0.6f

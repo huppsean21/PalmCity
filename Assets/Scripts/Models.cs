@@ -172,6 +172,8 @@ namespace PalmCity
         public Transform FootR => m_footR;
         public Vector3 PalmL => m_foreL.TransformPoint(0f, -PalmDrop, 0f);
         public Vector3 PalmR => m_foreR.TransformPoint(0f, -PalmDrop, 0f);
+        public Vector3 ElbowL => m_foreL.position;
+        public Vector3 ElbowR => m_foreR.position;
 
         /// <summary>Where the rider's body meets the vehicle; null clears them (off the bike).</summary>
         public void SetRideTargets(Transform seat, Transform footL, Transform footR, Transform gripL, Transform gripR)
@@ -485,7 +487,18 @@ namespace PalmCity
         public void SetHug(float amount, Transform partner) { m_hugTarget = Mathf.Clamp01(amount); m_hugPartner = amount > 0f ? partner : null; }
         Transform m_hugPartner;
         /// <summary>Where the hands meet behind the partner's back (chest height on them).</summary>
-        public Vector3 HugBackPoint => m_hugPartner != null ? m_hugPartner.position - m_hugPartner.forward * 0.13f + Vector3.up * HugChest(m_hugPartner) : Vector3.zero;
+        public Vector3 HugBackPoint => m_hugPartner != null ? HugTorso(m_hugPartner, 0.5f) - m_hugPartner.forward * 0.13f : Vector3.zero;
+        /// <summary>A point on the partner's spine line, at a fraction of the way from her hips (0) to her shoulders (1), read off her own bones.</summary>
+        public static Vector3 HugTorso(Transform partner, float up)
+        {
+            Pedestrian p = partner.GetComponent<Pedestrian>();
+            Transform hips = p != null ? p.Bone("Hips") : null, la = p != null ? p.Bone("LeftArm") : null, ra = p != null ? p.Bone("RightArm") : null;
+            if (hips == null || la == null || ra == null)
+                return partner.position + Vector3.up * HugChest(partner);
+            Vector3 shoulders = (la.position + ra.position) * 0.5f;
+            Vector3 c = Vector3.Lerp(hips.position, shoulders, 0.5f);
+            return new Vector3(c.x, Mathf.Lerp(hips.position.y, shoulders.y, up), c.z);
+        }
         /// <summary>Farthest of the two hands from the partner's back, in metres (for tests).</summary>
         public float HugHandsReach => m_hugPartner == null ? 99f : Mathf.Max(Vector3.Distance(PalmL, HugBackPoint + transform.right * -0.07f), Vector3.Distance(PalmR, HugBackPoint + transform.right * 0.07f));
         static float HugChest(Transform partner)
@@ -837,12 +850,13 @@ namespace PalmCity
                 {
                     // wrap her: elbows past her sides, hands meeting low across her back
                     Vector3 back = HugBackPoint, right = transform.right;
-                    Vector3 side = m_hugPartner.position + Vector3.up * (HugChest(m_hugPartner) + 0.04f);
+                    // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
+                    Vector3 side = HugTorso(m_hugPartner, 0.62f);
                     for (int i = 0; i < 2; i++)
                     {
                         float sgn = i == 0 ? -1f : 1f;
                         Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
-                        Vector3 hugElbow = side + right * sgn * 0.24f - m_hugPartner.forward * -0.02f;
+                        Vector3 hugElbow = side + right * sgn * 0.27f - m_hugPartner.forward * 0.02f;
                         AimJoint(arm, fore.position, hugElbow);
                         AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
                     }
