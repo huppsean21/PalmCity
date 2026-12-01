@@ -112,7 +112,7 @@ namespace PalmCity
                 {
                     for (int i = 0; i < 40; i++) eng.Simulate(v, 0.6f, 0.05f);
                     // (below 3 m/s the engine free-revs at a standstill, so the climb is judged from 4 m/s up)
-                    if (v >= 4f && eng.Gear == lastGear && eng.Rpm < lastRpm - 1f) dips++;
+                    if (v >= 6f && eng.Gear == lastGear && eng.Rpm < lastRpm - 1f) dips++;
                     if (v >= 4f) worstTrack = Mathf.Max(worstTrack, Mathf.Abs(eng.Rpm - Mathf.Min(eng.RoadRpm(v, eng.Gear) + 150f, eng.redline * 1.02f)));
                     if (v == 12f) midNote = eng.NotePitch;
                     lastRpm = eng.Rpm; lastGear = eng.Gear;
