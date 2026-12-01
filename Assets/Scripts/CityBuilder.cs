@@ -9,7 +9,7 @@ namespace PalmCity
     /// </summary>
     public class CityBuilder
     {
-        public const int Blocks = 7;
+        public const int Blocks = 9;   // round 8: a bigger downtown (was 7); odd, so road centres stay at +-37, +-111 ...
         public const float BlockSize = 60f;
         public const float RoadWidth = 14f;
         public const float CurbHeight = 0.2f;
@@ -87,6 +87,9 @@ namespace PalmCity
             NightLights.Reset();
             StreetLife.Reset();
             StyledFacades = 0;
+            CoreTowers = TallTowers = Plazas = Garages = 0;
+            PlazaSpots.Clear(); GarageSpots.Clear();
+            TallestTower = 0f;
             Foliage.Reset();
             GrassRenderer.Reset();
             RoadNet.Reset();
@@ -133,7 +136,7 @@ namespace PalmCity
                         new Vector3(BlockSize, CurbHeight, BlockSize), park ? Grass : Sidewalk, true,
                         park ? Surface.Grass : Surface.Concrete, BlockSize / (park ? 5f : 4f), BlockSize / (park ? 5f : 4f));
 
-                    int dist = Mathf.Max(Mathf.Abs(bx - mid), Mathf.Abs(bz - mid));
+                    int dist = Tier(Mathf.Max(Mathf.Abs(bx - mid), Mathf.Abs(bz - mid)));
 
                     if (park)
                     {
@@ -336,7 +339,7 @@ namespace PalmCity
         void BuildBuildings(Transform block, System.Random rng, int bx, int bz, int mid)
         {
             // distance from the centre decides what gets built: towers, mid-rise, then houses
-            int dist = Mathf.Max(Mathf.Abs(bx - mid), Mathf.Abs(bz - mid));
+            int dist = Tier(Mathf.Max(Mathf.Abs(bx - mid), Mathf.Abs(bz - mid)));
             float maxHeight = dist <= 1 ? 74f : dist == 2 ? 28f : 6.8f;
             float minHeight = dist <= 1 ? 26f : dist == 2 ? 10f : 3.4f;
 
@@ -357,6 +360,14 @@ namespace PalmCity
                     }
 
                     bool house = dist >= 3;
+                    // the high-rise core breathes: some lots are open plazas, some are multi-storey car parks (decided from the lot)
+                    if (!house && dist <= 1)
+                    {
+                        uint use = HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 5150) % 100u;
+                        Vector3 lc = new Vector3(-BlockSize * 0.5f + margin + lot * (ix + 0.5f), baseY, -BlockSize * 0.5f + margin + lot * (iz + 0.5f));
+                        if (use < 9u) { Plaza(block, lc, lot, (int)HouseStyle.Hash(bx, bz, 77 + ix * 2 + iz)); continue; }
+                        if (use < 18u) { Garage(block, lc, lot, iz == 0 ? -1f : 1f, (int)HouseStyle.Hash(bx, bz, 99 + ix * 2 + iz)); continue; }
+                    }
                     float w = house ? 10f + 5f * (float)rng.NextDouble() : lot * (0.7f + 0.25f * (float)rng.NextDouble());
                     float d = house ? 9f + 5f * (float)rng.NextDouble() : lot * (0.7f + 0.25f * (float)rng.NextDouble());
                     float h = minHeight + (maxHeight - minHeight) * (float)rng.NextDouble();
@@ -476,6 +487,9 @@ namespace PalmCity
                         top = baseY + h + 0.6f;
                     }
 
+                    if (dist <= 1 && h > 60f)
+                        top = Crown(block, cx, top, cz, topW, topD, h, color, skin, (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 6161) & 0x7fffffff));
+                    if (dist <= 1) { CoreTowers++; if (top - baseY > 100f) TallTowers++; TallestTower = Mathf.Max(TallestTower, top - baseY); }
                     RoofClutter(block, rng, cx, top, cz, topW, topD, h);
                     if (!glassTower)
                         Grit.WallUnits(block, new Vector3(cx, baseY, cz), w, d, lowerH, lotHash);
@@ -532,6 +546,156 @@ namespace PalmCity
                     }
                 }
             }
+        }
+
+        /// <summary>Downtown rings by distance from the centre block: 0 the centre, 1 the high-rise core (now two
+        /// blocks deep all round), 2 mid-rise, 3 the houses on the edge of town.</summary>
+        static int Tier(int dist) => dist <= 2 ? Mathf.Min(dist, 1) : dist - 1;
+
+        public static int CoreTowers { get; private set; }
+        public static int TallTowers { get; private set; }
+        public static float TallestTower { get; private set; }
+        public static int Plazas { get; private set; }
+        public static int Garages { get; private set; }
+
+        public static readonly List<Vector3> PlazaSpots = new List<Vector3>(), GarageSpots = new List<Vector3>();
+        static Color Shade(Color c, float f) => new Color(c.r * f, c.g * f, c.b * f, 1f);
+
+        static readonly Color PlazaPaving = new Color(0.86f, 0.82f, 0.74f), GarageConcrete = new Color(0.66f, 0.65f, 0.62f);
+
+        /// <summary>A tall tower's top, so the skyline isn't a row of flat boxes: a third setback, a stepped crown
+        /// with a spire, a helipad, or a lit crown band with twin masts. Returns the new roof height.</summary>
+        float Crown(Transform block, float cx, float top, float cz, float w, float d, float h, Color color, Surface skin, int hash)
+        {
+            Color metal = new Color(0.62f, 0.63f, 0.64f);
+            switch (hash % 4)
+            {
+                case 0:
+                {
+                    float th = h * (0.12f + 0.06f * ((hash >> 3) % 4));
+                    float tw = w * 0.62f, td = d * 0.62f;
+                    Prims.Box("Tower Top", block, new Vector3(cx, top + th * 0.5f, cz), new Vector3(tw, th, td), color, true, skin,
+                        Mathf.Max(1f, Mathf.Round((tw + td) * 0.5f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(th / 3.2f)) / Prims.FacadeWindows);
+                    Prims.Box("Parapet", block, new Vector3(cx, top + th + 0.3f, cz), new Vector3(tw + 0.6f, 0.6f, td + 0.6f), RoofColor, false, Surface.Asphalt, 2f, 2f);
+                    return top + th + 0.6f;
+                }
+                case 1:
+                {
+                    float y = top;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float f = 0.8f - k * 0.2f, sh = 2.6f;
+                        Prims.Box("Crown Step", block, new Vector3(cx, y + sh * 0.5f, cz), new Vector3(w * f, sh, d * f), Shade(color, 0.9f + 0.05f * k), false, Surface.Concrete, 2f, 1f);
+                        y += sh;
+                    }
+                    float spire = 10f + (hash >> 4) % 14;
+                    Prims.Make(PrimitiveType.Cylinder, "Spire", block, new Vector3(cx, y + spire * 0.5f, cz), new Vector3(0.5f, spire * 0.5f, 0.5f), metal, false, Surface.Paint);
+                    return y + spire;
+                }
+                case 2:
+                {
+                    Prims.Make(PrimitiveType.Cylinder, "Helipad", block, new Vector3(cx, top + 0.9f, cz), new Vector3(Mathf.Min(w, d) * 0.8f, 0.15f, Mathf.Min(w, d) * 0.8f),
+                        new Color(0.22f, 0.22f, 0.23f), false, Surface.Asphalt);
+                    Prims.Make(PrimitiveType.Cylinder, "Helipad Ring", block, new Vector3(cx, top + 0.92f, cz), new Vector3(Mathf.Min(w, d) * 0.5f, 0.15f, Mathf.Min(w, d) * 0.5f),
+                        new Color(0.85f, 0.75f, 0.2f), false, Surface.Paint);
+                    Prims.Make(PrimitiveType.Cylinder, "Helipad Centre", block, new Vector3(cx, top + 0.94f, cz), new Vector3(Mathf.Min(w, d) * 0.44f, 0.15f, Mathf.Min(w, d) * 0.44f),
+                        new Color(0.22f, 0.22f, 0.23f), false, Surface.Asphalt);
+                    for (int c = 0; c < 4; c++)
+                        Prims.Box("Helipad Strut", block, new Vector3(cx + ((c % 2) - 0.5f) * w * 0.5f, top + 0.45f, cz + ((c / 2) - 0.5f) * d * 0.5f), new Vector3(0.4f, 0.9f, 0.4f), metal, false, Surface.Paint);
+                    return top + 1f;
+                }
+                default:
+                {
+                    Prims.Box("Crown Band", block, new Vector3(cx, top + 1.6f, cz), new Vector3(w + 0.2f, 3.2f, d + 0.2f), Shade(color, 1.08f), false, Surface.FacadeGlass, 4f, 1f);
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        float mast = 14f + (hash >> 5) % 10;
+                        Prims.Make(PrimitiveType.Cylinder, "Mast", block, new Vector3(cx + s * w * 0.25f, top + 3.2f + mast * 0.5f, cz), new Vector3(0.3f, mast * 0.5f, 0.3f), metal, false, Surface.Paint);
+                    }
+                    return top + 3.2f;
+                }
+            }
+        }
+
+        /// <summary>An open downtown plaza: pale paving, a fountain, planters with trees, benches and a sculpture.</summary>
+        void Plaza(Transform block, Vector3 c, float lot, int hash)
+        {
+            hash &= 0x7fffffff;
+            var rng = new System.Random(hash);
+            Prims.Box("Plaza", block, c + Vector3.up * 0.04f, new Vector3(lot, 0.08f, lot), PlazaPaving, true, Surface.Concrete, lot / 3f, lot / 3f);
+            Prims.Make(PrimitiveType.Cylinder, "Fountain Basin", block, c + Vector3.up * 0.45f, new Vector3(7f, 0.4f, 7f), new Color(0.74f, 0.72f, 0.68f), true, Surface.Concrete);
+            Prims.Make(PrimitiveType.Cylinder, "Fountain Water", block, c + Vector3.up * 0.82f, new Vector3(6.3f, 0.04f, 6.3f), new Color(0.18f, 0.36f, 0.44f), false, Surface.Water);
+            Prims.Make(PrimitiveType.Cylinder, "Fountain Column", block, c + Vector3.up * 1.6f, new Vector3(0.8f, 1.2f, 0.8f), new Color(0.78f, 0.76f, 0.72f), true, Surface.Concrete);
+            for (int k = 0; k < 4; k++)
+            {
+                Vector3 pc = c + new Vector3(((k % 2) - 0.5f) * (lot - 6f), 0f, ((k / 2) - 0.5f) * (lot - 6f));
+                Prims.Box("Planter", block, pc + Vector3.up * 0.45f, new Vector3(3.2f, 0.9f, 3.2f), new Color(0.62f, 0.60f, 0.56f), true, Surface.Concrete);
+                BuildTree(block, pc + Vector3.up * 0.9f, rng, 0.8f);
+                Bench(block, c + new Vector3(((k % 2) - 0.5f) * 9f, 0f, ((k / 2) - 0.5f) * 9f), k * 90f + 45f);
+            }
+            if (hash % 2 == 0)
+            {
+                // an abstract sculpture by the fountain: three tilted slabs
+                for (int k = 0; k < 3; k++)
+                {
+                    GameObject slab = Prims.Box("Sculpture", block, c + new Vector3(lot * 0.28f, 1.8f + k * 0.3f, -lot * 0.28f), new Vector3(0.6f, 3.6f - k * 0.6f, 1.6f),
+                        new Color(0.55f, 0.32f, 0.20f), true, Surface.Paint);
+                    slab.transform.localRotation = Quaternion.Euler(0f, k * 40f, 8f * (k - 1));
+                }
+            }
+            Plazas++;
+            PlazaSpots.Add(block.TransformPoint(c));
+        }
+
+        /// <summary>A multi-storey car park: open concrete decks on columns, low walls with the floors showing through,
+        /// a ramp, a few parked cars, and a P sign flat on the wall by the entrance.</summary>
+        void Garage(Transform block, Vector3 c, float lot, float streetSide, int hash)
+        {
+            hash &= 0x7fffffff;
+            int levels = 4 + hash % 4;
+            float w = lot - 1f, d = lot - 1f, fh = 3.1f;
+            for (int l = 0; l <= levels; l++)
+            {
+                float y = c.y + l * fh;
+                Prims.Box("Garage Deck", block, new Vector3(c.x, y + 0.2f, c.z), new Vector3(w, 0.4f, d), GarageConcrete, true, Surface.Concrete, w / 4f, d / 4f);
+                if (l == 0) continue;
+                // the low wall round each deck (the floors show through the gaps)
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Prims.Box("Garage Wall", block, new Vector3(c.x, y - 0.45f, c.z + s * (d * 0.5f - 0.15f)), new Vector3(w, 1.0f, 0.3f), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, w / 4f, 0.3f);
+                    Prims.Box("Garage Wall", block, new Vector3(c.x + s * (w * 0.5f - 0.15f), y - 0.45f, c.z), new Vector3(0.3f, 1.0f, d), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, d / 4f, 0.3f);
+                }
+            }
+            for (int ix = 0; ix < 4; ix++)
+                for (int iz = 0; iz < 4; iz++)
+                {
+                    if (ix != 0 && ix != 3 && iz != 0 && iz != 3) continue;
+                    float x = c.x - w * 0.5f + 0.4f + ix * (w - 0.8f) / 3f, z = c.z - d * 0.5f + 0.4f + iz * (d - 0.8f) / 3f;
+                    Prims.Box("Garage Column", block, new Vector3(x, c.y + levels * fh * 0.5f, z), new Vector3(0.6f, levels * fh, 0.6f), Shade(GarageConcrete, 0.9f), true, Surface.Concrete, 0.3f, levels);
+                }
+            // the ramp up the middle
+            GameObject ramp = Prims.Box("Garage Ramp", block, new Vector3(c.x, c.y + fh * 0.5f, c.z), new Vector3(3.6f, 0.3f, 10f), Shade(GarageConcrete, 0.85f), true, Surface.Concrete, 1f, 3f);
+            ramp.transform.localRotation = Quaternion.Euler(-Mathf.Atan2(fh, 10f) * Mathf.Rad2Deg, 0f, 0f);
+            // parked cars on the decks
+            Color[] paints = { new Color(0.6f, 0.1f, 0.1f), new Color(0.15f, 0.2f, 0.35f), new Color(0.8f, 0.8f, 0.78f), new Color(0.1f, 0.1f, 0.1f), new Color(0.35f, 0.4f, 0.3f) };
+            for (int l = 0; l < levels; l++)
+                for (int k = 0; k < 4; k++)
+                {
+                    if (((hash >> (l * 4 + k)) & 1) == 0) continue;
+                    float x = c.x - w * 0.5f + 3f + k * (w - 6f) / 3f, y = c.y + l * fh + 0.4f;
+                    Color pc = paints[(hash + l + k) % paints.Length];
+                    Prims.Box("Garage Car", block, new Vector3(x, y + 0.55f, c.z + d * 0.3f), new Vector3(1.8f, 0.7f, 4.2f), pc, false, Surface.Paint);
+                    Prims.Box("Garage Car Top", block, new Vector3(x, y + 1.15f, c.z + d * 0.3f - 0.2f), new Vector3(1.6f, 0.55f, 2.2f), Shade(pc, 0.8f), false, Surface.Glass);
+                }
+            // P sign flat on the street-side wall of the first deck, and a dark entrance
+            float face = c.z + streetSide * (d * 0.5f + 0.02f);
+            Prims.Box("Garage Sign", block, new Vector3(c.x + w * 0.3f, c.y + fh + 0.1f, face), new Vector3(2.4f, 2.4f, 0.12f), new Color(0.12f, 0.3f, 0.7f), false, Surface.Paint);
+            Prims.Box("Garage Sign P", block, new Vector3(c.x + w * 0.3f, c.y + fh + 0.1f, face + streetSide * 0.07f), new Vector3(0.5f, 1.6f, 0.04f), Color.white, false, Surface.Paint);
+            Prims.Box("Garage Sign P", block, new Vector3(c.x + w * 0.3f + 0.35f, c.y + fh + 0.55f, face + streetSide * 0.07f), new Vector3(0.7f, 0.7f, 0.04f), Color.white, false, Surface.Paint);
+            Garages++;
+            // a view from the street: across the road from the sign side, looking at the decks
+            GarageSpots.Add(block.TransformPoint(new Vector3(c.x - 8f, c.y + 1.8f, c.z + streetSide * (d * 0.5f + 16f))));
+            GarageSpots.Add(block.TransformPoint(new Vector3(c.x, c.y + 7f, c.z)));
         }
 
         void Bench(Transform block, Vector3 pos, float yaw)

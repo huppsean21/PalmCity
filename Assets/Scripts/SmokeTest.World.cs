@@ -104,6 +104,10 @@ namespace PalmCity
             Check("hood and dock pavements, gutters and alleys have a grubby base between the decals (SA-style, not clean)",
                 WorldBuilder.DirtShaderOk && WorldBuilder.DirtBlocks >= 100 && WorldBuilder.DirtStrips >= WorldBuilder.DirtBlocks * 12,
                 $"shader ok={WorldBuilder.DirtShaderOk} blocks={WorldBuilder.DirtBlocks} strips={WorldBuilder.DirtStrips}");
+            Check("downtown's high-rise core is two blocks deep with a varied skyline, plazas and car parks (SA Los Santos downtown)",
+                CityBuilder.Blocks >= 9 && CityBuilder.CoreTowers >= 40 && CityBuilder.TallTowers >= 10 && CityBuilder.TallestTower >= 150f
+                && CityBuilder.Plazas >= 2 && CityBuilder.Garages >= 2,
+                $"blocks={CityBuilder.Blocks} towers={CityBuilder.CoreTowers} over100m={CityBuilder.TallTowers} tallest={CityBuilder.TallestTower:F0}m plazas={CityBuilder.Plazas} garages={CityBuilder.Garages}");
             Check("hood and dock buildings are weathered: dirty bases, rain streaks and stained patches on every face",
                 WorldBuilder.StreakShaderOk && WorldBuilder.WallsGrimed >= 200 && WorldBuilder.WallGrimeQuads == WorldBuilder.WallsGrimed * 8,
                 $"shader ok={WorldBuilder.StreakShaderOk} buildings={WorldBuilder.WallsGrimed} quads={WorldBuilder.WallGrimeQuads}");
@@ -364,6 +368,15 @@ namespace PalmCity
             Snapshot("world_close_boardwalk", new Vector3(703.5f, 1.8f, -120f), new Vector3(706f, 1.5f, -60f));
             Snapshot("world_close_airport", new Vector3(-70f, 2f, -1462f), new Vector3(60f, 9f, -1492f));
             Snapshot("world_close_apron", new Vector3(110f, 9f, -1580f), new Vector3(150f, 4f, -1530f));
+            Snapshot("world_skyline_far", new Vector3(60f, 30f, -700f), new Vector3(0f, 80f, 0f));
+            Snapshot("world_skyline_street", new Vector3(37f, 1.8f, -300f), new Vector3(37f, 60f, 0f));
+            if (CityBuilder.PlazaSpots.Count > 0)
+            {
+                Vector3 pz = CityBuilder.PlazaSpots[0];
+                Snapshot("world_downtown_plaza", pz + new Vector3(-14f, 2f, -14f), pz + new Vector3(0f, 6f, 0f));
+            }
+            if (CityBuilder.GarageSpots.Count >= 2)
+                Snapshot("world_downtown_garage", CityBuilder.GarageSpots[0], CityBuilder.GarageSpots[1]);
             Snapshot("world_district_downtown", new Vector3(37f, 2.2f, -200f), new Vector3(37f, 40f, 0f));
         }
 
