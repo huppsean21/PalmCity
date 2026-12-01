@@ -40,6 +40,7 @@ namespace PalmCity
             "Voice/Gang", "Voice/GangF", "Voice/NearMiss", "Voice/NearMissF", "Voice/Point", "Voice/PointF",
             "Voice/Bump", "Voice/BumpF", "Voice/Turf", "Voice/TurfF", "Voice/Snub", "Voice/SnubF",
             "Voice/Thug", "Voice/ThugF", "Voice/FlirtyF", "Voice/Nice", "Voice/NiceF", "Voice/AttitudeF",
+            "Voice/HoodIn", "Voice/HoodInF",
             // police
             "Police/Siren", "Police/Radio", "Police/Dispatch", "Police/Megaphone", "Police/Heli",
             // world beds

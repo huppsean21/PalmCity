@@ -419,6 +419,7 @@ namespace PalmCity
             All.Remove(p);
             p.name = "Gym-goer (" + act + ")";
             p.Station(pos, yaw, act, speed);
+            PedLife.ClearStreetProps(p);
             GymGoers.Add(p);
             return p;
         }

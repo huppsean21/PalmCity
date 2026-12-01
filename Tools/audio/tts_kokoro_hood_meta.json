@@ -1,0 +1,200 @@
+[
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_michael_0",
+    "voice": "am_michael",
+    "speed": 1.0,
+    "context": "friendly",
+    "text": "What's up, nigga?",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_fenrir_1",
+    "voice": "am_fenrir",
+    "speed": 1.02,
+    "context": "friendly",
+    "text": "You good, nigga?",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_adam_2",
+    "voice": "am_adam",
+    "speed": 1.05,
+    "context": "banter",
+    "text": "Nigga, please.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_michael_3",
+    "voice": "am_michael",
+    "speed": 1.08,
+    "context": "banter",
+    "text": "Shut yo black ass up, nigga.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_fenrir_4",
+    "voice": "am_fenrir",
+    "speed": 1.06,
+    "context": "banter",
+    "text": "Nigga, you wild for that.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_adam_5",
+    "voice": "am_adam",
+    "speed": 1.05,
+    "context": "banter",
+    "text": "Boy, sit yo ass down.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": false
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_michael_6",
+    "voice": "am_michael",
+    "speed": 1.04,
+    "context": "casual-anger",
+    "text": "Nigga, what you doing?",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_fenrir_7",
+    "voice": "am_fenrir",
+    "speed": 1.0,
+    "context": "friendly",
+    "text": "Aight, nigga, I got you.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_adam_8",
+    "voice": "am_adam",
+    "speed": 1.05,
+    "context": "banter",
+    "text": "Nigga, you funny as hell.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodIn",
+    "file": "kokoro_am_michael_9",
+    "voice": "am_michael",
+    "speed": 1.02,
+    "context": "friendly",
+    "text": "Where you been, nigga?",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_sarah_0",
+    "voice": "af_sarah",
+    "speed": 1.04,
+    "context": "banter",
+    "text": "Nigga, please, don't start.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_bella_1",
+    "voice": "af_bella",
+    "speed": 1.0,
+    "context": "friendly",
+    "text": "What's good, nigga?",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_nicole_2",
+    "voice": "af_nicole",
+    "speed": 1.05,
+    "context": "banter",
+    "text": "Boy, shut yo ass up.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": false
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_sarah_3",
+    "voice": "af_sarah",
+    "speed": 1.06,
+    "context": "casual-anger",
+    "text": "Nigga, I know you heard me.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_bella_4",
+    "voice": "af_bella",
+    "speed": 1.02,
+    "context": "friendly",
+    "text": "Come here, nigga.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_nicole_5",
+    "voice": "af_nicole",
+    "speed": 1.04,
+    "context": "banter",
+    "text": "Nigga, you ain't slick.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_sarah_6",
+    "voice": "af_sarah",
+    "speed": 1.0,
+    "context": "friendly",
+    "text": "You good, nigga?",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  },
+  {
+    "bank": "HoodInF",
+    "file": "kokoro_af_bella_7",
+    "voice": "af_bella",
+    "speed": 1.05,
+    "context": "banter",
+    "text": "Shut up, nigga, you so crazy.",
+    "speaker": "Black",
+    "inGroupOnly": true,
+    "vernacularNigga": true
+  }
+]

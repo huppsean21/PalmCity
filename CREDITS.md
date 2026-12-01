@@ -269,3 +269,32 @@ Piper itself is MIT-licensed (https://github.com/rhasspy/piper). Only commercial
 - bryce (en_US, male, public domain, the speaker's own recordings): https://brycebeattie.com/files/tts/
 
 Baked lines live in `Assets/Resources/Audio/Voice/<Bank>/piper_*.ogg` and are listed with the spoken text in `Tools/audio/tts_piper_meta.json`. Banks cover greetings, insults, panic, being bumped, a near-miss, a carjack, cop speech, compliments and put-downs tied to appeal, plus territorial turf and status snubs (harsh language is allowed; no real-world racial or ethnic slurs).
+
+
+## NON-COMMERCIAL — replace before any sale
+
+PalmCity is personal use only for now. The assets below use non-commercial or
+research licences. They must be swapped for commercially licensed voices before
+any sale or paid distribution. The Voice Id column is the in-game bank or
+speaker key used to swap a voice without rewriting the lines.
+
+| Voice Id | Use | Engine / model | Licence | Replace with |
+| --- | --- | --- | --- | --- |
+| *(none in this commit)* | — | — | — | — |
+
+VoiceStudio (https://github.com/debpalash/VoiceStudio, AGPL-3.0) is used only
+as an offline recording tool. None of its application code is vendored into
+this repository. Generated audio is not covered by the AGPL. Each engine's
+own weight licence is recorded in this table when a line from that engine is
+added.
+
+Still never used: Rockstar or other game audio, and clones of real actors or
+celebrities.
+
+### Generated hood in-group lines (Kokoro-82M TTS, Apache 2.0; output is ours)
+
+Additional casual in-group hood lines live in `Assets/Resources/Audio/Voice/HoodIn`
+and `Voice/HoodInF`. Spoken text and tags (speaker ethnicity, in-group only,
+friendly / banter / casual-anger) are listed in `Tools/audio/tts_kokoro_hood_meta.json`.
+These voices are commercially usable (Apache-2.0). They are a clearer step than
+Piper but are still below recorded San Andreas actors and are not called finished.

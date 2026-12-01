@@ -69,12 +69,12 @@ namespace PalmCity
 
         public static string SavePath => Path.Combine(Application.persistentDataPath, "save.json");
 
-        public const int SaveVersion = 3;
+        public const int SaveVersion = 4;
 
         [Serializable]
         class SaveData
         {
-            /// <summary>1: the first format. 2: adds the wanted level (stars, heat) and times busted. 3: adds strength and hunger.</summary>
+            /// <summary>1: the first format. 2: adds the wanted level (stars, heat) and times busted. 3: adds strength and hunger. 4: adds heritage, skin tone and respect.</summary>
             public int version = SaveVersion;
             public int money;
             public int stars;
@@ -88,6 +88,9 @@ namespace PalmCity
             public float strength = -1f, hunger = 20f;
             public int[] look;
             public int[] ammo;
+            public int heritage = (int)PedHeritage.Mixed;
+            public int skinTone = 4;
+            public float respect = 50f;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -419,6 +422,9 @@ if (parts.Length >= 12
                     strength = Life.Strength, hunger = Life.Hunger,
                     look = (int[])Life.Look.Clone(),
                     ammo = (int[])Arms.Ammo.Clone(),
+                    heritage = (int)Life.Heritage,
+                    skinTone = Life.SkinTone,
+                    respect = Life.Respect,
                 };
 
                 string temp = SavePath + ".tmp";
@@ -452,6 +458,11 @@ if (parts.Length >= 12
                 bool hasBody = data.version >= 3 && data.strength >= 0f;
                 Life.SetBody(data.muscle, data.fat, data.stamina, hasBody ? data.strength : data.muscle, hasBody ? data.hunger : 20f, false);
                 Life.SetLook(data.look);
+                // version 3 and older have no heritage field (JSON 0 would look like Black); default Mixed
+                if (data.version >= 4)
+                    Life.SetHeritage((PedHeritage)data.heritage, data.skinTone, data.respect);
+                else
+                    Life.SetHeritage(PedHeritage.Mixed, 4, 50f);
                 Arms.SetAmmo(data.ammo);
                 Player.health = Mathf.Clamp(data.health, 1f, Player.maxHealth);
 

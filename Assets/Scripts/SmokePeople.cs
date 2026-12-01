@@ -26,7 +26,8 @@ namespace PalmCity
                 "Voice/Compliment", "Voice/Diss", "Voice/CallCops", "Voice/CallCopsF", "Voice/Cop",
                 "Voice/Gang", "Voice/GangF", "Voice/NearMiss", "Voice/NearMissF", "Voice/Point", "Voice/PointF",
                 "Voice/Bump", "Voice/BumpF", "Voice/Turf", "Voice/TurfF", "Voice/Snub", "Voice/SnubF",
-                "Voice/Thug", "Voice/ThugF", "Voice/FlirtyF", "Voice/Nice", "Voice/NiceF", "Voice/AttitudeF"
+                "Voice/Thug", "Voice/ThugF", "Voice/FlirtyF", "Voice/Nice", "Voice/NiceF", "Voice/AttitudeF",
+                "Voice/HoodIn", "Voice/HoodInF"
             };
             var shortBanks = new List<string>();
             int lines = 0, banks = 0;
@@ -44,20 +45,19 @@ namespace PalmCity
             Check("each people voice bank has at least 6 baked lines", shortBanks.Count == 0,
                 "ok=" + banks + "/" + needed.Length + " lines=" + lines + " short=" + string.Join(",", shortBanks));
 
-            // no real-world racial or ethnic slurs in the written attitude copy
-            string joined = (" " + string.Join(" ", PedLife.WrittenAttitudeLines) + " ").ToLowerInvariant();
-            string[] banned =
-            {
-                // scanned so this copy stays on turf, clothes, jobs and status — never these words
-                "nigger", "nigga", "spic", "wetback", "chink", "gook", "kike", "paki", "towelhead",
-                "raghead", "beaner", "cracker", "honky", "redskin", "squaw", "tranny"
-            };
-            var hits = new List<string>();
-            foreach (string w in banned)
-                if (joined.Contains(" " + w + " ") || joined.Contains(" " + w + "s ") || joined.Contains(" " + w + "."))
-                    hits.Add(w);
-            Check("attitude lines have no real-world racial or ethnic slurs", hits.Count == 0, string.Join(",", hits));
+            // slurs stay banned; tagged in-group hood vernacular ("nigga") is allowed only on those tagged lines
+            string slurHits = PedSpeech.ScanSlurs();
+            Check("attitude and speech lines have no banned slurs (tagged in-group vernacular allowed)", string.IsNullOrEmpty(slurHits), slurHits);
             Check("district attitude tables cover every district", PedLife.Profiles.Count == 6, "districts=" + PedLife.Profiles.Count);
+            Check("speech covers the everyday street situations", PedSpeech.SituationCount >= 50, "situations=" + PedSpeech.SituationCount);
+            Check("curse, shock, fear and insult have mild and extreme takes",
+                PedSpeech.Count(PedSpeech.Situation.Curse, SpeechFeel.Med) > 0 && PedSpeech.Count(PedSpeech.Situation.Curse, SpeechFeel.High) > 0
+                && PedSpeech.Count(PedSpeech.Situation.Shock, SpeechFeel.Med) > 0 && PedSpeech.Count(PedSpeech.Situation.Shock, SpeechFeel.High) > 0
+                && PedSpeech.Count(PedSpeech.Situation.Fear, SpeechFeel.Med) > 0 && PedSpeech.Count(PedSpeech.Situation.Fear, SpeechFeel.High) > 0
+                && PedSpeech.Count(PedSpeech.Situation.Insult, SpeechFeel.Med) > 0 && PedSpeech.Count(PedSpeech.Situation.Insult, SpeechFeel.High) > 0,
+                "curse/shock/fear/insult med+high");
+            Check("people can chat in statement and reply pairs", PedSpeech.HasChatPairs(), "chat pairs");
+            Check("a voice bank does not repeat a line until the pool has been used", PedSpeech.NoRepeatUntilExhausted("Voice/Chatter"), "chatter pool");
 
             Pedestrians people = Object.FindObjectOfType<Pedestrians>();
             if (people == null || player == null)
@@ -139,6 +139,41 @@ namespace PalmCity
                 if (other.state == Pedestrian.State.Attack)
                     other.ForceWalk();
                 people.frozen = false;
+            }
+
+            // same person, same hood, two player ethnicities: in-group is warmer than out-group
+            Pedestrian hoodNpc = subject;
+            if (people != null)
+            {
+                foreach (Pedestrian p in people.All)
+                {
+                    PedLife l = p != null ? p.GetComponent<PedLife>() : null;
+                    if (l != null && l.District == PedDistrict.Hood) { hoodNpc = p; break; }
+                }
+            }
+            if (hoodNpc != null)
+            {
+                PedLife hl = hoodNpc.GetComponent<PedLife>();
+                if (hl == null) hl = hoodNpc.gameObject.AddComponent<PedLife>();
+                PedDistrict wasD = hl.District;
+                PedHeritage wasH = hl.Heritage;
+                PedTemper wasT = hl.Temper;
+                hl.District = PedDistrict.Hood;
+                hl.Heritage = PedHeritage.Black;
+                hl.Temper = PedTemper.Thug;
+                PedAttitude.SetTestHeritage(PedHeritage.Black);
+                PlayerStanding inGroup = PedAttitude.StandingForNpc(hoodNpc);
+                bool vernacularIn = PedSpeech.CanHoodVernacular(hoodNpc, true);
+                PedAttitude.SetTestHeritage(PedHeritage.White);
+                PlayerStanding outGroup = PedAttitude.StandingForNpc(hoodNpc);
+                bool vernacularOut = PedSpeech.CanHoodVernacular(hoodNpc, true);
+                PedAttitude.SetTestHeritage(null);
+                hl.District = wasD; hl.Heritage = wasH; hl.Temper = wasT;
+                Check("the same hood local treats a Black player better than a White player",
+                    (int)inGroup < (int)outGroup,
+                    "in=" + inGroup + " out=" + outGroup);
+                Check("hood vernacular plays only for a Black player in a Black-majority district",
+                    vernacularIn && !vernacularOut, "in=" + vernacularIn + " out=" + vernacularOut);
             }
 
             // pictures of the mixed street, for the San Andreas comparison

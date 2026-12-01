@@ -76,7 +76,7 @@ namespace PalmCity
                 return false;
             Game game = Game.Instance;
             Spec spec = Specs[(int)kind];
-            if (!PlayerState.Of(m_player).TrySpend(spec.price))
+            if (!PlayerState.Of(m_player).TrySpend(PedAttitude.ShopPrice(spec.price)))
             {
                 game.Hud.Toast("Not enough money for the " + spec.name);
                 return false;

@@ -83,6 +83,34 @@ namespace PalmCity
         /// <summary>What the player looks like: hairstyle, hair colour, beard (0 or 1), top, trousers, shoes.</summary>
         public readonly int[] Look = new int[6];
 
+        /// <summary>New players default to Mixed so an unsaved 0 is never read as Black. Old saves stay Mixed until version 4.</summary>
+        public PedHeritage Heritage { get; private set; } = PedHeritage.Mixed;
+        public int SkinTone { get; private set; } = 4;
+        /// <summary>0..100. Starts in the middle; shops and street standing blend this in.</summary>
+        public float Respect { get; private set; } = 50f;
+
+        public static readonly Swatch[] SkinTones =
+        {
+            new Swatch("Fair", 0.93f, 0.80f, 0.70f),
+            new Swatch("Light", 0.88f, 0.72f, 0.58f),
+            new Swatch("Light tan", 0.80f, 0.62f, 0.45f),
+            new Swatch("Olive", 0.70f, 0.54f, 0.38f),
+            new Swatch("Medium", 0.50f, 0.36f, 0.27f),
+            new Swatch("Warm brown", 0.42f, 0.28f, 0.20f),
+            new Swatch("Brown", 0.32f, 0.20f, 0.14f),
+            new Swatch("Deep brown", 0.22f, 0.14f, 0.10f),
+            new Swatch("Deep", 0.14f, 0.09f, 0.07f),
+            new Swatch("Golden", 0.72f, 0.55f, 0.32f),
+        };
+
+        public void SetHeritage(PedHeritage heritage, int skinTone = -1, float respect = -1f)
+        {
+            Heritage = heritage;
+            if (skinTone >= 0) SkinTone = skinTone % SkinTones.Length;
+            if (respect >= 0f) Respect = Mathf.Clamp(respect, 0f, 100f);
+            ApplyLook();
+        }
+
         public void SetLook(int[] look)
         {
             for (int i = 0; i < Look.Length; i++)
@@ -106,6 +134,8 @@ namespace PalmCity
             body.SetColor("shirt", Tops[Look[3]].color);
             body.SetColor("jeans", Trousers[Look[4]].color);
             body.SetColor("shoe", Shoes[Look[5]].color);
+            SkinTone %= SkinTones.Length;
+            body.SetColor("skin", SkinTones[SkinTone].color);
         }
 
         /// <summary>The lines of the menu at the place in use, numbered from 1.</summary>
@@ -119,29 +149,29 @@ namespace PalmCity
                     Meal[] menu = Active.menu ?? Menu;
                     var lines = new string[menu.Length];
                     for (int i = 0; i < menu.Length; i++)
-                        lines[i] = menu[i].name + "   $" + menu[i].price;
+                        lines[i] = menu[i].name + "   $" + PedAttitude.ShopPrice(menu[i].price);
                     return lines;
                 case Kind.Barber:
                     return new[]
                     {
-                        "Next haircut   $" + HaircutPrice + "   (now: " + CharacterAnimator.HairNames[Look[0]] + ")",
-                        "Next hair colour   $" + HairDyePrice + "   (now: " + HairColors[Look[1]].name + ")",
-                        (Look[2] == 1 ? "Shave the beard" : "Grow a beard") + "   $" + BeardPrice,
+                        "Next haircut   $" + PedAttitude.ShopPrice(HaircutPrice) + "   (now: " + CharacterAnimator.HairNames[Look[0]] + ")",
+                        "Next hair colour   $" + PedAttitude.ShopPrice(HairDyePrice) + "   (now: " + HairColors[Look[1]].name + ")",
+                        (Look[2] == 1 ? "Shave the beard" : "Grow a beard") + "   $" + PedAttitude.ShopPrice(BeardPrice),
                     };
                 case Kind.Guns:
                     var guns = new string[3];
                     for (int i = 0; i < 3; i++)
                     {
                         Weapons.Spec spec = Weapons.Specs[i + 1];
-                        guns[i] = spec.name + " with " + spec.rounds + " rounds   $" + spec.price + "   (you have " + Game.Instance.Arms.Ammo[i + 1] + ")";
+                        guns[i] = spec.name + " with " + spec.rounds + " rounds   $" + PedAttitude.ShopPrice(spec.price) + "   (you have " + Game.Instance.Arms.Ammo[i + 1] + ")";
                     }
                     return guns;
                 case Kind.Clothes:
                     return new[]
                     {
-                        "Next top   $" + TopPrice + "   (now: " + Tops[Look[3]].name + ")",
-                        "Next trousers   $" + TrousersPrice + "   (now: " + Trousers[Look[4]].name + ")",
-                        "Next shoes   $" + ShoesPrice + "   (now: " + Shoes[Look[5]].name + ")",
+                        "Next top   $" + PedAttitude.ShopPrice(TopPrice) + "   (now: " + Tops[Look[3]].name + ")",
+                        "Next trousers   $" + PedAttitude.ShopPrice(TrousersPrice) + "   (now: " + Trousers[Look[4]].name + ")",
+                        "Next shoes   $" + PedAttitude.ShopPrice(ShoesPrice) + "   (now: " + Shoes[Look[5]].name + ")",
                     };
             }
             return new string[0];
@@ -160,7 +190,7 @@ namespace PalmCity
                 return false;
 
             bool barber = Active.kind == Kind.Barber;
-            int price = barber ? new[] { HaircutPrice, HairDyePrice, BeardPrice }[index] : new[] { TopPrice, TrousersPrice, ShoesPrice }[index];
+            int price = PedAttitude.ShopPrice(barber ? new[] { HaircutPrice, HairDyePrice, BeardPrice }[index] : new[] { TopPrice, TrousersPrice, ShoesPrice }[index]);
             Game game = Game.Instance;
             if (!Wallet.TrySpend(price))
             {
@@ -183,9 +213,9 @@ namespace PalmCity
             Car car = m_player.CurrentCar;
             if (car == null)
                 return false;
-            if (!Wallet.TrySpend(SprayPrice))
+            if (!Wallet.TrySpend(PedAttitude.ShopPrice(SprayPrice)))
             {
-                game.Hud.Toast("A respray costs $" + SprayPrice);
+                game.Hud.Toast("A respray costs $" + PedAttitude.ShopPrice(SprayPrice));
                 return false;
             }
             car.Repair();
@@ -998,7 +1028,7 @@ namespace PalmCity
             if (index >= menu.Length)
                 return false;
             Meal meal = menu[index];
-            if (!Wallet.TrySpend(meal.price))
+            if (!Wallet.TrySpend(PedAttitude.ShopPrice(meal.price)))
             {
                 game.Hud.Toast("Not enough money for the " + meal.name);
                 return false;

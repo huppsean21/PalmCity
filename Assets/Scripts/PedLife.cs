@@ -26,7 +26,8 @@ namespace PalmCity
         public bool HasHat, HasBag, HasPhone, HasSmoke, HasCane;
 
         public static int Dressed;
-        public static int LastCower, LastCallCops, LastPoint, LastNearMiss, LastBump, LastShove, LastGangHostile, LastTurfLine, LastSnubLine;
+        public static int LastCower, LastCallCops, LastPoint, LastNearMiss, LastBump, LastShove, LastGangHostile, LastTurfLine, LastSnubLine, LastChat;
+        static float s_nextChat;
         public static string LastReaction = "";
 
         static readonly Dictionary<PedLook, int> s_looks = new Dictionary<PedLook, int>();
@@ -376,6 +377,51 @@ namespace PalmCity
             life.PropCount = n;
         }
 
+        /// <summary>Gym-goers are dressed as street people first, then stationed. Drop bags, hats and phones so nobody runs a treadmill holding a briefcase.</summary>
+        public static void ClearStreetProps(Pedestrian p)
+        {
+            if (p == null) return;
+            string[] names = { "Briefcase", "Bag", "HatCrown", "HatBrim", "Phone", "Smoke", "Cane" };
+            foreach (Transform bone in p.GetComponentsInChildren<Transform>(true))
+            {
+                for (int i = bone.childCount - 1; i >= 0; i--)
+                {
+                    Transform c = bone.GetChild(i);
+                    for (int n = 0; n < names.Length; n++)
+                    {
+                        if (c.name == names[n] || c.name.StartsWith(names[n] + " "))
+                        {
+                            Object.Destroy(c.gameObject);
+                            break;
+                        }
+                    }
+                }
+            }
+            PedLife life = p.GetComponent<PedLife>();
+            if (life != null)
+            {
+                life.HasHat = life.HasBag = life.HasPhone = life.HasSmoke = life.HasCane = false;
+                life.PropCount = 0;
+            }
+        }
+
+        static Pedestrian NearbyWalker(Pedestrian self, float max)
+        {
+            Pedestrians crowd = Pedestrians.Instance;
+            if (crowd == null) return null;
+            Pedestrian best = null;
+            float bestD = max;
+            foreach (Pedestrian q in crowd.All)
+            {
+                if (q == null || q == self || q.Dead || q.Jogger || q.state != Pedestrian.State.Walk) continue;
+                PedLife other = q.GetComponent<PedLife>();
+                if (other != null && (other.IdleKind == "cower" || other.IdleKind == "callcops" || other.IdleKind == "sit")) continue;
+                float d = Vector3.Distance(self.transform.position, q.transform.position);
+                if (d < bestD) { bestD = d; best = q; }
+            }
+            return best;
+        }
+
         static Vector3 InverseScale(Transform t)
         {
             Vector3 s = t.lossyScale;
@@ -421,7 +467,7 @@ namespace PalmCity
             return best;
         }
 
-        public static string VoiceFor(Pedestrian p, string bank)
+        public static string VoiceFor(Pedestrian p, string bank, bool toPlayer = true)
         {
             if (string.IsNullOrEmpty(bank)) return bank;
             PedLife life = p != null ? p.GetComponent<PedLife>() : null;
@@ -430,7 +476,15 @@ namespace PalmCity
             bool female = p != null && p.female;
             if (female && !bank.EndsWith("F") && bank != "Voice/Grunt" && bank != "Voice/Panic" && bank != "Voice/Jacker" && bank != "Voice/Cop")
                 id = bank + "F";
-            if (life != null && bank == "Voice/Chatter")
+            // in-group hood banter only: Black speaker, Black-majority district, Black addressee
+            if (life != null && (bank == "Voice/Chatter" || bank == "Voice/Nice" || bank == "Voice/Hey" || bank == "Voice/HoodIn")
+                && PedSpeech.CanHoodVernacular(p, toPlayer))
+            {
+                string hood = female ? "Voice/HoodInF" : "Voice/HoodIn";
+                if (Sfx.HasClips(hood) && (bank == "Voice/HoodIn" || bank == "Voice/Chatter" || Random.value < 0.45f))
+                    id = hood;
+            }
+            if (life != null && bank == "Voice/Chatter" && id != "Voice/HoodIn" && id != "Voice/HoodInF")
             {
                 if (life.Look == PedLook.Gang) id = female ? "Voice/GangF" : "Voice/Gang";
                 else if (life.Temper == PedTemper.Nice) id = female ? "Voice/NiceF" : "Voice/Nice";
@@ -450,7 +504,7 @@ namespace PalmCity
             if (!Sfx.HasClips(id)) id = bank;
             if (id == "Voice/Turf" || id == "Voice/TurfF") LastTurfLine++;
             if (id == "Voice/Snub" || id == "Voice/SnubF") LastSnubLine++;
-            return id;
+            return PedSpeech.PickUnused(id);
         }
 
         public static bool Tick(Pedestrian p, float dt, PlayerController player)
@@ -463,6 +517,20 @@ namespace PalmCity
             Profile prof = Profiles[life.District];
 
             MaybeHostile(p, life, player, dist, prof);
+
+            // two people chatting (statement and reply), including in-group hood banter when it applies
+            if (life.IdleKind == "walk" && Time.time >= s_nextChat && Random.value < dt * 0.12f)
+            {
+                Pedestrian other = NearbyWalker(p, 4.5f);
+                if (other != null && PedSpeech.TryStreetChat(p, other))
+                {
+                    s_nextChat = Time.time + 5f;
+                    LastChat++;
+                    p.Hold(1.4f);
+                    other.Hold(1.4f);
+                    return true;
+                }
+            }
 
             if (life.IdleKind == "cower")
             {
@@ -482,9 +550,12 @@ namespace PalmCity
                 return true;
             }
 
-            // glare at the player from turf / thugs / snobs
-            if (dist < 9f && dist > 1.2f && Random.value < prof.glare * dt * 0.6f
-                && (life.Temper == PedTemper.Thug || life.Temper == PedTemper.Prejudiced || life.Gang || life.Temper == PedTemper.Attitude))
+            // glare at the player from turf / thugs / snobs; friendlier to in-group, harder on outsiders
+            PlayerStanding stand = PedAttitude.StandingForNpc(p);
+            float heat = stand == PlayerStanding.Hostile ? 1.7f : stand == PlayerStanding.Wary ? 1.2f : stand == PlayerStanding.Friendly ? 0.35f : 0.8f;
+            if (dist < 9f && dist > 1.2f && Random.value < prof.glare * dt * 0.6f * heat
+                && (life.Temper == PedTemper.Thug || life.Temper == PedTemper.Prejudiced || life.Gang || life.Temper == PedTemper.Attitude)
+                && stand != PlayerStanding.Friendly)
             {
                 life.IdleKind = "glare";
                 p.Hold(Random.Range(1.2f, 2.8f));
@@ -571,14 +642,18 @@ namespace PalmCity
             bool provoked = s_gangHurt > 0 && life.Gang;
             bool turf = life.Gang || life.Temper == PedTemper.Thug || life.Temper == PedTemper.Prejudiced;
             if (!turf && !provoked) return;
+            PlayerStanding stand = PedAttitude.StandingForNpc(p);
+            // in-group warmth: no unprovoked turf fight or shove
+            if (!provoked && stand == PlayerStanding.Friendly) return;
+            float heat = stand == PlayerStanding.Hostile ? 1.7f : stand == PlayerStanding.Wary ? 1.2f : 0.7f;
 
-            if (dist < 1.1f && Random.value < prof.shove)
+            if (dist < 1.1f && Random.value < prof.shove * heat)
             {
                 Shove(p, player);
                 return;
             }
             bool startFight = (provoked || (armed && life.Gang) || (life.Temper == PedTemper.Thug && dist < 2.2f && Random.value < 0.4f))
-                              && Random.value < Mathf.Max(prof.fight, provoked ? 0.8f : 0f);
+                              && Random.value < Mathf.Max(prof.fight * heat, provoked ? 0.8f : 0f);
             if (startFight && p.mood == Pedestrian.Mood.Aggressive)
             {
                 p.StartAttack(8f);
