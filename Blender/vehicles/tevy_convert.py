@@ -109,7 +109,11 @@ def cut_doors(spec, groups, hubs, parts, part_origin):
             idx = {f.index for f in keep}
             bmesh.ops.delete(bd, geom=[f for f in bd.faces if f.index not in idx], context='FACES')
             # a dark inner skin, so the open door is not see-through from inside
-            inner = bmesh.ops.duplicate(bd, geom=list(bd.faces))['geom']
+            # (not behind the window: the glass stays see-through, so the driver shows)
+            mats = d.data.materials
+            opaque = [f for f in bd.faces if not (f.material_index < len(mats) and mats[f.material_index]
+                      and ('glass' in mats[f.material_index].name.lower() or 'window' in mats[f.material_index].name.lower()))]
+            inner = bmesh.ops.duplicate(bd, geom=opaque)['geom']
             inner_faces = [g for g in inner if isinstance(g, bmesh.types.BMFace)]
             bmesh.ops.reverse_faces(bd, faces=inner_faces)
             for v in {v for f in inner_faces for v in f.verts}: v.co.x -= side * 0.012
@@ -321,7 +325,7 @@ def cabin_anchors(spec, s, parts, body_parts, steer_names):
                 segs.append([round(a1.y / s, 3), round(a1.z / s, 3), round(b1.y / s, 3), round(b1.z / s, 3)])
         json.dump({'segs': segs[:60000], 'marks': {k: [v.y / s, v.z / s] for k, v in out.items()}, 'steer': [[v.y / s, v.z / s] for v in steer][:3000], 'th': th, 'bs': bs},
                   open('/tmp/cab_%s.json' % spec['slug'], 'w'))
-    print('CABIN', spec['slug'], 'seat', [round(v / s, 3) for v in seat], 'recline', th, 'scale', bs, 'head clear', round(clear / s, 3),
+    print('CABIN', spec['slug'], 'wheelx', round(c.x / s, 3), 'r', round(r / s, 3), 'seatx', round(x / s, 3), 'seat', [round(v / s, 3) for v in seat], 'recline', th, 'scale', bs, 'head clear', round(clear / s, 3),
           'reach', round(reach / s, 3), 'hip behind wheel', round((yy - c.y) / s, 3), 'steer' if steer else 'nosteer', 'floor drop', round((zs - floor_z) / s, 3))
     bm.free()
     return out

@@ -163,6 +163,9 @@ namespace PalmCity
             if (car.m_cabin != null)
                 car.m_driverRoot = car.m_cabin.RootLocal(go.transform);
             car.m_driverRole = Occupant.RoleFor(spec);
+            // drawn at the right detail (and with its driver) from the first frame, not the next half-second check
+            if (Camera.main != null)
+                car.SetDetail(Vector3.Distance(Camera.main.transform.position, go.transform.position));
 
             var box = go.AddComponent<BoxCollider>();
             box.size = size;

@@ -774,6 +774,8 @@ namespace PalmCity
             if (car.Body != null) car.Body.linearVelocity = car.transform.forward * 6f;
             yield return new WaitForSeconds(0.35f);
             Vector3 seat = car.SeatPosition;
+            // the pose is applied in LateUpdate; a picture taken from a coroutine must apply it first
+            player.Body.ApplyRidePose();
             Texture2D drive = RenderView(cam, seat - car.transform.right * 3.0f + car.transform.forward * 2.6f + Vector3.up * 1.2f,
                 seat + Vector3.up * 0.75f + car.transform.forward * 0.2f, 40f, 1600, 1000);
             SaveShot(drive, "carjack_4_player_driving.png");
@@ -782,6 +784,7 @@ namespace PalmCity
             if (car.DoorPivot(Car.DriverSide) != null)
                 foreach (Renderer r in car.DoorPivot(Car.DriverSide).GetComponentsInChildren<Renderer>())
                     if (r.enabled) { r.enabled = false; hidden.Add(r); }
+            player.Body.ApplyRidePose();
             Texture2D cut = RenderView(cam, seat - car.transform.right * 3.2f + car.transform.forward * 0.4f + Vector3.up * 1.0f,
                 seat + Vector3.up * 0.7f + car.transform.forward * 0.3f, 40f, 1600, 1000);
             SaveShot(cut, "carjack_debug_cutaway.png");
@@ -789,7 +792,9 @@ namespace PalmCity
             // and the body on its own, side and front, to judge the pose (arms, legs, lean)
             var carParts = new List<Renderer>();
             foreach (Renderer r in car.GetComponentsInChildren<Renderer>()) if (r.enabled) { r.enabled = false; carParts.Add(r); }
+            player.Body.ApplyRidePose();
             SaveShot(RenderView(cam, seat - car.transform.right * 2.6f + Vector3.up * 0.8f, seat + Vector3.up * 0.7f, 40f, 1000, 800), "carjack_debug_body_side.png");
+            player.Body.ApplyRidePose();
             SaveShot(RenderView(cam, seat + car.transform.forward * 2.6f + Vector3.up * 0.9f, seat + Vector3.up * 0.7f, 40f, 1000, 800), "carjack_debug_body_front.png");
             foreach (Renderer r in carParts) r.enabled = true;
             CharacterAnimator me = player.Body;
