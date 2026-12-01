@@ -497,6 +497,9 @@ if (parts.Length >= 12
         /// <summary>The lens's field of view and shake (degrees) this frame (tests).</summary>
         public float Fov => m_fov;
         public float Shake => m_shake;
+        float m_jolt;
+        /// <summary>A sudden knock to the camera (crashes), degrees; dies away in about half a second.</summary>
+        public void Jolt(float degrees) { m_jolt = Mathf.Max(m_jolt, degrees); m_shake = Mathf.Max(m_shake, degrees); }
 
         // aiming a gun pulls the lens in, GTA V style; the mouse wheel (or the test) steps it further in and back out
         public const float AimFov = 50f;
@@ -604,7 +607,8 @@ if (parts.Length >= 12
             }
             float dtc = Time.unscaledDeltaTime;
             m_fov = Mathf.Lerp(m_fov, wantFov, 1f - Mathf.Exp(-(wantFov < BaseFov - 1f ? 9f : wantFov > m_fov ? 3.5f : 2.5f) * dtc));
-            m_shake = Mathf.Lerp(m_shake, wantShake, 1f - Mathf.Exp(-4f * dtc));
+            m_jolt = Mathf.MoveTowards(m_jolt, 0f, 6f * dtc);
+            m_shake = Mathf.Max(Mathf.Lerp(m_shake, wantShake, 1f - Mathf.Exp(-4f * dtc)), m_jolt);
             m_camera.fieldOfView = m_fov;
             if (m_shake > 0.005f && !paused)
             {

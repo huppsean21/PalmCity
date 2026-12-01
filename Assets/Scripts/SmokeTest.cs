@@ -1318,6 +1318,38 @@ namespace PalmCity
                     blood != null && blSh != null && blSh.isSupported && iBl > iFx && bl0 < 0.01f && blHit > 0.75f && blSmall > blHit
                     && blAfter < 0.05f && blLow > 0.12f,
                     $"rest {bl0:F2}, after a 30 hit {blHit:F2}, +10 {blSmall:F2}, 2.5 s healed {blAfter:F2}, at 20% health {blLow:F2}; after post fx={iBl > iFx}");
+
+                // GTA V: a hard crash hurts the driver (not fatally in one go) and jolts the camera
+                {
+                    ToTrack(game, player);
+                    yield return null;
+                    Vector3 crStart = player.transform.position + Vector3.forward * 2f;
+                    Car crCar = Car.Spawn(CarType.Sedan, crStart, Quaternion.identity, 0);
+                    GameObject crWall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    crWall.name = "Smoke Crash Wall";
+                    crWall.transform.position = crStart + Vector3.forward * 45f + Vector3.up * 1.5f;
+                    crWall.transform.localScale = new Vector3(14f, 3f, 1f);
+                    yield return new WaitForSeconds(0.8f);
+                    player.Teleport(crCar.ExitPosition, Quaternion.identity);
+                    yield return null;
+                    player.EnterCar(crCar);
+                    player.health = player.maxHealth;
+                    float crCarHp = crCar.health, crShake = 0f, crSpeed = 0f;
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    for (float ct = 0f; ct < 6f && crCar.LastDriverHurt <= 0f; ct += Time.deltaTime) { crSpeed = Mathf.Max(crSpeed, crCar.Speed); yield return null; }
+                    GameInput.overrideMove = Vector2.zero;
+                    for (float ct = 0f; ct < 0.3f; ct += Time.deltaTime) { crShake = Mathf.Max(crShake, game.Rig.Shake); yield return null; }
+                    float crHurt = player.maxHealth - player.health;
+                    Check("a hard crash hurts the player at the wheel (not fatally in one go) and jolts the camera (GTA V)",
+                        crHurt > 3f && crHurt <= Car.DriverHurtMax + 0.01f && player.health > 0f && crCar.health < crCarHp && crShake > 0.5f,
+                        $"hit the wall at up to {crSpeed:F1} m/s: driver lost {crHurt:F1}, car {crCarHp:F0} -> {crCar.health:F0}, camera jolt {crShake:F2} deg");
+                    player.ExitCar();
+                    yield return new WaitForSeconds(0.8f);
+                    Destroy(crWall);
+                    Destroy(crCar.gameObject);
+                    player.health = player.maxHealth;
+                    yield return null;
+                }
             }
             TrafficBack(game);
         }
