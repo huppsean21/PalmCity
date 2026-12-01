@@ -147,6 +147,7 @@ namespace PalmCity
             anim.runtimeAnimatorController = Controller;
             anim.applyRootMotion = false;
             anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            if (go.GetComponent<ArmSwing>() == null) go.AddComponent<ArmSwing>();
             return anim;
         }
 

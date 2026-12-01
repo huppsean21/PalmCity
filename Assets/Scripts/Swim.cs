@@ -62,6 +62,10 @@ namespace PalmCity
         public const float BreastSpeed = 1.9f, CrawlSpeed = 3.4f, UnderSpeed = 2.2f;
         /// <summary>The body floats with its back this far under the surface (the swim clips lie flat at the root).</summary>
         public const float FloatDepth = 0.28f;
+        /// <summary>How far the body is raised off the floating root in each swim state, so the head, shoulders
+        /// and back break the surface (the swim clips lie flat at root height; treading stands upright).</summary>
+        public static float BodyLift(string state) =>
+            state == "Swim" || state == "SwimCrawl" ? FloatDepth + 0.02f : state == "SwimIdle" ? FloatDepth - 0.2f : 0f;
         public const float ClimbSeconds = 1.0f, MaxLedge = 2.4f;
 
         public Mode Current { get; private set; }
@@ -230,13 +234,13 @@ namespace PalmCity
     public class BeachLife : MonoBehaviour
     {
         public static BeachLife Instance { get; private set; }
-        public int swimmers = 12, sunbathers = 6, standing = 6;
+        public int swimmers = 14, sunbathers = 6, standing = 6, strollers = 5;
 
         public class Bather
         {
             public Transform body;
             public Animator anim;
-            public bool swimming, lying;
+            public bool swimming, lying, strolling;
             public Vector3 a, b;
             public float t, speed, treadUntil, next;
             public string state;
@@ -262,9 +266,25 @@ namespace PalmCity
             foreach (Bather x in All)
             {
                 if (x.body == null) continue;
+                if (x.strolling)
+                {
+                    x.t += dt * x.speed / Mathf.Max(1f, Vector3.Distance(x.a, x.b));
+                    if (x.t >= 1f) { x.t = 0f; Vector3 s = x.a; x.a = x.b; x.b = s; }
+                    Vector3 fwd = Flat(x.b - x.a);
+                    x.body.rotation = Quaternion.RotateTowards(x.body.rotation, Quaternion.LookRotation(fwd), 180f * dt);
+                    x.body.position = Vector3.Lerp(x.a, x.b, x.t);
+                    if (x.anim != null) { x.anim.speed = 1f; x.anim.SetBool(CharacterKit.GroundedId, true); x.anim.SetFloat(CharacterKit.SpeedId, x.speed, 0.1f, dt); }
+                    continue;
+                }
                 if (!x.swimming) continue;
                 float surface = Water.SurfaceHeight(x.body.position);
-                if (Time.time < x.treadUntil) { Play(x, "SwimIdle", 1f); }
+                if (Time.time < x.treadUntil)
+                {
+                    Play(x, "SwimIdle", 1f);
+                    Vector3 q = x.body.position;
+                    float wantY = (float.IsInfinity(surface) ? Water.SeaLevel : surface) - Swimmer.FloatDepth + Swimmer.BodyLift("SwimIdle");
+                    x.body.position = new Vector3(q.x, Mathf.MoveTowards(q.y, wantY, dt * 0.6f), q.z);
+                }
                 else
                 {
                     x.t += dt * x.speed / Mathf.Max(1f, Vector3.Distance(x.a, x.b));
@@ -272,7 +292,8 @@ namespace PalmCity
                     Vector3 pos = Vector3.Lerp(x.a, x.b, x.t);
                     Vector3 fwd = x.b - x.a; fwd.y = 0f;
                     x.body.rotation = Quaternion.RotateTowards(x.body.rotation, Quaternion.LookRotation(fwd), 90f * dt);
-                    x.body.position = new Vector3(pos.x, (float.IsInfinity(surface) ? Water.SeaLevel : surface) - Swimmer.FloatDepth, pos.z);
+                    float wantY = (float.IsInfinity(surface) ? Water.SeaLevel : surface) - Swimmer.FloatDepth + Swimmer.BodyLift("Swim");
+                    x.body.position = new Vector3(pos.x, Mathf.MoveTowards(x.body.position.y, wantY, dt * 0.6f), pos.z);
                     Play(x, "Swim", x.speed / Swimmer.BreastSpeed);
                     if (Time.time > x.next) { x.treadUntil = Time.time + Random.Range(2f, 5f); x.next = x.treadUntil + Random.Range(6f, 14f); }
                 }
@@ -296,13 +317,14 @@ namespace PalmCity
             var rng = new System.Random(1986);
             float city = CityBuilder.CitySize * 0.5f, edge = city + CityBuilder.BeachWidth;
             // the south beach, either side of the middle
+            // most people gather round one stretch of sand and the water in front of it, like a real beach
             Vector3 Pick(float zFrom, float zTo, float y)
             {
-                float x = (float)(rng.NextDouble() * 2 - 1) * Mathf.Min(150f, city - 10f);
+                float x = (float)(rng.NextDouble() * 2 - 1) * Mathf.Min(45f, city - 10f);
                 float z = -Mathf.Lerp(zFrom, zTo, (float)rng.NextDouble());
                 return new Vector3(x, y, z);
             }
-            for (int i = 0; i < swimmers + sunbathers + standing; i++)
+            for (int i = 0; i < swimmers + sunbathers + standing + strollers; i++)
             {
                 GameObject prefab = crowd[rng.Next(crowd.Length)];
                 var holder = new GameObject("Bather " + i);
@@ -313,8 +335,8 @@ namespace PalmCity
                 if (i < swimmers)
                 {
                     x.swimming = true;
-                    Vector3 s = Pick(edge + 6f, edge + 28f, Water.SeaLevel - Swimmer.FloatDepth);
-                    float run = 8f + (float)rng.NextDouble() * 18f;
+                    Vector3 s = Pick(edge + 4f, edge + 18f, Water.SeaLevel - Swimmer.FloatDepth + Swimmer.BodyLift("Swim"));
+                    float run = 6f + (float)rng.NextDouble() * 12f;
                     x.a = s; x.b = s + new Vector3(rng.NextDouble() < 0.5 ? run : -run, 0f, (float)(rng.NextDouble() * 6 - 3));
                     x.t = (float)rng.NextDouble();
                     x.speed = 1.3f + (float)rng.NextDouble() * 0.7f;
@@ -322,6 +344,19 @@ namespace PalmCity
                     holder.transform.position = Vector3.Lerp(x.a, x.b, x.t);
                     holder.transform.rotation = Quaternion.LookRotation(Flat(x.b - x.a));
                     Play(x, "Swim", 1f);
+                }
+                else if (i >= swimmers + sunbathers + standing)
+                {
+                    // walking or jogging along the sand by the water
+                    x.strolling = true;
+                    Vector3 s = Pick(edge - 9f, edge - 4f, -0.05f);
+                    float run = 30f + (float)rng.NextDouble() * 30f;
+                    x.a = s; x.b = s + new Vector3(rng.NextDouble() < 0.5 ? run : -run, 0f, 0f);
+                    x.t = (float)rng.NextDouble();
+                    x.speed = rng.NextDouble() < 0.4 ? 3.8f : 1.4f + (float)rng.NextDouble() * 0.3f;
+                    holder.transform.position = Vector3.Lerp(x.a, x.b, x.t);
+                    holder.transform.rotation = Quaternion.LookRotation(Flat(x.b - x.a));
+                    Play(x, "Locomotion", 1f);
                 }
                 else
                 {

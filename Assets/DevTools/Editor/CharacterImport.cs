@@ -59,7 +59,14 @@ namespace PalmCity.DevTools
             importer.importCameras = false;
             importer.importLights = false;
             importer.isReadable = false;
-            importer.meshCompression = ModelImporterMeshCompression.Medium;
+            // the source meshes are flat shaded (every face its own normals), which reads as blocky low-poly up close,
+            // worst on the hands: work the normals out again, smoothing across creases under 70 degrees
+            importer.meshCompression = ModelImporterMeshCompression.Off;
+            importer.weldVertices = true;
+            importer.importNormals = ModelImporterNormals.Calculate;
+            importer.normalCalculationMode = ModelImporterNormalCalculationMode.AngleWeighted;
+            importer.normalSmoothingAngle = 70f;
+            importer.importTangents = ModelImporterTangents.CalculateMikk;
             importer.optimizeGameObjects = false;   // code finds hand and hair objects by name
             bool clips = assetPath == AnimPath;
             importer.importAnimation = clips;

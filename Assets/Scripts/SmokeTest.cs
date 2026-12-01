@@ -22,6 +22,8 @@ namespace PalmCity
         /// <summary>True when the request asked only for the street density checks.</summary>
         public static bool OnlyDensity { get; private set; }
         public static bool OnlyFight { get; private set; }
+        /// <summary>True when the request asked only for the motion strip pictures (no checks).</summary>
+        public static bool OnlyMotion { get; private set; }
 
         /// <summary>
         /// Checks for the request file and removes it, so the test runs once and never
@@ -40,6 +42,8 @@ namespace PalmCity
                 OnlyDensity = request.Contains("density");
                 // "fight": only on-foot movement, fighting and hands
                 OnlyFight = request.Contains("fight");
+                // "motion": only the frame strips of each motion, for comparing against Vice City
+                OnlyMotion = request.Contains("motion");
                 File.Delete(path);
                 IsRequested = true;
             }
@@ -76,9 +80,17 @@ namespace PalmCity
                 GameInput.overrideEnabled = false;
                 yield break;
             }
+            if (OnlyMotion)
+            {
+                yield return StartCoroutine(MotionStrips(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
             if (OnlyFight)
             {
                 yield return StartCoroutine(MovementChecks(game, player));
+                yield return StartCoroutine(ArmChecks(game, player));
                 yield return StartCoroutine(MeleeChecks(game, player));
                 yield return StartCoroutine(HandChecks(game, player));
                 yield return StartCoroutine(SprintPicture(game, player));
@@ -183,6 +195,7 @@ namespace PalmCity
 
             yield return StartCoroutine(GaitChecks(game, player));
             yield return StartCoroutine(MovementChecks(game, player));
+            yield return StartCoroutine(ArmChecks(game, player));
 
             // money and cheats
             game.Me.Earn(100);
@@ -912,13 +925,12 @@ namespace PalmCity
         // ---------- pictures of the characters (saved to DevLog/shots for a person to look at) ----------
 
         /// <summary>Renders the main camera from a given spot into DevLog/shots/name.png. Editor test runs only.</summary>
-        void Snapshot(string name, Vector3 from, Vector3 at)
+        void Snapshot(string name, Vector3 from, Vector3 at, int W = 1280, int H = 720)
         {
 #if UNITY_EDITOR
             Camera cam = Camera.main;
             if (cam == null)
                 return;
-            const int W = 1280, H = 720;
             var rt = new RenderTexture(W, H, 24);
             Vector3 oldPos = cam.transform.position;
             Quaternion oldRot = cam.transform.rotation;
@@ -927,6 +939,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                cam.ResetAspect();
                 cam.Render();
                 RenderTexture.active = rt;
                 var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
@@ -942,6 +955,7 @@ namespace PalmCity
             finally
             {
                 cam.targetTexture = oldTarget;
+                cam.ResetAspect();
                 RenderTexture.active = null;
                 cam.transform.SetPositionAndRotation(oldPos, oldRot);
                 rt.Release();
@@ -1553,6 +1567,264 @@ namespace PalmCity
             TrafficBack(game);
         }
 
+        // ---------- running arms ----------
+
+        static float Corr(System.Collections.Generic.List<float> a, System.Collections.Generic.List<float> b)
+        {
+            int n = Mathf.Min(a.Count, b.Count);
+            if (n < 3) return 0f;
+            float ma = 0f, mb = 0f;
+            for (int i = 0; i < n; i++) { ma += a[i]; mb += b[i]; }
+            ma /= n; mb /= n;
+            float c = 0f, va = 0f, vb = 0f;
+            for (int i = 0; i < n; i++) { c += (a[i] - ma) * (b[i] - mb); va += (a[i] - ma) * (a[i] - ma); vb += (b[i] - mb) * (b[i] - mb); }
+            return c / Mathf.Max(1e-5f, Mathf.Sqrt(va * vb));
+        }
+
+        IEnumerator ArmChecks(Game game, PlayerController player)
+        {
+            Animator an = player.Body != null ? player.Body.Anim : null;
+            Check("the player's arms swing when running (ArmSwing)", an != null && an.GetComponent<ArmSwing>() != null);
+            if (an == null || an.GetComponent<ArmSwing>() == null) yield break;
+            foreach (var (name, mode, minRange) in new[] { ("jog", 0, 45f), ("sprint", 2, 60f) })
+            {
+                ToTrack(game, player);
+                player.RestoreBreath();
+                yield return new WaitForSeconds(0.3f);
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                if (mode == 2) { m_tapping = true; StartCoroutine(TapSprint()); }
+                yield return new WaitForSeconds(1.8f);
+                var armL = new System.Collections.Generic.List<float>(); var armR = new System.Collections.Generic.List<float>();
+                var legL = new System.Collections.Generic.List<float>(); var legR = new System.Collections.Generic.List<float>();
+                float eMin = 999f, eMax = 0f, eSum = 0f, behind = 99f; int n = 0;
+                float t0 = Time.time;
+                while (Time.time - t0 < 1.6f)
+                {
+                    yield return new WaitForEndOfFrame();
+                    Vector3 fwd = Flat(player.transform.forward).normalized;
+                    foreach (bool left in new[] { true, false })
+                    {
+                        Transform u = an.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                        Transform l = an.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                        Transform h = an.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                        Transform t = an.GetBoneTransform(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
+                        Transform k = an.GetBoneTransform(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
+                        (left ? armL : armR).Add(ArmSwing.Swing(u.position, l.position, fwd));
+                        (left ? legL : legR).Add(ArmSwing.Swing(t.position, k.position, fwd));
+                        float e = Vector3.Angle(u.position - l.position, h.position - l.position);
+                        eMin = Mathf.Min(eMin, e); eMax = Mathf.Max(eMax, e); eSum += e; n++;
+                        behind = Mathf.Min(behind, Vector3.Dot(h.position - u.position, fwd));
+                    }
+                }
+                m_tapping = false;
+                GameInput.overrideSprint = false;
+                GameInput.overrideMove = Vector2.zero;
+                float cl = Corr(armL, legL), cr = Corr(armR, legR);
+                float rangeL = Range(armL), rangeR = Range(armR), eMean = eSum / Mathf.Max(1, n);
+                Check($"{name}: the arms swing opposite the legs, elbows bent near a right angle, hands passing back by the hips",
+                    cl < -0.6f && cr < -0.6f && rangeL > minRange && rangeR > minRange && eMean > 75f && eMean < 105f && eMin > 60f && eMax < 125f && behind < -0.02f,
+                    $"arm/leg same side corr L={cl:F2} R={cr:F2}, swing L={rangeL:F0} R={rangeR:F0} deg (want > {minRange}), elbow {eMin:F0}-{eMax:F0} mean {eMean:F0}, hand back to {behind:F2} m");
+                yield return new WaitForSeconds(0.5f);
+            }
+            TrafficBack(game);
+        }
+
+        static float Range(System.Collections.Generic.List<float> v)
+        {
+            float a = 999f, b = -999f;
+            foreach (float x in v) { a = Mathf.Min(a, x); b = Mathf.Max(b, x); }
+            return v.Count > 0 ? b - a : 0f;
+        }
+
+        // ---------- motion strips (pictures for comparing each motion against Vice City) ----------
+
+        /// <summary>A small portrait frame of the player for a motion strip, camera beside them.</summary>
+        void StripShot(string motion, int i, Vector3 from, Vector3 at)
+        {
+            Snapshot($"motion_{motion}_{i:D2}", from, at, 480, 640);
+        }
+
+        Vector3 Side(PlayerController player, float dist, float up, float ahead)
+        {
+            Vector3 p = player.transform.position;
+            return p + Vector3.left * dist + Vector3.up * up + Vector3.forward * ahead;
+        }
+
+        IEnumerator Strip(string motion, PlayerController player, int frames, float every, bool follow, float dist = 2.5f)
+        {
+            Vector3 fixedEye = Side(player, dist, 1.15f, 0.2f), fixedAt = player.transform.position + Vector3.up * 0.9f;
+            for (int i = 0; i < frames; i++)
+            {
+                Vector3 p = player.transform.position;
+                if (follow)
+                {
+                    StripShot(motion, i, Side(player, dist, 1.15f, 0.25f), p + Vector3.up * 0.9f);
+                    // and from behind, where the game camera sits (the way Vice City is usually seen)
+                    StripShot(motion + "back", i, p + Vector3.back * 3.4f + Vector3.up * 1.7f + Vector3.left * 0.4f, p + Vector3.up * 1.0f + Vector3.forward * 2f);
+                }
+                else StripShot(motion, i, fixedEye, fixedAt);
+                yield return new WaitForSeconds(every);
+            }
+        }
+
+        IEnumerator MotionStrips(Game game, PlayerController player)
+        {
+            game.Heat.DismissAll();
+            game.Me.ClearWanted();
+            game.Arms.SetAmmo(null);
+            game.Life.SetStats(0f, 0f, 0f, false);
+
+            // idle: standing still
+            ToTrack(game, player);
+            yield return new WaitForSeconds(1.5f);
+            yield return StartCoroutine(Strip("idle", player, 8, 0.5f, false, 2.2f));
+
+            // walk, jog, sprint: a stride cycle each, the camera keeping pace beside the body
+            foreach (var (name, stick, mode, settle, every) in new[] { ("walk", 0.3f, 0, 1.5f, 0.13f), ("jog", 1f, 0, 1.5f, 0.06f), ("sprint", 1f, 2, 2.2f, 0.05f) })
+            {
+                ToTrack(game, player);
+                player.RestoreBreath();
+                yield return new WaitForSeconds(0.3f);
+                GameInput.overrideMove = new Vector2(0f, stick);
+                if (mode == 2) { m_tapping = true; StartCoroutine(TapSprint()); }
+                yield return new WaitForSeconds(settle);
+                yield return StartCoroutine(Strip(name, player, 8, every, true));
+                m_tapping = false;
+                GameInput.overrideSprint = false;
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(0.6f);
+            }
+
+            // turning round at a jog: the camera holds still where the turn happens
+            ToTrack(game, player);
+            yield return new WaitForSeconds(0.3f);
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(1.6f);
+            GameInput.overrideMove = new Vector2(0f, -1f);
+            yield return StartCoroutine(Strip("turn", player, 8, 0.06f, false, 3.2f));
+            GameInput.overrideMove = Vector2.zero;
+            yield return new WaitForSeconds(0.8f);
+
+            // stopping from a jog
+            ToTrack(game, player);
+            yield return new WaitForSeconds(0.3f);
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(1.6f);
+            GameInput.overrideMove = Vector2.zero;
+            yield return StartCoroutine(Strip("stop", player, 8, 0.07f, false, 3.2f));
+            yield return new WaitForSeconds(0.5f);
+
+            // fighting: the three-hit combo on someone in front
+            Pedestrians people = game.People;
+            bool wasCalm = game.Heat.calm;
+            game.Heat.calm = true;
+            ToTrack(game, player);
+            int oldTarget = people.target;
+            people.target = 22;
+            people.frozen = false;
+            float wait = Time.time;
+            while (people.All.Count < 3 && Time.time - wait < 12f) yield return null;
+            yield return new WaitForSeconds(0.5f);
+            people.frozen = true;
+            Pedestrian foe = null;
+            foreach (Pedestrian q in people.All) if (q != null && !q.Dead) { foe = q; break; }
+            if (foe != null && player.Fists != null)
+            {
+                foe.FullDetail = true;
+                Vector3 me0 = player.transform.position;
+                foreach (Pedestrian q in people.All) if (q != null && q != foe) Place(q, me0 + Vector3.right * 30f + Vector3.forward * Random.Range(-20f, 20f), me0);
+                Place(foe, me0 + Vector3.forward * 1.15f, me0);
+                yield return new WaitForSeconds(0.4f);
+                Vector3 mid = me0 + Vector3.forward * 0.6f;
+                // three-quarter view from behind the player's left shoulder: the punching arm, and the target's face
+                Vector3 eye = mid + Vector3.left * 1.9f + Vector3.back * 1.25f + Vector3.up * 1.45f;
+                Melee fists = player.Fists;
+                float foeHealth = foe.health;
+                Animator foeAnim = foe.GetComponentInChildren<Animator>();
+                fists.Attack();
+                float t0 = Time.time;
+                int shot = 0;
+                var log = new System.Text.StringBuilder();
+                Melee.Move last = Melee.Move.None;
+                int lastHits = fists.HitsLanded;
+                while (Time.time - t0 < 2.7f && shot < 60)
+                {
+                    // press again just inside each move's window, like a player tapping the combo
+                    if (fists.Current != Melee.Move.None && fists.Current != Melee.Move.Hook) fists.Attack();
+                    yield return new WaitForEndOfFrame();
+                    StripShot("fightraw", shot, eye, mid + Vector3.up * 1.0f);
+                    string ev = fists.Current != last ? "start" : fists.HitsLanded != lastHits ? "hit" : "";
+                    last = fists.Current; lastHits = fists.HitsLanded;
+                    log.Append($"{shot}:{Time.time - t0:F2}:{fists.Current}:{StateOf(foeAnim)}:{ev} ");
+                    shot++;
+                    yield return new WaitForSeconds(0.045f);
+                }
+                Debug.Log($"SMOKE INFO: fight strip: {fists.HitsLanded} hits, foe lost {foeHealth - foe.health:F1}, down={foe.Down} | {log}");
+            }
+            people.frozen = false;
+            people.target = oldTarget;
+            game.Heat.calm = wasCalm;
+
+            // swimming: breaststroke, then the crawl (sprint)
+            Swimmer swim = player.Swim;
+            if (swim != null)
+            {
+                float edge = CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth;
+                FaceYaw(game, player, new Vector3(20f, 0.1f, -(edge - 3f)), 180f);
+                yield return null;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                float t0 = Time.time;
+                while (swim.Current != Swimmer.Mode.Surface && Time.time - t0 < 5f) yield return null;
+                yield return new WaitForSeconds(3f);
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 p = player.transform.position;
+                    StripShot("swim", i, p + new Vector3(2.0f, 1.1f, -0.5f), p + Vector3.up * 0.05f + Vector3.back * 0.3f);
+                    yield return new WaitForSeconds(0.16f);
+                }
+                GameInput.overrideSprint = true;
+                yield return new WaitForSeconds(2f);
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 p = player.transform.position;
+                    StripShot("crawl", i, p + new Vector3(2.0f, 1.1f, -0.5f), p + Vector3.up * 0.05f + Vector3.back * 0.3f);
+                    yield return new WaitForSeconds(0.1f);
+                }
+                GameInput.overrideSprint = false;
+                // diving under, swimming about down there (steering round to the left), then coming back up
+                swim.Dive();
+                GameInput.overrideHandbrake = true;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 p = player.transform.position;
+                    StripShot("dive", i, p + new Vector3(2.4f, 0.4f, -0.8f), p);
+                    yield return new WaitForSeconds(0.12f);
+                }
+                yield return new WaitForSeconds(0.6f);
+                GameInput.overrideMove = new Vector2(-0.6f, 1f);
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 p = player.transform.position;
+                    StripShot("under", i, p + Vector3.Cross(Vector3.up, player.transform.forward) * 2.6f + Vector3.up * 0.3f - player.transform.forward * 0.5f, p);
+                    yield return new WaitForSeconds(0.2f);
+                }
+                GameInput.overrideHandbrake = false;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 p = player.transform.position;
+                    StripShot("surface", i, p + Vector3.Cross(Vector3.up, player.transform.forward) * 2.6f + Vector3.up * 0.5f, p + Vector3.up * 0.2f);
+                    yield return new WaitForSeconds(0.18f);
+                }
+                Debug.Log($"SMOKE INFO: swim strip ends mode={swim.Current} lungs={swim.Lungs:F2}");
+                GameInput.overrideMove = Vector2.zero;
+            }
+            ToTrack(game, player);
+            yield return null;
+            TrafficBack(game);
+        }
+
         // ---------- swimming ----------
 
         static string Layer0(Animator a)
@@ -1598,6 +1870,11 @@ namespace PalmCity
             Check("walking into deep water: swimming breaststroke at the surface (~1.9 m/s)", entered && swim.Current == Swimmer.Mode.Surface && breastState == "Swim"
                 && Mathf.Abs(breast - Swimmer.BreastSpeed) < 0.3f && Mathf.Abs(bodyY - (Water.SeaLevel - Swimmer.FloatDepth)) < 0.15f,
                 $"entered={entered} state={breastState} pace={breast:F2} y={bodyY:F2}");
+            Transform head = player.Body.Anim != null ? player.Body.Anim.GetBoneTransform(HumanBodyBones.Head) : null;
+            Transform hips = player.Body.Anim != null ? player.Body.Anim.GetBoneTransform(HumanBodyBones.Hips) : null;
+            float headUp = head != null ? head.position.y - Water.SeaLevel : -9f, hipsAt = hips != null ? hips.position.y - Water.SeaLevel : -9f;
+            Check("swimming at the surface: the head and shoulders are out of the water, the back just under it", headUp > 0.05f && headUp < 0.5f && hipsAt > -0.35f && hipsAt < 0.1f,
+                $"head {headUp:F2} m, hips {hipsAt:F2} m from the surface");
             Vector3 p = player.transform.position;
             Snapshot("swim_breaststroke", p + new Vector3(3.6f, 1.1f, -2.2f), p + Vector3.up * 0.1f + Vector3.back * 0.4f);
 
@@ -1664,7 +1941,7 @@ namespace PalmCity
 
             // the beach: people swimming out in the sea and people on the sand
             BeachLife beach = BeachLife.Instance;
-            int swimming = 0, sand = 0, bad = 0;
+            int swimming = 0, sand = 0, bad = 0, strolling = 0;
             string why = "";
             Vector3 swimmersAt = Vector3.zero;
             if (beach != null)
@@ -1675,23 +1952,32 @@ namespace PalmCity
                     string st = Layer0(b.anim);
                     if (b.swimming)
                     {
-                        bool ok = Water.IsInWater(b.body.position + Vector3.up * 0.05f) && Mathf.Abs(b.body.position.y - (Water.SeaLevel - Swimmer.FloatDepth)) < 0.2f
-                            && (st == "Swim" || st == "SwimIdle") && b.anim.avatar != null && b.anim.avatar.isValid;
+                        Transform bh = b.anim != null && b.anim.isHuman ? b.anim.GetBoneTransform(HumanBodyBones.Head) : null;
+                        bool bHeadUp = bh != null && bh.position.y > Water.SeaLevel + 0.02f && bh.position.y < Water.SeaLevel + 0.6f;
+                        bool ok = Water.IsInWater(b.body.position + Vector3.down * 0.05f) && Mathf.Abs(b.body.position.y - (Water.SeaLevel - Swimmer.FloatDepth + Swimmer.BodyLift(st))) < 0.2f
+                            && (st == "Swim" || st == "SwimIdle") && b.anim.avatar != null && b.anim.avatar.isValid && bHeadUp;
+                        if (!bHeadUp) why += $"[swimmer head {(bh != null ? bh.position.y - Water.SeaLevel : -9f):F2} off the surface]";
                         if (ok) { swimming++; swimmersAt += b.body.position; } else { bad++; why += $"[swimmer {st} y={b.body.position.y:F2}]"; }
                     }
                     else
                     {
                         string pose = b.lying ? (st == "Down" ? null : "not lying") : PoseProblem(b.anim);
-                        if (pose == null && b.body.position.y > -0.3f && !Water.IsInWater(b.body.position + Vector3.up)) sand++; else { bad++; why += $"[sand {st} {pose}]"; }
+                        if (b.strolling && pose == null && st != "Locomotion") pose = "not walking";
+                        if (pose == null && b.body.position.y > -0.3f && !Water.IsInWater(b.body.position + Vector3.up)) { sand++; if (b.strolling) strolling++; } else { bad++; why += $"[sand {st} {pose}]"; }
                     }
                 }
             }
-            Check("people swim in the sea and lie or stand about on the beach", swimming >= 8 && sand >= 6 && bad == 0, $"swimming={swimming} on the sand={sand} {why}");
+            Check("people swim in the sea and lie, stand about or walk along the beach", swimming >= 8 && sand >= 6 && strolling >= 3 && bad == 0, $"swimming={swimming} on the sand={sand} walking={strolling} {why}");
             if (swimming > 0)
             {
                 swimmersAt /= swimming;
-                Vector3 eye = new Vector3(swimmersAt.x, 1.6f, -(edge - 4f));
-                Snapshot("beach_swimmers", eye, new Vector3(swimmersAt.x, Water.SeaLevel, swimmersAt.z));
+                // the swimmer nearest the shore, seen from the sand at the water's edge with the bathers behind
+                Vector3 near = swimmersAt; float best = float.MaxValue;
+                foreach (BeachLife.Bather b in beach.All)
+                    if (b.body != null && b.swimming && Mathf.Abs(b.body.position.z + edge) < best) { best = Mathf.Abs(b.body.position.z + edge); near = b.body.position; }
+                Vector3 eye = new Vector3(near.x + 7f, 1.4f, -(edge - 1.5f));
+                Snapshot("beach_swimmers", eye, new Vector3(near.x, Water.SeaLevel + 0.2f, near.z));
+                Snapshot("beach_sand", new Vector3(near.x, 2.2f, -(edge + 6f)), new Vector3(near.x, 0f, -(edge - 14f)));
             }
             ToTrack(game, player);
             yield return null;

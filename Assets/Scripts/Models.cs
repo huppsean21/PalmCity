@@ -504,6 +504,10 @@ namespace PalmCity
             Anim.SetBool(CharacterKit.SeatedId, m_seatTarget > 0.5f);
             m_blockWeight = Mathf.MoveTowards(m_blockWeight, m_block ? 1f : 0f, dt * 10f);
             transform.localRotation = Quaternion.Slerp(transform.localRotation, Quaternion.Euler(m_swimPitch, 0f, 0f), dt * 4f);
+            float lift = m_swim != null ? Swimmer.BodyLift(m_swim) : 0f;
+            Vector3 lp = transform.localPosition;
+            if (m_swim != null || Mathf.Abs(lp.y) > 0.0001f)
+                transform.localPosition = new Vector3(lp.x, Mathf.MoveTowards(lp.y, lift, dt * (m_swim != null ? 0.8f : 3f)), lp.z);
             if (m_swim != null) { Anim.SetLayerWeight(1, 0f); Anim.speed = 1f; return; }
             Anim.SetLayerWeight(1, Mathf.Max(m_aim, m_blockWeight) * (1f - m_lift));
             // the blend tree thresholds are the clips' own ground speeds, so between walk and sprint the blend
