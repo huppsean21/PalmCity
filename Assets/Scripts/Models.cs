@@ -253,6 +253,17 @@ namespace PalmCity
             Anim.CrossFadeInFixedTime(state ?? "Locomotion", state == "ClimbOut" ? 0.12f : 0.3f, 0);
         }
 
+        string m_crouch;
+        /// <summary>The crouch state playing ("CrouchIdle", "CrouchWalk") behind low cover, or null.</summary>
+        public string CrouchState => m_crouch;
+        /// <summary>Behind low cover: plays a crouch state; null stands back up.</summary>
+        public void SetCrouch(string state)
+        {
+            if (state == m_crouch || Anim == null) { m_crouch = state; return; }
+            m_crouch = state;
+            Anim.CrossFadeInFixedTime(state ?? "Locomotion", 0.2f, 0);
+        }
+
         bool m_block;
         float m_blockWeight;
         /// <summary>Fists up in a guard (arms layer).</summary>

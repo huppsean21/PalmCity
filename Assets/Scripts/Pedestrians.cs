@@ -324,6 +324,7 @@ namespace PalmCity
         /// <summary>Fresh out of the pool: a new temperament and pace.</summary>
         public void Revive()
         {
+            Ragdoll.Clear(m_anim);
             m_playing = null;
             m_pause = 0f;
             m_downUntil = m_getUpAt = m_reelUntil = 0f;
@@ -629,7 +630,7 @@ namespace PalmCity
                 PlayerState driver = PlayerState.Of(car);
                 if (driver != null)
                     driver.AddHeat("Ran someone over", 1, 5f);
-                Die(driver);
+                Die(driver, v * 0.7f + Vector3.up * 2.5f);
                 m_owner.Alarm(transform.position, 25f);
                 return;
             }
@@ -674,6 +675,16 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Away from the player, the way a blow or a shot carries the body.</summary>
+        Vector3 DeathPush()
+        {
+            PlayerController pc = Game.Instance != null ? Game.Instance.Player : null;
+            Vector3 d = pc != null ? transform.position - pc.transform.position : -transform.forward;
+            d.y = 0f;
+            if (d.sqrMagnitude < 0.01f) d = -transform.forward;
+            return d.normalized * 2.2f + Vector3.up * 0.6f;
+        }
+
         /// <summary>Hurts this person. byPlayer: a player did it, the attacker if known (else the local player).</summary>
         public void Damage(float amount, bool byPlayer, PlayerState attacker = null)
         {
@@ -695,7 +706,7 @@ namespace PalmCity
             }
         }
 
-        void Die(PlayerState byPlayer)
+        void Die(PlayerState byPlayer, Vector3? push = null)
         {
             state = State.Dead;
             m_deadAt = Time.time;
@@ -704,7 +715,8 @@ namespace PalmCity
             if (m_anim != null) m_anim.enabled = true;
             Detail = 0;
             m_playing = null;
-            Play(m_death, 1f);
+            // GTA V: the body goes limp and falls under physics, carried by what killed it (the canned clip if there's no rig)
+            if (Ragdoll.Go(m_anim, push ?? DeathPush()) == null) Play(m_death, 1f);
             m_owner.NoteKilled();
 
             if (byPlayer != null)

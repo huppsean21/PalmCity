@@ -10,7 +10,7 @@ keep={'Idle_Loop':'Idle','Walk_Loop':'Walk','Jog_Fwd_Loop':'Run','Sprint_Loop':'
  'Driving_Loop':'Driving','Pistol_Idle_Loop':'PistolIdle','Pistol_Aim_Neutral':'Aim','Pistol_Shoot':'Shoot','Death01':'Death','Punch_Jab':'Punch','Punch_Cross':'PunchCross',
  'Hit_Chest':'Hit','Interact':'Interact','Idle_Talking_Loop':'Talk','Walk_Formal_Loop':'WalkFormal',
  'Melee_Hook':'Hook','Melee_Hook_Rec':'HookRec','Hit_Knockback':'Knockdown','LayToIdle':'GetUp','Hit_Head':'HitHead',
- 'Swim_Fwd_Loop':'Swim','Swim_Idle_Loop':'SwimIdle','ClimbUp_1m':'ClimbOut'}
+ 'Swim_Fwd_Loop':'Swim','Swim_Idle_Loop':'SwimIdle','ClimbUp_1m':'ClimbOut','Crouch_Idle_Loop':'CrouchIdle','Crouch_Fwd_Loop':'CrouchWalk'}
 arm=[o for o in bpy.data.objects if o.type=='ARMATURE'][0]
 for o in list(bpy.data.objects):
     if o.type!='ARMATURE': bpy.data.objects.remove(o,do_unlink=True)

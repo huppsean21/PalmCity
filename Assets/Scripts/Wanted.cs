@@ -485,7 +485,7 @@ namespace PalmCity
             if (hits && player != null)
             {
                 if (player.CurrentCar != null) player.CurrentCar.Damage(30f);
-                else player.health -= 7f;
+                else if (Cover.Exposed(player, from)) player.health -= 7f;   // behind cover the cover takes it
             }
         }
 

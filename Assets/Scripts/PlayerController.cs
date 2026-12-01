@@ -47,6 +47,7 @@ namespace PalmCity
             player.BuildVisual();
             player.Fists = go.AddComponent<Melee>();
             player.Swim = go.AddComponent<Swimmer>();
+            player.Cover = go.AddComponent<Cover>();
             // the feet meet the real ground on slopes and kerbs
             if (player.Body != null && player.Body.Anim != null)
             {
@@ -120,6 +121,8 @@ namespace PalmCity
 
             if (Swim != null && Swim.Tick(Time.deltaTime))
                 return;
+            if (Cover != null && Cover.Tick(Time.deltaTime))
+                return;
             HitByCars();
             Move();
         }
@@ -176,6 +179,8 @@ namespace PalmCity
         public bool Sprinting { get; private set; }
         /// <summary>Swimming (surface, under, climbing out).</summary>
         public Swimmer Swim { get; private set; }
+        /// <summary>Taking cover behind walls and cars (GTA V).</summary>
+        public Cover Cover { get; private set; }
         /// <summary>The melee fighting on foot (fists, kicks, lock-on, block).</summary>
         public Melee Fists { get; private set; }
 

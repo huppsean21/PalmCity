@@ -39,7 +39,7 @@ namespace PalmCity.DevTools
             { { "Jab", 0.43f }, { "Cross", 0.77f }, { "HookRec", 0.40f }, { "Down", 1.4f } };
 
         static readonly HashSet<string> Looping = new HashSet<string>
-            { "Idle", "Walk", "Run", "Sprint", "JumpLoop", "Driving", "PistolIdle", "Aim", "Talk", "WalkFormal", "Punch", "Swim", "SwimCrawl", "SwimIdle" };
+            { "Idle", "Walk", "Run", "Sprint", "JumpLoop", "Driving", "PistolIdle", "Aim", "Talk", "WalkFormal", "Punch", "Swim", "SwimCrawl", "SwimIdle", "CrouchIdle", "CrouchWalk" };
 
         void OnPreprocessModel()
         {
@@ -412,7 +412,7 @@ namespace PalmCity.DevTools
             AssetDatabase.ImportAsset(AnimPath, ImportAssetOptions.ForceUpdate);
             Dictionary<string, AnimationClip> clips = Clips();
             string[] needed = { "Idle", "Walk", "Run", "Sprint", "JumpStart", "JumpLoop", "Driving", "Aim", "Shoot", "Death", "Punch", "Hit",
-                "PunchCross", "Hook", "HookRec", "Knockdown", "GetUp", "HitHead", "Swim", "SwimCrawl", "SwimIdle", "ClimbOut" };
+                "PunchCross", "Hook", "HookRec", "Knockdown", "GetUp", "HitHead", "Swim", "SwimCrawl", "SwimIdle", "ClimbOut", "CrouchIdle", "CrouchWalk" };
             foreach (string n in needed)
             {
                 if (!clips.ContainsKey(n))
@@ -536,6 +536,9 @@ namespace PalmCity.DevTools
             Timed("SwimCrawl", "SwimCrawl", new Vector3(1260, -100), clips["SwimCrawl"].length / 1.5f);
             Timed("SwimIdle", "SwimIdle", new Vector3(1260, -40), clips["SwimIdle"].length);
             Back(Timed("ClimbOut", "ClimbOut", new Vector3(1260, 20), 1.0f), loco, 0.97f, 0.1f);
+            // behind low cover (played by name from Cover): crouched still and crouch-walking along it
+            Timed("CrouchIdle", "CrouchIdle", new Vector3(1260, 80), clips["CrouchIdle"].length);
+            Timed("CrouchWalk", "CrouchWalk", new Vector3(1260, 140), clips["CrouchWalk"].length);
 
             AnimatorStateTransition die = sm.AddAnyStateTransition(death);
             die.hasExitTime = false; die.duration = 0.1f; die.canTransitionToSelf = false;

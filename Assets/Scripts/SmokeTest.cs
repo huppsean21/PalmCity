@@ -25,6 +25,7 @@ namespace PalmCity
         /// <summary>True when the request asked only for the motion strip pictures (no checks).</summary>
         public static bool OnlyMotion { get; private set; }
         public static bool OnlyVideo { get; private set; }
+        public static bool OnlyCover { get; private set; }
 
         /// <summary>
         /// Checks for the request file and removes it, so the test runs once and never
@@ -47,6 +48,8 @@ namespace PalmCity
                 OnlyMotion = request.Contains("motion");
                 // "video": a real-time recording of movement and combat in use (DevLog/video frames)
                 OnlyVideo = request.Contains("video");
+                // "cover": only cover, ragdoll deaths and the police and player-state checks they touch
+                OnlyCover = request.Contains("cover");
                 File.Delete(path);
                 IsRequested = true;
             }
@@ -86,6 +89,14 @@ namespace PalmCity
             if (OnlyVideo)
             {
                 yield return StartCoroutine(VideoReel(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
+            if (OnlyCover)
+            {
+                yield return StartCoroutine(CoverChecks(game, player));
+                yield return StartCoroutine(PlayerStateChecks(game, player));
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
                 GameInput.overrideEnabled = false;
                 yield break;
@@ -1003,6 +1014,8 @@ namespace PalmCity
         float m_lastWhite = -1f;
         /// <summary>Mean brightness of the top and bottom quarter of the last snapshot (0..1).</summary>
         float m_lastTopLum = -1f, m_lastBottomLum = -1f;
+        /// <summary>Brightness of the top 4% of the last snapshot over the band just below it (a dark line along the top reads well under 1).</summary>
+        float m_lastTopStrip = -1f;
 
         /// <summary>What near a point draws see-through or glowing (to find what lights up under water).</summary>
         static string Glowing(Vector3 at, float radius)
@@ -1070,6 +1083,15 @@ namespace PalmCity
                         }
                     m_lastTopLum = (float)(topSum / Mathf.Max(1, band * W));
                     m_lastBottomLum = (float)(botSum / Mathf.Max(1, band * W));
+                    double stripSum = 0, belowSum = 0; int strip = Mathf.Max(1, H / 25);
+                    for (int sy = 0; sy < strip * 3; sy++)
+                        for (int sx = 0; sx < W; sx++)
+                        {
+                            Color32 q = px[(H - 1 - sy) * W + sx];
+                            double l = (0.2126 * q.r + 0.7152 * q.g + 0.0722 * q.b) / 255.0;
+                            if (sy < strip) stripSum += l; else belowSum += l;
+                        }
+                    m_lastTopStrip = (float)((stripSum / strip) / Mathf.Max(1e-4f, (float)(belowSum / (strip * 2))));
                 }
                 string dir = Path.Combine(Application.dataPath, "..", "DevLog", "shots");
                 Directory.CreateDirectory(dir);
@@ -1350,6 +1372,203 @@ namespace PalmCity
                     player.health = player.maxHealth;
                     yield return null;
                 }
+                yield return StartCoroutine(CoverChecks(game, player));
+            }
+            TrafficBack(game);
+        }
+
+        /// <summary>GTA V cover and ragdoll deaths (also the "cover" smoke mode).</summary>
+        IEnumerator CoverChecks(Game game, PlayerController player)
+        {
+            // GTA V cover: crouch behind a low wall, slide along it to its end, rise to shoot over it; stand flat
+            // against a high wall and lean out past its edge to shoot; the cover takes the bullets meant for you
+            {
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.5f);
+                Cover cv = player.Cover;
+                Weapons cvArms = game.Arms;
+                int[] cvAmmo = (int[])cvArms.Ammo.Clone();
+                Vector3 cvP = player.transform.position;
+                float cvGround = cvP.y;
+                GameObject cvLow = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cvLow.name = "Smoke Low Cover";
+                cvLow.transform.position = new Vector3(cvP.x, cvGround + 0.55f, cvP.z + 1.3f);
+                cvLow.transform.localScale = new Vector3(3f, 1.1f, 0.4f);
+                Collider cvLowCol = cvLow.GetComponent<Collider>();
+                Physics.SyncTransforms();
+                player.lookYaw = 0f;
+                bool cvWasOverride = GameInput.overrideEnabled;
+                GameInput.overrideEnabled = true;
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideAim = false;
+                bool cvTook = cv != null && cv.TryTake();
+                yield return new WaitForSeconds(0.7f);
+                Transform cvHeadBone = player.Body.Anim.GetBoneTransform(HumanBodyBones.Head);
+                float cvGap = (cvP.z + 1.1f) - player.transform.position.z;
+                float cvFacing = Vector3.Dot(player.transform.forward, Vector3.forward);
+                string cvCrouchState = StateOf(player.Body.Anim);
+                float cvHeadLow = cvHeadBone != null ? cvHeadBone.position.y - cvGround : 9f;
+                Vector3 cvShooter = new Vector3(cvP.x, cvGround + 1.3f, cvP.z + 15f);
+                bool cvShieldLow = cv != null && cv.Shields(cvShooter) && !Cover.Exposed(player, cvShooter);
+                Check("cover: pressing into a low wall crouches behind it, facing it, head below the top, out of the line of fire (GTA V)",
+                    cvTook && cv.InCover && cv.Low && cvGap > 0.3f && cvGap < 0.56f && cvFacing > 0.95f && cvCrouchState == "CrouchIdle"
+                    && cvHeadLow < 1.1f && cvShieldLow,
+                    $"took={cvTook} low={(cv != null && cv.Low)} height {(cv != null ? cv.Height : 0f):F2} m gap {cvGap:F2} m facing {cvFacing:F2} state {cvCrouchState} head {cvHeadLow:F2} m up (wall 1.10) shielded={cvShieldLow}");
+
+                // slide along it (crouch-walking) and stop at its end, still in cover
+                float cvX0 = player.transform.position.x;
+                GameInput.overrideMove = new Vector2(1f, 0f);
+                string cvSlideState = "";
+                for (float st = 0f; st < 2.6f; st += Time.deltaTime)
+                {
+                    if (st > 0.4f && st < 0.6f) cvSlideState = StateOf(player.Body.Anim);
+                    yield return null;
+                }
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(0.3f);
+                float cvSlid = player.transform.position.x - cvX0;
+                float cvPastEnd = player.transform.position.x - (cvP.x + 1.5f);
+                float cvGapSlid = (cvP.z + 1.1f) - player.transform.position.z;
+                Check("cover: moving slides along the cover crouch-walking and stops at its end without leaving it (GTA V)",
+                    cv.InCover && cvSlid > 1.2f && cvPastEnd < 0.15f && cvPastEnd > -0.3f && cvSlideState == "CrouchWalk" && cvGapSlid > 0.3f && cvGapSlid < 0.56f,
+                    $"slid {cvSlid:F2} m, {cvPastEnd:F2} m from the end, gap {cvGapSlid:F2} m, state while sliding {cvSlideState}, in cover={cv.InCover}");
+
+                // rise and shoot over it
+                player.Teleport(cvP, Quaternion.identity);
+                yield return null;
+                cv.TryTake();
+                cvArms.Give(Weapons.Kind.Pistol, 30);
+                yield return new WaitForSeconds(0.7f);
+                GameInput.overrideAim = true;
+                yield return new WaitForSeconds(0.5f);
+                string cvPeekState = StateOf(player.Body.Anim);
+                float cvHeadUp = cvHeadBone != null ? cvHeadBone.position.y - cvGround : 0f;
+                Vector3 cvTarget = new Vector3(player.transform.position.x, cvGround + 1.2f, cvP.z + 12f);
+                Vector3 cvMuzzle = player.transform.position + Vector3.up * 1.42f + Vector3.forward * 0.6f;
+                bool cvOverClear = !cvLowCol.bounds.Contains(cvMuzzle) && !cvLowCol.Raycast(new Ray(cvTarget, (cvMuzzle - cvTarget).normalized), out _, Vector3.Distance(cvMuzzle, cvTarget));
+                int cvShots = cvArms.ShotsFired;
+                bool cvFiredLow = cvArms.FireAt(cvTarget) && cvArms.ShotsFired == cvShots + 1;
+                bool cvExposedPeek = Cover.Exposed(player, cvShooter);
+                GameInput.overrideAim = false;
+                yield return new WaitForSeconds(0.6f);
+                string cvBackState = StateOf(player.Body.Anim);
+                Check("cover: aiming rises over low cover to shoot (exposed while up) and ducks back down after (GTA V)",
+                    cvPeekState == "Locomotion" && cvHeadUp > 1.4f && cvOverClear && cvFiredLow && cvExposedPeek && !cv.Peeking && cvBackState == "CrouchIdle",
+                    $"up: state {cvPeekState} head {cvHeadUp:F2} m, line over the wall clear={cvOverClear}, fired={cvFiredLow}, exposed={cvExposedPeek}; after: state {cvBackState} peeking={cv.Peeking}");
+
+                // pulling back away from it leaves cover
+                GameInput.overrideMove = new Vector2(0f, -1f);
+                yield return new WaitForSeconds(0.3f);
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(0.3f);
+                bool cvLeft = !cv.InCover;
+                string cvLeftState = StateOf(player.Body.Anim);
+                Destroy(cvLow);
+
+                // high cover: stand flat against it, lean out past the edge to shoot
+                GameObject cvHigh = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cvHigh.name = "Smoke High Cover";
+                cvHigh.transform.position = new Vector3(cvP.x, cvGround + 1.3f, cvP.z + 1.3f);
+                cvHigh.transform.localScale = new Vector3(2f, 2.6f, 0.4f);
+                Collider cvHighCol = cvHigh.GetComponent<Collider>();
+                yield return null;
+                Physics.SyncTransforms();
+                player.Teleport(cvP, Quaternion.identity);
+                yield return null;
+                bool cvTookHigh = cv.TryTake();
+                yield return new WaitForSeconds(0.7f);
+                string cvHighState = StateOf(player.Body.Anim);
+                bool cvShieldHigh = cv.Shields(cvShooter);
+                GameInput.overrideAim = true;
+                yield return new WaitForSeconds(0.8f);
+                float cvLean = Mathf.Abs(player.transform.position.x - cvP.x);
+                Vector3 cvTarget2 = new Vector3(player.transform.position.x, cvGround + 1.3f, cvP.z + 12f);
+                Vector3 cvMuzzle2 = player.transform.position + Vector3.up * 1.42f + Vector3.forward * 0.6f;
+                bool cvRoundClear = !cvHighCol.bounds.Contains(cvMuzzle2) && !cvHighCol.Raycast(new Ray(cvTarget2, (cvMuzzle2 - cvTarget2).normalized), out _, Vector3.Distance(cvMuzzle2, cvTarget2));
+                yield return new WaitForSeconds(Weapons.Specs[(int)cvArms.Current].interval + 0.05f);
+                int cvShots2 = cvArms.ShotsFired;
+                bool cvFiredHigh = cvArms.FireAt(cvTarget2) && cvArms.ShotsFired == cvShots2 + 1;
+                GameInput.overrideAim = false;
+                yield return new WaitForSeconds(0.8f);
+                float cvBackHigh = Mathf.Abs(player.transform.position.x - cvP.x);
+                Check("cover: against a high wall the player stands flat, shielded, leans out past its edge to shoot and back in after (GTA V); pulling away leaves cover",
+                    cvLeft && cvLeftState == "Locomotion" && cvTookHigh && !cv.Low && cvHighState == "Locomotion" && cvShieldHigh
+                    && cvLean > 1.1f && cvRoundClear && cvFiredHigh && cvBackHigh < 0.15f && cv.InCover,
+                    $"left low cover={cvLeft} ({cvLeftState}); high: took={cvTookHigh} height {cv.Height:F2} m state {cvHighState} shielded={cvShieldHigh}, leaned {cvLean:F2} m out (edge 1.00), line clear={cvRoundClear}, fired={cvFiredHigh}, back to {cvBackHigh:F2} m");
+                cv.Leave();
+                Destroy(cvHigh);
+                GameInput.overrideAim = false;
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideEnabled = cvWasOverride;
+                cvArms.SetAmmo(cvAmmo);
+                yield return null;
+            }
+
+            // GTA V deaths: the body goes limp under physics, carried away from the blow, and comes to rest lying down
+            {
+                ToTrack(game, player);
+                yield return null;
+                Pedestrians rgPeople = game.People;
+                Pedestrian rgVictim = null;
+                int rgOldTarget = rgPeople.target;
+                bool rgFrozen0 = rgPeople.frozen;
+                if (rgPeople.All.Count == 0) { rgPeople.target = Mathf.Max(rgPeople.target, 8); rgPeople.frozen = false; }
+                float rgWait = Time.time;
+                while (rgVictim == null && Time.time - rgWait < 12f)
+                {
+                    foreach (Pedestrian q in rgPeople.All) if (q != null && !q.Dead && q.gameObject.activeInHierarchy) { rgVictim = q; break; }
+                    if (rgVictim == null) yield return null;
+                }
+                if (rgVictim == null) { Check("a killed person ragdolls (GTA V)", false, $"nobody to test on (people {rgPeople.All.Count}, target {rgPeople.target})"); }
+                else
+                {
+                    bool rgFrozen = rgPeople.frozen;
+                    rgPeople.frozen = true;
+                    rgVictim.FullDetail = true;
+                    Vector3 rgMe = player.transform.position;
+                    Place(rgVictim, rgMe + Vector3.forward * 1.4f, rgMe);
+                    yield return new WaitForSeconds(0.4f);
+                    Animator rgAnim = rgVictim.GetComponentInChildren<Animator>();
+                    Transform rgHipsBone = rgAnim != null ? rgAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
+                    Transform rgHeadBone = rgAnim != null ? rgAnim.GetBoneTransform(HumanBodyBones.Head) : null;
+                    float rgGround = rgVictim.transform.position.y;
+                    Vector3 rgHips0 = rgHipsBone != null ? rgHipsBone.position : Vector3.zero;
+                    float rgSpan0 = rgHipsBone != null && rgHeadBone != null ? Vector3.Distance(rgHipsBone.position, rgHeadBone.position) : 0f;
+                    int rgBodies0 = rgVictim.GetComponentsInChildren<Rigidbody>().Length;
+                    rgVictim.Damage(500f, false);
+                    yield return new WaitForSeconds(0.1f);
+                    Ragdoll rg = rgVictim.GetComponentInChildren<Ragdoll>();
+                    bool rgLimp = rg != null && rg.Bodies == 11 && rgAnim != null && !rgAnim.enabled;
+                    float rgSpanMax = 0f, rgSpanMin = 9f;
+                    for (float t = 0f; t < 2.5f; t += Time.deltaTime)
+                    {
+                        if (rgHipsBone != null && rgHeadBone != null)
+                        {
+                            float sp = Vector3.Distance(rgHipsBone.position, rgHeadBone.position);
+                            rgSpanMax = Mathf.Max(rgSpanMax, sp); rgSpanMin = Mathf.Min(rgSpanMin, sp);
+                        }
+                        yield return null;
+                    }
+                    Vector3 rgHips1 = rgHipsBone != null ? rgHipsBone.position : Vector3.zero;
+                    float rgAway = Vector3.Dot(rgHips1 - rgHips0, Vector3.forward);
+                    float rgLying = rgHips1.y - rgGround;
+                    float rgSettleWait = Time.time;
+                    while (rg != null && !rg.Settled && Time.time - rgSettleWait < 8f) yield return null;
+                    bool rgSettled = rg != null && rg.Settled;
+                    Check("a killed person goes limp under physics (11 jointed bodies), carried away from the blow, lies down in one piece and comes to rest (GTA V ragdoll)",
+                        rgLimp && rgAway > 0.4f && rgAway < 4f && rgLying < 0.45f && rgSpanMax < rgSpan0 * 1.25f && rgSpanMin > rgSpan0 * 0.6f && rgSettled,
+                        $"limp={rgLimp} ({(rg != null ? rg.Bodies : 0)} bodies), hips carried {rgAway:F2} m away, hips {rgLying:F2} m up, hips-head {rgSpanMin:F2}-{rgSpanMax:F2} m (alive {rgSpan0:F2}), peak {(rg != null ? rg.PeakSpeed : 0f):F1} m/s, settled={rgSettled} after {Time.time - rgSettleWait:F1} s");
+                    Ragdoll.Clear(rgAnim);
+                    yield return null;
+                    int rgBodies1 = rgVictim.GetComponentsInChildren<Rigidbody>().Length;
+                    Check("a ragdoll is taken apart again for reuse (bodies, joints and colliders gone, animator back)",
+                        rgVictim.GetComponentInChildren<Ragdoll>() == null && rgBodies1 == rgBodies0 && rgAnim != null && rgAnim.enabled
+                        && rgVictim.GetComponentsInChildren<CharacterJoint>().Length == 0,
+                        $"rigidbodies {rgBodies0} before, {rgBodies1} after; joints {rgVictim.GetComponentsInChildren<CharacterJoint>().Length}; animator on={(rgAnim != null && rgAnim.enabled)}");
+                    rgPeople.frozen = rgFrozen;
+                }
+                rgPeople.target = rgOldTarget;
+                rgPeople.frozen = rgFrozen0;
             }
             TrafficBack(game);
         }
@@ -1428,7 +1647,7 @@ namespace PalmCity
         {
             if (a == null) return "";
             AnimatorStateInfo st = a.IsInTransition(0) ? a.GetNextAnimatorStateInfo(0) : a.GetCurrentAnimatorStateInfo(0);
-            foreach (string n in new[] { "Jab", "Cross", "Hook", "HookRec", "Kick", "Stomp", "Knockdown", "Down", "HitHead", "Hit", "Locomotion", "Death", "Punch" })
+            foreach (string n in new[] { "Jab", "Cross", "Hook", "HookRec", "Kick", "Stomp", "Knockdown", "Down", "HitHead", "Hit", "Locomotion", "Death", "Punch", "CrouchIdle", "CrouchWalk" })
                 if (st.IsName(n)) return n;
             return "?";
         }
@@ -1949,16 +2168,18 @@ namespace PalmCity
             rec.Begin();
             float clip0 = Time.time;
 
-            // 1. sprint down the street (FOV widening and shake)
+            // 1. sprint down the street (FOV widening and shake), the camera in close like GTA V's on-foot chase cam
             ToTrack(game, player);
+            if (game.Rig != null) { game.Rig.fixedDistance = 3.4f; game.Rig.fixedHeight = 1.45f; game.Rig.pitch = 6f; }
             GameInput.overrideMove = new Vector2(0f, 1f);
             yield return new WaitForSeconds(1.0f);
             GameInput.overrideSprint = true;
-            yield return new WaitForSeconds(5.5f);
+            yield return new WaitForSeconds(4.5f);
             GameInput.overrideSprint = false;
             yield return new WaitForSeconds(1.2f);
             GameInput.overrideMove = Vector2.zero;
             yield return new WaitForSeconds(0.8f);
+            if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; game.Rig.pitch = 14f; }
             Debug.Log($"SMOKE INFO: video sprint {clip0:F1}-{Time.time:F1}s");
 
             // 2. off a roof: the nearest flat roof 6-25 m up near the street, walking off its edge
@@ -2010,7 +2231,8 @@ namespace PalmCity
                 foreach (Pedestrian pp in two) pp.FullDetail = true;
                 Place(two[0], me0 + Vector3.forward * 1.15f, me0);
                 Place(two[1], me0 + Vector3.right * 8f, me0);
-                if (game.Rig != null) { game.Rig.yaw = 35f; }
+                // side-on and close (2.6 m), so the head snapping back and the trunk folding read
+                if (game.Rig != null) { game.Rig.yaw = 90f; game.Rig.pitch = 4f; game.Rig.fixedDistance = 2.6f; game.Rig.fixedHeight = 1.3f; }
                 yield return new WaitForSeconds(0.6f);
                 // front: jab, cross (head snaps back), then a pause and a jab again
                 for (int n = 0; n < 2; n++)
@@ -2034,9 +2256,84 @@ namespace PalmCity
                     yield return new WaitForSeconds(1.3f);
                     Place(two[1], behind, behind + Vector3.forward * 5f);
                 }
+                // and a finishing blow: he goes limp and falls away under physics (ragdoll)
+                // pull the camera back a little first so the body stays in the picture as it drops
+                if (game.Rig != null) game.Rig.fixedDistance = 3.8f;
+                fists.Attack();
+                yield return new WaitForSeconds(0.25f);
+                two[1].Damage(500f, false);
+                yield return new WaitForSeconds(1.8f);
             }
             people.frozen = false;
+            if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; game.Rig.pitch = 14f; }
             Debug.Log($"SMOKE INFO: video fight with {two.Count} people, {clip2:F1}-{Time.time:F1}s");
+
+            // 3b. cover: into a low wall, slide along it, rise and shoot over it; then lean out of a high wall
+            float clipC = Time.time;
+            {
+                ToTrack(game, player);
+                yield return null;
+                Vector3 vp = player.transform.position;
+                // keep passers-by out of the shot: hold the crowd still and move anyone close to 30 m away
+                bool vFrozen = people.frozen;
+                people.frozen = true;
+                foreach (Pedestrian pp in people.All)
+                    if (pp != null && !pp.Dead && Vector3.Distance(pp.transform.position, vp) < 14f)
+                    {
+                        Vector3 away = pp.transform.position - vp; away.y = 0f;
+                        if (away.sqrMagnitude < 0.01f) away = Vector3.back;
+                        Place(pp, vp + away.normalized * 30f, vp);
+                    }
+                GameObject vLow = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                vLow.name = "Video Low Cover";
+                vLow.transform.position = new Vector3(vp.x, vp.y + 0.55f, vp.z + 1.3f);
+                vLow.transform.localScale = new Vector3(3f, 1.1f, 0.4f);
+                GameObject vHigh = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                vHigh.name = "Video High Cover";
+                vHigh.transform.position = new Vector3(vp.x + 5f, vp.y + 1.3f, vp.z + 1.3f);
+                vHigh.transform.localScale = new Vector3(2f, 2.6f, 0.4f);
+                Physics.SyncTransforms();
+                player.lookYaw = 0f;
+                if (game.Rig != null) { game.Rig.yaw = 35f; game.Rig.pitch = 12f; game.Rig.fixedDistance = 3.2f; game.Rig.fixedHeight = 1.2f; }
+                game.Arms.Give(Weapons.Kind.Pistol, 40);
+                yield return new WaitForSeconds(0.5f);
+                player.Cover.TryTake();
+                yield return new WaitForSeconds(1.0f);
+                GameInput.overrideMove = new Vector2(1f, 0f);
+                yield return new WaitForSeconds(1.0f);
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(0.4f);
+                GameInput.overrideAim = true;
+                yield return new WaitForSeconds(0.5f);
+                for (int n = 0; n < 3; n++)
+                {
+                    game.Arms.FireAt(player.transform.position + new Vector3(0f, 1.2f, 14f));
+                    yield return new WaitForSeconds(0.35f);
+                }
+                GameInput.overrideAim = false;
+                yield return new WaitForSeconds(0.8f);
+                player.Cover.Leave();
+                player.Teleport(new Vector3(vp.x + 5f, vp.y, vp.z), Quaternion.identity);
+                yield return null;
+                player.Cover.TryTake();
+                yield return new WaitForSeconds(0.9f);
+                GameInput.overrideAim = true;
+                yield return new WaitForSeconds(0.7f);
+                for (int n = 0; n < 3; n++)
+                {
+                    game.Arms.FireAt(player.transform.position + new Vector3(0f, 1.3f, 14f));
+                    yield return new WaitForSeconds(0.35f);
+                }
+                GameInput.overrideAim = false;
+                yield return new WaitForSeconds(0.9f);
+                player.Cover.Leave();
+                Destroy(vLow);
+                Destroy(vHigh);
+                people.frozen = vFrozen;
+                game.Arms.SetAmmo(null);
+                if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; game.Rig.pitch = 14f; }
+            }
+            Debug.Log($"SMOKE INFO: video cover {clipC:F1}-{Time.time:F1}s");
 
             // 4. into the sea, a dive, swimming under, and back up through the surface
             float clip3 = Time.time;
@@ -2051,13 +2348,13 @@ namespace PalmCity
             {
                 swim.Dive();
                 GameInput.overrideHandbrake = true;
-                yield return new WaitForSeconds(3.5f);
+                yield return new WaitForSeconds(3.0f);
                 GameInput.overrideHandbrake = false;
                 GameInput.overrideMove = new Vector2(0f, 0.4f);
                 t0 = Time.time;
                 while (swim.Current == Swimmer.Mode.Under && Time.time - t0 < 8f) yield return null;
                 GameInput.overrideMove = new Vector2(0f, 1f);
-                yield return new WaitForSeconds(3.0f);
+                yield return new WaitForSeconds(2.0f);
             }
             GameInput.overrideMove = Vector2.zero;
             Debug.Log($"SMOKE INFO: video swim {clip3:F1}-{Time.time:F1}s, surfaced {(swim != null ? swim.Surfaced : 0)}x");
@@ -2436,6 +2733,21 @@ namespace PalmCity
                     Check("looking up under water shows Snell's window: bright sky overhead, the teal mirror toward the horizon, nothing blown out",
                         m_lastTopLum > 1.5f * m_lastBottomLum && m_lastTopLum > 0.3f && m_lastWhite < 0.03f,
                         $"top {m_lastTopLum:F2} vs bottom {m_lastBottomLum:F2}, near-white {m_lastWhite * 100f:F1}%");
+                }
+                {
+                    // the first frame of surfacing: 1.8 m down, looking a little down, portrait; once a dark band ran along the top
+                    Vector3 dlP = player.transform.position;
+                    float? dlS = Water.Surface(dlP);
+                    if (dlS.HasValue)
+                    {
+                        Vector3 dlLens = new Vector3(dlP.x + 2.6f, dlS.Value - 1.8f, dlP.z), dlAt = new Vector3(dlP.x, dlS.Value - 1.9f, dlP.z);
+                        PostFX dlFx = Camera.main != null ? Camera.main.GetComponent<PostFX>() : null;
+                        Snapshot("swim_topline", dlLens, dlAt, 480, 640);
+                        float dlStrip = m_lastTopStrip;
+                        bool dlAo = dlFx != null && dlFx.AoRunning;
+                        Check("no dark line along the top of the picture just under the surface (contact shadows off under water)",
+                            dlStrip > 0.9f && !dlAo && dlFx != null, $"top strip {dlStrip:F2} of the band below, contact shadows on={dlAo}, post fx={dlFx != null}");
+                    }
                 }
 #endif
                 UnderwaterView uv = Camera.main != null ? Camera.main.GetComponent<UnderwaterView>() : null;
@@ -2840,13 +3152,18 @@ namespace PalmCity
             police.Cops.Add(chaser);
             float startDistance = Vector3.Distance(copStart, two.Position);
             bool wasChasing = false;
+            int killedBeforeChase = game.People != null ? game.People.Killed : 0;
+            Vector3 twoAtStart = two.Position;
+            float chaseTop = 0f;
             for (float t = 0f; t < 3f && chaser != null; t += Time.deltaTime)
             {
+                if (chaser != null && chaser.Car != null) chaseTop = Mathf.Max(chaseTop, Mathf.Abs(chaser.Car.Speed));
                 wasChasing |= chaser.Chasing && chaser.Target == two;
                 yield return null;
             }
             // (if it already caught them, the bust removed the car: that counts too)
             float nowDistance = chaser != null ? Vector3.Distance(chaser.transform.position, two.Position) : two.TimesBusted > 0 ? 0f : 999f;
+            Debug.Log($"SMOKE INFO: police chase: people killed on the way {(game.People != null ? game.People.Killed - killedBeforeChase : 0)}, chasing={wasChasing}, top speed {chaseTop:F1} m/s, the wanted player moved {Vector3.Distance(twoAtStart, two.Position):F1} m, car at {(chaser != null ? chaser.transform.position : Vector3.zero)}");
             Check("a police car chases its own wanted player and reads their stars", wasChasing && nowDistance < startDistance - 25f,
                 $"from {startDistance:F0} to {nowDistance:F0}");
             Check("a police car after a player with no stars stays off duty", offDuty != null && offDuty.Target == me && !offDuty.Chasing
