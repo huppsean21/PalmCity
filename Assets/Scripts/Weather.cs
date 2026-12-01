@@ -21,7 +21,7 @@ namespace PalmCity
         /// <summary>How quickly the sky moves toward the new weather (per second).</summary>
         public float changeRate = 0.06f;
         /// <summary>Normal smog haze density (exponential squared fog).</summary>
-        public float baseFog = 0.0013f;
+        public float baseFog = 0.001f;
 
         /// <summary>Haze thins with height: the ground-level murk stays, but from a plane or a rooftop the far city
         /// and the mountains stay readable instead of washing out (fog density is scaled by this).</summary>

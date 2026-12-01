@@ -18,6 +18,7 @@ namespace PalmCity
                     Yard(r, g.curb, 7f, ScrubC, Surface.Grass);
                     BlockLamps(r, g.curb, true);
                     KerbPalms(r, g.curb, H(bx, bz, 4141), 16f, 2);
+                    KerbClutter(r, g.curb, H(bx, bz, 5151), true, true);
                     if (bx > 0 && bz > 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;
@@ -52,12 +53,12 @@ namespace PalmCity
                     }
                     else Court(inner, y, hash);
                 }
-            Backyards(g, 7f, 8);
+            Backyards(g, 7f, 8, true, true);
         }
 
         /// <summary>Trees and bushes in whatever ground a block has left over (only where nothing is built), so yards
         /// read as overgrown back lots rather than empty lawns.</summary>
-        static void Backyards(StreetGrid g, float ring, int tries)
+        static void Backyards(StreetGrid g, float ring, int tries, bool plants, bool dumpsters)
         {
             Physics.SyncTransforms();
             for (int bx = 0; bx < g.BlocksX; bx++)
@@ -69,7 +70,10 @@ namespace PalmCity
                         Vector3 p = new Vector3(F(inner.xMin, inner.xMax), g.curb, F(inner.yMin, inner.yMax));
                         if (Physics.CheckBox(p + Vector3.up * 2.2f, new Vector3(2.2f, 1.9f, 2.2f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
                             continue;
-                        if (I(3) == 0) Foliage.CreateTree(R, p, s_rng, F(0.8f, 1.15f));
+                        int pick = I(8);
+                        if (dumpsters && (pick < 2 || !plants)) Dumpster(p, H(bx * 31 + t, bz, 6161));
+                        else if (!plants) continue;
+                        else if (pick < 4) Foliage.CreateTree(R, p, s_rng, F(0.8f, 1.15f));
                         else Foliage.CreateBush(R, p, s_rng);
                     }
                 }
@@ -162,6 +166,7 @@ namespace PalmCity
                     float y = g.curb;
                     Lawn(inner, y);
                     BlockLamps(r, y, false);
+                    KerbClutter(r, y, H(bx, bz, 5252), true, (bx + bz) % 2 == 0);
                     if (bx > 0 && bz > 0 && (bx + bz) % 2 == 0) Crossings(g, bx, bz);
                     int hash = H(bx, bz, 808);
                     if (bx == 2 && bz == 3)

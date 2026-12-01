@@ -363,7 +363,7 @@ namespace PalmCity
                     // a real skyline: the downtown towers stretched by a factor from the lot (no extra random numbers,
                     // so everything else in the city comes out the same)
                     if (dist <= 1)
-                        h *= 1.25f + 1.45f * ((HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 9191) % 1000u) / 1000f);
+                        h *= 1.4f + 2.1f * ((HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 9191) % 1000u) / 1000f);
                     Color color = Walls[rng.Next(Walls.Length)];
 
                     float cx = -BlockSize * 0.5f + margin + lot * (ix + 0.5f);

@@ -331,7 +331,7 @@ if (parts.Length >= 12
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = HazeColor;
-            RenderSettings.fogDensity = 0.0013f;   // thinner since the map grew: downtown's towers show from the districts
+            RenderSettings.fogDensity = 0.001f;    // thinner since the map grew: downtown's towers show from the districts
 
             gameObject.AddComponent<Weather>();
             DynamicGI.UpdateEnvironment();

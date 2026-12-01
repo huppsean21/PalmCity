@@ -226,7 +226,7 @@ namespace PalmCity
                 PhoneBooth(row, new Vector3(b - 0.75f, 0.05f, 19.45f), 0f);   // back to the wall, facing the pavement
         }
 
-        static void Bench(Transform parent, Vector3 pos, float yaw)
+        internal static void Bench(Transform parent, Vector3 pos, float yaw)
         {
             Transform bench = new GameObject("Bench").transform;
             bench.SetParent(parent, false);
@@ -258,7 +258,7 @@ namespace PalmCity
             PhoneBooths++;
         }
 
-        static void Hydrant(Transform parent, Vector3 pos, Color body)
+        internal static void Hydrant(Transform parent, Vector3 pos, Color body)
         {
             Transform hydrant = new GameObject("Hydrant").transform;
             hydrant.SetParent(parent, false);
@@ -268,7 +268,7 @@ namespace PalmCity
             Prims.Box("Outlet", hydrant, new Vector3(0f, 0.38f, 0f), new Vector3(0.42f, 0.12f, 0.12f), body, false, Surface.Paint);
         }
 
-        static void SignPost(Transform parent, Vector3 pos, Color plate, Color mark, float yaw)
+        internal static void SignPost(Transform parent, Vector3 pos, Color plate, Color mark, float yaw)
         {
             Transform sign = new GameObject("Traffic Sign").transform;
             sign.SetParent(parent, false);
@@ -334,7 +334,7 @@ namespace PalmCity
         static Material s_wire;
 
         /// <summary>A wire hung between two points, sagging in the middle (four straight pieces).</summary>
-        static void Wire(Transform parent, Vector3 a, Vector3 b, float sag)
+        internal static void Wire(Transform parent, Vector3 a, Vector3 b, float sag)
         {
             if (s_wire == null)
                 s_wire = Prims.Mat(new Color(0.05f, 0.05f, 0.05f));

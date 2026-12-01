@@ -15,6 +15,7 @@ namespace PalmCity
                     Rect r = g.BlockRect(bx, bz);
                     Yard(r, g.curb, 7f, ScrubC, Surface.Grass);
                     BlockLamps(r, g.curb, false);
+                    KerbClutter(r, g.curb, H(bx, bz, 5555), false, true);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;
                     int hash = H(bx, bz, 1414);

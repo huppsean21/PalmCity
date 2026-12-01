@@ -14,6 +14,7 @@ namespace PalmCity
                     Rect r = g.BlockRect(bx, bz);
                     Yard(r, g.curb, 7f, YardC, Surface.Asphalt);
                     BlockLamps(r, g.curb, false);
+                    KerbClutter(r, g.curb, H(bx, bz, 5353), true, false);
                     if (bx > 0 && bz > 0 && bz % 2 == 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;
@@ -44,6 +45,7 @@ namespace PalmCity
                         Chain(new Vector3(inner.xMin, y, inner.yMin), new Vector3(inner.xMax, y, inner.yMin));
                     }
                 }
+            Backyards(g, 7f, 5, false, true);
             Quay();
         }
 
@@ -153,6 +155,7 @@ namespace PalmCity
                 Rect r = g.BlockRect(0, bz);
                 Yard(r, g.curb, 7f, LawnC, Surface.Grass);
                 BlockLamps(r, g.curb, true);
+                KerbClutter(r, g.curb, H(bz, 0, 5454), false, true);
                 if (bz > 0) Crossings(g, 1, bz);
                 Rect inner = Inset(r, 7f);
                 float y = g.curb;
@@ -172,6 +175,7 @@ namespace PalmCity
                 Rect e = g.BlockRect(1, bz);
                 Yard(e, g.curb, 7f, ScrubC, Surface.Grass);
                 KerbPalms(e, g.curb, H(bz, 7, 4343), 14f, 1);
+                KerbClutter(e, g.curb, H(bz, 1, 5454), false, true);
                 BlockLamps(e, g.curb, false);
                 Rect ei = Inset(e, 7f);
                 int eh = H(bz, 1, 1313);

@@ -77,6 +77,9 @@ namespace PalmCity
             Check("the districts are merged into few draw batches", WorldBuilder.MergedFrom > 5000 && WorldBuilder.MergedInto < WorldBuilder.MergedFrom / 10,
                 $"{WorldBuilder.MergedFrom} parts into {WorldBuilder.MergedInto} meshes");
 
+            Check("the outer districts carry street furniture, power lines and back-lot mess", WorldBuilder.ClutterPlaced >= 1500,
+                $"pieces={WorldBuilder.ClutterPlaced}");
+
             // ---- brands: parody chains as shells, signs on the facade, never floating
             string[] needed = { "Food", "Burger", "Pizza", "Gym", "Barber", "Clothes", "Guns", "Spray", "Safehouse", "Police" };
             string missing = "";
