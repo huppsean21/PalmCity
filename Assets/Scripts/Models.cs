@@ -678,6 +678,38 @@ namespace PalmCity
             return m;
         }
 
+        static readonly Dictionary<string, Material> s_liveries = new Dictionary<string, Material>();
+
+        /// <summary>
+        /// A material wearing one of the vehicle pictures in Resources/Vehicles/Textures (liveries, decals,
+        /// printed tyres). The converter names such materials "tex &lt;picture&gt;".
+        /// </summary>
+        static Material Livery(string key, string n)
+        {
+            if (s_liveries.TryGetValue(key, out Material m) && m != null)
+                return m;
+            var tex = Resources.Load<Texture2D>("Vehicles/Textures/" + key);
+            if (tex == null)
+                return null;
+            bool rubber = Has(n, "tyre", "tire"), decal = Has(n, "decal");
+            m = new Material(Prims.Mat(Color.white).shader) { name = "Car Livery " + key, mainTexture = tex, color = Color.white };
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", rubber ? 0.3f : 0.72f);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", rubber ? 0f : 0.15f);
+            if (decal && m.HasProperty("_Mode"))
+            {
+                // stickers: only the printed part shows
+                m.SetFloat("_Mode", 1f);
+                m.SetFloat("_Cutoff", 0.5f);
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.SetOverrideTag("RenderType", "TransparentCutout");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            else
+                m.enableInstancing = true;
+            s_liveries[key] = m;
+            return m;
+        }
+
         static bool Has(string n, params string[] parts)
         {
             foreach (string p in parts)
@@ -692,6 +724,12 @@ namespace PalmCity
         static Material CarSurface(Material source, string n)
         {
             Color c = source.HasProperty("_Color") ? source.color : Color.grey;
+            if (n.StartsWith("tex "))
+            {
+                Material livery = Livery(source.name.Substring(4).Replace(" (Instance)", "").Trim(), n);
+                if (livery != null)
+                    return livery;
+            }
             if (source.mainTexture != null)
             {
                 // liveries, decals and printed tyres keep their texture, with a car-like sheen

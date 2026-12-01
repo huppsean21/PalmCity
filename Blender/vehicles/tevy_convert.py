@@ -106,11 +106,28 @@ for name, spec in SPECS.items():
             m.name = 'body paint ' + m.name
     bpy.context.view_layer.update()
 
+    # pictures (liveries, decals, printed tyres) are saved as PNGs for Resources/Vehicles/Textures, and
+    # the material is renamed "tex <file>" so the game can find its picture (Unity does not reliably
+    # read textures embedded in a Blender FBX). Paint keeps its name: the game paints it.
+    for m in list(body.data.materials) + [mm for w in wheels for mm in w.data.materials]:
+        if m is None or not m.node_tree or m.name.startswith(('body paint', 'tex ')):
+            continue
+        for nd in m.node_tree.nodes:
+            if nd.type == 'TEX_IMAGE' and nd.image is not None and nd.image.size[0] > 0:
+                key = '%s_%s' % (name, nd.image.name.replace('.', '_'))
+                path = os.path.join(WORK, 'tex', key + '.png')
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                nd.image.filepath_raw = path
+                nd.image.file_format = 'PNG'
+                nd.image.save()
+                m.name = 'tex ' + key
+                break
+
     out = os.path.join(WORK, 'out', name + '.fbx')
     os.makedirs(os.path.dirname(out), exist_ok=True)
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.fbx(filepath=out, use_selection=True, object_types={'MESH'}, mesh_smooth_type='FACE',
-                             add_leaf_bones=False, bake_anim=False, path_mode='COPY', embed_textures=True)
+                             add_leaf_bones=False, bake_anim=False, path_mode='STRIP')
     mn, mx = bounds([body] + wheels)
     tris = sum(len(p.vertices) - 2 for o in [body] + wheels for p in o.data.polygons)
     print('DONE', name, 'size(m, in game)', [round(v * GAME_SCALE, 2) for v in (mx - mn)], 'wheels', sorted(k for k in groups),

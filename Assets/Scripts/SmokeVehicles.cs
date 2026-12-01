@@ -93,6 +93,9 @@ namespace PalmCity
             yield return new WaitForSeconds(0.5f);
 
             int spawned = 0, wrongModel = 0, wrongMass = 0;
+            // these wear a painted livery (a picture), which must survive the import
+            var liveried = new HashSet<string> { "Cargomax", "Lifeline", "Hornet", "Nomad", "Ridgeback" };
+            string bareLiveries = "";
             string badMaterials = "", missing = "";
             foreach (VehicleSpec spec in Vehicles.All)
             {
@@ -103,6 +106,14 @@ namespace PalmCity
                     if (car.ModelName != model) { wrongModel++; missing += " " + spec.name + "/" + model + "=" + (car.ModelName ?? "code-built"); }
                     if (Mathf.Abs(car.Body.mass - spec.mass) > 0.5f || car.Spec != spec) wrongMass++;
                     if (!MaterialsOk(car.gameObject, out string bad)) badMaterials += " " + model + "(" + bad + ")";
+                    if (liveried.Contains(model))
+                    {
+                        bool textured = false;
+                        foreach (Renderer r in car.GetComponentsInChildren<Renderer>(true))
+                            foreach (Material m in r.sharedMaterials)
+                                if (m != null && m.mainTexture != null && !m.name.StartsWith("Car Surface")) textured = true;
+                        if (!textured) bareLiveries += " " + model;
+                    }
                     car.gameObject.SetActive(false);
                     Destroy(car.gameObject);
                 }
@@ -110,6 +121,7 @@ namespace PalmCity
             Check("every vehicle class spawns in each of its models", spawned >= Vehicles.All.Length && wrongModel == 0 && wrongMass == 0,
                 $"spawned={spawned} classes={Vehicles.All.Length} wrongModel={wrongModel}{missing} wrongSpec={wrongMass}");
             Check("no vehicle draws with a missing (pink) material", badMaterials.Length == 0, badMaterials);
+            Check("liveried vehicles keep their painted textures", bareLiveries.Length == 0, "missing:" + bareLiveries);
 
             var masses = new HashSet<float>();
             foreach (VehicleSpec spec in Vehicles.All) masses.Add(spec.mass);
