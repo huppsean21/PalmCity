@@ -45,6 +45,10 @@ namespace PalmCity
                 IntIsolate(player);
                 yield return StartCoroutine(IntPoliceCarDestroyed(game, player, heat, tag));
                 IntIsolate(player);
+                yield return StartCoroutine(IntTerminalClearsWanted(game, player, heat, PlayerMode.Wasted, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntTerminalClearsWanted(game, player, heat, PlayerMode.Busted, tag));
+                IntIsolate(player);
             }
             Check("INT-Z no unauthorized player state transitions during the integration cases", flow.Unauthorized == unauthorized0,
                 $"unauthorized={flow.Unauthorized - unauthorized0} last={flow.LastUnauthorized}");
@@ -393,6 +397,56 @@ namespace PalmCity
             game.Me.ClearWanted();
             heat.DismissAll();
             if (wreck != null) Object.Destroy(wreck.gameObject);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        // INT-W1 / INT-W2 (Sean's playtest, Dec 1): as in San Andreas, Wasted and Busted both clear the wanted level;
+        // after the respawn the chase is over and the police stand down (no unit after the player, none sent)
+        IEnumerator IntTerminalClearsWanted(Game game, PlayerController player, Wanted heat, PlayerMode kind, string tag)
+        {
+            string id = kind == PlayerMode.Wasted ? "INT-W1 dying" : "INT-W2 getting busted";
+            if (heat == null) { Check(id + ": police system present" + tag, false); yield break; }
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 at = Traffic.Node(5, 4) + new Vector3(3.5f, 0.15f, 9f);
+            player.Teleport(at, Quaternion.identity);
+            game.Me.Earn(1000);
+            game.Me.SetStars(3);
+            bool spawning = heat.spawning, calm = heat.calm;
+            heat.spawning = true;   // a real response: units keep being sent while the player is wanted
+            heat.calm = true;       // nobody books or shoots the player before the case does
+            heat.Cops.Add(PoliceCar.Create(at + new Vector3(-40f, 0f, -9f), Quaternion.LookRotation(Vector3.right), game.Me));
+            yield return new WaitForSeconds(2f);
+            int chasingBefore = 0;
+            foreach (PoliceCar c in heat.Cops) if (c != null && c.Target == game.Me) chasingBefore++;
+            int starsBefore = game.Me.Stars, respawns0 = game.Respawns, terminals0 = flow.Terminals;
+            if (kind == PlayerMode.Wasted)
+                player.Hurt(player.health + player.armour + 1f, false);
+            else
+            {
+                game.Me.BeginArrest();
+                heat.Bust(game.Me);
+            }
+            yield return new WaitForSeconds(1.0f);
+            int starsAfter = game.Me.Stars;
+            // police stand down: for the next 4 s nothing chases the player and no unit is sent after them
+            int after = 0, maxAfter = 0;
+            for (float t = 0f; t < 4f; t += Time.deltaTime)
+            {
+                after = 0;
+                foreach (PoliceCar c in heat.Cops) if (c != null && c.Target == game.Me && (c.Chasing || game.Me.Stars > 0)) after++;
+                maxAfter = Mathf.Max(maxAfter, after);
+                yield return null;
+            }
+            Check(id + " at 3 stars clears the wanted level; after the respawn the chase is over and the police stand down" + tag,
+                starsBefore >= 3 && chasingBefore >= 1 && game.Respawns == respawns0 + 1 && flow.Terminals == terminals0 + 1
+                && starsAfter == 0 && game.Me.Stars == 0 && maxAfter == 0,
+                $"stars {starsBefore} -> {starsAfter} (4 s later {game.Me.Stars}), units after the player before={chasingBefore} after(max)={maxAfter}, respawns={game.Respawns - respawns0} terminals={flow.Terminals - terminals0} last={flow.LastTerminal}");
+            heat.spawning = spawning;
+            heat.calm = calm;
+            game.Me.ClearWanted();
+            heat.DismissAll();
+            player.health = player.maxHealth;
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return new WaitForSeconds(0.3f);
         }
