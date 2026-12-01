@@ -10,7 +10,7 @@ namespace PalmCity
     /// </summary>
     public class Lifestyle : MonoBehaviour
     {
-        public enum Kind { Weights, Treadmill, Food, Barber, Clothes, Spray, Guns }
+        public enum Kind { Weights, Treadmill, Food, Barber, Clothes, Spray, Guns, Bike, Bench }
 
         public class Place
         {
@@ -20,6 +20,8 @@ namespace PalmCity
             public float facing;
             public Transform marker;
             public float size = 1.3f;
+            /// <summary>For food places: what's on the menu (null = the burger stand's).</summary>
+            public Meal[] menu;
         }
 
         public struct Meal
@@ -27,13 +29,23 @@ namespace PalmCity
             public string name;
             public int price;
             public float health, fat;
+            /// <summary>How much hunger the meal takes away (0..100).</summary>
+            public float filling;
         }
 
         public static readonly Meal[] Menu =
         {
-            new Meal { name = "Gator Bites", price = 2, health = 20f, fat = 1.5f },
-            new Meal { name = "Big Chomp Burger", price = 6, health = 45f, fat = 3.5f },
-            new Meal { name = "Swamp Stack Meal", price = 12, health = 100f, fat = 6f },
+            new Meal { name = "Gator Bites", price = 2, health = 20f, fat = 1.5f, filling = 20f },
+            new Meal { name = "Big Chomp Burger", price = 6, health = 45f, fat = 3.5f, filling = 45f },
+            new Meal { name = "Swamp Stack Meal", price = 12, health = 100f, fat = 6f, filling = 80f },
+        };
+
+        /// <summary>Pluckin' Belle, the fried chicken shack (a parody of San Andreas's chicken chain, not a real brand).</summary>
+        public static readonly Meal[] ChickenMenu =
+        {
+            new Meal { name = "Little Clucker", price = 3, health = 25f, fat = 1.8f, filling = 25f },
+            new Meal { name = "Belle Bucket", price = 7, health = 50f, fat = 4f, filling = 50f },
+            new Meal { name = "Big Bell Feast", price = 13, health = 100f, fat = 7f, filling = 90f },
         };
 
         public struct Swatch
@@ -190,10 +202,18 @@ namespace PalmCity
         public const float DailyWorkoutLimit = 14f;
         const float RepSeconds = 0.85f;
 
-        /// <summary>All three run from 0 to 100.</summary>
+        /// <summary>All run from 0 to 100. Hunger: 0 = full, 100 = starving.</summary>
         public float Muscle { get; private set; }
         public float Fat { get; private set; }
         public float Stamina { get; private set; }
+        public float Strength { get; private set; }
+        public float Hunger { get; private set; } = 20f;
+        /// <summary>Below this much fat, cardio builds stamina; above it, cardio burns the fat first.</summary>
+        public const float LeanFat = 12f;
+        /// <summary>Game hours from full to starving.</summary>
+        public const float HoursToStarve = 48f;
+        /// <summary>The car the player drove last (it counts toward sex appeal while it's near).</summary>
+        public Car LastCar { get; private set; }
 
         public readonly List<Place> Places = new List<Place>();
         public Place Active { get; private set; }
@@ -217,15 +237,92 @@ namespace PalmCity
 
         // ---------- stats ----------
 
+        /// <summary>Sets the three visible stats; strength can't outlast the muscle behind it, so it is capped at the new muscle.</summary>
         public void SetStats(float muscle, float fat, float stamina, bool show = true)
+            => SetBody(muscle, fat, stamina, Mathf.Min(Strength, muscle), Hunger, show);
+
+        public void SetBody(float muscle, float fat, float stamina, float strength, float hunger, bool show = true)
         {
             Muscle = Mathf.Clamp(muscle, 0f, 100f);
             Fat = Mathf.Clamp(fat, 0f, 100f);
             Stamina = Mathf.Clamp(stamina, 0f, 100f);
+            Strength = Mathf.Clamp(strength, 0f, 100f);
+            Hunger = Mathf.Clamp(hunger, 0f, 100f);
             ApplyToPlayer();
             if (show)
                 m_showUntil = Time.unscaledTime + 6f;
         }
+
+        /// <summary>Melee damage multiplier: muscle and strength each add up to half again.</summary>
+        public float MeleeFactor => 1f + 0.5f * Muscle / 100f + 0.5f * Strength / 100f;
+        /// <summary>How long a full sprint lasts, in seconds (San Andreas: stamina stretches the sprint).</summary>
+        public float SprintSeconds => 6f + 0.24f * Stamina - 0.03f * Fat;
+        /// <summary>How long the player can hold their breath under water, for the swimming code.</summary>
+        public float BreathSeconds => 10f + 0.25f * Stamina;
+
+        /// <summary>
+        /// Sex appeal, 0..100, as in San Andreas: a fit body, good clothes and a good car. Fat costs appeal past a
+        /// little padding. Women on the street react to it.
+        /// </summary>
+        public float Appeal
+        {
+            get
+            {
+                float body = 30f * Muscle / 100f + 15f * Stamina / 100f - 35f * Mathf.Clamp01((Fat - 20f) / 80f);
+                int bought = 0;
+                for (int i = 0; i < Look.Length; i++) if (Look[i] > 0) bought++;
+                float clothes = Mathf.Min(20f, bought * 4f);
+                float car = 0f;
+                Car c = m_player != null && m_player.CurrentCar != null ? m_player.CurrentCar : LastCar;
+                if (c != null && m_player != null && Vector3.Distance(c.transform.position, m_player.transform.position) < 25f)
+                    car = CarAppeal(c);
+                return Mathf.Clamp(20f + body + clothes + car, 0f, 100f);
+            }
+        }
+
+        public static float CarAppeal(Car c)
+        {
+            if (c == null || c.Spec == null) return 4f;
+            switch (c.Spec.cls)
+            {
+                case VehicleClass.Supercar: return 20f;
+                case VehicleClass.Sports: return 16f;
+                case VehicleClass.Muscle: case VehicleClass.Lowrider: return 13f;
+                case VehicleClass.Motorbike: return 10f;
+                case VehicleClass.Police: return 2f;
+                default: return 5f;
+            }
+        }
+
+        /// <summary>
+        /// The slow drift of the body over game hours, as in San Andreas: you get hungry, hunger burns fat and then
+        /// muscle, unused muscle and stamina fade a little, and starving drains health.
+        /// </summary>
+        public void Advance(float hours)
+        {
+            if (hours <= 0f) return;
+            Hunger = Mathf.Min(100f, Hunger + 100f / HoursToStarve * hours);
+            if (Hunger > 40f)
+            {
+                if (Fat > 0f) Fat = Mathf.Max(0f, Fat - 0.25f * hours);
+                else Muscle = Mathf.Max(0f, Muscle - 0.08f * hours);
+            }
+            Muscle = Mathf.Max(0f, Muscle - 0.02f * hours);
+            Strength = Mathf.Max(0f, Mathf.Min(Strength - 0.02f * hours, Muscle + 25f));
+            Stamina = Mathf.Max(0f, Stamina - 0.02f * hours);
+            if (Hunger >= 100f && m_player != null)
+            {
+                Starving = true;
+                m_player.health = Mathf.Max(1f, m_player.health - StarveDamagePerHour * hours);
+                Muscle = Mathf.Max(0f, Muscle - 0.2f * hours);
+            }
+            else
+                Starving = false;
+            ApplyToPlayer();
+        }
+
+        public const float StarveDamagePerHour = 4f;
+        public bool Starving { get; private set; }
 
         void ApplyToPlayer()
         {
@@ -578,12 +675,10 @@ namespace PalmCity
                     m_workedToday = 0f;
                 float passed = Mathf.Repeat(hour - m_lastHour, 24f);
                 if (passed > 0f && passed < 2f)
-                {
-                    if (Fat > 0f) Fat = Mathf.Max(0f, Fat - 0.25f * passed);
-                    else if (Muscle > 0f) Muscle = Mathf.Max(0f, Muscle - 0.08f * passed);
-                }
+                    Advance(passed);
             }
             m_lastHour = hour;
+            if (m_player.CurrentCar != null) LastCar = m_player.CurrentCar;
 
             // running around is exercise too
             if (Active == null && m_player.CurrentCar == null && GameInput.Sprint && GameInput.Move.sqrMagnitude > 0.1f)
