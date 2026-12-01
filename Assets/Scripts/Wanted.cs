@@ -431,7 +431,16 @@ namespace PalmCity
 
             if (!direct)
             {
-                if (m_ni < 0) { m_grid = RoadNet.Nearest(pos) ?? RoadNet.Core; m_ni = m_grid.NearestI(pos.x); m_nj = m_grid.NearestJ(pos.z); }
+                if (m_ni < 0)
+                {
+                    // route on the suspect's district grid once the car is on or next to it (district edges share the
+                    // highway lines), otherwise on whatever road the car is on
+                    StreetGrid home = RoadNet.Nearest(target, true);
+                    Rect hb = home != null ? home.Bounds : default;
+                    bool near = home != null && pos.x > hb.xMin - 25f && pos.x < hb.xMax + 25f && pos.z > hb.yMin - 25f && pos.z < hb.yMax + 25f;
+                    m_grid = near ? home : RoadNet.Nearest(pos) ?? RoadNet.Core;
+                    m_ni = m_grid.NearestI(pos.x); m_nj = m_grid.NearestJ(pos.z);
+                }
                 int pi = m_grid.NearestI(target.x), pj = m_grid.NearestJ(target.z);
                 if (Vector3.Distance(pos, m_grid.Node(m_ni, m_nj)) < 10f && (m_ni != pi || m_nj != pj))
                 {
@@ -450,7 +459,12 @@ namespace PalmCity
                     Vector3 kerbside = (alongZ - target).sqrMagnitude < (alongX - target).sqrMagnitude ? alongZ : alongX;
                     bool onLine = Mathf.Abs(kerbside.x - node.x) < 0.01f ? Mathf.Abs(pos.x - node.x) < 9f : Mathf.Abs(pos.z - node.z) < 9f;
                     if (Vector3.Distance(pos, node) < 10f || onLine)
-                        destination = Vector3.Distance(new Vector3(pos.x, 0f, pos.z), new Vector3(kerbside.x, 0f, kerbside.z)) < 8f ? target : kerbside;
+                        {
+                        bool there = Vector3.Distance(new Vector3(pos.x, 0f, pos.z), new Vector3(kerbside.x, 0f, kerbside.z)) < 8f;
+                        destination = there ? target : kerbside;
+                        // level with the suspect on a highway or another district's edge, still far off: re-plan on theirs
+                        if (there && distance > 45f && m_grid != RoadNet.Nearest(target, true)) m_ni = -1;
+                    }
                 }
             }
             else

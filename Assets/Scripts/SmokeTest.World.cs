@@ -169,10 +169,12 @@ namespace PalmCity
                 if (d == District.Hood) { int gang = people.GangCount(); ok &= gang >= 3; extra = $" gang={gang}"; }
                 if (d == District.Countryside)
                 {
-                    int trucks = 0;
-                    foreach (TrafficCar c in roads.Cars) if (c != null && c.type == CarType.Truck) trucks++;
-                    ok &= trucks >= haveC * 0.5f;
-                    extra = $" farm trucks={trucks}";
+                    // farm roads run mostly trucks (75% of spawns); highway cars passing the fields do not count
+                    int trucks = 0, onFarm = 0;
+                    foreach (TrafficCar c in roads.Cars)
+                        if (c != null && c.Grid != null && c.Grid.farm) { onFarm++; if (c.type == CarType.Truck) trucks++; }
+                    ok &= onFarm >= 3 && trucks >= onFarm * 0.4f;
+                    extra = $" farm trucks={trucks} of {onFarm} on farm roads";
                 }
                 Check($"{d}: the streets fill to the district's level at noon on Busy", ok,
                     $"people {haveP}/{wantP} (in district {inGrid}) cars {haveC}/{wantC}{extra}");
