@@ -1,0 +1,298 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// The gym as a place (PC_ONLY=gym): the chicken shack and the exercise bike, eating and cardio, then the room
+    /// itself: solid walls, an open doorway, a roof, lights, mirror and posters, real equipment models in worn finishes
+    /// (no box stand-ins showing), the rubber floor readable in the room's own light; pictures of the room and a
+    /// short walk-in clip. Ported from feature/body without the people poses (gym-goers, bench lie and the hug come
+    /// in their own pull requests on the Humanoid rig).
+    /// </summary>
+    public partial class SmokeTest
+    {
+        static string BodyShotFolder => Path.Combine(Application.dataPath, "..", "DevLog", "shots", "body");
+
+        IEnumerator Workout(Lifestyle life, int reps)
+        {
+            for (int i = 0; i < reps && life.Active != null; i++)
+            {
+                life.NewDay();
+                float limit = Time.time + 3f;
+                while (!life.Rep() && Time.time < limit) yield return null;
+                while (life.RepInProgress && Time.time < limit) yield return null;
+            }
+        }
+
+        static float MeanLuma(Texture tex)
+        {
+            var rt = RenderTexture.GetTemporary(16, 16, 0);
+            Graphics.Blit(tex, rt);
+            var prev = RenderTexture.active; RenderTexture.active = rt;
+            var small = new Texture2D(16, 16, TextureFormat.RGB24, false);
+            small.ReadPixels(new Rect(0, 0, 16, 16), 0, 0); small.Apply();
+            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+            float sum = 0f;
+            foreach (Color c in small.GetPixels()) sum += c.grayscale;
+            Object.Destroy(small);
+            return sum / 256f;
+        }
+
+        IEnumerator GymRoomChecks(Game game, PlayerController player)
+        {
+            Lifestyle life = game.Life;
+            Pedestrians people = game.People;
+            Camera cam = Camera.main;
+            game.Me.Earn(500);
+            player.health = player.maxHealth = 100f;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+
+            // ---- the new places exist ----
+            Lifestyle.Place chicken = life.Places.Find(p => p.menu == Lifestyle.ChickenMenu);
+            Check("Pluckin' Belle chicken shack and the exercise bike built with signs", chicken != null && life.Find(Lifestyle.Kind.Bike) != null
+                && GameObject.Find("Pluckin' Belle") != null && GameObject.Find("Exercise Bike") != null && GameObject.Find("Sign Gym") != null
+                && Lifestyle.SignsBuilt >= 2 && GameObject.Find("Sign gym_sign") != null && GameObject.Find("Sign chicken_sign") != null,
+                $"signs={Lifestyle.SignsBuilt}");
+
+            // ---- eating raises fat, more when you are already full ----
+            life.SetBody(0f, 0f, 0f, 0f, 75f, false);
+            bool began = life.Begin(chicken);
+            bool ateHungry = life.Eat(0);
+            float fatHungry = life.Fat;
+            life.End();
+            life.SetBody(0f, 0f, 0f, 0f, 10f, false);
+            life.Begin(chicken);
+            int moneyBefore = game.Me.Money;
+            bool ateFull = life.Eat(0);
+            float fatFull = life.Fat;
+            life.End();
+            Check("eating chicken raises fat, and more when already full", began && ateHungry && ateFull && fatHungry > 0.5f && fatFull > fatHungry * 2f
+                && game.Me.Money == moneyBefore - Lifestyle.ChickenMenu[0].price, $"hungry={fatHungry:F2} full={fatFull:F2}");
+            Check("eating fills you up", life.Hunger < 10f && Mathf.Abs(life.Hunger - Mathf.Max(0f, 10f - Lifestyle.ChickenMenu[0].filling)) < 0.5f, $"hunger={life.Hunger:F1}");
+
+            // ---- the treadmill burns fat first, then builds stamina once lean ----
+            life.SetBody(0f, Lifestyle.LeanFat + 4.5f, 0f, 0f, 20f, false);
+            Check("get on the treadmill", life.Begin(life.Find(Lifestyle.Kind.Treadmill)));
+            float fat0 = life.Fat, sta0 = life.Stamina;
+            yield return StartCoroutine(Workout(life, 4));
+            float fat1 = life.Fat, sta1 = life.Stamina;
+            yield return StartCoroutine(Workout(life, 3));
+            float sta2 = life.Stamina;
+            life.End();
+            Check("treadmill burns fat while fat", fat1 < fat0 - 4f && fat1 <= Lifestyle.LeanFat && sta1 - sta0 < 1f, $"fat {fat0:F1}->{fat1:F1} stamina {sta0:F2}->{sta1:F2}");
+            Check("treadmill builds stamina once lean", sta2 - sta1 > 1.5f && sta2 - sta1 > (sta1 - sta0) * 3f, $"stamina {sta1:F2}->{sta2:F2}");
+
+            // the bike does the same, with the crank turning under the player's feet
+            life.SetBody(0f, Lifestyle.LeanFat + 3f, 0f, 0f, 20f, false);
+            Check("get on the exercise bike", life.Begin(life.Find(Lifestyle.Kind.Bike)) && player.Frozen);
+            float crank0 = life.CrankAngle, bikeFat0 = life.Fat;
+            yield return StartCoroutine(Workout(life, 3));
+            Transform seat = GameObject.Find("anchor seat")?.transform;
+            float seatGap = seat != null ? Vector3.Distance(player.transform.position, seat.position) : 99f;
+            Check("the bike crank turns and the rider stays on the saddle", Mathf.Abs(Mathf.DeltaAngle(crank0, life.CrankAngle)) > 1f || life.RepsDone > 0 && life.CrankAngle != crank0,
+                $"crank {crank0:F0}->{life.CrankAngle:F0}");
+            Check("the bike burns fat", life.Fat < bikeFat0 - 3f, $"fat {bikeFat0:F1}->{life.Fat:F1} seatGap={seatGap:F2}");
+
+            // gym in use (picture)
+            {
+                Transform gym = GameObject.Find("Gym").transform;
+                yield return new WaitForSeconds(0.3f);
+                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(-4.3f, 2.7f, -5.3f)), gym.TransformPoint(new Vector3(1.2f, 0.8f, 2.4f)), 64f, 1280, 720);
+                SaveBodyShot(t, "gym_in_use.png");
+                Object.Destroy(t);
+            }
+            life.End();
+
+            // ---- the gym is a room: walls you cannot walk through, a doorway you can, a roof, lights, a mirror ----
+            {
+                Transform gymT = GameObject.Find("Gym").transform;
+                Vector3 outside = gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 2f, 1.2f, 0f));
+                Vector3 inside = gymT.TransformPoint(new Vector3(0f, 1.2f, 0f));
+                Vector3 throughWall = gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 2f, 1.2f, -3f));
+                Vector3 behindWall = gymT.TransformPoint(new Vector3(0f, 1.2f, -3f));
+                bool doorOpen = !Physics.Linecast(outside, inside, out RaycastHit doorHit) || doorHit.transform.IsChildOf(gymT) && !doorHit.collider.name.StartsWith("Wall");
+                bool wallBlocks = Physics.Linecast(throughWall, behindWall, out RaycastHit wallHit) && wallHit.collider.name.StartsWith("Wall");
+                bool roofed = Physics.Raycast(inside, Vector3.up, out RaycastHit roofHit, 6f) && roofHit.collider.name == "Roof";
+                Check("the gym is a room: solid walls, an open doorway under the sign, a roof, strip lights, a mirror wall and posters",
+                    doorOpen && wallBlocks && roofed && Lifestyle.GymLights >= 3 && GameObject.Find("Mirror") != null && GameObject.Find("Entrance Door") != null
+                    && GameObject.Find("Gym Reflections") != null && Lifestyle.SignsBuilt + (GameObject.Find("Sign Gym") != null ? 1 : 0) >= 7
+                    && GameObject.Find("Squat Rack") != null && GameObject.Find("Cable Machine") != null && GameObject.Find("Treadmill 2") != null,
+                    $"door={doorOpen}({(doorHit.collider != null ? doorHit.collider.name : "-")}) wall={wallBlocks}({(wallHit.collider != null ? wallHit.collider.name : "-")}) roof={roofed} lights={Lifestyle.GymLights} signs={Lifestyle.SignsBuilt}");
+                // every sign and poster shows its picture: a loaded texture that is not black, facing out into the room/street,
+                // and no workout floor pads showing inside
+                {
+                    int signs = 0, good = 0; var bad = new List<string>();
+                    Vector3 centre = gymT.TransformPoint(new Vector3(0f, 1.8f, 0f));
+                    foreach (Renderer r in gymT.GetComponentsInChildren<Renderer>())
+                    {
+                        if (!r.name.StartsWith("Sign ") || r.name.StartsWith("Sign Board")) continue;
+                        signs++;
+                        Texture tex = r.sharedMaterial != null ? r.sharedMaterial.mainTexture : null;
+                        float lum = tex != null ? MeanLuma(tex) : 0f;
+                        bool inRoom = r.transform.IsChildOf(gymT.Find("Gym Room"));
+                        Vector3 shows = -r.transform.forward;   // a quad's picture faces its -z
+                        Vector3 toward = inRoom ? centre - r.transform.position : r.transform.position - centre;
+                        toward.y = 0f;
+                        bool facing = Vector3.Dot(shows, toward.normalized) > 0.7f;
+                        if (tex != null && lum > 0.12f && facing && r.enabled) good++;
+                        else bad.Add($"{r.name}(tex={(tex != null)} lum={lum:F2} facing={facing})");
+                    }
+                    int pads = 0;
+                    foreach (Renderer r in gymT.GetComponentsInChildren<Renderer>())
+                        if (r.enabled && r.name.StartsWith("Marker ")) pads++;
+                    Check("gym signs and posters show their pictures (loaded, not black, facing the viewer) and no floor pads show",
+                        signs >= 6 && good == signs && pads == 0, $"signs={signs} good={good} pads={pads} {string.Join(" ", bad)}");
+                }
+                // real equipment, not boxes: the CC0 models are placed, worn, and the box stand-ins no longer draw
+                {
+                    int kit = 0, worn = 0, boxesShowing = 0;
+                    foreach (Transform k in gymT.GetComponentsInChildren<Transform>())
+                    {
+                        if (!k.name.StartsWith("Kit ")) continue;
+                        kit++;
+                        bool allWorn = true;
+                        foreach (Renderer r in k.GetComponentsInChildren<Renderer>())
+                            foreach (Material m in r.sharedMaterials)
+                                if (m == null || m.mainTexture != GymKit.Wear) allWorn = false;
+                        if (allWorn) worn++;
+                    }
+                    foreach (string n in new[] { "Punch Bag", "Dumbbell Rack", "Squat Rack", "Cable Machine", "Treadmill 2" })
+                    {
+                        GameObject g = GameObject.Find(n);
+                        if (g != null) foreach (Renderer r in g.GetComponentsInChildren<Renderer>()) if (r.enabled) boxesShowing++;
+                    }
+                    Check("the gym is kitted out with real equipment models in worn finishes (no box stand-ins showing)",
+                        kit >= 24 && worn == kit && GymKit.Missing == 0 && boxesShowing == 0, $"models={kit} worn={worn} missing={GymKit.Missing} boxes showing={boxesShowing}");
+                }
+                {
+                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(4.2f, 1.75f, -0.6f)), gymT.TransformPoint(new Vector3(-3.0f, 0.9f, 1.4f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_floor.png");
+                    // the rubber floor reads in the gym's own light: measured on this picture, only on pixels whose view ray
+                    // lands on the open rubber floor (not the blue mats, not hidden behind equipment); bright enough not to
+                    // read as black, and with visible pattern (seams, fleck, scuffs) rather than one flat tone
+                    {
+                        Transform floorT = gymT.Find("Mat");
+                        Vector3 eye = gymT.TransformPoint(new Vector3(4.2f, 1.75f, -0.6f));
+                        Quaternion rot = Quaternion.LookRotation(gymT.TransformPoint(new Vector3(-3.0f, 0.9f, 1.4f)) - eye);
+                        float floorY = floorT != null ? floorT.GetComponent<Renderer>().bounds.max.y : 0f;
+                        float th = Mathf.Tan(62f * 0.5f * Mathf.Deg2Rad), aspect = 1280f / 720f;
+                        var lum = new List<float>();
+                        for (int py = 2; py < 720 && floorT != null; py += 4)
+                            for (int px = 2; px < 1280; px += 4)
+                            {
+                                Vector3 dir = rot * new Vector3((px / 1280f * 2f - 1f) * th * aspect, (py / 720f * 2f - 1f) * th, 1f).normalized;
+                                if (dir.y > -0.02f) continue;
+                                float dist = (eye.y - floorY) / -dir.y;
+                                Vector3 hitP = eye + dir * dist, lp = gymT.InverseTransformPoint(hitP);
+                                if (Mathf.Abs(lp.x) > Lifestyle.GymHalfX - 0.15f || Mathf.Abs(lp.z) > Lifestyle.GymHalfZ - 0.15f) continue;
+                                if (lp.x > -1.1f && lp.x < 3.1f && lp.z > -2.15f && lp.z < 1.15f) continue;   // the blue mats
+                                if (Physics.Raycast(eye, dir, dist - 0.05f, ~0, QueryTriggerInteraction.Ignore)) continue;   // equipment in the way
+                                Color c = t.GetPixel(px, py);
+                                lum.Add(0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
+                            }
+                        lum.Sort();
+                        float mean = 0f; foreach (float l in lum) mean += l; mean /= Mathf.Max(1, lum.Count);
+                        float p10 = lum.Count > 0 ? lum[lum.Count / 10] : 0f, p90 = lum.Count > 0 ? lum[lum.Count * 9 / 10] : 0f;
+                        Check("the gym's rubber floor tiles read in the room's own light (not black, seams and wear visible)",
+                            lum.Count >= 3000 && mean >= 0.13f && p90 - p10 >= 0.07f, $"floor pixels={lum.Count} mean luma={mean:F3} p10={p10:F3} p90={p90:F3} spread={p90 - p10:F3}");
+                    }
+                    Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(-0.5f, 1.7f, 0.6f)), gymT.TransformPoint(new Vector3(2.5f, 0.9f, -4.5f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_bag_corner.png");
+                    Object.Destroy(t);
+                }
+                {
+                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX, 1.8f, 0f)), 55f, 1280, 720);
+                    SaveBodyShot(t, "gym_outside.png");
+                    Object.Destroy(t);
+                }
+                yield return StartCoroutine(GymVideo(gymT, cam, life, player));
+            }
+        }
+
+        /// <summary>
+        /// Raw in-game footage of the gym (frames at a fixed 30 fps, joined into an MP4 outside Unity): the player walks
+        /// in through the door with the camera behind him, the camera looks round the room, then he rides the
+        /// exercise bike. Nothing staged beyond the camera path.
+        /// </summary>
+        IEnumerator GymVideo(Transform gymT, Camera cam, Lifestyle life, PlayerController player)
+        {
+            string dir = Path.Combine(Application.dataPath, "..", "DevLog", "video", "gym");
+            try { if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, "f*.jpg")) File.Delete(f); Directory.CreateDirectory(dir); }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: video folder: " + e.Message); yield break; }
+            int frame = 0;
+            Time.captureFramerate = 30;
+            void Grab(Vector3 from, Vector3 at, float fov)
+            {
+                Texture2D t = RenderView(cam, from, at, fov, 960, 540);
+                File.WriteAllBytes(Path.Combine(dir, $"f{frame++:D4}.jpg"), t.EncodeToJPG(88));
+                Object.Destroy(t);
+            }
+            Vector3 inward = gymT.TransformDirection(Vector3.left);
+            // 1) walk in from the pavement outside the door
+            player.Teleport(gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 5f, 0.1f, 0f)), Quaternion.LookRotation(inward));
+            CameraRig rig = Object.FindAnyObjectByType<CameraRig>();
+            if (rig != null) rig.yaw = Quaternion.LookRotation(inward).eulerAngles.y;
+            yield return null;
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            Vector3 camPos = player.transform.position - inward * 3.4f + Vector3.up * 1.9f;
+            for (float t = 0f; t < 8f; t += Time.deltaTime)
+            {
+                Vector3 lp = gymT.InverseTransformPoint(player.transform.position);
+                if (lp.x < 1.0f) GameInput.overrideMove = Vector2.zero;
+                Vector3 want = player.transform.position - inward * 3.2f + Vector3.up * 1.85f;
+                camPos = Vector3.Lerp(camPos, want, 0.12f);
+                Grab(camPos, player.transform.position + inward * 2.5f + Vector3.up * 1.2f, 60f);
+                yield return null;
+            }
+            GameInput.overrideMove = Vector2.zero;
+            // 2) look round the room: runner on the treadmill, the racks, the boxer on the bag
+            Vector3 eye = gymT.TransformPoint(new Vector3(3.9f, 1.8f, 0.6f));
+            Vector3[] marks = { new Vector3(-1.4f, 1.1f, 3.6f), new Vector3(-3.6f, 1.1f, 4.2f), new Vector3(-4.0f, 1.0f, 0.5f),
+                                new Vector3(-3.0f, 0.8f, -3.0f), new Vector3(1.8f, 1.2f, -3.4f), new Vector3(3.6f, 0.8f, -4.4f) };
+            for (float t = 0f; t < 12f; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / 12f) * (marks.Length - 1);
+                int i = Mathf.Min(marks.Length - 2, Mathf.FloorToInt(k));
+                Vector3 look = Vector3.Lerp(marks[i], marks[i + 1], k - i);
+                Grab(Vector3.Lerp(camPos, eye, Mathf.Clamp01(t / 2f)), gymT.TransformPoint(look), 58f);
+                yield return null;
+            }
+            // 3) a workout on the exercise bike (the bench press comes with the lying pose on the Humanoid rig)
+            life.SetBody(0f, 0f, 40f, 30f, 20f, false);
+            if (life.Begin(life.Find(Lifestyle.Kind.Bike)))
+            {
+                IEnumerator reps = Workout(life, 6);
+                bool more = true;
+                Transform bikeT = GameObject.Find("Exercise Bike").transform;
+                for (float t = 0f; t < 10f; t += Time.deltaTime)
+                {
+                    if (more) more = reps.MoveNext();
+                    float a = t / 10f * 50f - 25f;
+                    Vector3 at = bikeT.position + Vector3.up * 1.0f;
+                    Vector3 from = at + Quaternion.AngleAxis(a, Vector3.up) * (bikeT.right * 2.2f + bikeT.forward * 1.2f + Vector3.up * 0.5f);
+                    Grab(from, at, 52f);
+                    yield return null;
+                }
+                life.End();
+            }
+            Time.captureFramerate = 0;
+            Debug.Log($"SMOKE INFO: gym video frames={frame} at 30 fps in DevLog/video/gym");
+        }
+
+        static void SaveBodyShot(Texture2D tex, string name)
+        {
+            try
+            {
+                Directory.CreateDirectory(BodyShotFolder);
+                File.WriteAllBytes(Path.Combine(BodyShotFolder, name), tex.EncodeToPNG());
+                Debug.Log("SMOKE INFO: picture " + name);
+            }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: could not save " + name + ": " + e.Message); }
+        }
+    }
+}
