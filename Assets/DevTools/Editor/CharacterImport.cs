@@ -19,7 +19,18 @@ namespace PalmCity.DevTools
         public const string ControllerPath = Root + "Animations/Human.controller";
         // the clips' own ground speeds (CharacterProbe.Gait); the same numbers are in CharacterKit for the game,
         // which this editor assembly can't reference
-        const float WalkClipSpeed = 1.0f, RunClipSpeed = 6.0f, SprintClipSpeed = 8.4f;
+        const float WalkClipSpeed = 1.5f, RunClipSpeed = 5.0f, SprintClipSpeed = 9.5f;
+
+        // Unity bakes each clip's root turn from the average way the body faces, and these locomotion clips
+        // lean their hips off the line of travel, so the whole body ran a few tens of degrees off its path
+        // (measured by the smoke test's gait checks: hips turned 18 / 34 / 28 degrees). Turned back here.
+        static readonly Dictionary<string, float> RootTurn = new Dictionary<string, float>
+            { { "Walk", 18f }, { "WalkFormal", 18f }, { "Run", 34f }, { "Sprint", 28f } };
+
+        /// <summary>Playback rate of each gait in the speed blend, measured (SmokeTest gait checks: the clip's ground
+        /// speed at 1x against its threshold).</summary>
+        static readonly Dictionary<string, float> ClipRate = new Dictionary<string, float>
+            { { "Walk", 1.58f }, { "Run", 0.92f }, { "Sprint", 1.35f } };
 
         static readonly HashSet<string> Looping = new HashSet<string>
             { "Idle", "Walk", "Run", "Sprint", "JumpLoop", "Driving", "PistolIdle", "Aim", "Talk", "WalkFormal", "Punch" };
@@ -71,6 +82,7 @@ namespace PalmCity.DevTools
                 clip.keepOriginalOrientation = false;
                 clip.keepOriginalPositionY = true;
                 clip.keepOriginalPositionXZ = true;
+                clip.rotationOffset = RootTurn.TryGetValue(name, out float turn) ? turn : 0f;
                 list.Add(clip);
             }
             importer.clipAnimations = list.ToArray();
@@ -125,6 +137,11 @@ namespace PalmCity.DevTools
             tree.AddChild(clips["Walk"], WalkClipSpeed);
             tree.AddChild(clips["Run"], RunClipSpeed);
             tree.AddChild(clips["Sprint"], SprintClipSpeed);
+            // each gait played at the rate that makes its steps cover the ground at its threshold speed
+            ChildMotion[] kids = tree.children;
+            for (int k = 0; k < kids.Length; k++)
+                if (kids[k].motion != null && ClipRate.TryGetValue(kids[k].motion.name, out float rate)) kids[k].timeScale = rate;
+            tree.children = kids;
             sm.defaultState = loco;
 
             // single clips, also played directly by name (people on the pavement use these)

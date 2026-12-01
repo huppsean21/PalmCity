@@ -34,7 +34,7 @@ namespace PalmCity
 
         // how fast each locomotion clip travels when played at speed 1, measured from its planted feet by
         // CharacterProbe.Gait; the blend tree thresholds use these, so steps match ground speed
-        public const float WalkClipSpeed = 1.0f, RunClipSpeed = 6.0f, SprintClipSpeed = 8.4f;
+        public const float WalkClipSpeed = 1.5f, RunClipSpeed = 5.0f, SprintClipSpeed = 9.5f;
 
         public static readonly int SpeedId = Animator.StringToHash("Speed");
         public static readonly int GroundedId = Animator.StringToHash("Grounded");
@@ -213,6 +213,115 @@ namespace PalmCity
     }
 
     /// <summary>
+    /// Measures how well a body's steps match its ground speed (for tests). Every frame while it moves it
+    /// samples each foot's ground contact point (the lower of ankle and toe tip), the body position and which
+    /// way the hips face. A foot is planted while its contact point is within 3 cm of its lowest point in the
+    /// window; a planted foot should not move along the ground.
+    /// </summary>
+    [DefaultExecutionOrder(10000)]
+    public class GaitMeter : MonoBehaviour
+    {
+        public Animator Anim;
+        /// <summary>The transform that moves the body around (its forward is the travel direction).</summary>
+        public Transform Body;
+
+        struct Sample { public Vector3 ankleL, toeL, ankleR, toeR, body; public Quaternion facing; public float hipYaw, dt; }
+        readonly List<Sample> m_samples = new List<Sample>();
+        Transform m_ankleL, m_ankleR, m_toeL, m_toeR, m_legL, m_legR;
+
+        public void Restart() { m_samples.Clear(); }
+
+        static Transform Toe(Animator a, HumanBodyBones toes, Transform ankle)
+        {
+            Transform t = a.GetBoneTransform(toes);
+            if (t != null) return t;
+            // no toe bone mapped: the ankle's child is the tip of the foot
+            return ankle != null && ankle.childCount > 0 ? ankle.GetChild(0) : ankle;
+        }
+
+        void LateUpdate()
+        {
+            if (Anim == null || Body == null || !Anim.isHuman)
+                return;
+            if (m_ankleL == null)
+            {
+                m_ankleL = Anim.GetBoneTransform(HumanBodyBones.LeftFoot); m_ankleR = Anim.GetBoneTransform(HumanBodyBones.RightFoot);
+                m_toeL = Toe(Anim, HumanBodyBones.LeftToes, m_ankleL); m_toeR = Toe(Anim, HumanBodyBones.RightToes, m_ankleR);
+                m_legL = Anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg); m_legR = Anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            }
+            if (m_ankleL == null || m_ankleR == null || m_samples.Count > 1200)
+                return;
+            Vector3 hipsForward = Vector3.Cross(m_legR.position - m_legL.position, Vector3.up);
+            hipsForward.y = 0f;
+            Vector3 travel = Body.forward; travel.y = 0f;
+            m_samples.Add(new Sample
+            {
+                ankleL = m_ankleL.position, toeL = m_toeL.position, ankleR = m_ankleR.position, toeR = m_toeR.position,
+                body = Body.position, facing = Body.rotation, dt = Time.deltaTime,
+                hipYaw = Vector3.SignedAngle(travel, hipsForward, Vector3.up),
+            });
+        }
+
+        /// <summary>
+        /// Planted-foot slide along the travel direction over body speed (0 = steps match the ground, 1 = the feet
+        /// skate along with the body); -1 if nothing could be measured. detail has the numbers behind it.
+        /// </summary>
+        public float Measure(out string detail, out float sideways, out float hipYaw)
+        {
+            detail = "nothing measured"; sideways = 0f; hipYaw = 0f;
+            if (m_samples.Count < 10) return -1f;
+            float lowL = float.MaxValue, lowR = float.MaxValue, yaw = 0f;
+            foreach (Sample s in m_samples)
+            {
+                lowL = Mathf.Min(lowL, Mathf.Min(s.ankleL.y, s.toeL.y) - s.body.y);
+                lowR = Mathf.Min(lowR, Mathf.Min(s.ankleR.y, s.toeR.y) - s.body.y);
+                yaw += s.hipYaw;
+            }
+            hipYaw = yaw / m_samples.Count;
+            // fast gaits touch down briefly: if a 3 cm band catches too little of the stance, widen it to 6 cm
+            float band = 0.03f;
+            Vector3 foot, body;
+            float planted, total;
+            Collect(lowL, lowR, band, out foot, out body, out planted, out total);
+            if (planted < total * 0.15f)
+            {
+                band = 0.06f;
+                Collect(lowL, lowR, band, out foot, out body, out planted, out total);
+            }
+            if (planted < 0.02f || body.z < 0.02f) return -1f;
+            Vector3 fv = foot / planted, bv = body / planted;
+            sideways = fv.x;
+            // how fast the clip carries a planted foot backwards (in the body's frame), per unit of playback speed
+            float clip = Mathf.Sqrt((bv.z - fv.z) * (bv.z - fv.z) + fv.x * fv.x) / Mathf.Max(0.05f, Anim != null ? Anim.speed : 1f);
+            detail = $"clip ground speed={clip:F2} m/s per 1x, planted foot forward={fv.z:F2} sideways={fv.x:F2} m/s, body={bv.z:F2} m/s, planted {planted / Mathf.Max(total, 1e-4f) * 100f:F0}% (band {band * 100f:F0} cm), hips turned {hipYaw:F0} deg, animSpeed={(Anim != null ? Anim.speed : 0f):F2}";
+            return Mathf.Abs(fv.z) / bv.z;
+        }
+
+        void Collect(float lowL, float lowR, float band, out Vector3 foot, out Vector3 body, out float planted, out float total)
+        {
+            foot = Vector3.zero; body = Vector3.zero; planted = 0f; total = 0f;
+            for (int i = 1; i < m_samples.Count; i++)
+            {
+                Sample p = m_samples[i - 1], n = m_samples[i];
+                Quaternion toLocal = Quaternion.Inverse(n.facing);
+                Vector3 b = toLocal * (n.body - p.body);
+                total += n.dt;
+                for (int side = 0; side < 2; side++)
+                {
+                    Vector3 pa = side == 0 ? p.ankleL : p.ankleR, pt = side == 0 ? p.toeL : p.toeR;
+                    Vector3 na = side == 0 ? n.ankleL : n.ankleR, nt = side == 0 ? n.toeL : n.toeR;
+                    float low = side == 0 ? lowL : lowR;
+                    // the contact point: whichever of heel/ankle and toe is lower in both frames
+                    bool toe = nt.y < na.y && pt.y < pa.y;
+                    Vector3 pc = toe ? pt : pa, nc = toe ? nt : na;
+                    if (nc.y - n.body.y > low + band || pc.y - p.body.y > low + band) continue;
+                    foot += toLocal * (nc - pc); body += b; planted += n.dt;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Points the arms where the body faces while the arms layer (aiming) has weight: the aim clip alone
     /// leaves the arms off to one side, because its torso twist is masked out. Needs the IK pass on that layer.
     /// </summary>
@@ -269,7 +378,11 @@ namespace PalmCity
 
         public static readonly Color Uniform = new Color(0.10f, 0.15f, 0.34f);
 
-        public static Officer Create(Car car)
+        /// <summary>SWAT (five stars) wear black.</summary>
+        public static readonly Color SwatUniform = new Color(0.035f, 0.035f, 0.04f);
+        public bool Swat { get; private set; }
+
+        public static Officer Create(Car car, bool swat = false)
         {
             GameObject prefab = Resources.Load<GameObject>(CharacterKit.OfficerPath);
             if (prefab == null || car == null)
@@ -278,12 +391,13 @@ namespace PalmCity
             holder.transform.SetParent(car.transform, false);
             var recolour = new Dictionary<string, Color>
             {
-                { "Swat", Uniform }, { "Swat_Black", new Color(0.04f, 0.04f, 0.05f) }, { "Visor", new Color(0.05f, 0.07f, 0.10f) },
+                { "Swat", swat ? SwatUniform : Uniform }, { "Swat_Black", new Color(0.04f, 0.04f, 0.05f) }, { "Visor", new Color(0.05f, 0.07f, 0.10f) },
             };
             Animator anim = CharacterKit.Spawn(prefab, holder.transform, "Officer", recolour);
             var officer = holder.AddComponent<Officer>();
             officer.Anim = anim;
-            officer.Variant = "Officer";
+            officer.Variant = swat ? "SWAT" : "Officer";
+            officer.Swat = swat;
             officer.m_car = car;
             officer.m_seatLocal = car.transform.InverseTransformPoint(car.SeatPosition);
             officer.m_hand = anim.GetBoneTransform(HumanBodyBones.RightHand);
@@ -311,7 +425,7 @@ namespace PalmCity
         }
 
         /// <summary>Called every frame by the police car: suspect is who they are after (null when idle).</summary>
-        public void Tick(Vector3? suspect, bool stopped)
+        public void Tick(Vector3? suspect, bool stopped, float reach = 9f)
         {
             if (m_car == null || Anim == null)
                 return;
@@ -320,7 +434,7 @@ namespace PalmCity
                 Anim.SetBool(CharacterKit.DeadId, true);
                 return;
             }
-            bool getOut = suspect.HasValue && stopped && Vector3.Distance(m_car.transform.position, suspect.Value) < 9f;
+            bool getOut = suspect.HasValue && stopped && Vector3.Distance(m_car.transform.position, suspect.Value) < reach;
             if (getOut && !Out)
             {
                 Out = true;
