@@ -191,7 +191,7 @@ namespace PalmCity
 
             if (sun != null)
             {
-                sun.intensity *= 1f - 0.78f * Cloud;
+                sun.intensity *= 1f - 0.55f * Cloud;   // overcast still lights the street (the sky is the light), it just has no hard sun
                 sun.shadowStrength = Mathf.Lerp(0.85f, 0.25f, Cloud);
                 if (Flash > 0f)
                 {
@@ -203,16 +203,17 @@ namespace PalmCity
 
             // haze: smog by default, grey under cloud and rain, thick in fog, a hot pale shimmer on haze days
             Color fog = RenderSettings.fogColor;
-            Color dayGrey = Color.Lerp(new Color(0.56f, 0.58f, 0.60f), new Color(0.40f, 0.42f, 0.45f), RainAmount);
-            dayGrey = Color.Lerp(dayGrey, new Color(0.24f, 0.25f, 0.28f), StormAmount);                    // storms close in dark
-            Color grey = Color.Lerp(dayGrey, new Color(0.04f, 0.045f, 0.06f), night);
+            Color dayGrey = Color.Lerp(new Color(0.56f, 0.58f, 0.60f), new Color(0.50f, 0.52f, 0.56f), RainAmount);
+            dayGrey = Color.Lerp(dayGrey, new Color(0.34f, 0.35f, 0.39f), StormAmount);                    // storms close in dark
+            Color grey = Color.Lerp(dayGrey, new Color(0.07f, 0.08f, 0.11f), night);   // night mist keeps a faint blue glow, not black
             fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * 0.7f, FogAmount));
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
             Camera eye = Camera.main;
             RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze)
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
-            RenderSettings.ambientIntensity *= (1f - 0.25f * Cloud) * (1f - 0.2f * RainAmount - 0.25f * StormAmount);
+            // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
+            RenderSettings.ambientIntensity *= (1f + 0.30f * Cloud) * (1f + 0.15f * RainAmount) * (1f - 0.05f * StormAmount);
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;
@@ -223,7 +224,7 @@ namespace PalmCity
                 {
                     // the photo sky's exposure is set once when it is built, so scale from that, never compound
                     if (m_skyExposure < 0f || m_sky != sky) { m_sky = sky; m_skyExposure = sky.GetFloat("_Exposure"); }
-                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.40f * RainAmount - 0.30f * StormAmount));
+                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.22f * RainAmount - 0.20f * StormAmount));
                 }
                 sky.SetFloat("_Flash", Flash);
                 sky.SetFloat("_HazeAmount", 0.35f + 0.5f * FogAmount + 0.25f * Haze);
@@ -234,7 +235,7 @@ namespace PalmCity
             {
                 if (mat == null) continue;
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, 0.9f, Wetness));
-                mat.color = color * Mathf.Lerp(1f, 0.62f, Wetness);
+                mat.color = color * Mathf.Lerp(1f, 0.78f, Wetness);   // wet surfaces darken, but not to black
             }
 
             UpdateWetReflections();
@@ -276,7 +277,7 @@ namespace PalmCity
                 lift = Color.Lerp(lift, new Color(0.008f, 0.02f, 0.05f), night);   // moonlit blue shadows, not black
                 fx.moodGain = gain;
                 fx.moodLift = lift;
-                fx.moodExposure = Mathf.Lerp(1f, 0.84f, night) * Mathf.Lerp(1f, 0.82f, wet) * Mathf.Lerp(1f, 0.92f, FogAmount);
+                fx.moodExposure = Mathf.Lerp(1f, 0.90f, night) * Mathf.Lerp(1f, 0.97f, wet) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.18f * wet * night);   // rain at night lifts a little: moody, never murky
                 fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.08f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;

@@ -48,6 +48,9 @@ namespace PalmCity
             DayNight clock = DayNight.Instance;
             Camera cam = Camera.main;
             m_level = clock != null ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 0.85f, clock.Night01)) : 0f;
+            // dark rain and storm days need it too (the sky is dim, the road is wet and black): up to 70% of the night level
+            Weather w = Weather.Instance;
+            if (w != null) m_level = Mathf.Max(m_level, 0.7f * Mathf.Max(w.RainAmount, w.StormAmount, 0.6f * w.Cloud));
             bool on = m_level > 0.01f && m_player != null && cam != null && m_player.gameObject.activeInHierarchy;
             m_fill.enabled = on; m_rim.enabled = on;
             if (!on) return;
