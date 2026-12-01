@@ -380,7 +380,12 @@ namespace PalmCity
             }
             if (s_refStride <= 0f || m_anim == null || !m_anim.isHuman)
                 return 1f;
-            m_stride = Mathf.Clamp(m_anim.humanScale * m_anim.transform.lossyScale.y / s_refStride, 0.7f, 1.4f);
+            // step length goes with leg length; the women's bodies also take ~5% longer strides on the same clip than
+            // their legs alone predict (measured by the smoke test's gait checks: 1.64-1.72 against 1.44-1.46 m/s per 1x)
+            float legs = LegRatio;
+            float factor = legs > 0f ? legs * (Variant != null && Variant.StartsWith("Woman") ? 1.06f : 1f)
+                : m_anim.humanScale * m_anim.transform.lossyScale.y / s_refStride;
+            m_stride = Mathf.Clamp(factor, 0.7f, 1.4f);
             return m_stride;
         }
 
