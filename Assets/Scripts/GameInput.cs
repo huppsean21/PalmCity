@@ -102,6 +102,8 @@ namespace PalmCity
             public bool connected;
             public Vector2 leftStick, rightStick;
             public float leftTrigger, rightTrigger;
+            /// <summary>LT aim after hysteresis (set when read from a device; hand-built states use the plain 0.5 line).</summary>
+            public bool ltAimLatched, ltAimFromDevice;
             public bool aHeld, bHeld, lsHeld, rtHeld, rsHeld, rsDown;
             public bool aDown, bDown, xDown, yDown, lbDown, rbDown, rtDown, startDown, selectDown;
             /// <summary>Menu edges: the d-pad or the left stick pushed past halfway this frame.</summary>
@@ -178,7 +180,9 @@ namespace PalmCity
             f.padFire = g && !inCar && p.rtHeld;
             f.padFireDown = g && !inCar && p.rtDown;
             // hold to aim (or, bare handed, to lock on to someone): the right mouse button or LT
-            f.aim = !inCar && (k.rmb || (g && p.leftTrigger > 0.5f));
+            // LT aims with hysteresis (in past 0.55, out under 0.3): a trigger resting near half pressure used to
+            // flick aim on and off, and the lens with it
+            f.aim = !inCar && (k.rmb || (g && (p.ltAimFromDevice && !CameraRig.LegacyForTest ? p.ltAimLatched : p.leftTrigger > 0.5f)));
 
             f.weaponNextDown = k.qDown || (g && !inCar && p.rbDown);
             f.weaponPrevDown = g && !inCar && p.lbDown;
@@ -232,6 +236,10 @@ namespace PalmCity
             }
         }
 
+        /// <summary>LT pressure that starts aiming, and the lower one that ends it (hysteresis).</summary>
+        public const float AimTriggerOn = 0.55f, AimTriggerOff = 0.3f;
+        static bool s_ltAim;
+
         public static PadState ReadPad(Gamepad pad)
         {
             var p = new PadState();
@@ -242,6 +250,9 @@ namespace PalmCity
             p.leftStick = ApplyDeadZone(pad.leftStick.ReadUnprocessedValue(), stickDeadZone);
             p.rightStick = ApplyDeadZone(pad.rightStick.ReadUnprocessedValue(), stickDeadZone);
             p.leftTrigger = ApplyTriggerDeadZone(pad.leftTrigger.ReadValue(), triggerDeadZone);
+            s_ltAim = s_ltAim ? p.leftTrigger > AimTriggerOff : p.leftTrigger > AimTriggerOn;
+            p.ltAimLatched = s_ltAim;
+            p.ltAimFromDevice = true;
             p.rightTrigger = ApplyTriggerDeadZone(pad.rightTrigger.ReadValue(), triggerDeadZone);
 
             p.aHeld = pad.buttonSouth.isPressed;

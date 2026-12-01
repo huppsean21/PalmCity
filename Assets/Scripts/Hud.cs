@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PalmCity
 {
     /// <summary>On-screen display: money, health, speed, short messages and the pause menu.</summary>
-    public class Hud : MonoBehaviour
+    public partial class Hud : MonoBehaviour
     {
         struct ToastEntry
         {
@@ -24,6 +24,97 @@ namespace PalmCity
             Debug.Log("TOAST: " + text);
         }
 
+        // ---------- layout: one place for every rect, inside the screen's safe area, for any aspect ratio ----------
+
+        public struct Layout
+        {
+            public Rect safe, money, clock, speed, breath, banner, cheatPanel;
+            public Rect[] toasts;
+        }
+
+        public const float ToastLineHeight = 26f, ToastMaxWidth = 760f, CheatRowHeight = 30f;
+
+        /// <summary>The safe area in GUI coordinates (top-left origin), with a small margin.</summary>
+        public static Rect GuiSafe(float w, float h, Rect screenSafe)
+        {
+            Rect r = new Rect(screenSafe.x, h - screenSafe.yMax, screenSafe.width, screenSafe.height);
+            return new Rect(r.x + 12f, r.y + 12f, Mathf.Max(0f, r.width - 24f), Mathf.Max(0f, r.height - 24f));
+        }
+
+        /// <summary>
+        /// Where everything goes: money, clock and speed down the top-right corner; messages top-centre, wrapped,
+        /// never as wide as the right-hand column; the cheat banner and the cheat list centred below them.
+        /// <paramref name="toastLines"/> is how many wrapped lines each message needs.
+        /// </summary>
+        public static Layout ComputeLayout(float w, float h, Rect screenSafe, IList<int> toastLines, int cheatRows)
+        {
+            var L = new Layout();
+            Rect s = GuiSafe(w, h, screenSafe);
+            L.safe = s;
+            float col = Mathf.Min(400f, s.width * 0.32f);
+            L.money = new Rect(s.xMax - col, s.y, col, 44f);
+            L.clock = new Rect(s.xMax - col, L.money.yMax + 4f, col, 28f);
+            L.breath = new Rect(s.xMax - Mathf.Min(200f, col), L.clock.yMax + 2f, Mathf.Min(200f, col), 10f);
+            L.speed = new Rect(s.xMax - col, L.breath.yMax + 2f, col, 44f);
+
+            // messages: centred, as wide as fits left of the money column (mirrored), or under the column if narrow
+            float cx = s.center.x;
+            float half = Mathf.Min(ToastMaxWidth * 0.5f, L.money.x - 16f - cx, cx - s.x);
+            float tx, tw, ty;
+            if (half >= 180f) { tw = half * 2f; tx = cx - half; ty = s.y; }
+            else { tw = Mathf.Min(ToastMaxWidth, s.width); tx = s.x + (s.width - tw) * 0.5f; ty = L.speed.yMax + 8f; }
+            int n = toastLines != null ? toastLines.Count : 0;
+            L.toasts = new Rect[n];
+            for (int i = 0; i < n; i++)
+            {
+                float th = Mathf.Max(1, toastLines[i]) * ToastLineHeight;
+                th = Mathf.Min(th, Mathf.Max(ToastLineHeight, s.yMax - ty));
+                L.toasts[i] = new Rect(tx, ty, tw, th);
+                ty += th + 2f;
+            }
+
+            float bw = Mathf.Min(560f, s.width - 40f);
+            float top = Mathf.Max(L.speed.yMax + 12f, s.y + s.height * 0.26f);
+            L.banner = new Rect(cx - bw * 0.5f, top, bw, 70f);
+
+            float pw = Mathf.Min(720f, s.width - 40f);
+            float ph = Mathf.Min(110f + Mathf.Max(1, cheatRows) * CheatRowHeight, s.yMax - (L.speed.yMax + 12f));
+            float py = Mathf.Max(L.speed.yMax + 12f, s.y + (s.height - ph) * 0.5f);
+            ph = Mathf.Min(ph, s.yMax - py);
+            L.cheatPanel = new Rect(cx - pw * 0.5f, py, pw, ph);
+            return L;
+        }
+
+        // ---------- the San Andreas style cheat banner ----------
+
+        string m_banner, m_bannerSub;
+        float m_bannerAt = -10f;
+        public const float BannerHold = 1.5f, BannerFade = 0.5f;
+
+        /// <summary>A short message centred on screen that fades after about two seconds ("Cheat activated").</summary>
+        public void Banner(string text, string sub = null)
+        {
+            m_banner = text;
+            m_bannerSub = sub;
+            m_bannerAt = Time.unscaledTime;
+            Debug.Log("BANNER: " + text + (sub != null ? " (" + sub + ")" : ""));
+        }
+
+        /// <summary>The banner on screen now, or null once it has faded.</summary>
+        public string ActiveBanner => m_banner != null && Time.unscaledTime - m_bannerAt < BannerHold + BannerFade ? m_banner : null;
+        public float BannerAlpha => Mathf.Clamp01(1f - (Time.unscaledTime - m_bannerAt - BannerHold) / BannerFade);
+
+        // ---------- the cheat list, a scrolling panel in the pause menu ----------
+
+        bool m_cheatsOpen;
+        Vector2 m_cheatScroll;
+        /// <summary>True while the pause menu shows the cheat list.</summary>
+        public bool CheatsOpen => m_cheatsOpen;
+        public float CheatScroll => m_cheatScroll.y;
+        public void OpenCheats(bool open) { m_cheatsOpen = open; m_cheatScroll = Vector2.zero; }
+        /// <summary>Messages queued now (tests).</summary>
+        public IEnumerable<string> ToastTexts { get { foreach (var t in m_toasts) if (t.until >= Time.unscaledTime) yield return t.text; } }
+
         void EnsureStyles()
         {
             if (m_money != null)
@@ -34,7 +125,12 @@ namespace PalmCity
             m_label = new GUIStyle(GUI.skin.label) { fontSize = 16, alignment = TextAnchor.UpperLeft };
             m_toast = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             m_title = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            m_toastWrap = new GUIStyle(m_toast) { wordWrap = true, clipping = TextClipping.Clip };
+            m_row = new GUIStyle(GUI.skin.label) { fontSize = 20, alignment = TextAnchor.MiddleLeft };
+            m_rowCode = new GUIStyle(m_row) { fontStyle = FontStyle.Bold };
         }
+
+        GUIStyle m_toastWrap, m_row, m_rowCode;
 
         void Shadowed(Rect rect, string text, GUIStyle style, Color color)
         {
@@ -64,24 +160,34 @@ namespace PalmCity
 
             float w = Screen.width, h = Screen.height;
             PlayerController player = game.Player;
+            float now = Time.unscaledTime;
+            m_toasts.RemoveAll(t => t.until < now);
+            var lines = new List<int>();
+            {
+                Layout probe = ComputeLayout(w, h, Screen.safeArea, new[] { 1 }, CheatCodes.Count);
+                float tw = probe.toasts[0].width;
+                foreach (var t in m_toasts)
+                    lines.Add(Mathf.Max(1, Mathf.CeilToInt(m_toastWrap.CalcHeight(new GUIContent(t.text), tw) / ToastLineHeight - 0.05f)));
+            }
+            Layout L = ComputeLayout(w, h, Screen.safeArea, lines, CheatCodes.Count);
 
             // money and the clock stay top right; health and armour live under the radar
-            Shadowed(new Rect(w - 420, 20, 400, 44), "$" + game.Me.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
+            Shadowed(L.money, "$" + game.Me.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
 
             // the breath meter: under water, and while sprinting has used some
             Swimmer swim = player.Swim;
             if (swim != null && swim.Current == Swimmer.Mode.Under)
-                Bar(new Rect(w - 220, 92, 200, 10), swim.Lungs, new Color(0.85f, 0.9f, 1f));
+                Bar(L.breath, swim.Lungs, new Color(0.85f, 0.9f, 1f));
             else if (player.CurrentCar == null && player.Breath < 0.999f)
-                Bar(new Rect(w - 220, 92, 200, 6), player.Breath, player.Winded ? new Color(0.9f, 0.5f, 0.2f) : new Color(0.85f, 0.85f, 0.3f));
+                Bar(new Rect(L.breath.x, L.breath.y, L.breath.width, 6f), player.Breath, player.Winded ? new Color(0.9f, 0.5f, 0.2f) : new Color(0.85f, 0.85f, 0.3f));
 
             m_toast.alignment = TextAnchor.MiddleRight;
-            Shadowed(new Rect(w - 420, 70, 400, 30), game.Clock.ClockText, m_toast, Color.white);
+            Shadowed(L.clock, game.Clock.ClockText, m_toast, Color.white);
             m_toast.alignment = TextAnchor.MiddleCenter;
 
             Car car = player.CurrentCar;
             if (car != null)
-                Shadowed(new Rect(w - 420, 100, 400, 44), Mathf.RoundToInt(Mathf.Abs(car.Speed) * 2.237f) + " mph", m_money, Color.white);
+                Shadowed(L.speed, Mathf.RoundToInt(Mathf.Abs(car.Speed) * 2.237f) + " mph", m_money, Color.white);
 
             // controls, bottom left (gamepad hints only while a gamepad is plugged in)
             string help;
@@ -95,14 +201,24 @@ namespace PalmCity
                     : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   Tab weapon wheel   P waypoint   [ ] time   Esc pause";
             Shadowed(new Rect(20, h - 34, 1100, 24), help, m_label, Color.white);
 
-            // messages, top centre
-            float now = Time.unscaledTime;
-            m_toasts.RemoveAll(t => t.until < now);
-            for (int i = 0; i < m_toasts.Count; i++)
-                Shadowed(new Rect(0, 24 + i * 28, w, 28), m_toasts[i].text, m_toast, new Color(1f, 0.9f, 0.4f));
+            // messages, top centre, wrapped inside their own column (never over the money and clock)
+            for (int i = 0; i < m_toasts.Count && i < L.toasts.Length; i++)
+                Shadowed(L.toasts[i], m_toasts[i].text, m_toastWrap, new Color(1f, 0.9f, 0.4f));
+
+            // "Cheat activated": centred, held a moment, then fades
+            if (ActiveBanner != null)
+            {
+                Color keep = GUI.color;
+                float a = BannerAlpha;
+                GUI.color = new Color(1f, 1f, 1f, a);
+                Shadowed(new Rect(L.banner.x, L.banner.y, L.banner.width, 44f), m_banner, m_title, new Color(1f, 0.9f, 0.4f, a));
+                if (!string.IsNullOrEmpty(m_bannerSub))
+                    Shadowed(new Rect(L.banner.x, L.banner.y + 44f, L.banner.width, 26f), m_bannerSub, m_toast, new Color(1f, 1f, 1f, a));
+                GUI.color = keep;
+            }
 
             if (game.Paused)
-                DrawPauseMenu(game, w, h);
+                DrawPauseMenu(game, w, h, L);
         }
 
         // ---------- pause menu ----------
@@ -146,7 +262,7 @@ namespace PalmCity
                     Toast("Game saved");
                     break;
                 case 2:
-                    Toast(CheatCodes.ListText, 10f);
+                    OpenCheats(!m_cheatsOpen);
                     break;
                 case 3:
                     game.NewGame();
@@ -180,12 +296,27 @@ namespace PalmCity
             if (game == null || !game.Paused)
             {
                 m_wasPaused = false;
+                m_cheatsOpen = false;
                 return;
             }
             if (!m_wasPaused)
             {
                 m_wasPaused = true;
                 m_menuIndex = 0;
+            }
+
+            if (m_cheatsOpen)
+            {
+                // the list scrolls on the d-pad / left stick; A or B closes it (Esc still resumes the game)
+                if (GameInput.MenuDown) m_cheatScroll.y += CheatRowHeight * 2f;
+                if (GameInput.MenuUp) m_cheatScroll.y = Mathf.Max(0f, m_cheatScroll.y - CheatRowHeight * 2f);
+                m_cheatScroll.y = Mathf.Min(m_cheatScroll.y, Mathf.Max(0f, CheatCodes.Count * CheatRowHeight - CheatRowHeight * 4f));
+                if (GameInput.MenuConfirm || GameInput.MenuBack)
+                {
+                    GameInput.ConsumePad();
+                    m_cheatsOpen = false;
+                }
+                return;
             }
 
             int count = MenuCount;
@@ -209,12 +340,18 @@ namespace PalmCity
             }
         }
 
-        void DrawPauseMenu(Game game, float w, float h)
+        void DrawPauseMenu(Game game, float w, float h, Layout L)
         {
             Color old = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.55f);
             GUI.DrawTexture(new Rect(0, 0, w, h), m_white);
             GUI.color = old;
+
+            if (m_cheatsOpen)
+            {
+                DrawCheatList(L.cheatPanel);
+                return;
+            }
 
             Shadowed(new Rect(0, h * 0.22f, w, 60), "PALM CITY", m_title, new Color(1f, 0.55f, 0.75f));
 
@@ -236,6 +373,40 @@ namespace PalmCity
             }
             if (pad)
                 Shadowed(new Rect(0, y + 50 * count + 6, w, 24), "D-pad / left stick to move   A choose   B resume", m_toast, Color.white);
+        }
+    }
+
+    public partial class Hud
+    {
+        void DrawCheatList(Rect panel)
+        {
+            Color old = GUI.color;
+            GUI.color = new Color(0.05f, 0.05f, 0.08f, 0.92f);
+            GUI.DrawTexture(panel, m_white);
+            GUI.color = old;
+            Shadowed(new Rect(panel.x, panel.y + 8f, panel.width, 44f), "CHEAT CODES", m_title, new Color(1f, 0.55f, 0.75f));
+            string help = GameInput.PadConnected ? "Type a code during play   D-pad to scroll   A / B back" : "Type a code during play   wheel to scroll   Esc resumes";
+            Shadowed(new Rect(panel.x, panel.y + 52f, panel.width, 24f), help, m_toast, new Color(0.85f, 0.85f, 0.85f));
+
+            Rect view = new Rect(panel.x + 20f, panel.y + 84f, panel.width - 40f, panel.height - 136f);
+            var entries = CheatCodes.Entries;
+            Rect content = new Rect(0f, 0f, view.width - 20f, entries.Count * CheatRowHeight);
+            m_cheatScroll = GUI.BeginScrollView(view, m_cheatScroll, content);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                Rect row = new Rect(0f, i * CheatRowHeight, content.width, CheatRowHeight);
+                if ((i & 1) == 0)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, 0.05f);
+                    GUI.DrawTexture(row, m_white);
+                    GUI.color = old;
+                }
+                Shadowed(new Rect(row.x + 8f, row.y, row.width * 0.5f, row.height), entries[i].code, m_rowCode, new Color(1f, 0.9f, 0.4f));
+                Shadowed(new Rect(row.x + row.width * 0.5f, row.y, row.width * 0.5f - 8f, row.height), entries[i].description, m_row, Color.white);
+            }
+            GUI.EndScrollView();
+            if (GUI.Button(new Rect(panel.center.x - 80f, panel.yMax - 46f, 160f, 36f), "Back"))
+                m_cheatsOpen = false;
         }
     }
 
@@ -282,6 +453,18 @@ namespace PalmCity
             new Cheat { code = "GOODBYECRUELWORLD", description = "respawn", apply = g => { g.Respawn("Wasted"); return null; } },
         };
 
+        public static int Count => s_cheats.Count;
+        /// <summary>Every cheat's code and what it does, one per row of the pause menu's list.</summary>
+        public static IReadOnlyList<(string code, string description)> Entries
+        {
+            get
+            {
+                var list = new List<(string, string)>();
+                foreach (Cheat c in s_cheats) list.Add((c.code, c.description));
+                return list;
+            }
+        }
+
         public static string ListText
         {
             get
@@ -317,8 +500,9 @@ namespace PalmCity
 
                 string message = cheat.apply(game);
                 Sfx.Play("UI/Cheat", 0.7f);
-                if (!string.IsNullOrEmpty(message))
-                    game.Hud.Toast("Cheat activated: " + message);
+                // San Andreas: a short "Cheat activated", centred, gone in about two seconds
+                if (game.Hud != null)
+                    game.Hud.Banner("Cheat activated", string.IsNullOrEmpty(message) ? null : message);
                 return true;
             }
 
