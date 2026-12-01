@@ -171,7 +171,9 @@ namespace PalmCity
                 float azimuth = Mathf.Lerp(-110f, 110f, Mathf.Clamp01(dayFraction));
                 Quaternion sunRot = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
                 Color sunCol = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
-                float sunInt = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
+                // the sun dims over 14 degrees ending just below the horizon (the sky still lights the street as it sets), so the
+                // last minutes before the moon takes over fade at half the old rate instead of racing to zero
+                float sunInt = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(-2f, 12f, elevation));
                 // moonlight: dim, blue, from a fixed direction; the sun hands over to it as it sinks from 1.5 degrees to -5
                 float moon = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.5f, -5f, elevation));
                 sun.transform.rotation = Quaternion.Slerp(sunRot, Quaternion.Euler(52f, 35f, 0f), moon);
