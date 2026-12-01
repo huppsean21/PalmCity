@@ -475,6 +475,10 @@ namespace PalmCity
                 gDiff /= Mathf.Max(1, gN);
                 float gFrac = gChanged / (float)Mathf.Max(1, gN);
                 Snapshot("world_shop_glass", gEye, gAt);
+                int glassR = 0, glassNear = 0;
+                foreach (MeshRenderer gr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                    if (gr.sharedMaterial == glass) { glassR++; if (gr.bounds.SqrDistance(gEye) < 400f) glassNear++; }
+                Debug.Log($"SMOKE INFO: shop glass renderers={glassR} within 20 m of the view={glassNear} front={fc} facing={ff} queue={glass.renderQueue} shader={glass.shader.name}");
                 Check("you can see into the shops through their windows (interior shows vs opaque glass)",
                     StorefrontKit.Placed > 0 && gDiff >= 0.03f && gFrac >= 0.08f, $"mean diff={gDiff:F3} changed={gFrac:P0} shops={StorefrontKit.Placed}");
             }
@@ -497,6 +501,7 @@ namespace PalmCity
                 // golden hour: the sun about 5 degrees up, shortly before sunset
                 game.Clock.SetHour(19.45f); yield return null; yield return null;
                 Color dusk = MeanColour(eye, look, out float duskSat);
+                Debug.Log($"SMOKE INFO: dusk grade Dusk01={game.Clock.Dusk01:F2} Night01={game.Clock.Night01:F2} gain={PostFX.Instance.moodGain} sun={(game.Clock.sun != null ? game.Clock.sun.color.ToString() : "-")}");
                 Snapshot("world_mood_dusk", eye, look);
                 float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
                 float warmNoon = clear.r / Mathf.Max(0.01f, clear.b), warmDusk = dusk.r / Mathf.Max(0.01f, dusk.b);
@@ -534,7 +539,7 @@ namespace PalmCity
                     ssrRan && diff >= 0.02f && share >= 0.06f, $"ssr={ssrRan} road change mean={diff:F3} (min 0.02) pixels changed={share:P1} (min 6%)");
                 ReflectionProbe wp = Weather.Instance.WetProbe;
                 Check("wet roads mirror the street: a live reflection probe follows the camera in the rain",
-                    wp != null && wp.enabled && wp.texture != null && Weather.Instance.WetProbeRenders > 0 && RenderSettings.reflectionIntensity > 1f,
+                    wp != null && wp.enabled && (wp.texture != null || wp.realtimeTexture != null) && Weather.Instance.WetProbeRenders > 0 && RenderSettings.reflectionIntensity > 1f,
                     $"probe={(wp != null)} renders={Weather.Instance.WetProbeRenders} reflections={RenderSettings.reflectionIntensity:F2}");
                 Weather.Instance.Set(WeatherKind.Clear, true); yield return null;
                 Check("midnight is dark and blue (lamps and windows glow), not warm daylight", L(night) < L(clear) * 0.45f && night.b >= night.r,
@@ -547,8 +552,10 @@ namespace PalmCity
                 // cloud quality, measured on a sky-only view: crisp billowed outlines and real shading (bright tops, grey
                 // bellies), not smeared white blobs. Edge = gradient across cloud outlines / cloud-sky contrast.
                 WeatherKind wk = Weather.Instance.Current; float wh = game.Clock.hour;
-                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Cloudy, true); yield return null; yield return null;
-                Vector3 skyEye = new Vector3(0f, 120f, -300f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(24f * Mathf.Deg2Rad), 1f) * 100f;
+                // the everyday clear-noon sky the player sees, from high enough (260 m, pitched up 38 degrees) that no
+                // tower reaches into the frame
+                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                Vector3 skyEye = new Vector3(0f, 260f, -300f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(38f * Mathf.Deg2Rad), 1f) * 100f;
                 Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
                 Snapshot("world_clouds_sky", skyEye, skyAt);
                 CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);

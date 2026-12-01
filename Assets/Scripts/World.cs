@@ -172,7 +172,7 @@ namespace PalmCity
                 {
                     float azimuth = Mathf.Lerp(-110f, 110f, dayFraction);
                     sun.transform.rotation = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
-                    sun.color = Color.Lerp(new Color(1f, 0.50f, 0.26f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(0f, 25f, elevation));
+                    sun.color = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
                     sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
                 }
                 else
@@ -197,7 +197,7 @@ namespace PalmCity
                 sky.SetFloat("_Exposure", Mathf.Lerp(1.25f, 0.08f, Night01));
 
             Color haze = Color.Lerp(DayHaze, NightHaze, Night01);
-            RenderSettings.fogColor = Color.Lerp(haze, DuskHaze, dusk * 0.55f * (1f - Night01));
+            RenderSettings.fogColor = Color.Lerp(haze, DuskHaze, dusk * 0.8f * (1f - Night01));
             // wet roads reflect more, even at night (dry nights keep dimmer reflections)
             float wetRefl = Weather.Instance != null ? Weather.Instance.Wetness : 0f;
             RenderSettings.reflectionIntensity = Mathf.Lerp(Mathf.Lerp(1f, 0.4f, Night01), 1.15f, wetRefl);
