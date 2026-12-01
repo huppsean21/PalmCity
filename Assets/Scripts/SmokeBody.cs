@@ -237,6 +237,53 @@ namespace PalmCity
                     Check("gym signs and posters show their pictures (loaded, not black, facing the viewer) and no floor pads show",
                         signs >= 6 && good == signs && pads == 0, $"signs={signs} good={good} pads={pads} {string.Join(" ", bad)}");
                 }
+                // real equipment, not boxes: the CC0 models are placed, worn, and the box stand-ins no longer draw
+                {
+                    int kit = 0, worn = 0, boxesShowing = 0;
+                    foreach (Transform k in gymT.GetComponentsInChildren<Transform>())
+                    {
+                        if (!k.name.StartsWith("Kit ")) continue;
+                        kit++;
+                        bool allWorn = true;
+                        foreach (Renderer r in k.GetComponentsInChildren<Renderer>())
+                            foreach (Material m in r.sharedMaterials)
+                                if (m == null || m.mainTexture != GymKit.Wear) allWorn = false;
+                        if (allWorn) worn++;
+                    }
+                    foreach (string n in new[] { "Punch Bag", "Dumbbell Rack", "Squat Rack", "Cable Machine", "Treadmill 2" })
+                    {
+                        GameObject g = GameObject.Find(n);
+                        if (g != null) foreach (Renderer r in g.GetComponentsInChildren<Renderer>()) if (r.enabled) boxesShowing++;
+                    }
+                    Check("the gym is kitted out with real equipment models in worn finishes (no box stand-ins showing)",
+                        kit >= 24 && worn == kit && GymKit.Missing == 0 && boxesShowing == 0, $"models={kit} worn={worn} missing={GymKit.Missing} boxes showing={boxesShowing}");
+                }
+                // gym-goers working out, like SA's gym: they hold their spots and their clips play
+                {
+                    Pedestrians ppl = Pedestrians.Instance;
+                    int goers = 0, working = 0; string acts = "";
+                    if (ppl != null)
+                        foreach (Pedestrian g in ppl.GymGoers)
+                        {
+                            if (g == null) continue;
+                            goers++;
+                            Animation ga = g.GetComponentInChildren<Animation>();
+                            bool inRoomG = Mathf.Abs(gymT.InverseTransformPoint(g.transform.position).x) < Lifestyle.GymHalfX && Mathf.Abs(gymT.InverseTransformPoint(g.transform.position).z) < Lifestyle.GymHalfZ;
+                            bool playing = ga != null && g.StationClip != null && ga.IsPlaying(g.StationClip);
+                            if (inRoomG && playing && g.Stationed && !ppl.All.Contains(g)) working++;
+                            acts += g.name.Replace("Gym-goer ", "") + (playing ? "" : "(still)") + " ";
+                        }
+                    Check("gym-goers work out at the machines (runner on a treadmill, boxer on the bag, people resting) and are not in the street crowd",
+                        goers >= 4 && working == goers, $"goers={goers} working={working} {acts}");
+                }
+                {
+                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(4.2f, 1.75f, -0.6f)), gymT.TransformPoint(new Vector3(-3.0f, 0.9f, 1.4f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_floor.png");
+                    Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(-0.5f, 1.7f, 0.6f)), gymT.TransformPoint(new Vector3(2.5f, 0.9f, -4.5f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_bag_corner.png");
+                    Object.Destroy(t);
+                }
                 {
                     Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX, 1.8f, 0f)), 55f, 1280, 720);
                     SaveBodyShot(t, "gym_outside.png");

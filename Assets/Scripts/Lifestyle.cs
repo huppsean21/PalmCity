@@ -457,6 +457,7 @@ namespace PalmCity
             }
             m_benchRest = new[] { m_benchBells[0].localPosition, m_benchBells[1].localPosition };
             AddPlace(root, Kind.Bench, "press on the bench", gym.TransformPoint(new Vector3(-1.9f, 0f, -1.95f)) - root.position, 0f);
+            DressGym(gym);
 
             // --- burger stand, east of the spawn point ---
             Transform stand = new GameObject("Burger Stand").transform;
@@ -689,6 +690,88 @@ namespace PalmCity
                 Prims.Make(PrimitiveType.Cylinder, "Plate", room, new Vector3(-4.3f, 0.25f + i * 0.28f, -1.6f), new Vector3(0.45f - i * 0.06f, 0.02f, 0.45f - i * 0.06f), black, false);
             Prims.Box("Water Cooler", room, new Vector3(hx - 0.35f, 0.55f, 2.8f), new Vector3(0.35f, 1.1f, 0.35f), new Color(0.9f, 0.9f, 0.92f));
             Prims.Make(PrimitiveType.Cylinder, "Water Bottle", room, new Vector3(hx - 0.35f, 1.3f, 2.8f), new Vector3(0.26f, 0.2f, 0.26f), new Color(0.45f, 0.7f, 0.95f), false, Surface.Glass);
+        }
+
+        /// <summary>
+        /// Swaps the box stand-ins for real equipment models (proper proportions, worn finishes) and fills the room the way
+        /// SA's gyms are kitted out: power rack, benches, dumbbell and kettlebell racks, treadmills, bikes, a rower,
+        /// a leg press, a lat pulldown, a heavy bag, lockers, towels, a fan, a clock and a cooler. The stand-ins keep
+        /// their colliders and the anchors the workouts use (seat, grips, pedals, bars); only their boxes stop drawing.
+        /// </summary>
+        Transform m_gymT; bool m_gymGoers;
+        /// <summary>People working out, like SA's gym: one running on the far treadmill, one on the heavy bag, one
+        /// resting on the mat, one by the power rack.</summary>
+        void MakeGymGoers()
+        {
+            m_gymGoers = true;
+            Pedestrians people = Pedestrians.Instance;
+            Quaternion r = m_gymT.rotation;
+            float yaw = r.eulerAngles.y;
+            people.GymGoer(m_gymT.TransformPoint(new Vector3(-1.4f, 0.22f, 2.75f)), yaw, false, "run", 2.6f);
+            people.GymGoer(m_gymT.TransformPoint(new Vector3(1.8f, 0f, -2.85f)), yaw + 180f, false, "punch");
+            people.GymGoer(m_gymT.TransformPoint(new Vector3(-3.4f, 0.07f, -3.7f)), yaw + 90f, true, "rest");
+            people.GymGoer(m_gymT.TransformPoint(new Vector3(-1.9f, 0f, 4.2f)), yaw + 230f, false, "rest");
+        }
+
+        void DressGym(Transform gym)
+        {
+            m_gymT = gym;
+            var hide = new HashSet<string> { "Bench", "Bench Leg", "Dumbbell Rack", "Bag Post", "Bag Arm", "Punch Bag", "Squat Rack",
+                "Cable Machine", "Treadmill", "Treadmill 2", "Kettlebell", "Plate Tree", "Plate", "Water Cooler", "Water Bottle",
+                "Base", "Flywheel Housing", "Seat Post", "Saddle", "Bar Post", "Bars", "Console", "Arm", "Pedal" };
+            var all = new List<Transform>(gym.GetComponentsInChildren<Transform>(true));
+            foreach (Transform t in all)
+            {
+                if (t == gym || t.parent == null) continue;
+                bool inRack = t.parent.name == "Dumbbell Rack";
+                if (hide.Contains(t.name) && (t.name != "Plate" || t.parent == gym || t.parent.name == "Gym Room")) GymKit.Hide(t);
+            }
+            foreach (Transform t in all)   // the dumbbells lying on the rack box
+                if (t != null && t.name == "Barbell" && t.parent == gym && Mathf.Abs(t.localPosition.x + 2.9f) < 0.01f) GymKit.Hide(t);
+
+            // the barbells the player lifts (and the one on the squat rack) become loaded Olympic bars at real size
+            foreach (Transform bar in new[] { m_barbell, m_benchBar })
+                if (bar != null) { HideBarParts(bar); GymKit.Put("barbell_loaded", bar, new Vector3(0f, -0.225f * 0.72f, 0f), 0f, 0.72f, false); }
+            if (m_benchBells != null)
+                foreach (Transform db in m_benchBells)
+                    if (db != null) { HideBarParts(db); GymKit.Put("dumbbell_single", db, new Vector3(0f, -0.09f * 0.75f, 0f), 0f, 0.75f, false); }
+
+            // stand-ins swapped one for one (front of each model is +z, so 180 turns a console to the room's +z)
+            GymKit.Put("flat_bench", gym, new Vector3(-1.9f, 0f, -2.4f), 0f, 1f, false);
+            GymKit.Put("treadmill", gym, new Vector3(0.2f, 0f, 2.9f), 180f, 1f, false);
+            GymKit.Put("treadmill", gym, new Vector3(-1.4f, 0f, 2.9f), 180f, 1f, false);
+            GymKit.Put("exercise_bike_upright", gym, new Vector3(2.3f, 0f, 2.45f), 180f, 1f, false);
+            GymKit.Put("dumbbell_rack_loaded", gym, new Vector3(-3.95f, 0f, 1.2f), 90f);
+            GymKit.Put("punching_bag_on_stand", gym, new Vector3(1.8f, 0f, -3.75f), 0f);
+            GymKit.Put("power_rack", gym, new Vector3(-3.25f, 0f, 4.85f), 0f);
+            GymKit.Put("lat_pulldown_station", gym, new Vector3(3.75f, 0f, 4.95f), 180f);
+            GymKit.Put("kettlebell_set", gym, new Vector3(0.6f, 0f, -5.45f), 0f);
+            GymKit.Put("weight_plate_tree", gym, new Vector3(-4.3f, 0f, -1.6f), 90f);
+            GymKit.Put("water_cooler", gym, new Vector3(4.65f, 0f, 2.8f), -90f);
+            // the rest of a working gym floor
+            GymKit.Put("spin_bike", gym, new Vector3(3.5f, 0f, 2.45f), 180f);
+            GymKit.Put("leg_press_machine", gym, new Vector3(3.85f, 0f, -4.6f), 0f);
+            GymKit.Put("rowing_machine", gym, new Vector3(-1.4f, 0f, -5.1f), 90f);
+            GymKit.Put("adjustable_bench_incline", gym, new Vector3(-2.65f, 0f, 1.6f), -90f);
+            GymKit.Put("medicine_ball_rack", gym, new Vector3(-4.35f, 0f, -5.3f), 90f);
+            GymKit.Put("yoga_mat_flat", gym, new Vector3(-3.4f, 0.06f, -3.9f), 90f, 1f, false);
+            GymKit.Put("locker_bank", gym, new Vector3(0.2f, 0f, 5.62f), 180f);
+            GymKit.Put("changing_bench", gym, new Vector3(0.2f, 0f, 4.75f), 0f);
+            GymKit.Put("towel_shelf", gym, new Vector3(4.65f, 0f, -2.2f), -90f);
+            GymKit.Put("standing_fan", gym, new Vector3(4.45f, 0f, 3.75f), -120f);
+            GymKit.Put("wall_clock", gym, new Vector3(4.86f, 2.95f, 2.0f), -90f, 1f, false);
+            GymKit.Put("barbell_loaded", gym, new Vector3(-3.25f, 1.35f - 0.225f * 0.72f, 4.45f), 0f, 0.72f, false);   // racked in the power rack
+            GymKit.Put("dumbbell_single", gym, new Vector3(-2.6f, 0.06f, -0.9f), 30f, 1f, false);
+            GymKit.Put("dumbbell_single", gym, new Vector3(-2.45f, 0.06f, -0.55f), 75f, 1f, false);
+        }
+
+        static void HideBarParts(Transform bar)
+        {
+            for (int i = 0; i < bar.childCount; i++)
+            {
+                Transform c = bar.GetChild(i);
+                if (c.name == "Bar" || c.name == "Plate") foreach (Renderer r in c.GetComponentsInChildren<Renderer>()) r.enabled = false;
+            }
         }
 
         static void Sign(Transform parent, string picture, Vector3 pos, Quaternion rot, Vector2 size)
@@ -951,6 +1034,7 @@ namespace PalmCity
             Game game = Game.Instance;
             if (game == null || m_player == null || game.Paused)
                 return;
+            if (!m_gymGoers && m_gymT != null && Pedestrians.Instance != null && Pedestrians.Instance.Ready) MakeGymGoers();
 
             // a new day resets the workout limit; going hungry slowly burns fat, then muscle
             float hour = game.Clock.hour;

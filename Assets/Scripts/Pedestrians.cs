@@ -357,6 +357,19 @@ namespace PalmCity
             return p;
         }
 
+        /// <summary>A gym-goer working out at one spot; not part of the street crowd (never recycled or counted in it).</summary>
+        public Pedestrian GymGoer(Vector3 pos, float yaw, bool woman, string act, float speed = 2.6f)
+        {
+            if (!Ready) return null;
+            Pedestrian p = Spawn(pos, woman);
+            All.Remove(p);
+            p.name = "Gym-goer (" + act + ")";
+            p.Station(pos, yaw, act, speed);
+            GymGoers.Add(p);
+            return p;
+        }
+        public readonly List<Pedestrian> GymGoers = new List<Pedestrian>();
+
         /// <summary>Puts a person on a pavement somewhere around the player, not too close.</summary>
         public void Place(Pedestrian p, Vector3 centre)
         {
@@ -660,6 +673,18 @@ namespace PalmCity
             m_speed = m_jogger ? Random.Range(3.0f, 3.6f) : Random.Range(1.2f, 1.8f);
         }
 
+        bool m_station; Vector3 m_stPos; float m_stYaw, m_stRate = 1f; string m_stClip;
+        public bool Stationed => m_station;
+        public string StationClip => m_stClip;
+        /// <summary>Holds this person at a gym station doing an activity: "run" (on a treadmill belt at speed), "punch", or "rest".</summary>
+        public void Station(Vector3 pos, float yaw, string act, float speed)
+        {
+            m_station = true; m_stPos = pos; m_stYaw = yaw;
+            m_stClip = act == "run" ? m_run : act == "punch" ? (m_punch ?? m_idle) : m_idle;
+            m_stRate = act == "run" ? Rate(true, speed, 1f) : act == "punch" ? 0.9f : 1f;
+            transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+        }
+
         float m_walkNat, m_runNat;
         /// <summary>World speeds the walk and run clips carry this body at clip speed 1 (0 if unknown).</summary>
         public void SetGait(float walk, float run) { m_walkNat = walk; m_runNat = run; }
@@ -758,6 +783,14 @@ namespace PalmCity
             float toPlayer = Vector3.Distance(transform.position, player.transform.position);
             if (m_anim != null)
                 m_anim.enabled = toPlayer < 110f;
+
+            if (m_station)
+            {
+                // a gym-goer at their machine: held on the spot, working out (running on a belt, hitting the bag, resting)
+                transform.SetPositionAndRotation(m_stPos, Quaternion.Euler(0f, m_stYaw, 0f));
+                Play(m_stClip ?? m_idle, m_stRate);
+                return;
+            }
 
             if (m_owner.frozen)
             {
