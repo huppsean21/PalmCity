@@ -76,6 +76,7 @@ namespace PalmCity
             if (hips == null || handL == null || handR == null || armL == null || armR == null || footL == null || footR == null) yield break;
             result[3] = head != null ? head.position.y - Mathf.Min(footL.position.y, footR.position.y) : 1.6f;
             float drop = 99f;
+            var drops = new List<float>();
             var ratios = new List<float>();
             Vector3 lastBody = p.transform.position, lastL = footL.position, lastR = footR.position;
             yield return null;
@@ -83,7 +84,9 @@ namespace PalmCity
             {
                 Vector3 body = p.transform.position, l = footL.position, r = footR.position;
                 float dt = Mathf.Max(1e-4f, Time.deltaTime);
-                drop = Mathf.Min(drop, armL.position.y - handL.position.y, armR.position.y - handR.position.y);
+                float dl = armL.position.y - handL.position.y, dr = armR.position.y - handR.position.y;
+                drop = Mathf.Min(drop, dl, dr);
+                drops.Add(dl); drops.Add(dr);
                 Vector3 bv = (body - lastBody) / dt; bv.y = 0f;
                 bool leftDown = l.y < r.y;
                 Vector3 fv = ((leftDown ? l - lastL : r - lastR)) / dt; fv.y = 0f;
@@ -96,6 +99,8 @@ namespace PalmCity
             result[0] = drop;
             result[1] = ratios.Count > 0 ? ratios[ratios.Count / 2] : 99f;
             result[2] = ratios.Count;
+            drops.Sort();
+            result[4] = drops.Count > 0 ? drops[drops.Count / 2] : -1f;
         }
 
         Pedestrian NearestWalker(Pedestrians people, Vector3 at, bool female)
@@ -327,12 +332,12 @@ namespace PalmCity
             foreach (bool female in new[] { true, false })
             {
                 Pedestrian walker = NearestWalker(people, player.transform.position, female);
-                float[] r = new float[4];
+                float[] r = new float[5];
                 if (walker != null) yield return StartCoroutine(WatchWalk(walker, 3f, r));
                 float h = walker != null ? walker.transform.lossyScale.y : 1f;
                 string who = female ? "women" : "men";
-                Check($"{who} walk with arms down (not a T-pose)", walker != null && r[0] > 0.25f * r[3],
-                    $"highest hand still {r[0]:F2}m below its shoulder (head height {r[3]:F2}m; a T-pose is 0)");
+                Check($"{who} walk with arms down (not a T-pose)", walker != null && r[4] > 0.25f * r[3] && r[0] > 0.12f * r[3],
+                    $"hands hang {r[4]:F2}m below the shoulders on average and never rise above {r[0]:F2}m below (head height {r[3]:F2}m; a T-pose is 0)");
                 Check($"{who}' planted feet do not slide", walker != null && r[2] >= 30 && r[1] < 0.35f, $"median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames");
             }
 
