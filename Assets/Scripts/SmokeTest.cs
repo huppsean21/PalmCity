@@ -612,8 +612,22 @@ namespace PalmCity
                     // and it closes again after letting off; aiming pulls the lens in, and zoom steps in and out
                     float spFirst = arms.SpreadNow;
                     bool spTrue = arms.FireAt(player.transform.position + player.transform.forward * 30f + Vector3.up * 1.4f) && arms.LastDeviation < 0.01f;
+                    yield return new WaitForSeconds(0.4f);
+                    // weapon switch: the pistol goes down to the hip and the SMG comes up; no shot until it is up
+                    Transform swHand = player.Body != null && player.Body.Anim != null ? player.Body.Anim.GetBoneTransform(HumanBodyBones.RightHand) : null;
+                    float swHand0 = swHand != null ? swHand.position.y - player.transform.position.y : 0f;
                     for (int spi = 0; spi < 8 && arms.Current != Weapons.Kind.Smg; spi++) arms.Cycle();
-                    yield return new WaitForSeconds(2.5f);
+                    bool swNoShot = !arms.FireAt(player.transform.position + player.transform.forward * 30f + Vector3.up * 1.4f);
+                    yield return new WaitForSeconds(0.17f);
+                    float swHandLow = swHand != null ? swHand.position.y - player.transform.position.y : 0f, swDrop = arms.SwitchDrop;
+                    Transform swGun = player.Body != null && player.Body.RightHand != null ? player.Body.RightHand.Find("Gun") : null;
+                    bool swHidden = swGun == null || !swGun.gameObject.activeSelf;
+                    yield return new WaitForSeconds(0.35f);
+                    bool swUp = !arms.Switching && swGun != null && swGun.gameObject.activeSelf;
+                    Check("switching weapons: the old gun goes down to the hip, the new one comes up, no shot until it is up (GTA V)",
+                        swNoShot && swDrop > 0.8f && swHand0 - swHandLow > 0.08f && swHidden && swUp,
+                        $"no shot mid-switch={swNoShot}, arm drop {swDrop:F2}, hand {swHand0:F2} -> {swHandLow:F2} m, gun hidden mid-switch={swHidden}, up after={swUp}");
+                    yield return new WaitForSeconds(2.0f);
                     float spBase = arms.SpreadNow, spDevMax = 0f;
                     for (int spi = 0; spi < 14; spi++)
                     {

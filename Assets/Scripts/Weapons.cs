@@ -6,6 +6,7 @@ namespace PalmCity
     /// Guns: bought at the gun store, fired with the left mouse button where the camera points.
     /// Bullets damage cars; a car with no health left is wrecked.
     /// </summary>
+    [DefaultExecutionOrder(900)]
     public class Weapons : MonoBehaviour
     {
         public enum Kind { Unarmed, Pistol, Smg, Shotgun }
@@ -101,8 +102,37 @@ namespace PalmCity
         }
 
         /// <summary>Steps back to the previous weapon that has ammunition (or bare fists).</summary>
+        // GTA V-style switch: the old weapon goes down to the hip, the new one comes up from it; no shooting
+        // until it is up (holster 0.2 s, draw 0.25 s)
+        public const float HolsterSeconds = 0.2f, DrawSeconds = 0.25f;
+        float m_switchAt = -10f;
+        /// <summary>A weapon change is under way (can't fire yet).</summary>
+        public bool Switching => Time.time - m_switchAt < HolsterSeconds + DrawSeconds;
+        /// <summary>How far the switching arm has dropped toward the hip, 0..1 (tests).</summary>
+        public float SwitchDrop { get; private set; }
+
+        void StartSwitch(Kind was)
+        {
+            if (Current != was) m_switchAt = Time.time;
+        }
+
+        void LateUpdate()
+        {
+            float t = Time.time - m_switchAt;
+            if (t < 0f || t > HolsterSeconds + DrawSeconds) { SwitchDrop = 0f; return; }
+            SwitchDrop = t < HolsterSeconds ? Mathf.SmoothStep(0f, 1f, t / HolsterSeconds) : Mathf.SmoothStep(1f, 0f, (t - HolsterSeconds) / DrawSeconds);
+            if (m_gun != null) m_gun.gameObject.SetActive(Current != Kind.Unarmed && t >= HolsterSeconds);
+            if (m_player == null || m_player.Body == null || m_player.Body.Anim == null) return;
+            Animator a = m_player.Body.Anim;
+            Transform upper = a.GetBoneTransform(HumanBodyBones.RightUpperArm), lower = a.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Vector3 axis = m_player.transform.right;
+            if (upper != null) upper.rotation = Quaternion.AngleAxis(60f * SwitchDrop, axis) * upper.rotation;
+            if (lower != null) lower.rotation = Quaternion.AngleAxis(-25f * SwitchDrop, axis) * lower.rotation;
+        }
+
         public void CyclePrevious()
         {
+            Kind was = Current;
             int count = Ammo.Length;
             for (int step = 1; step <= count; step++)
             {
@@ -113,12 +143,14 @@ namespace PalmCity
                     break;
                 }
             }
+            StartSwitch(was);
             RefreshGun();
             Sfx.Play(Sfx.Blip, 0.3f);
         }
 
         public void Cycle()
         {
+            Kind was = Current;
             for (int step = 1; step <= Ammo.Length; step++)
             {
                 int i = ((int)Current + step) % Ammo.Length;
@@ -128,6 +160,7 @@ namespace PalmCity
                     break;
                 }
             }
+            StartSwitch(was);
             RefreshGun();
             Sfx.Play(Sfx.Blip, 0.3f);
         }
@@ -237,7 +270,7 @@ namespace PalmCity
         public bool FireAt(Vector3 point)
         {
             Spec spec = Specs[(int)Current];
-            if (Current == Kind.Unarmed || !CanShoot || Time.time < m_nextShot)
+            if (Current == Kind.Unarmed || !CanShoot || Time.time < m_nextShot || Switching)
                 return false;
             if (Ammo[(int)Current] <= 0)
             {
