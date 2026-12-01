@@ -86,6 +86,9 @@ namespace PalmCity
         public const float LockRange = 8f, LockKeep = 12f, LockCone = 75f;
         /// <summary>What a block lets through.</summary>
         public const float BlockLetsThrough = 0.25f;
+        /// <summary>Fighters keep this far apart (root to root) while a punch or kick plays, so a lunging cross or hook
+        /// lands the fist on the target instead of stepping the attacker's body into theirs.</summary>
+        public const float MinGap = 1.05f;
 
         public Move Current { get; private set; }
         public int ComboStep { get; private set; }
@@ -134,6 +137,8 @@ namespace PalmCity
             if (LockedOn && sprint && !m_sprintWas) Kick();
             m_sprintWas = sprint;
 
+            if (Attacking) KeepGap();
+
             if (Current != Move.None)
             {
                 Spec spec = Specs[(int)Current];
@@ -168,6 +173,18 @@ namespace PalmCity
         }
 
         CharacterAnimator Body => m_player != null ? m_player.Body : null;
+
+        void KeepGap()
+        {
+            if (Current == Move.Stomp || Target == null || Target.Root == null || Target.IsDown) return;
+            Vector3 away = transform.position - Target.Root.position;
+            away.y = 0f;
+            float d = away.magnitude;
+            if (d >= MinGap || d < 0.001f) return;
+            Vector3 push = away / d * (MinGap - d);
+            var cc = GetComponent<CharacterController>();
+            if (cc != null && cc.enabled) cc.Move(push); else transform.position += push;
+        }
 
         void UpdateLock()
         {

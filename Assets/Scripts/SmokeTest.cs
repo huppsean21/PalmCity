@@ -1216,6 +1216,33 @@ namespace PalmCity
             return "?";
         }
 
+        float m_gapBody, m_gapHips;
+
+        /// <summary>How close the attacker's hips, chest, knees and feet come to the target's hips and chest (fists left out).</summary>
+        IEnumerator SampleGap(Animator me, Animator foe, float seconds)
+        {
+            if (me == null || foe == null || !me.isHuman || !foe.isHuman) yield break;
+            HumanBodyBones[] mine = { HumanBodyBones.Hips, HumanBodyBones.Chest, HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot };
+            HumanBodyBones[] theirs = { HumanBodyBones.Hips, HumanBodyBones.Chest, HumanBodyBones.Spine };
+            float end = Time.time + seconds;
+            while (Time.time < end)
+            {
+                Transform mh = me.GetBoneTransform(HumanBodyBones.Hips), fh = foe.GetBoneTransform(HumanBodyBones.Hips);
+                if (mh != null && fh != null) m_gapHips = Mathf.Min(m_gapHips, Vector3.Distance(mh.position, fh.position));
+                foreach (HumanBodyBones a in mine)
+                {
+                    Transform ta = me.GetBoneTransform(a);
+                    if (ta == null) continue;
+                    foreach (HumanBodyBones b in theirs)
+                    {
+                        Transform tb = foe.GetBoneTransform(b);
+                        if (tb != null) m_gapBody = Mathf.Min(m_gapBody, Vector3.Distance(ta.position, tb.position));
+                    }
+                }
+                yield return null;
+            }
+        }
+
         IEnumerator MeleeChecks(Game game, PlayerController player)
         {
             Pedestrians people = game.People;
@@ -1283,6 +1310,8 @@ namespace PalmCity
             yield return new WaitForSeconds(0.4f);
             float h0 = a.health;
             int hits0 = fists.HitsLanded;
+            m_gapBody = m_gapHips = float.MaxValue;
+            StartCoroutine(SampleGap(player.Body.Anim, a.GetComponentInChildren<Animator>(), 1.6f));
             bool jab = fists.Attack() && fists.Current == Melee.Move.Jab;
             float jabStart = Time.time;
             yield return new WaitForSeconds(0.08f);
@@ -1312,6 +1341,8 @@ namespace PalmCity
             Check("the combo chains jab, cross, hook on presses in the window (too early is ignored), timed like San Andreas (0.43 s, 0.77 s)",
                 jab && early && queued && cross && queued2 && hook && Mathf.Abs(jabTook - 0.43f) < 0.06f && Mathf.Abs(crossTook - 0.77f) < 0.06f,
                 $"jab={jab} early ignored={early} queued={queued}/{queued2} cross={cross} hook={hook} jab took {jabTook:F2}s cross took {crossTook:F2}s");
+            Check("the fighters' bodies don't pass into each other during the combo (only the fists reach the target)",
+                m_gapHips >= 0.6f && m_gapBody >= 0.3f, $"closest hips {m_gapHips:F2} m (want >= 0.6), closest attacker leg or body to the target trunk {m_gapBody:F2} m (want >= 0.3)");
             Check("the combo plays its moves on the body", jabState == "Jab" && crossState == "Cross" && (hookState == "Hook" || hookState == "HookRec"),
                 $"{jabState} {crossState} {hookState}");
             Check("each hit registers its damage (9, 13.5, 22.5) and the hook knocks down", Mathf.Abs(afterJab - 9f) < 0.01f && Mathf.Abs(combo - 45f) < 0.01f
@@ -1596,12 +1627,14 @@ namespace PalmCity
                 yield return new WaitForSeconds(1.8f);
                 var armL = new System.Collections.Generic.List<float>(); var armR = new System.Collections.Generic.List<float>();
                 var legL = new System.Collections.Generic.List<float>(); var legR = new System.Collections.Generic.List<float>();
-                float eMin = 999f, eMax = 0f, eSum = 0f, behind = 99f; int n = 0;
+                float eMin = 999f, eMax = 0f, eSum = 0f, behind = 99f, lean = 0f; int n = 0, nl = 0;
                 float t0 = Time.time;
                 while (Time.time - t0 < 1.6f)
                 {
                     yield return null;   // (end of frame never comes in batch mode) the bones still hold last frame's final pose
                     Vector3 fwd = Flat(player.transform.forward).normalized;
+                    Transform hips = an.GetBoneTransform(HumanBodyBones.Hips), neck = an.GetBoneTransform(HumanBodyBones.Neck);
+                    if (hips != null && neck != null) { lean += ArmSwing.Swing(neck.position, hips.position, fwd) * -1f; nl++; }
                     foreach (bool left in new[] { true, false })
                     {
                         Transform u = an.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
@@ -1624,6 +1657,11 @@ namespace PalmCity
                 Check($"{name}: the arms swing opposite the legs, elbows bent near a right angle, hands passing back by the hips",
                     cl < -0.6f && cr < -0.6f && rangeL > minRange && rangeR > minRange && eMean > 75f && eMean < 105f && eMin > 60f && eMax < 125f && behind < -0.02f,
                     $"arm/leg same side corr L={cl:F2} R={cr:F2}, swing L={rangeL:F0} R={rangeR:F0} deg (want > {minRange}), elbow {eMin:F0}-{eMax:F0} mean {eMean:F0}, hand back to {behind:F2} m");
+                lean /= Mathf.Max(1, nl);
+                if (mode == 2)
+                    Check("sprint: the trunk leans into the run like San Andreas (6-20 degrees forward)", lean > 6f && lean < 20f, $"lean {lean:F1} deg");
+                else
+                    Check("jog: the trunk stays nearly upright (under 12 degrees)", lean > -3f && lean < 12f, $"lean {lean:F1} deg");
                 yield return new WaitForSeconds(0.5f);
             }
             TrafficBack(game);

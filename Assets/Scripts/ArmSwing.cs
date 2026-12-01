@@ -46,6 +46,9 @@ namespace PalmCity
             return st.IsName("Locomotion");
         }
 
+        public const float SprintLean = 10f, SprintFrom = 5.0f, SprintPace = 6.5f;
+        float m_lean;
+
         void LateUpdate()
         {
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
@@ -56,6 +59,11 @@ namespace PalmCity
             m_weight = Mathf.MoveTowards(m_weight, want, dt * 4f);
             if (m_weight < 0.001f) return;
             Vector3 fwd = m_root.forward; fwd.y = 0f; fwd.Normalize();
+            // a sprint leans the trunk into the run like San Andreas's (about 10 degrees at full speed; legs untouched)
+            float sprint = Mathf.Clamp01((m_speed - SprintFrom) / (SprintPace - SprintFrom)) * m_weight;
+            m_lean = Mathf.MoveTowards(m_lean, sprint, dt * 3f);
+            Transform spine = m_anim.GetBoneTransform(HumanBodyBones.Spine);
+            if (spine != null && m_lean > 0.001f) spine.rotation = Quaternion.AngleAxis(SprintLean * m_lean, Vector3.Cross(Vector3.up, fwd)) * spine.rotation;
             Arm(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, fwd, ref m_thighAvgR, dt);
             Arm(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, fwd, ref m_thighAvgL, dt);
         }
