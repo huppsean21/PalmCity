@@ -24,10 +24,17 @@ namespace PalmCity
         public float health = 1000f;
         public float maxHealth = 1000f;
 
-        /// <summary>Set by police cars: the car drives itself from these inputs when nobody is in the seat.</summary>
+        /// <summary>Set by police cars: the car drives itself from AiInput when nobody is in the seat.</summary>
         public bool ai;
-        public Vector2 aiMove;
-        public bool aiHandbrake;
+        /// <summary>The computer driver's controls (police cars, tests). Same command type and the same physics as the player's.</summary>
+        public readonly AiVehicleInput AiInput = new AiVehicleInput();
+        /// <summary>Old signed form of AiInput (x steer, y throttle minus brake), kept for existing callers.</summary>
+        public Vector2 aiMove { get => AiInput.Command.Move; set => AiInput.SetMove(value, AiInput.Command.handbrake); }
+        public bool aiHandbrake { get => AiInput.Command.handbrake; set => AiInput.SetMove(AiInput.Command.Move, value); }
+        /// <summary>Who is driving right now through the shared IVehicleInput: the player's controls, the AI's, or nobody (null).</summary>
+        public IVehicleInput InputSource => Driver != null ? PlayerVehicleInput.Local : ai ? AiInput : (IVehicleInput)null;
+        /// <summary>The command the physics used on the last step (for tests and, later, networking).</summary>
+        public VehicleCommand LastCommand { get; private set; }
 
         public PlayerController Driver { get; private set; }
         /// <summary>A computer-controlled person in the driver's seat (a traffic driver, a police officer), or null.</summary>
@@ -621,7 +628,7 @@ namespace PalmCity
 
             // wheels roll at the speed the car is actually moving, and the front pair turns with the steering
             m_wheelAngle = Mathf.Repeat(m_wheelAngle + Speed / m_wheelRadius * Mathf.Rad2Deg * Time.deltaTime, 360f);
-            float steerTarget = Driver != null ? GameInput.Move.x * 28f : 0f;
+            float steerTarget = Driver != null || ai ? LastCommand.steer * 28f : 0f;
             m_steerAngle = Mathf.MoveTowards(m_steerAngle, steerTarget, 140f * Time.deltaTime);
 
             Quaternion roll = Quaternion.Euler(m_wheelAngle, 0f, 0f);
@@ -646,12 +653,13 @@ namespace PalmCity
                 return;
 
             // the engine: revs climb with road speed through the gears, and with the throttle held
-            float throttle = Mathf.Abs(aiDriven ? aiMove.y : GameInput.Move.y);
+            VehicleCommand cmd = LastCommand;
+            float throttle = Mathf.Abs(cmd.Move.y);
             m_engine.Simulate(Speed, throttle, Time.deltaTime);
 
             // tyres squeal when sliding sideways or on the handbrake at speed
             float side = Mathf.Abs(Vector3.Dot(Body.linearVelocity, transform.right));
-            bool handbrake = aiDriven ? aiHandbrake : GameInput.Handbrake;
+            bool handbrake = cmd.handbrake;
             bool skidding = side > 3.5f || (handbrake && Mathf.Abs(Speed) > 5f);
             float slide = Mathf.Clamp01((side - 2.5f) / 6f);
             m_skid.volume = Mathf.MoveTowards(m_skid.volume, skidding ? 0.35f + 0.35f * slide : 0f, 3f * Time.deltaTime);
@@ -663,7 +671,7 @@ namespace PalmCity
             if (m_freewheel != null)
                 m_freewheel.volume = Mathf.Clamp01(Mathf.Abs(Speed) / 6f) * (throttle > 0.1f ? 0.15f : 0.5f);
 
-            bool horn = !aiDriven && GameInput.Horn;
+            bool horn = !aiDriven && InputSource != null && InputSource.Horn;
             if (horn && !m_horn.isPlaying) m_horn.Play();
             else if (!horn && m_horn.isPlaying) m_horn.Stop();
         }
@@ -1015,16 +1023,16 @@ namespace PalmCity
             Vector2 move = Vector2.zero;
             bool handbrake = Time.time >= CoastUntil; // a parked car holds still (one just bailed out of rolls on)
 
-            if (Driver != null)
+            // every driver (the player, a police officer) goes through the same IVehicleInput command and the same physics below
+            IVehicleInput source = InputSource;
+            if (source != null)
             {
-                move = GameInput.Move;
-                handbrake = GameInput.Handbrake;
+                VehicleCommand cmd = source.Read(this).Clamped();
+                LastCommand = cmd;
+                move = cmd.Move;
+                handbrake = cmd.handbrake;
             }
-            else if (ai)
-            {
-                move = aiMove;
-                handbrake = aiHandbrake;
-            }
+            else LastCommand = default;
 
             if (Wrecked)
             {

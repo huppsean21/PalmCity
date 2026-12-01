@@ -530,8 +530,7 @@ namespace PalmCity
             // the officer is out of the car (chasing on foot, or dragged out): the car waits
             if (Officer != null && !Officer.Seated)
             {
-                Car.aiMove = Vector2.zero;
-                Car.aiHandbrake = true;
+                Car.AiInput.Stop();
                 return;
             }
             // pulled up by a suspect on foot: get out and give chase
@@ -542,16 +541,14 @@ namespace PalmCity
                 m_nextFootChase = Time.time + 8f;
                 FootChases++;
                 Officer.ChaseOnFoot(suspect.Controller, this);
-                Car.aiMove = Vector2.zero;
-                Car.aiHandbrake = true;
+                Car.AiInput.Stop();
                 return;
             }
 
             if (!chasing)
             {
                 IdleFor += Time.fixedDeltaTime;
-                Car.aiMove = Vector2.zero;
-                Car.aiHandbrake = true;
+                Car.AiInput.Stop();
                 return;
             }
             IdleFor = 0f;
@@ -559,8 +556,7 @@ namespace PalmCity
             Vector3 pos = transform.position, target = suspect.Position;
             if (Roadblock)
             {
-                Car.aiMove = Vector2.zero;
-                Car.aiHandbrake = true;
+                Car.AiInput.Stop();
                 Shoot(suspect, pos, target, Vector3.Distance(pos, target) < 38f);
                 return;
             }
@@ -662,8 +658,8 @@ namespace PalmCity
                 handbrake = false;
             }
 
-            Car.aiMove = new Vector2(steer, throttle);
-            Car.aiHandbrake = handbrake;
+            // the officer drives through the same IVehicleInput command and car physics as the player
+            Car.AiInput.Set(steer, Mathf.Max(0f, throttle), Mathf.Max(0f, -throttle), handbrake);
         }
 
         /// <summary>Two stars and up: officers open fire when they have a clear shot.</summary>
