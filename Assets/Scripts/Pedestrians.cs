@@ -79,6 +79,7 @@ namespace PalmCity
                 }
                 // standing height from the skinned mesh itself as posed (crown to sole), not a guess from the bones
                 float meshHeight = MeshHeight(probe);
+                Debug.Log($"PEOPLE {model}: crown to sole {meshHeight:F3} (skeleton {high - low:F3})");
                 body.height = meshHeight > 0.01f ? meshHeight : high > low ? Mathf.Max(0.01f, (high - low) * 0.72f) : Mathf.Max(0.01f, r.bounds.size.y);
                 Debug.Log($"PEOPLE {model}: skeleton from y={low:F3} to y={high:F3}, root scale={probe.transform.localScale}, mesh scale={r.transform.lossyScale}");
                 var names = new List<string>();
@@ -133,20 +134,33 @@ namespace PalmCity
         /// <summary>Crown-to-sole height in metres of everything a person's skinned meshes draw, as posed right now.</summary>
         public static float MeshHeight(GameObject person)
         {
-            float low = float.MaxValue, high = float.MinValue;
+            // BakeMesh's handling of the renderer's own scale differs between imported rigs, so both readings are
+            // taken and the one that agrees with the skeleton's world height (crown sits below the end bones) is used
+            float boneLow = float.MaxValue, boneHigh = float.MinValue;
+            foreach (Transform t in person.GetComponentsInChildren<Transform>())
+            {
+                if (t == person.transform || t.GetComponent<Renderer>() != null) continue;
+                boneLow = Mathf.Min(boneLow, t.position.y); boneHigh = Mathf.Max(boneHigh, t.position.y);
+            }
+            float lowA = float.MaxValue, highA = float.MinValue, lowB = float.MaxValue, highB = float.MinValue;
             var baked = new Mesh();
             foreach (SkinnedMeshRenderer sk in person.GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 sk.BakeMesh(baked, true);
-                Matrix4x4 m = Matrix4x4.TRS(sk.transform.position, sk.transform.rotation, Vector3.one);
+                Matrix4x4 a = Matrix4x4.TRS(sk.transform.position, sk.transform.rotation, Vector3.one), b = sk.transform.localToWorldMatrix;
                 foreach (Vector3 v in baked.vertices)
                 {
-                    float y = m.MultiplyPoint3x4(v).y;
-                    low = Mathf.Min(low, y); high = Mathf.Max(high, y);
+                    float ya = a.MultiplyPoint3x4(v).y, yb = b.MultiplyPoint3x4(v).y;
+                    lowA = Mathf.Min(lowA, ya); highA = Mathf.Max(highA, ya);
+                    lowB = Mathf.Min(lowB, yb); highB = Mathf.Max(highB, yb);
                 }
             }
             DestroyImmediate(baked);
-            return high > low ? high - low : 0f;
+            float hA = highA > lowA ? highA - lowA : 0f, hB = highB > lowB ? highB - lowB : 0f;
+            float skeleton = boneHigh > boneLow ? boneHigh - boneLow : 0f;
+            if (skeleton <= 0f) return hA;
+            float want = skeleton * 0.8f;
+            return Mathf.Abs(Mathf.Log(Mathf.Max(1e-4f, hA) / want)) <= Mathf.Abs(Mathf.Log(Mathf.Max(1e-4f, hB) / want)) ? hA : hB;
         }
 
         public static Transform FindBone(Transform root, string name)
