@@ -70,13 +70,17 @@ namespace PalmCity
         public static AudioMixer Mixer { get; private set; }
 
         static AudioListener s_listener;
+        static int s_lookedFrame = -1;
         /// <summary>Where the listener (the camera's ears) is.</summary>
         public static Vector3 Ear
         {
             get
             {
-                if (s_listener == null || !s_listener.isActiveAndEnabled)
+                if ((s_listener == null || !s_listener.isActiveAndEnabled) && s_lookedFrame != Time.frameCount)
+                {
+                    s_lookedFrame = Time.frameCount;   // at most one search a frame, however many ask
                     s_listener = Object.FindAnyObjectByType<AudioListener>();
+                }
                 if (s_listener != null) return s_listener.transform.position;
                 return Camera.main != null ? Camera.main.transform.position : Vector3.zero;
             }

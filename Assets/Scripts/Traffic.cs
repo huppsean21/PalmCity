@@ -219,8 +219,57 @@ namespace PalmCity
             }
         }
 
+        // engine note for the handful of traffic cars close to the ear, so the street sounds busy as they pass
+        EngineSound m_engine;
+        float m_lastSpeed;
+        static int s_engines;
+        /// <summary>Traffic cars currently making an engine sound.</summary>
+        public static int EnginesRunning => s_engines;
+        public const float EngineRange = 40f;
+        public EngineSound EngineAudio => m_engine;
+
+        void LateUpdate()
+        {
+            if (m_gone || !Sfx.Ready)
+                return;
+            float d = (Sfx.Ear - transform.position).sqrMagnitude;
+            if (m_engine == null)
+            {
+                if (d < EngineRange * EngineRange && s_engines < 6 && !(Spec != null && Spec.pedal))
+                {
+                    m_engine = gameObject.AddComponent<EngineSound>();
+                    m_engine.volume = 0.5f;
+                    m_engine.Setup(EngineSound.SetFor(Spec, type), Spec != null ? Spec.maxSpeed : 28f, 1f);
+                    m_engine.StartEngine(false);
+                    s_engines++;
+                }
+                return;
+            }
+            if (d > (EngineRange + 10f) * (EngineRange + 10f))
+            {
+                DropEngine();
+                return;
+            }
+            float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+            float throttle = Speed > m_lastSpeed + 0.01f ? 0.8f : Speed > 0.5f ? 0.3f : 0f;
+            m_lastSpeed = Speed;
+            m_engine.Simulate(Speed, throttle, dt);
+        }
+
+        void DropEngine()
+        {
+            if (m_engine == null) return;
+            m_engine.StopEngine(false);
+            Destroy(m_engine);
+            m_engine = null;
+            s_engines--;
+        }
+
+        void OnDisable() => DropEngine();
+
         void OnDestroy()
         {
+            DropEngine();
             // the body goes with the car (it is a child of it)
             if (m_driver != null) TrafficDrivers.Adopted(m_driver);
             m_driver = null;
