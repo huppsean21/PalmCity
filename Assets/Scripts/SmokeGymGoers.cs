@@ -95,31 +95,41 @@ namespace PalmCity
             }
             people.frozen = wasFrozen;
 
-            // ---- the street at the spawn point: an SA-like crowd in the game camera's view ----
+            // ---- a downtown street: an SA-like crowd in the game camera's view ----
+            // (the player's spawn is on the park lawn with the gym: its own view has no pavement in it, so the
+            // crowd is judged on the city's drive street, standing on its pavement looking along it; the spawn's
+            // count is logged as information)
             {
                 int oldTarget = people.target;
                 people.target = -1;   // the game's own density, as played
                 people.frozen = false;
-                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
-                if (game.Rig != null) game.Rig.yaw = 0f;
-                yield return new WaitForSeconds(15f);
-                int seen = 0, seenW = 0, offscreen = 0, occluded = 0, tooFar = 0;
-                foreach (Pedestrian q in people.All)
+                WorldVideo.DriveStreet(out Vector3 dc, out Vector3 df, out Vector3 dAlong, out Vector3 dLane);
+                Vector3 stand = dc + df * 3.5f; stand.y = CityBuilder.CurbHeight + 0.1f;
+                float yaw = Mathf.Atan2(dAlong.x, dAlong.z) * Mathf.Rad2Deg;
+                foreach (bool spawn in new[] { true, false })
                 {
-                    if (q == null || q.Dead) continue;
-                    Vector3 chest = q.transform.position + Vector3.up * 1.2f;
-                    Vector3 v = cam.WorldToViewportPoint(chest);
-                    if (v.z > 45f) { tooFar++; continue; }
-                    if (v.z < 1f || v.x < 0f || v.x > 1f || v.y < 0f || v.y > 1f) { offscreen++; continue; }
-                    if (Physics.Linecast(cam.transform.position, chest, out RaycastHit hit) && !hit.transform.IsChildOf(q.transform)
-                        && !hit.transform.IsChildOf(player.transform)) { occluded++; continue; }
-                    seen++; if (q.Variant != null && q.Variant.StartsWith("Woman")) seenW++;
+                    if (spawn) { player.Teleport(game.City.PlayerSpawn, Quaternion.identity); if (game.Rig != null) game.Rig.yaw = 0f; }
+                    else { player.Teleport(stand, Quaternion.Euler(0f, yaw, 0f)); if (game.Rig != null) game.Rig.yaw = yaw; }
+                    yield return new WaitForSeconds(15f);
+                    int seen = 0, seenW = 0, offscreen = 0, occluded = 0, tooFar = 0;
+                    foreach (Pedestrian q in people.All)
+                    {
+                        if (q == null || q.Dead) continue;
+                        Vector3 chest = q.transform.position + Vector3.up * 1.2f;
+                        Vector3 v = cam.WorldToViewportPoint(chest);
+                        if (v.z > 45f) { tooFar++; continue; }
+                        if (v.z < 1f || v.x < 0f || v.x > 1f || v.y < 0f || v.y > 1f) { offscreen++; continue; }
+                        if (Physics.Linecast(cam.transform.position, chest, out RaycastHit hit) && !hit.transform.IsChildOf(q.transform)
+                            && !hit.transform.IsChildOf(player.transform)) { occluded++; continue; }
+                        seen++; if (q.Variant != null && q.Variant.StartsWith("Woman")) seenW++;
+                    }
+                    Texture2D t = RenderView(cam, cam.transform.position, cam.transform.position + cam.transform.forward, cam.fieldOfView, 1280, 720);
+                    SaveBodyShot(t, spawn ? "street_crowd_in_view_spawn.png" : "street_crowd_in_view.png");
+                    Object.Destroy(t);
+                    string detail = $"seen={seen} women={seenW} crowd={people.All.Count} target={people.TargetNow} off-screen={offscreen} occluded={occluded} past-45m={tooFar}";
+                    if (spawn) Debug.Log("SMOKE INFO: crowd in view at the spawn point (park lawn): " + detail);
+                    else Check("a downtown street shows an SA-like crowd in view (8+ people within 45 m, men and women)", seen >= 8 && seenW > 0 && seenW < seen, detail);
                 }
-                Texture2D t = RenderView(cam, cam.transform.position, cam.transform.position + cam.transform.forward, cam.fieldOfView, 1280, 720);
-                SaveBodyShot(t, "street_crowd_in_view.png");
-                Object.Destroy(t);
-                Check("the street at the spawn point shows an SA-like crowd in view (8+ people within 45 m, men and women)", seen >= 8 && seenW > 0 && seenW < seen,
-                    $"seen={seen} women={seenW} crowd={people.All.Count} target={people.TargetNow} off-screen={offscreen} occluded={occluded} past-45m={tooFar}");
                 people.target = oldTarget;
             }
         }
