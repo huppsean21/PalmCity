@@ -207,7 +207,7 @@ Shader "Hidden/PalmCity/PostFX"
     float PuddleMask (float2 wp, float wet)
     {
         float n = VNoise(wp * 0.16) * 0.55 + VNoise(wp * 0.45 + 7.3) * 0.3 + VNoise(wp * 1.7 + 3.1) * 0.15;
-        float edge = lerp(0.62, 0.36, saturate(wet));
+        float edge = lerp(0.58, 0.33, saturate(wet));
         return smoothstep(edge, edge + 0.07, n);
     }
 
