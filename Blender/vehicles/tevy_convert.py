@@ -204,6 +204,43 @@ def head_top(x, yy, zs, t, bs, s):
                    zs + (0.10 + 0.635 * math.cos(t) + 0.262 * math.cos(th)) * bs * s))
 
 
+def clear_window_backing(s):
+    # some models paint their side windows black from behind (a dark panel just inside the glass): drop those
+    # panels, so the see-through glass shows the driver as in San Andreas. Only flat dark trim lying parallel to
+    # and within 3.5 cm of a glass face goes; frames round the glass are at an angle to it and stay.
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    removed = 0
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or o.name.startswith('anchor'):
+            continue
+        mats = o.data.materials
+        def mname(i):
+            return (mats[i].name.lower() if i < len(mats) and mats[i] else '')
+        bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table()
+        glass = [f for f in bm.faces if ('glass' in mname(f.material_index) or 'window' in mname(f.material_index)) and 'mirror' not in mname(f.material_index)]
+        if not glass:
+            bm.free(); continue
+        verts = [v.co.copy() for v in bm.verts]
+        tree = BVHTree.FromPolygons(verts, [[v.index for v in f.verts] for f in glass])
+        doomed = []
+        for f in bm.faces:
+            n = mname(f.material_index)
+            if not ('panel_gap' in n or 'trim_matte' in n):
+                continue
+            hit = tree.find_nearest(f.calc_center_median())
+            if hit[0] is None or hit[3] > 0.035 * s:
+                continue
+            if abs(f.normal.dot(hit[1])) > 0.8:
+                doomed.append(f)
+        if doomed:
+            removed += len(doomed)
+            bmesh.ops.delete(bm, geom=doomed, context='FACES')
+            bm.to_mesh(o.data); o.data.update()
+        bm.free()
+    print('WINDOWBACKING removed', removed)
+
+
 def cabin_anchors(spec, s, parts, body_parts, steer_names):
     # Where a driver sits in a car, worked out from the car's own shape (game space: left +X, front -Y, Z up):
     # hips on the seat cushion, the back reclined just enough that the head clears the roof lining, hands on
@@ -493,6 +530,9 @@ for name, spec in SPECS.items():
                 nd.image.save()
                 m.name = 'tex ' + key
                 break
+
+    if not spec.get('rider'):
+        clear_window_backing(s)
 
     out = os.path.join(WORK, 'out', name + '.fbx')
     os.makedirs(os.path.dirname(out), exist_ok=True)

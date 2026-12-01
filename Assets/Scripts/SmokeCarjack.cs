@@ -776,8 +776,8 @@ namespace PalmCity
             Vector3 seat = car.SeatPosition;
             // the pose is applied in LateUpdate; a picture taken from a coroutine must apply it first
             player.Body.ApplyRidePose();
-            Texture2D drive = RenderView(cam, seat - car.transform.right * 3.0f + car.transform.forward * 2.6f + Vector3.up * 1.2f,
-                seat + Vector3.up * 0.75f + car.transform.forward * 0.2f, 40f, 1600, 1000);
+            Texture2D drive = RenderView(cam, seat - car.transform.right * 2.4f + car.transform.forward * 1.9f + Vector3.up * 1.15f,
+                seat + Vector3.up * 0.85f, 44f, 1600, 1000);
             SaveShot(drive, "carjack_4_player_driving.png");
             // a cutaway with the driver's door hidden, to judge the seated pose itself
             var hidden = new List<Renderer>();
@@ -811,8 +811,9 @@ namespace PalmCity
                 tc.SetDetail(10f);
                 yield return null;
                 Vector3 p = tc.transform.position;
-                Texture2D pic = RenderView(cam, p - tc.transform.right * 4.6f + tc.transform.forward * 3.6f + Vector3.up * 1.6f,
-                    p + Vector3.up * 1.0f - tc.transform.right * 0.3f, 42f, 1600, 1000);
+                Vector3 head = tc.DriverBody != null ? tc.DriverBody.Hips.position + tc.transform.up * 0.4f : p + Vector3.up * 1.0f;
+                Texture2D pic = RenderView(cam, head - tc.transform.right * 3.4f + tc.transform.forward * 2.4f + Vector3.up * 0.35f,
+                    head - tc.transform.forward * 0.3f, 46f, 1600, 1000);
                 SaveShot(pic, "carjack_5_traffic_driver.png");
                 Debug.Log($"SMOKE INFO: traffic picture driver={(tc.DriverBody != null)} active={(tc.DriverBody != null && tc.DriverBody.gameObject.activeInHierarchy)} at {(tc.DriverBody != null ? tc.transform.InverseTransformPoint(tc.DriverBody.Hips.position).ToString("F2") : "-")}");
                 Destroy(tc.gameObject);
