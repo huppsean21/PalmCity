@@ -73,7 +73,13 @@ namespace PalmCity
             m_speed = Mathf.Lerp(m_speed, d.magnitude / dt, 1f - Mathf.Exp(-dt * 6f));
             float? s = Water.Surface(p);
             Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
-            if (!s.HasValue || head == null || Mathf.Abs(head.position.y - s.Value) > 0.7f) return;   // not at the surface
+            // only at the surface with the head out (not diving or under, where white water would hang in the murk)
+            if (!s.HasValue || head == null || head.position.y < s.Value - 0.05f || head.position.y > s.Value + 0.7f)
+            {
+                if (s.HasValue && head != null && head.position.y < s.Value - 0.3f && m_ps.particleCount > 0) m_ps.Clear();
+                m_lastL = m_lastR = Vector3.zero;
+                return;
+            }
             float surface = s.Value;
             // the hands breaking the surface (coming up or going in) throw spray
             Hand(HumanBodyBones.LeftHand, ref m_lastL, surface, dt);
@@ -98,6 +104,7 @@ namespace PalmCity
             Transform h = anim.GetBoneTransform(bone);
             if (h == null) return;
             Vector3 now = h.position;
+            if (last == Vector3.zero) { last = now; return; }
             bool crossed = (last.y - surface) * (now.y - surface) < 0f || Mathf.Abs(now.y - surface) < 0.06f && (now - last).magnitude / dt > 1.2f;
             if (crossed)
             {

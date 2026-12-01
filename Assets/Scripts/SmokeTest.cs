@@ -1216,7 +1216,7 @@ namespace PalmCity
             return "?";
         }
 
-        float m_gapBody, m_gapHips;
+        float m_gapBody, m_gapHips, m_hipsLow;
 
         /// <summary>How close the attacker's hips, chest, knees and feet come to the target's hips and chest (fists left out).</summary>
         IEnumerator SampleGap(Animator me, Animator foe, float seconds)
@@ -1228,6 +1228,7 @@ namespace PalmCity
             while (Time.time < end)
             {
                 Transform mh = me.GetBoneTransform(HumanBodyBones.Hips), fh = foe.GetBoneTransform(HumanBodyBones.Hips);
+                if (mh != null) m_hipsLow = Mathf.Min(m_hipsLow, mh.position.y - me.transform.position.y);
                 if (mh != null && fh != null) m_gapHips = Mathf.Min(m_gapHips, Vector3.Distance(mh.position, fh.position));
                 foreach (HumanBodyBones a in mine)
                 {
@@ -1310,7 +1311,9 @@ namespace PalmCity
             yield return new WaitForSeconds(0.4f);
             float h0 = a.health;
             int hits0 = fists.HitsLanded;
-            m_gapBody = m_gapHips = float.MaxValue;
+            m_gapBody = m_gapHips = m_hipsLow = float.MaxValue;
+            Transform hipsStand = player.Body.Anim.GetBoneTransform(HumanBodyBones.Hips);
+            float standHips = hipsStand != null ? hipsStand.position.y - player.Body.Anim.transform.position.y : 0f;
             StartCoroutine(SampleGap(player.Body.Anim, a.GetComponentInChildren<Animator>(), 1.6f));
             bool jab = fists.Attack() && fists.Current == Melee.Move.Jab;
             float jabStart = Time.time;
@@ -1343,6 +1346,8 @@ namespace PalmCity
                 $"jab={jab} early ignored={early} queued={queued}/{queued2} cross={cross} hook={hook} jab took {jabTook:F2}s cross took {crossTook:F2}s");
             Check("the fighters' bodies don't pass into each other during the combo (only the fists reach the target)",
                 m_gapHips >= 0.6f && m_gapBody >= 0.3f, $"closest hips {m_gapHips:F2} m (want >= 0.6), closest attacker leg or body to the target trunk {m_gapBody:F2} m (want >= 0.3)");
+            Check("the punches stay upright like San Andreas's (the hips drop under 15% of standing height in the combo)",
+                standHips > 0.5f && m_hipsLow > standHips * 0.85f, $"hips {standHips:F2} m standing, lowest {m_hipsLow:F2} m ({(standHips > 0f ? m_hipsLow / standHips * 100f : 0f):F0}%)");
             Check("the combo plays its moves on the body", jabState == "Jab" && crossState == "Cross" && (hookState == "Hook" || hookState == "HookRec"),
                 $"{jabState} {crossState} {hookState}");
             Check("each hit registers its damage (9, 13.5, 22.5) and the hook knocks down", Mathf.Abs(afterJab - 9f) < 0.01f && Mathf.Abs(combo - 45f) < 0.01f

@@ -308,6 +308,42 @@ namespace PalmCity.DevTools
             return list.ToArray();
         }
 
+        /// <summary>A copy of a move with its legs, hips height and forward bend pulled toward the idle stance
+        /// (keep = share of the move's own travel left).</summary>
+        static AnimationClip Upright(AnimationClip src, AnimationClip idle, float keep)
+        {
+            var clip = new AnimationClip { name = src.name + "Upright", frameRate = src.frameRate };
+            int softened = 0;
+            foreach (EditorCurveBinding b in AnimationUtility.GetCurveBindings(src))
+            {
+                AnimationCurve c = AnimationUtility.GetEditorCurve(src, b);
+                string n = b.propertyName;
+                bool soften = n.Contains("Leg") || n.Contains("Foot") || n.Contains("Toes") || n == "RootT.y"
+                    || n == "Spine Front-Back" || n == "Chest Front-Back" || n == "UpperChest Front-Back";
+                if (soften && c != null && c.length > 0)
+                {
+                    AnimationCurve ic = idle != null ? AnimationUtility.GetEditorCurve(idle, b) : null;
+                    float rest = ic != null && ic.length > 0 ? ic.Evaluate(0f) : c.keys[0].value;
+                    Keyframe[] k = c.keys;
+                    for (int i = 0; i < k.Length; i++)
+                    {
+                        k[i].value = rest + (k[i].value - rest) * keep;
+                        k[i].inTangent *= keep; k[i].outTangent *= keep;
+                    }
+                    c.keys = k;
+                    softened++;
+                }
+                AnimationUtility.SetEditorCurve(clip, b, c);
+            }
+            AnimationUtility.SetAnimationClipSettings(clip, AnimationUtility.GetAnimationClipSettings(src));
+            Directory.CreateDirectory(AuthoredDir);
+            string path = AuthoredDir + clip.name + ".anim";
+            AssetDatabase.DeleteAsset(path);
+            AssetDatabase.CreateAsset(clip, path);
+            Debug.Log($"CHARACTERS authored {clip.name}: {softened} leg/hip curves pulled toward standing");
+            return clip;
+        }
+
         static void AuthorClips(Dictionary<string, AnimationClip> clips)
         {
             using (var rig = new Rig())
@@ -357,6 +393,10 @@ namespace PalmCity.DevTools
                     }
                     return t.ToArray();
                 }
+                // UAL's cross drops into a deep lunge; San Andreas's cross stays upright and the power comes from
+                // the trunk turning. Keep the arms and trunk turn, take the legs and hip drop most of the way back to standing.
+                if (clips.TryGetValue("PunchCross", out AnimationClip crossSrc) && crossSrc != null)
+                    clips["PunchCross"] = Upright(crossSrc, idle, 0.35f);
                 clips["HandRelaxed"] = Author("HandRelaxed", null, rig, 1f, true, Hands(new[] { 0.14f, 0.19f, 0.24f, 0.3f }, 0.12f));
                 clips["HandGrip"] = Author("HandGrip", null, rig, 1f, true, Hands(new[] { 0.9f, 0.92f, 0.94f, 0.95f }, 0.7f));
             }
