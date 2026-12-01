@@ -116,6 +116,31 @@ namespace PalmCity
             if (!Ready || Game.Instance == null)
                 return;
             HitByCars();
+            SweepWater();
+        }
+
+        // nobody is left idle under the sea (TRV-16): a person found below the surface is taken out of the world
+        int m_waterScan;
+        /// <summary>People removed from the water so far (tests).</summary>
+        public int WaterSweeps { get; private set; }
+        /// <summary>People standing or lying below a water surface right now (tests: should be none).</summary>
+        public int UnderWater()
+        {
+            int n = 0;
+            foreach (Pedestrian p in All)
+                if (p != null && Water.IsInWater(p.transform.position + Vector3.up * 0.3f)) n++;
+            return n;
+        }
+
+        void SweepWater()
+        {
+            int count = All.Count;
+            for (int i = 0; i < 6 && count > 0; i++)
+            {
+                m_waterScan = (m_waterScan + 1) % count;
+                Pedestrian p = All[m_waterScan];
+                if (p != null && Water.IsInWater(p.transform.position + Vector3.up * 0.3f)) { WaterSweeps++; Despawn(p); return; }
+            }
         }
 
         /// <summary>
