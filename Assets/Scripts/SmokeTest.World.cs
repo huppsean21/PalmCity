@@ -106,8 +106,8 @@ namespace PalmCity
                 $"shader ok={WorldBuilder.DirtShaderOk} blocks={WorldBuilder.DirtBlocks} strips={WorldBuilder.DirtStrips}");
             Check("downtown's high-rise core is two blocks deep with a varied skyline, plazas and car parks (SA Los Santos downtown)",
                 CityBuilder.Blocks >= 9 && CityBuilder.CoreTowers >= 40 && CityBuilder.TallTowers >= 10 && CityBuilder.TallestTower >= 150f
-                && CityBuilder.Plazas >= 2 && CityBuilder.Garages >= 2,
-                $"blocks={CityBuilder.Blocks} towers={CityBuilder.CoreTowers} over100m={CityBuilder.TallTowers} tallest={CityBuilder.TallestTower:F0}m plazas={CityBuilder.Plazas} garages={CityBuilder.Garages}");
+                && CityBuilder.Plazas >= 2 && CityBuilder.Garages >= 2 && CityBuilder.GarageCars >= CityBuilder.Garages * 8,
+                $"blocks={CityBuilder.Blocks} towers={CityBuilder.CoreTowers} over100m={CityBuilder.TallTowers} tallest={CityBuilder.TallestTower:F0}m plazas={CityBuilder.Plazas} garages={CityBuilder.Garages} parked in garages={CityBuilder.GarageCars}");
             Check("the skyline is a compact Los Santos cluster: chunky towers, a few wide landmarks, nothing over 260 m, no needles",
                 CityBuilder.Landmarks >= 2 && CityBuilder.TallestTower <= 260f && CityBuilder.SlimTowers == 0
                 && CityBuilder.ConcreteTowers >= CityBuilder.CoreTowers / 4,

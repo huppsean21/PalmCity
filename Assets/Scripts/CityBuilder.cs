@@ -87,7 +87,7 @@ namespace PalmCity
             NightLights.Reset();
             StreetLife.Reset();
             StyledFacades = 0;
-            CoreTowers = TallTowers = Plazas = Garages = Landmarks = SlimTowers = ConcreteTowers = 0;
+            CoreTowers = TallTowers = Plazas = Garages = Landmarks = SlimTowers = ConcreteTowers = GarageCars = 0;
             PlazaSpots.Clear(); GarageSpots.Clear();
             TallestTower = 0f;
             Foliage.Reset();
@@ -613,11 +613,13 @@ namespace PalmCity
         public static int Landmarks { get; private set; }
         public static int SlimTowers { get; private set; }
         public static int ConcreteTowers { get; private set; }
+        public static int GarageCars { get; private set; }
         public static int Garages { get; private set; }
 
         public static readonly List<Vector3> PlazaSpots = new List<Vector3>(), GarageSpots = new List<Vector3>();
         static Color Shade(Color c, float f) => new Color(c.r * f, c.g * f, c.b * f, 1f);
 
+        static readonly Color RailSteel = new Color(0.42f, 0.44f, 0.46f);
         static readonly Color PlazaPaving = new Color(0.86f, 0.82f, 0.74f), GarageConcrete = new Color(0.66f, 0.65f, 0.62f);
 
         /// <summary>A tall tower's top, so the skyline isn't a row of flat boxes: a third setback, a stepped crown
@@ -720,8 +722,22 @@ namespace PalmCity
                 // the low wall round each deck (the floors show through the gaps)
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    Prims.Box("Garage Wall", block, new Vector3(c.x, y + 0.75f, c.z + s * (d * 0.5f - 0.15f)), new Vector3(w, 0.7f, 0.3f), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, w / 4f, 0.3f);
-                    Prims.Box("Garage Wall", block, new Vector3(c.x + s * (w * 0.5f - 0.15f), y + 0.75f, c.z), new Vector3(0.3f, 0.7f, d), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, d / 4f, 0.3f);
+                    // SA-style edge: a short concrete kerb with steel rails and posts above it, open between the rails
+                    Prims.Box("Garage Kerb", block, new Vector3(c.x, y + 0.52f, c.z + s * (d * 0.5f - 0.15f)), new Vector3(w, 0.25f, 0.3f), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, w / 4f, 0.3f);
+                    Prims.Box("Garage Kerb", block, new Vector3(c.x + s * (w * 0.5f - 0.15f), y + 0.52f, c.z), new Vector3(0.3f, 0.25f, d), Shade(GarageConcrete, 0.95f), true, Surface.Concrete, d / 4f, 0.3f);
+                    for (int r = 0; r < 2; r++)
+                    {
+                        float ry = y + 0.95f + r * 0.4f;
+                        Prims.Box("Garage Rail", block, new Vector3(c.x, ry, c.z + s * (d * 0.5f - 0.15f)), new Vector3(w, 0.08f, 0.08f), RailSteel, true, Surface.Paint, 1f, 1f);
+                        Prims.Box("Garage Rail", block, new Vector3(c.x + s * (w * 0.5f - 0.15f), ry, c.z), new Vector3(0.08f, 0.08f, d), RailSteel, true, Surface.Paint, 1f, 1f);
+                    }
+                    int posts = Mathf.Max(2, Mathf.RoundToInt(w / 3f));
+                    for (int pi = 0; pi <= posts; pi++)
+                    {
+                        float t = -0.5f + pi / (float)posts;
+                        Prims.Box("Garage Post", block, new Vector3(c.x + t * (w - 0.3f), y + 1.0f, c.z + s * (d * 0.5f - 0.15f)), new Vector3(0.08f, 0.75f, 0.08f), RailSteel, false, Surface.Paint, 1f, 1f);
+                        Prims.Box("Garage Post", block, new Vector3(c.x + s * (w * 0.5f - 0.15f), y + 1.0f, c.z + t * (d - 0.3f)), new Vector3(0.08f, 0.75f, 0.08f), RailSteel, false, Surface.Paint, 1f, 1f);
+                    }
                 }
             }
             for (int ix = 0; ix < 4; ix++)
@@ -732,11 +748,11 @@ namespace PalmCity
                     Prims.Box("Garage Column", block, new Vector3(x, c.y + levels * fh * 0.5f, z), new Vector3(0.6f, levels * fh, 0.6f), Shade(GarageConcrete, 0.9f), true, Surface.Concrete, 0.3f, levels);
                 }
             // the ramp up the middle
-            // the ramp along the street side, so you see it climbing from the road (one per level)
+            // the ramps along the back, so the street side is free for a row of cars parked nose-in at the rails
             for (int l = 0; l < levels; l++)
             {
                 float rx = c.x + ((l % 2 == 0) ? -1f : 1f) * w * 0.18f;
-                GameObject ramp = Prims.Box("Garage Ramp", block, new Vector3(rx, c.y + l * fh + fh * 0.5f + 0.2f, c.z + streetSide * (d * 0.5f - 2.6f)),
+                GameObject ramp = Prims.Box("Garage Ramp", block, new Vector3(rx, c.y + l * fh + fh * 0.5f + 0.2f, c.z - streetSide * (d * 0.5f - 2.6f)),
                     new Vector3(11f, 0.3f, 3.6f), Shade(GarageConcrete, 0.85f), true, Surface.Concrete, 3f, 1f);
                 ramp.transform.localRotation = Quaternion.Euler(0f, 0f, ((l % 2 == 0) ? 1f : -1f) * Mathf.Atan2(fh, 11f) * Mathf.Rad2Deg);
             }
@@ -748,8 +764,9 @@ namespace PalmCity
                     if (((hash >> ((l * 4 + k) % 28)) & 3) == 0) continue;   // about three bays in four taken
                     float x = c.x - w * 0.5f + 3f + k * (w - 6f) / 3f, y = c.y + l * fh + 0.4f;
                     Color pc = paints[(hash + l + k) % paints.Length];
-                    // nose-in to the street-side wall, behind the ramp lane, so they show through the open decks
-                    float zc = c.z + streetSide * (d * 0.5f - 6.6f);
+                    // nose-in at the street-side rails, so they show through the open decks from the road
+                    float zc = c.z + streetSide * (d * 0.5f - 2.7f);
+                    GarageCars++;
                     Prims.Box("Garage Car", block, new Vector3(x, y + 0.55f, zc), new Vector3(1.8f, 0.7f, 4.2f), pc, false, Surface.Paint);
                     Prims.Box("Garage Car Top", block, new Vector3(x, y + 1.15f, zc - streetSide * 0.2f), new Vector3(1.6f, 0.55f, 2.2f), Shade(pc, 0.8f), false, Surface.Glass);
                     for (int wh = 0; wh < 4; wh++)
