@@ -483,14 +483,22 @@ namespace PalmCity
                 yield return new WaitForSeconds(9f);
                 Check("people wear many different outfits, women and men alike", people.OutfitsInCrowd >= 12,
                     $"outfits={people.OutfitsInCrowd} among {people.All.Count} people");
+                // the busiest stretch of pavement: the walker with the most people ahead of them along their way
+                // (0-35 m ahead, within 5 m either side), men and women both; the camera stands behind them looking down it
                 Pedestrian a = null;
                 int bestCount = -1;
                 foreach (Pedestrian p in people.All)
                 {
                     if (p == null || p.Dead) continue;
+                    Vector3 f = p.transform.forward; f.y = 0f; f.Normalize();
                     int n = 0, w = 0;
                     foreach (Pedestrian q in people.All)
-                        if (q != null && (q.transform.position - p.transform.position).sqrMagnitude < 225f) { n++; if (q.female) w++; }
+                    {
+                        if (q == null || q.Dead) continue;
+                        Vector3 d = q.transform.position - p.transform.position; d.y = 0f;
+                        float along = Vector3.Dot(d, f), lateral = Mathf.Abs(Vector3.Dot(d, Vector3.Cross(Vector3.up, f)));
+                        if (along > -1f && along < 35f && lateral < 5f) { n++; if (q.female) w++; }
+                    }
                     if (w == 0 || w == n) continue;
                     if (n > bestCount) { bestCount = n; a = p; }
                 }
@@ -499,8 +507,8 @@ namespace PalmCity
                     Vector3 at = a.transform.position;
                     Vector3 dir = a.transform.forward; dir.y = 0f; dir.Normalize();
                     Vector3 side = Vector3.Cross(Vector3.up, dir);
-                    Debug.Log($"SMOKE INFO: street picture on {bestCount} people within 15 m");
-                    Texture2D t = RenderView(cam, at + dir * 13f + Vector3.up * 2.4f + side * 1.6f, at - dir * 2f + Vector3.up * 1.0f, 55f, 1280, 720);
+                    Debug.Log($"SMOKE INFO: street picture down a pavement with {bestCount} people in the 35 m ahead (crowd {people.All.Count})");
+                    Texture2D t = RenderView(cam, at - dir * 5f + Vector3.up * 2.3f + side * 1.4f, at + dir * 16f + Vector3.up * 1.0f, 50f, 1280, 720);
                     SaveBodyShot(t, "street_mixed_peds.png");
                     Object.Destroy(t);
                 }
