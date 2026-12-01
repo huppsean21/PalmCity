@@ -70,30 +70,55 @@ namespace PalmCity
             m_ready = true;
         }
 
+        /// <summary>Most a panel may be pushed in from its factory shape, in metres.</summary>
+        public const float MaxCrumple = 0.32f;
+
+        static bool IsWheelPart(Transform t)
+        {
+            string n = t.name.ToLowerInvariant();
+            return n.Contains("wheel") || n.Contains("tyre") || n.Contains("tire") || n.Contains("rim") || n.Contains("brake");
+        }
+
         public void DentAt(Vector3 worldPoint, float strength)
         {
             Capture();
             Impacts++;
             LastImpact = strength;
+            // all distances are in world metres: model parts are often scaled (0.01 for centimetre FBX,
+            // or up), and doing this in mesh space flung whole parts metres away
             float radius = Mathf.Clamp(0.35f + strength * 0.015f, 0.35f, 1.8f);
             float push = Mathf.Clamp(strength * 0.0045f, 0.02f, 0.28f);
             float added = 0f;
+            Vector3 centre = m_car != null ? m_car.transform.position : transform.position;
+            Vector3 inwardWorld = centre - worldPoint;
+            inwardWorld.y *= 0.3f;
+            if (inwardWorld.sqrMagnitude < 0.0001f) inwardWorld = -transform.forward;
+            inwardWorld.Normalize();
             for (int m = 0; m < m_meshes.Count; m++)
             {
                 MeshSnap snap = m_meshes[m];
                 if (snap.filter == null) continue;
                 Transform t = snap.filter.transform;
-                Vector3 local = t.InverseTransformPoint(worldPoint);
-                Vector3 inward = t.InverseTransformDirection((t.position - worldPoint).normalized);
-                if (inward.sqrMagnitude < 0.01f) inward = Vector3.back;
+                if (IsWheelPart(t)) continue;
+                Matrix4x4 toWorld = t.localToWorldMatrix;
+                Matrix4x4 toLocal = t.worldToLocalMatrix;
                 bool changed = false;
                 for (int i = 0; i < snap.work.Length; i++)
                 {
-                    float d = Vector3.Distance(snap.work[i], local);
+                    Vector3 w0 = toWorld.MultiplyPoint3x4(snap.work[i]);
+                    float d = Vector3.Distance(w0, worldPoint);
                     if (d > radius) continue;
-                    float w = 1f - d / radius;
-                    snap.work[i] += inward * (push * w * w);
-                    added += push * w;
+                    float k = 1f - d / radius;
+                    Vector3 moved = w0 + inwardWorld * (push * k * k);
+                    // never crumple further than MaxCrumple from the original shape
+                    Vector3 orig = toWorld.MultiplyPoint3x4(snap.original[i]);
+                    Vector3 off = moved - orig;
+                    if (off.magnitude > MaxCrumple) moved = orig + off.normalized * MaxCrumple;
+                    Vector3 nl = toLocal.MultiplyPoint3x4(moved);
+                    float step = Vector3.Distance(moved, w0);
+                    if (step < 1e-5f) continue;
+                    snap.work[i] = nl;
+                    added += step;
                     changed = true;
                 }
                 if (changed)
@@ -104,7 +129,25 @@ namespace PalmCity
                     mesh.RecalculateBounds();
                 }
             }
-            Dent += added;
+            Dent += added * 100f;
+        }
+
+        /// <summary>Largest distance any panel vertex has moved from its original shape, in metres.</summary>
+        public float MaxOffset()
+        {
+            float worst = 0f;
+            for (int m = 0; m < m_meshes.Count; m++)
+            {
+                MeshSnap snap = m_meshes[m];
+                if (snap.filter == null) continue;
+                Matrix4x4 toWorld = snap.filter.transform.localToWorldMatrix;
+                for (int i = 0; i < snap.work.Length; i++)
+                {
+                    float d = (toWorld.MultiplyVector(snap.work[i] - snap.original[i])).magnitude;
+                    if (d > worst) worst = d;
+                }
+            }
+            return worst;
         }
 
         public void Restore()

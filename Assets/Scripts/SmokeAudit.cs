@@ -48,6 +48,11 @@ namespace PalmCity
             Check("Load recovers the backup when save.json is missing",
                 recovered && game.Me.Money == firstMoney, "money=" + game.Me.Money);
 
+            // with no backup to fall back on, a bad save.json must be refused and change nothing
+            string held_bak = Game.BackupPath + ".hold";
+            if (File.Exists(held_bak)) File.Delete(held_bak);
+            File.Move(Game.BackupPath, held_bak);
+            game.Me.Earn(40);
             int held = game.Me.Money;
             File.WriteAllText(Game.SavePath, "{\"version\":2}");
             bool stub = game.Load();
@@ -56,6 +61,13 @@ namespace PalmCity
 
             File.WriteAllText(Game.SavePath, "{\"version\":99,\"money\":1,\"health\":80.0}");
             Check("an unknown save version is rejected", !game.Load() && game.Me.Money == held);
+
+            // with the backup back, a corrupt save.json falls back to the last good file
+            File.Move(held_bak, Game.BackupPath);
+            File.WriteAllText(Game.SavePath, "{\"version\":2}");
+            bool fellBack = game.Load();
+            Check("a corrupt save.json falls back to the backup", fellBack && game.Me.Money == firstMoney,
+                "money=" + game.Me.Money + " want=" + firstMoney);
 
             File.WriteAllText(Path.Combine(dir, "notdir"), "x");
             Game.SavePathOverride = Path.Combine(dir, "notdir", "save.json");
@@ -127,30 +139,37 @@ namespace PalmCity
             if (racer != null) Object.Destroy(racer.gameObject);
             Object.Destroy(ramp);
 
-            // after a crash, steering must not overwrite the solver's yaw on the next tick
-            Vector3 road = pad + new Vector3(30f, 0f, 0f);
+            // after a crash, steering must not overwrite the solver's yaw on the next tick.
+            // done on a private floor high above the city so traffic, kerbs and buildings cannot interfere
+            Vector3 deck = pad + Vector3.up * 80f;
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "Audit Floor";
+            floor.transform.position = deck - Vector3.up * 0.25f;
+            floor.transform.localScale = new Vector3(30f, 0.5f, 60f);
             var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
             wall.name = "Audit Wall";
-            wall.transform.position = road + new Vector3(0f, 1.2f, 12f);
+            wall.transform.position = deck + new Vector3(0f, 1.2f, 9f);
             wall.transform.localScale = new Vector3(10f, 2.4f, 1f);
-            var wb = wall.GetComponent<Rigidbody>();
-            if (wb == null) { wb = wall.AddComponent<Rigidbody>(); }
+            var wb = wall.AddComponent<Rigidbody>();
             wb.isKinematic = true;
-            Car rammer = Car.Spawn(VehicleClass.Sedan, road, Quaternion.LookRotation(Vector3.forward), 0);
+            Physics.SyncTransforms();
+            Car rammer = Car.Spawn(VehicleClass.Sedan, deck - Vector3.up * 0.4f, Quaternion.LookRotation(Vector3.forward), 0);
             rammer.CoastUntil = Time.time + 30f;
-            rammer.Body.linearVelocity = Vector3.forward * 18f + Vector3.right * 3f;
+            yield return new WaitForFixedUpdate();
+            rammer.Body.linearVelocity = Vector3.forward * 18f + Vector3.right * 2f;
             float waited = 0f;
             while (rammer.LastCrashImpact <= 0f && waited < 2f)
             {
                 yield return new WaitForFixedUpdate();
                 waited += Time.fixedDeltaTime;
             }
-            bool didHit = rammer.LastCrashImpact > 0f || waited >= 2f && Physics.CheckSphere(rammer.transform.position, 3f);
+            bool didHit = rammer.LastCrashImpact > 0f;
             rammer.Body.angularVelocity = new Vector3(0f, 4f, 0f);
             yield return new WaitForFixedUpdate();
             float yaw = rammer.Body.angularVelocity.y;
             Check("steering does not overwrite yaw on the tick after a crash",
-                Mathf.Abs(yaw) > 3.5f, "hit=" + rammer.LastCrashImpact.ToString("F1") + " yaw=" + yaw.ToString("F2") + " wait=" + waited.ToString("F2"));
+                didHit && Mathf.Abs(yaw) > 3.5f, "hit=" + rammer.LastCrashImpact.ToString("F1") + " yaw=" + yaw.ToString("F2") + " wait=" + waited.ToString("F2"));
+            Object.Destroy(floor);
             Object.Destroy(rammer.gameObject);
             Object.Destroy(wall);
             yield return null;
@@ -181,6 +200,8 @@ namespace PalmCity
             wall.name = "Audit Sight Wall";
             wall.transform.position = stand + ahead * 3f + Vector3.up * 2f;
             wall.transform.localScale = new Vector3(10f, 4f, 0.6f);
+            // a collider made this frame is not in the physics scene until transforms sync
+            Physics.SyncTransforms();
 
             Check("line of sight is blocked by a wall",
                 !Wanted.HasLineOfSight(stand, stand + ahead * 6f, player.transform, null));
