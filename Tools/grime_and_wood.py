@@ -16,27 +16,37 @@ Image.open(W+'RoofingTiles006_1K-JPG_NormalGL.jpg').resize((1024,1024)).save('ou
 S=512; A=Image.new('RGBA',(S*2,S*2),(0,0,0,0))
 def cell(i):
     return Image.new('RGBA',(S,S),(0,0,0,0))
-# cracks
+# cracks: thin grey-brown hairlines with branches, not black ink
 c=cell(0); d=ImageDraw.Draw(c)
 def crack(x,y,a,L,w):
     if L<8 or w<1: return
     for s in range(int(L/6)):
-        nx=x+6*math.cos(a); ny=y+6*math.sin(a); d.line([x,y,nx,ny],fill=(20,18,16,255),width=int(w)); x,y=nx,ny; a+=random.uniform(-0.35,0.35)
-        if random.random()<0.06: crack(x,y,a+random.choice([-1,1])*random.uniform(0.5,1.1),L*0.5,w*0.7)
-crack(30,260,0,520,11); crack(250,30,1.5,400,8)
+        nx=x+6*math.cos(a); ny=y+6*math.sin(a); g=random.randint(44,66); d.line([x,y,nx,ny],fill=(g,g-4,g-8,255),width=max(1,int(w))); x,y=nx,ny; a+=random.uniform(-0.35,0.35)
+        if random.random()<0.07: crack(x,y,a+random.choice([-1,1])*random.uniform(0.5,1.1),L*0.5,w*0.7)
+crack(30,260,0,520,6); crack(250,30,1.5,400,5); crack(60,60,0.8,260,4)
 A.paste(c,(0,0))
-# oil stain
-c=cell(1); d=ImageDraw.Draw(c)
-for k in range(60):
-    r=random.uniform(30,120); x=256+random.gauss(0,50); y=256+random.gauss(0,40)
-    d.ellipse([x-r,y-r*0.7,x+r,y+r*0.7],fill=(26,25,24,255))
-c=c.filter(ImageFilter.GaussianBlur(6))
-px=c.load()
-for y in range(S):
-    for x in range(S):
-        r,g,b,a=px[x,y]
-        if a>0: px[x,y]=(r,g,b,255 if a>130+random.randint(-60,60) else 0)
-A.paste(c,(S,0))
+# oil stain: a soaked-in smear -- dark core fading to a ragged, lighter rim, plus drips
+import numpy as np
+rng=np.random.default_rng(1986)
+yy,xx=np.mgrid[0:S,0:S].astype(float)
+f=np.zeros((S,S))
+for k in range(14):
+    cx=256+rng.normal(0,55); cy=256+rng.normal(0,40); r=rng.uniform(45,110)
+    f+=np.exp(-(((xx-cx)/r)**2+((yy-cy)/(r*0.75))**2))
+for k in range(18):
+    cx=256+rng.normal(0,120); cy=256+rng.normal(0,90); r=rng.uniform(4,12)
+    f+=0.9*np.exp(-(((xx-cx)/r)**2+((yy-cy)/r)**2))
+n=np.zeros((S,S))
+for oct,amp in ((8,0.5),(16,0.3),(64,0.2)):
+    g=rng.random((oct,oct)); n+=amp*np.array(Image.fromarray((g*255).astype(np.uint8)).resize((S,S),Image.BICUBIC))/255.
+f=np.clip(f/f.max(),0,1)
+v=f*0.85+(n-0.5)*0.45
+alpha=(v>0.14)
+dk=np.clip((v-0.14)/0.7,0,1)
+col=(105-70*dk+(n-0.5)*20).clip(25,120)
+alpha[:12,:]=0; alpha[-12:,:]=0; alpha[:,:12]=0; alpha[:,-12:]=0
+o=np.zeros((S,S,4),np.uint8); o[...,0]=col; o[...,1]=col*0.97; o[...,2]=col*0.93; o[...,3]=alpha*255
+A.paste(Image.fromarray(o,'RGBA'),(S,0))
 # litter
 c=cell(2); d=ImageDraw.Draw(c)
 for k in range(26):

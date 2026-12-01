@@ -203,19 +203,39 @@ namespace PalmCity
 
         /// <summary>Wear on and around a block: cracks and litter on the pavement ring, oil stains, cracks and a
         /// puddle on the road beside it.</summary>
+        static int Mix(int x)
+        {
+            unchecked
+            {
+                uint u = (uint)x;
+                u ^= u >> 16; u *= 0x7feb352dU; u ^= u >> 15; u *= 0x846ca68bU; u ^= u >> 16;
+                return (int)(u & 0x7fffffff);
+            }
+        }
+
         static void Grime(Rect r, float curb, int hash, int amount)
         {
             hash &= 0x7fffffff;
-            for (int i = 0; i < amount; i++)
+            // walk the pavement ring every ~6 m on all four sides so the wear is spread
+            // like SA's pavements (a stain or crack every few slabs), not a few random blots
+            int spot = 0;
+            for (int side = 0; side < 4; side++)
             {
-                int h = (hash >> (i % 13)) + i * 7919;
-                float t = (h % 997) / 997f;
-                bool south = (h >> 3) % 2 == 0;
-                float x = Mathf.Lerp(r.xMin + 3f, r.xMax - 3f, t);
-                float inset = 1.2f + ((h >> 5) % 5) * 0.8f;
-                float z = south ? r.yMin + inset : r.yMax - inset;
-                int kind = (h >> 8) % 3 == 0 ? 0 : ((h >> 8) % 3 == 1 ? 1 : 2);
-                Decal(new Vector3(x, curb + 0.02f + i * 0.0005f, z), kind, kind == 0 ? 3.6f : 3f, (h % 360));
+                bool alongX = side < 2;
+                float a0 = alongX ? r.xMin + 3f : r.yMin + 3f, a1 = alongX ? r.xMax - 3f : r.yMax - 3f;
+                for (float a = a0; a <= a1; a += 6f, spot++)
+                {
+                    int h = Mix(hash + spot * 7919);
+                    if (h % 10 >= amount + 1) continue;            // 5 -> 60% of spots, 4 -> 50%
+                    float along = a + ((h >> 4) % 100) / 100f * 3f;
+                    float inset = 1.0f + ((h >> 11) % 8) * 0.45f;
+                    float x = alongX ? along : (side == 2 ? r.xMin + inset : r.xMax - inset);
+                    float z = alongX ? (side == 0 ? r.yMin + inset : r.yMax - inset) : along;
+                    int roll = (h >> 15) % 10;
+                    int kind = roll < 4 ? 0 : (roll < 7 ? 1 : 2);
+                    float size = (kind == 0 ? 3.2f : 2.4f) + ((h >> 19) % 10) * 0.14f;
+                    Decal(new Vector3(x, curb + 0.02f + (spot % 8) * 0.0006f, z), kind, size, (h >> 7) % 360);
+                }
             }
             // on the road just off the south kerb (the lane cars park and drip in)
             float rz = r.yMin - 2.6f;
