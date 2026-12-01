@@ -34,7 +34,7 @@ namespace PalmCity
             // (a plain name is a man's voice, F a woman's)
             "Voice/Grunt", "Voice/Pain", "Voice/PainF", "Voice/Insult", "Voice/InsultF", "Voice/Flee", "Voice/FleeF",
             "Voice/Chatter", "Voice/ChatterF", "Voice/Scream", "Voice/ScreamF", "Voice/Laugh", "Voice/LaughF",
-            "Voice/Victim", "Voice/VictimF", "Voice/Hey", "Voice/HeyF", "Voice/Jacker", "Voice/Panic",
+            "Voice/Victim", "Voice/VictimF", "Voice/Hey", "Voice/HeyF", "Voice/Jacker", "Voice/Panic", "Voice/AcceptF", "Voice/RefuseF",
             // police
             "Police/Siren", "Police/Radio", "Police/Dispatch", "Police/Megaphone", "Police/Heli",
             // world beds

@@ -333,7 +333,8 @@ No real brands or places are named; the police are the Palm City Police.
 - Voice/Jacker: "Out of the car! Now!" (am_onyx); "Move it!" (am_onyx); "Get out!" (am_onyx); "Thanks for the ride, chump." (am_onyx)
 - Voice/Victim: "Hey! That's my car!" (am_fenrir); "Thief! Somebody stop him!" (am_michael); "Are you kidding me?" (am_adam); "Hey! Get your hands off my car!" (am_echo)
 - Voice/VictimF: "Get outta my car!" (af_sarah); "Not my ride! Come on!" (af_bella); "My car! Somebody stop him!" (af_nicole)
-
+- Voice/AcceptF: "Okay, you're kinda cute." (af_bella); "Sure, why not?" (af_heart); "Come here, you." (af_nicole); "Mmm, I like you." (af_sarah)
+- Voice/RefuseF: "In your dreams." (af_sarah); "Uh, no thanks." (af_nicole); "I don't think so, honey." (af_heart); "Try the gym first." (af_bella)
 
 ## Radio (`Assets/Resources/Audio/Music/`)
 

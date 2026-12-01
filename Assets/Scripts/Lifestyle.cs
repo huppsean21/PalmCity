@@ -371,6 +371,11 @@ namespace PalmCity
             m_benchBar = Barbell(gym, new Vector3(-1.9f, 1.06f, -2.62f), steel, black, 0.22f);
             m_benchBar.name = "Bench Barbell";
             m_benchBarRest = m_benchBar.localPosition;
+            // where the hips go when lying on the flat bench (its pad top is 0.46 m), head toward the bar rack
+            m_benchPad = new GameObject("Bench Pad").transform;
+            m_benchPad.SetParent(gym, false);
+            m_benchPad.SetLocalPositionAndRotation(new Vector3(-1.9f, 0.458f, -2.12f), Quaternion.Euler(0f, 180f, 0f));
+            m_benchFloor = gym.TransformPoint(new Vector3(0f, 0.06f, 0f)).y;
 
             // dumbbell rack
             Prims.Box("Dumbbell Rack", gym, new Vector3(-2.9f, 0.45f, 1.2f), new Vector3(0.5f, 0.9f, 2.6f), black);
@@ -448,6 +453,7 @@ namespace PalmCity
                 m_bikeGrips[i].localPosition = new Vector3(i == 0 ? -0.24f : 0.24f, 1.15f, 0.42f);
             }
             m_bike = bike;
+            AddPlace(root, Kind.Bench, "press on the bench", gym.TransformPoint(new Vector3(-1.9f, 0f, -1.95f)) - root.position, 0f);
             AddPlace(root, Kind.Bike, "ride the exercise bike", gym.TransformPoint(new Vector3(2.3f, 0f, 1.45f)) - root.position, 0f);
 
             // spare dumbbells beside the bench (set dressing); the press itself is a lying barbell bench press
@@ -690,7 +696,9 @@ namespace PalmCity
         /// a leg press, a lat pulldown, a heavy bag, lockers, towels, a fan, a clock and a cooler. The stand-ins keep
         /// their colliders and the anchors the workouts use (seat, grips, pedals, bars); only their boxes stop drawing.
         /// </summary>
-        Transform m_gymT; bool m_gymGoers;
+        Transform m_gymT, m_benchPad; bool m_gymGoers;
+        float m_benchFloor;
+        public Transform BenchPad => m_benchPad;
         /// <summary>People working out, like SA's gym: one running on the far treadmill, one on the heavy bag, one
         /// resting on the mat, one by the power rack.</summary>
         void MakeGymGoers()
@@ -884,6 +892,8 @@ namespace PalmCity
             m_player.Teleport(place.position + Vector3.up * 0.05f, Quaternion.Euler(0f, place.facing, 0f));
             if (place.kind == Kind.Weights && m_player.Body != null)
                 m_player.Body.SetLift(1f, 0f);
+            if (place.kind == Kind.Bench && m_player.Body != null)
+                m_player.Body.SetLie(1f, 0f, m_benchPad, m_benchFloor, m_benchBar);
             if (place.kind == Kind.Bike && m_player.Body != null && m_bikeSeat != null)
             {
                 // astride the saddle, feet on the pedals, hands on the bars (the same rider pose as a real bike)
@@ -916,6 +926,8 @@ namespace PalmCity
             if (m_player.Body != null)
             {
                 m_player.Body.SetLift(0f, 0f);
+                if (Active.kind == Kind.Bench)
+                    m_player.Body.SetLie(0f, 0f);
                 if (Active.kind == Kind.Bike)
                 {
                     m_player.Body.SetRide(0f);
@@ -1090,6 +1102,11 @@ namespace PalmCity
                 && Vector3.Distance(new Vector3(driven.transform.position.x, spray.position.y, driven.transform.position.z), spray.position) < 3.6f;
             if (SprayReady && GameInput.UseDown)
                 Spray();
+            if (!InHug && Active == null && Near == null && GameInput.UseDown && m_player.CurrentCar == null)
+            {
+                Pedestrian her = FlirtTarget();
+                if (her != null) { Flirt(her, Random.value); return; }
+            }
             if (Active == null)
             {
                 // E / X, or F / Y (when no car is in reach to get into) start using the place underfoot
@@ -1145,7 +1162,12 @@ namespace PalmCity
                 }
             }
 
-            if (Active.kind == Kind.Bike)
+            if (Active.kind == Kind.Bench)
+            {
+                // lying bench press: the body carries the bar in its palms, from the chest to arms' length
+                m_player.Body.SetLie(1f, rep);
+            }
+            else if (Active.kind == Kind.Bike)
             {
                 // pedal faster with each burst; the cranks turn and the pedals stay level
                 m_runBoost = Mathf.MoveTowards(m_runBoost, m_repTime > 0f ? 1f : 0.25f, Time.deltaTime * 2.5f);
@@ -1172,6 +1194,70 @@ namespace PalmCity
                 if (m_belt == null && Sfx.Ready) m_belt = GymAudio.Treadmill(m_player.gameObject);
                 if (m_belt != null) { m_belt.volume = 0.25f + 0.04f * m_player.TreadmillSpeed; m_belt.pitch = 0.8f + 0.05f * m_player.TreadmillSpeed; }
             }
+        }
+
+        // ---------- chatting a woman up: a yes is a hug and a kiss on screen (adults; nothing more is shown) ----------
+
+        public int Flirts { get; private set; }
+        public bool InHug { get; private set; }
+        public Pedestrian Partner { get; private set; }
+
+        /// <summary>The woman right in front of the player, close enough to talk to.</summary>
+        public Pedestrian FlirtTarget()
+        {
+            Pedestrians people = Pedestrians.Instance;
+            if (people == null || m_player == null) return null;
+            Pedestrian best = people.InFront(m_player.transform.position, m_player.transform.forward, 2.4f);
+            return best != null && best.female && !best.Dead && best.state == Pedestrian.State.Walk && !best.Scripted ? best : null;
+        }
+
+        /// <summary>Chats her up. She says yes or no from his sex appeal and her temperament (roll 0..1: random in play,
+        /// fixed in tests). Yes: a hug and a kiss on screen.</summary>
+        public bool Flirt(Pedestrian p, float roll)
+        {
+            if (p == null || InHug || !p.female) return false;
+            Flirts++;
+            if (roll >= p.Willingness(Appeal))
+            {
+                p.SayLine("Voice/RefuseF");
+                return false;
+            }
+            StartCoroutine(Hug(p));
+            return true;
+        }
+
+        /// <summary>Face to face, his arms round her back, hers round his shoulders; two kisses; then they part.</summary>
+        System.Collections.IEnumerator Hug(Pedestrian p, float hold = 1.4f)
+        {
+            InHug = true;
+            Partner = p;
+            m_player.Frozen = true;
+            Vector3 to = p.transform.position - m_player.transform.position; to.y = 0f;
+            if (to.sqrMagnitude < 0.01f) to = m_player.transform.forward;
+            Vector3 spot = p.transform.position - to.normalized * 0.42f;
+            spot.y = m_player.transform.position.y;
+            m_player.Teleport(spot, Quaternion.LookRotation(to.normalized));
+            p.transform.rotation = Quaternion.LookRotation(-to.normalized);
+            p.Embrace(m_player.transform, hold + 4f);
+            if (m_player.Body != null) m_player.Body.SetHug(1f, p.Anim);
+            p.SayLine("Voice/AcceptF");
+            yield return new WaitForSeconds(hold);
+            for (int i = 0; i < 2; i++)
+            {
+                if (Sfx.Ready) Sfx.PlayAt("Intimate/Kiss", (p.transform.position + m_player.transform.position) * 0.5f + Vector3.up * 1.6f, 0.7f);
+                yield return new WaitForSeconds(1.1f);
+            }
+            EndHug();
+        }
+
+        /// <summary>Lets go (also when a test or a fight cuts in).</summary>
+        public void EndHug()
+        {
+            if (m_player != null && m_player.Body != null) m_player.Body.SetHug(0f);
+            if (Partner != null) Partner.EndEmbrace();
+            if (m_player != null) m_player.Frozen = false;
+            InHug = false;
+            Partner = null;
         }
 
         // ---------- on screen ----------
@@ -1265,6 +1351,8 @@ namespace PalmCity
                     Centre(h - 120, "Press " + (pad ? "X" : "E") + " to respray and repair   $" + SprayPrice, m_big, gold);
                 else if (Near != null)
                     Centre(h - 120, "Press " + use + " to " + Near.prompt, m_big, gold);
+                else if (!InHug && m_player.CurrentCar == null && FlirtTarget() != null)
+                    Centre(h - 120, "Press " + (pad ? "X" : "E") + " to chat her up", m_big, gold);
                 return;
             }
 
