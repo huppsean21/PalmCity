@@ -156,7 +156,7 @@ namespace PalmCity
             }
             Look[(barber ? 0 : 3) + index]++;
             ApplyLook();
-            Sfx.Play(Sfx.Blip, 0.5f);
+            Sfx.Play("UI/Pickup", 0.5f);
             return true;
         }
 
@@ -178,7 +178,8 @@ namespace PalmCity
             car.Repair();
             int next = car.PaintIndex + 1 + Random.Range(0, Car.PaintCount - 1);
             bool painted = car.Respray(next);
-            Sfx.Play(Sfx.Skid, 0.35f);
+            Sfx.Play("UI/Pickup", 0.6f);
+            Sfx.Play("UI/Confirm", 0.5f);
             bool wasWanted = Wallet.Stars > 0;
             if (wasWanted)
                 Wallet.ClearWanted();
@@ -461,7 +462,8 @@ namespace PalmCity
                 rig.fixedDistance = place.kind == Kind.Barber ? 1.5f : 2.7f;
                 rig.fixedHeight = place.kind == Kind.Barber ? 1.6f : 1.05f;
             }
-            Sfx.Play(Sfx.Blip, 0.4f);
+            Sfx.Play("UI/Click", 0.4f);
+            if (place.kind == Kind.Weights && m_player != null) GymAudio.Rack(m_player.transform.position);
             if (place.kind == Kind.Weights || place.kind == Kind.Treadmill || place.kind == Kind.Food)
                 m_showUntil = Time.unscaledTime + 6f;
             return true;
@@ -474,6 +476,7 @@ namespace PalmCity
             if (m_player.Body != null)
                 m_player.Body.SetLift(0f, 0f);
             m_player.TreadmillSpeed = 0f;
+            if (m_belt != null) { Destroy(m_belt); m_belt = null; }
             m_player.Frozen = false;
             m_repTime = 0f;
             m_runBoost = 0f;
@@ -497,6 +500,8 @@ namespace PalmCity
             return true;
         }
 
+        AudioSource m_belt;
+
         void FinishRep()
         {
             RepsDone++;
@@ -505,12 +510,13 @@ namespace PalmCity
             {
                 gain = Mathf.Lerp(0.9f, 0.35f, Muscle / 100f);
                 SetStats(Muscle + gain, Fat - 0.25f, Stamina);
-                Sfx.Play(Sfx.Land, 0.35f);
+                GymAudio.Lift(m_player.transform.position);
             }
             else
             {
                 gain = Mathf.Lerp(0.9f, 0.35f, Stamina / 100f);
                 SetStats(Muscle, Fat - 0.6f, Stamina + gain);
+                if (Random.value < 0.3f) Sfx.PlayAt("Gym/Effort", m_player.transform.position + Vector3.up * 1.5f, 0.5f);
             }
 
             m_workedToday += gain;
@@ -544,14 +550,14 @@ namespace PalmCity
                 m_mealTimes.Clear();
                 m_player.health = Mathf.Max(10f, m_player.health - 20f);
                 SetStats(Muscle, Fat - 3f, Stamina);
-                Sfx.Play(Sfx.Splash, 0.5f);
+                Sfx.Play("Water/Splash", 0.5f);
                 game.Hud.Toast("You ate too much and threw up");
                 return true;
             }
 
             SetStats(Muscle, Fat + meal.fat, Stamina);
             m_player.health = Mathf.Min(m_player.maxHealth, m_player.health + meal.health);
-            Sfx.Play(Sfx.Door, 0.4f);
+            Sfx.Play("UI/Confirm", 0.4f);
             game.Hud.Toast(meal.name + " eaten" + (Fat >= 99.5f ? ". You can't get any fatter" : ""));
             return true;
         }
@@ -666,6 +672,8 @@ namespace PalmCity
             {
                 m_runBoost = Mathf.MoveTowards(m_runBoost, m_repTime > 0f ? 1f : 0f, Time.deltaTime * 2.5f);
                 m_player.TreadmillSpeed = Mathf.Lerp(2.2f, 9f, m_runBoost);
+                if (m_belt == null && Sfx.Ready) m_belt = GymAudio.Treadmill(m_player.gameObject);
+                if (m_belt != null) { m_belt.volume = 0.25f + 0.04f * m_player.TreadmillSpeed; m_belt.pitch = 0.8f + 0.05f * m_player.TreadmillSpeed; }
             }
         }
 
