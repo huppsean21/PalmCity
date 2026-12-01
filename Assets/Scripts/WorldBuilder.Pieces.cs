@@ -68,6 +68,19 @@ namespace PalmCity
             Box("Sidewalk", new Vector3(r.center.x, curb * 0.5f, r.center.y), new Vector3(r.width, curb, r.height), col, true, s, r.width / 4f, r.height / 4f);
         }
 
+        /// <summary>A block raised to kerb height: a paved ring of sidewalk round the edge (where people walk) and yards
+        /// of earth or grass inside, so the gaps between buildings read as ground rather than one concrete slab.</summary>
+        static void Yard(Rect r, float curb, float ring, Color inside, Surface s)
+        {
+            if (curb <= 0f) return;
+            Rect inner = Inset(r, ring);
+            Pavement(Rect.MinMaxRect(r.xMin, r.yMin, r.xMax, inner.yMin), curb, WalkC, Surface.Concrete);
+            Pavement(Rect.MinMaxRect(r.xMin, inner.yMax, r.xMax, r.yMax), curb, WalkC, Surface.Concrete);
+            Pavement(Rect.MinMaxRect(r.xMin, inner.yMin, inner.xMin, inner.yMax), curb, WalkC, Surface.Concrete);
+            Pavement(Rect.MinMaxRect(inner.xMax, inner.yMin, r.xMax, inner.yMax), curb, WalkC, Surface.Concrete);
+            Box("Yard", new Vector3(inner.center.x, curb * 0.5f, inner.center.y), new Vector3(inner.width, curb, inner.height), inside, true, s, inner.width / 6f, inner.height / 6f);
+        }
+
         static void Lawn(Rect r, float y)
         {
             Box("Lawn", new Vector3(r.center.x, y + 0.005f, r.center.y), new Vector3(r.width, 0.01f, r.height), LawnC, false, Surface.Grass, r.width / 5f, r.height / 5f);

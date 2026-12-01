@@ -15,7 +15,7 @@ namespace PalmCity
                 for (int bz = 0; bz < g.BlocksZ; bz++, k++)
                 {
                     Rect r = g.BlockRect(bx, bz);
-                    Pavement(r, g.curb, WalkC, Surface.Concrete);
+                    Yard(r, g.curb, 7f, DryC, Surface.Grass);
                     BlockLamps(r, g.curb, true);
                     if (bx > 0 && bz > 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);

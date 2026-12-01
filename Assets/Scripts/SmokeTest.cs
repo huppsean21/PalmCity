@@ -907,7 +907,10 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                float oldFog = RenderSettings.fogDensity;
+                RenderSettings.fogDensity = oldFog * Weather.AltitudeFog(from.y) / Weather.AltitudeFog(oldPos.y);
                 cam.Render();
+                RenderSettings.fogDensity = oldFog;
                 RenderTexture.active = rt;
                 var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);

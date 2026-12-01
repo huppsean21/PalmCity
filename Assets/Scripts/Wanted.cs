@@ -439,9 +439,19 @@ namespace PalmCity
                     if (Mathf.Abs(di) >= Mathf.Abs(dj)) m_ni += (int)Mathf.Sign(di); else m_nj += (int)Mathf.Sign(dj);
                 }
                 destination = m_grid.Node(m_ni, m_nj);
-                // already at the junction nearest the suspect: head straight for them
-                if (m_ni == pi && m_nj == pj && Vector3.Distance(pos, destination) < 10f)
-                    destination = target;
+                if (m_ni == pi && m_nj == pj)
+                {
+                    // at the junction nearest the suspect: drive along the road to the point level with them (long
+                    // edges in the outer districts run hundreds of metres), then straight at them
+                    Vector3 node = destination;
+                    Rect gb = m_grid.Bounds;
+                    Vector3 alongZ = new Vector3(node.x, node.y, Mathf.Clamp(target.z, gb.yMin, gb.yMax));
+                    Vector3 alongX = new Vector3(Mathf.Clamp(target.x, gb.xMin, gb.xMax), node.y, node.z);
+                    Vector3 kerbside = (alongZ - target).sqrMagnitude < (alongX - target).sqrMagnitude ? alongZ : alongX;
+                    bool onLine = Mathf.Abs(kerbside.x - node.x) < 0.01f ? Mathf.Abs(pos.x - node.x) < 9f : Mathf.Abs(pos.z - node.z) < 9f;
+                    if (Vector3.Distance(pos, node) < 10f || onLine)
+                        destination = Vector3.Distance(new Vector3(pos.x, 0f, pos.z), new Vector3(kerbside.x, 0f, kerbside.z)) < 8f ? target : kerbside;
+                }
             }
             else
             {

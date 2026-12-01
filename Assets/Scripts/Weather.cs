@@ -23,6 +23,10 @@ namespace PalmCity
         /// <summary>Normal smog haze density (exponential squared fog).</summary>
         public float baseFog = 0.0013f;
 
+        /// <summary>Haze thins with height: the ground-level murk stays, but from a plane or a rooftop the far city
+        /// and the mountains stay readable instead of washing out (fog density is scaled by this).</summary>
+        public static float AltitudeFog(float y) => Mathf.Lerp(1f, 0.4f, Mathf.InverseLerp(40f, 400f, y));
+
         // smoothed state, 0..1
         public float Cloud { get; private set; }
         public float RainAmount { get; private set; }
@@ -155,7 +159,9 @@ namespace PalmCity
             fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * 0.7f, FogAmount));
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
-            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze);
+            Camera eye = Camera.main;
+            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze)
+                * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             RenderSettings.ambientIntensity *= (1f - 0.25f * Cloud) * (1f - 0.2f * RainAmount - 0.25f * StormAmount);
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
