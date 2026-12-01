@@ -737,10 +737,13 @@ namespace PalmCity
             // a long drop (tests lift the car; kerbs never reach this)
             if (!Exploded && kerb && (impact > 22f || PeakHeight - transform.position.y > 12f))
                 Explode();
-            if (impact < 5f || Time.time - m_lastCrashTime < 0.25f || !Sfx.Ready)
+            if (impact < 5f || Time.time - m_lastCrashTime < 0.25f)
                 return;
 
+            // record the hit even when audio is not ready, so steering yields to the collision
             m_lastCrashTime = Time.time;
+            if (!Sfx.Ready)
+                return;
             Vector3 at = collision.contactCount > 0 ? collision.GetContact(0).point : transform.position;
             if (impact > 13f)
             {
@@ -914,9 +917,75 @@ namespace PalmCity
         /// <summary>Index of the current paint in the palette, or -1 for a special colour.</summary>
         public int PaintIndex => System.Array.IndexOf(Paints, m_paint);
 
+        /// <summary>True when at least one wheel or the body centre has a non-self ground contact.</summary>
+        public bool WheelsOnGround { get; private set; }
+        Vector3 m_groundNormal = Vector3.up;
+
+        // Ignore Raycast (2), Water (4) and UI (5): roads and scenery stay on Default.
+        static readonly int GroundMask = ~((1 << 2) | (1 << 4) | (1 << 5));
+
+        bool IsOwnCollider(Collider col)
+        {
+            if (col == null) return false;
+            if (col.attachedRigidbody != null && col.attachedRigidbody == Body) return true;
+            return col.transform == transform || col.transform.IsChildOf(transform);
+        }
+
+        bool HitGround(Vector3 origin, float distance, out RaycastHit best)
+        {
+            best = default;
+            RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, distance, GroundMask, QueryTriggerInteraction.Ignore);
+            float nearest = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                RaycastHit hit = hits[i];
+                if (IsOwnCollider(hit.collider)) continue;
+                // another car's roof is not the road
+                if (hit.collider.GetComponentInParent<Car>() != null) continue;
+                if (hit.normal.y < 0.35f) continue;
+                if (hit.distance < nearest)
+                {
+                    nearest = hit.distance;
+                    best = hit;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
         bool IsGrounded()
         {
-            return Physics.Raycast(transform.position + Vector3.up * 0.6f, Vector3.down, 1.2f, ~0, QueryTriggerInteraction.Ignore);
+            int contacts = 0;
+            m_groundNormal = Vector3.up;
+            float flattest = 0f;
+            float wx = Mathf.Max(0.2f, m_size.x * 0.5f - 0.15f);
+            float wz = Mathf.Max(0.2f, m_size.z * 0.33f);
+            float lift = 0.45f;
+            float reach = lift + 0.5f;
+            Vector3[] origins =
+            {
+                transform.TransformPoint(new Vector3(-wx, lift,  wz)),
+                transform.TransformPoint(new Vector3( wx, lift,  wz)),
+                transform.TransformPoint(new Vector3(-wx, lift, -wz)),
+                transform.TransformPoint(new Vector3( wx, lift, -wz)),
+                transform.position + Vector3.up * 0.6f
+            };
+            for (int i = 0; i < origins.Length; i++)
+            {
+                if (HitGround(origins[i], i == 4 ? 1.2f : reach, out RaycastHit hit))
+                {
+                    contacts++;
+                    // keep the steepest slope we are on (smallest normal.y)
+                    if (contacts == 1 || hit.normal.y < flattest)
+                    {
+                        flattest = hit.normal.y;
+                        m_groundNormal = hit.normal;
+                    }
+                }
+            }
+            WheelsOnGround = contacts > 0;
+            return WheelsOnGround;
         }
 
         void FixedUpdate()
@@ -958,11 +1027,12 @@ namespace PalmCity
                 Explode();
             m_wasAirborne = !grounded;
 
-            // there are no ramps yet, so a kerb must not launch the car into the air
-            Vector3 current = Body.linearVelocity;
-            if (current.y > 2f)
+            // curb hops: only clip a pop while sitting on almost-flat ground.
+            // on a ramp (or in the air) the upward speed is left alone.
+            if (grounded && m_groundNormal.y > 0.98f && Body.linearVelocity.y > 6f)
             {
-                current.y = 2f;
+                Vector3 current = Body.linearVelocity;
+                current.y = 6f;
                 Body.linearVelocity = current;
             }
 
@@ -996,14 +1066,21 @@ namespace PalmCity
 
             // tyres resist sliding sideways; less so on the handbrake
             float g = handbrake && Driver != null ? grip * (Spec != null ? Spec.drift : 0.35f) : grip;
+            // a fresh collision's sideways impulse must stand; grip would cancel the bounce
+            bool yieldToCollision = Time.time < m_lastCrashTime + 0.18f;
+            if (yieldToCollision) g *= 0.2f;
             Body.AddForce(-right * sideSpeed * g / Time.fixedDeltaTime, ForceMode.Acceleration);
 
-            // steering only works while rolling, and flips in reverse
-            float steerFactor = Mathf.Clamp(forwardSpeed / 6f, -1f, 1f);
-            float yawRate = move.x * turnRate * steerFactor * Mathf.Deg2Rad;
-            Vector3 av = Body.angularVelocity;
-            av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
-            Body.angularVelocity = av;
+            // steering only works while rolling, and flips in reverse.
+            // do not overwrite yaw after a crash: the solver just set it
+            if (!yieldToCollision)
+            {
+                float steerFactor = Mathf.Clamp(forwardSpeed / 6f, -1f, 1f);
+                float yawRate = move.x * turnRate * steerFactor * Mathf.Deg2Rad;
+                Vector3 av = Body.angularVelocity;
+                av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
+                Body.angularVelocity = av;
+            }
         }
     }
 
