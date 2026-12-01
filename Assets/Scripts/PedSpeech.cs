@@ -42,7 +42,7 @@ namespace PalmCity
 
         static readonly List<Line> s_lines = Build();
         static readonly Dictionary<string, int> s_last = new Dictionary<string, int>();
-        static readonly HashSet<string> s_used = new HashSet<string>();
+        static readonly Dictionary<string, HashSet<int>> s_used = new Dictionary<string, HashSet<int>>();
 
         public static IReadOnlyList<Line> All => s_lines;
         public static int SituationCount
@@ -143,12 +143,28 @@ namespace PalmCity
             AudioClip[] clips = Sfx.Clips(bank);
             if (clips == null || clips.Length == 0) return bank;
             string key = bank;
+            if (!s_used.TryGetValue(key, out HashSet<int> used) || used == null)
+                s_used[key] = used = new HashSet<int>();
+            if (used.Count >= clips.Length)
+                used.Clear();
             s_last.TryGetValue(key, out int last);
-            int n = clips.Length;
-            // walk from last+1 so we never play the same clip twice running, and we cycle the whole pool
-            int i = n == 1 ? 0 : (last + 1 + UnityEngine.Random.Range(0, n - 1)) % n;
-            if (n > 1 && i == last) i = (last + 1) % n;
-            s_last[key] = i;
+            int pick = -1;
+            int start = UnityEngine.Random.Range(0, clips.Length);
+            for (int k = 0; k < clips.Length; k++)
+            {
+                int i = (start + k) % clips.Length;
+                if (used.Contains(i)) continue;
+                if (clips.Length > 1 && i == last && used.Count < clips.Length - 1) continue;
+                pick = i;
+                break;
+            }
+            if (pick < 0)
+            {
+                used.Clear();
+                pick = clips.Length == 1 ? 0 : (last + 1) % clips.Length;
+            }
+            used.Add(pick);
+            s_last[key] = pick;
             return bank;
         }
 
@@ -158,6 +174,7 @@ namespace PalmCity
             AudioClip[] clips = Sfx.Clips(bank);
             if (clips == null || clips.Length < 2) return clips != null && clips.Length >= 1;
             s_last.Remove(bank);
+            s_used.Remove(bank);
             var seen = new HashSet<int>();
             int last = -1;
             for (int n = 0; n < clips.Length; n++)

@@ -235,7 +235,7 @@ namespace PalmCity
         /// A new clothes atlas from one of the original skin sheets, painted in an archetype palette.
         /// Skin tones stay as painted (so ethnicities keep their faces and complexions); only garments change.
         /// </summary>
-        public Texture2D CreateLook(bool female, int skinIndex, Color[] clothes, Color hair, bool greyHair)
+        public Texture2D CreateLook(bool female, int skinIndex, Color[] clothes, Color hair, bool greyHair, int salt = 0)
         {
             Body kind = female && WomenReady ? m_woman : m_man;
             if (kind == null || kind.skins == null || kind.skins.Length == 0) return null;
@@ -245,10 +245,10 @@ namespace PalmCity
             if (bases.Count == 0) return Outfit(kind.skins[0], new System.Random());
             bases.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
             Texture2D source = bases[Mathf.Clamp(skinIndex, 0, bases.Count - 1)];
-            return RecolorOutfit(source, clothes, hair, greyHair);
+            return RecolorOutfit(source, clothes, hair, greyHair, salt);
         }
 
-        static Texture2D RecolorOutfit(Texture2D source, Color[] clothes, Color hair, bool greyHair)
+        static Texture2D RecolorOutfit(Texture2D source, Color[] clothes, Color hair, bool greyHair, int salt = 0)
         {
             var rt = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             Graphics.Blit(source, rt);
@@ -260,7 +260,7 @@ namespace PalmCity
             RenderTexture.ReleaseTemporary(rt);
             Color[] px = copy.GetPixels();
             var map = new Dictionary<Color32, Color>();
-            var rng = new System.Random(source.name.GetHashCode() ^ (clothes != null ? clothes.Length * 17 : 0));
+            var rng = new System.Random(source.name.GetHashCode() ^ (clothes != null ? clothes.Length * 17 : 0) ^ (salt * 9973));
             for (int i = 0; i < px.Length; i++)
             {
                 Color32 key = px[i];

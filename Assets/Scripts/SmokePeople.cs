@@ -66,13 +66,15 @@ namespace PalmCity
                 yield break;
             }
 
-            // give the everyday crowd a moment, then judge variety from the gameplay camera
+            // Previous checks often leave the camera in a park or gym with nobody in frame.
+            // Point the gameplay camera at a living street cluster, then judge variety from what is on screen.
+            if (people.frozen) people.frozen = false;
             if (people.All.Count < 18)
             {
-                float until = Time.time + 6f;
+                float until = Time.time + 8f;
                 while (people.All.Count < 18 && Time.time < until) yield return null;
             }
-            yield return null;
+            yield return AimStreetCamera(game, player, people);
             int looks = PedLife.DistinctLooksOnScreen();
             int heritages = PedLife.DistinctHeritageOnScreen();
             int tempers = PedLife.DistinctTempersOnScreen();
@@ -85,8 +87,14 @@ namespace PalmCity
             // ---- reaction triggers, on a living person, without loosening other checks ----
             Pedestrian subject = null;
             foreach (Pedestrian p in people.All)
-                if (p != null && !p.Dead && p.state == Pedestrian.State.Walk) { subject = p; break; }
-            if (subject == null && people.All.Count > 0) subject = people.All[0];
+                if (p != null && !p.Dead && p.state == Pedestrian.State.Walk && Pedestrians.InView(p.transform.position))
+                { subject = p; break; }
+            if (subject == null)
+                foreach (Pedestrian p in people.All)
+                    if (p != null && !p.Dead && p.state == Pedestrian.State.Walk) { subject = p; break; }
+            if (subject == null)
+                foreach (Pedestrian p in people.All)
+                    if (p != null && !p.Dead) { subject = p; break; }
             Check("a living person is available for reaction checks", subject != null && !subject.Dead, subject == null ? "none" : subject.state.ToString());
             if (subject != null)
             {
@@ -304,6 +312,62 @@ namespace PalmCity
                 SavePeopleShot(Camera.main, "people_street.png");
             }
             Debug.Log("SMOKE INFO: people looks=" + looks + " heritages=" + heritages + " tempers=" + tempers + " props=" + props + " dressed=" + PedLife.Dressed);
+        }
+
+        IEnumerator AimStreetCamera(Game game, PlayerController player, Pedestrians people)
+        {
+            var living = new List<Pedestrian>();
+            foreach (Pedestrian p in people.All)
+                if (p != null && !p.Dead) living.Add(p);
+            if (living.Count < 8 && player != null)
+            {
+                Vector3 spawn = game != null && game.City != null ? game.City.PlayerSpawn : player.transform.position;
+                player.Teleport(new Vector3(spawn.x, 0.3f, spawn.z), Quaternion.identity);
+                float until = Time.time + 8f;
+                while (Time.time < until)
+                {
+                    living.Clear();
+                    foreach (Pedestrian p in people.All)
+                        if (p != null && !p.Dead) living.Add(p);
+                    if (living.Count >= 8) break;
+                    yield return null;
+                }
+            }
+            if (living.Count == 0)
+                yield break;
+            Pedestrian seed = living[0];
+            int best = 0;
+            foreach (Pedestrian s in living)
+            {
+                int n = 0;
+                foreach (Pedestrian q in living)
+                    if (Vector3.Distance(s.transform.position, q.transform.position) < 18f) n++;
+                if (n > best) { best = n; seed = s; }
+            }
+            var cluster = new List<Pedestrian>();
+            Vector3 mid = Vector3.zero;
+            foreach (Pedestrian q in living)
+            {
+                if (Vector3.Distance(seed.transform.position, q.transform.position) < 18f)
+                {
+                    cluster.Add(q);
+                    mid += q.transform.position;
+                }
+            }
+            mid /= cluster.Count;
+            Vector3 back = mid + new Vector3(7.5f, 0.3f, -3f);
+            if (player != null)
+                player.Teleport(back, Quaternion.LookRotation((mid - back).normalized));
+            if (game != null && game.Rig != null)
+            {
+                Vector3 to = mid - back;
+                game.Rig.yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+                game.Rig.pitch = 8f;
+                game.Rig.fixedDistance = 0f;
+                game.Rig.enabled = true;
+            }
+            yield return null;
+            yield return null;
         }
 
         static void SavePeopleShot(Camera cam, string file)

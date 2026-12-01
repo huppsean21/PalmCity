@@ -326,7 +326,7 @@ namespace PalmCity
             Pedestrians crowd = Pedestrians.Instance;
             if (crowd == null) return;
             HeritageLook(life.Heritage, life.Look == PedLook.Elderly, out int skin, out Color hair);
-            Texture2D tex = crowd.CreateLook(p.female, skin, Palette(life.Look), hair, life.Look == PedLook.Elderly);
+            Texture2D tex = crowd.CreateLook(p.female, skin, Palette(life.Look), hair, life.Look == PedLook.Elderly, p.GetInstanceID());
             if (tex == null) return;
             foreach (Renderer r in p.GetComponentsInChildren<Renderer>())
             {

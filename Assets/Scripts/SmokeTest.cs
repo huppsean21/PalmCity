@@ -492,6 +492,10 @@ namespace PalmCity
             // street archetypes, ethnicities, voices and reactions (does not relax any earlier check)
             yield return StartCoroutine(PeopleChecks(game, player));
 
+            // raw in-game footage for Michael (only when DevLog/people_video.request is present)
+            if (PeopleVideo.ConsumeRequest())
+                yield return StartCoroutine(PeopleVideo.Record(game, player));
+
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
             int frames = Time.frameCount;
