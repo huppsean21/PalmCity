@@ -453,16 +453,31 @@ namespace PalmCity
             {
                 // the first shop front whose window is in clear view (a bus shelter, tree or bin in the way hides the glass, and
                 // which props land there depends on what ran before, so the check must not depend on shop number 0)
+                // (props such as bus shelters and trees often have no collider, so test against what is drawn: any renderer
+                // that is not part of the shop or a building and whose bounds cross a sight line to the window)
                 int pick = 0;
-                for (int s = 0; s < Mathf.Min(24, StorefrontKit.FrontCentres.Count); s++)
+                var props = new List<Renderer>();
+                foreach (Renderer pr in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                {
+                    if (!pr.enabled || pr is ParticleSystemRenderer) continue;
+                    Vector3 sz = pr.bounds.size;
+                    if (sz.x > 9f || sz.z > 9f || sz.y > 14f || sz.y < 0.4f) continue;   // buildings, roads, decals
+                    Transform rt = pr.transform; bool shop = false;
+                    while (rt != null && !shop) { if (rt.name == "Shopfront") shop = true; rt = rt.parent; }
+                    if (!shop) props.Add(pr);
+                }
+                for (int s = 0; s < Mathf.Min(40, StorefrontKit.FrontCentres.Count); s++)
                 {
                     Vector3 sc = StorefrontKit.FrontCentres[s], sf = StorefrontKit.FrontFacings[s];
                     Vector3 se = sc + sf * 12f + Vector3.up * 1.6f;
                     bool clear = true;
-                    for (int k = -2; k <= 2 && clear; k++)
+                    for (int k = -3; k <= 3 && clear; k++)
                     {
-                        Vector3 target = sc + Vector3.Cross(Vector3.up, sf) * (k * 1.6f) + Vector3.up * 1.4f + sf * 0.4f;
-                        if (Physics.Linecast(se, target, out RaycastHit hit) && hit.distance < Vector3.Distance(se, target) - 0.6f) clear = false;
+                        Vector3 target = sc + Vector3.Cross(Vector3.up, sf) * (k * 1.2f) + Vector3.up * 1.4f + sf * 0.4f;
+                        var ray = new Ray(se, (target - se).normalized);
+                        float len = Vector3.Distance(se, target) - 0.3f;
+                        foreach (Renderer pr in props)
+                            if (pr.bounds.IntersectRay(ray, out float hd) && hd < len) { clear = false; break; }
                     }
                     if (clear) { pick = s; break; }
                 }
