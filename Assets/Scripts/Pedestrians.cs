@@ -20,26 +20,49 @@ namespace PalmCity
         public int Killed { get; private set; }
         public string ClipNames { get; private set; } = "";
 
-        GameObject m_prefab;
-        Texture2D[] m_skins;
-        float m_modelHeight = 1.8f;
+        /// <summary>One body model with its skins and its skeleton height.</summary>
+        class Body
+        {
+            public GameObject prefab;
+            public Texture2D[] skins;
+            public float height = 1.8f;
+            public bool female;
+            public string clips = "";
+        }
+
+        Body m_man, m_woman;
         float m_nextSpawn;
+        /// <summary>Share of new people who are women (San Andreas streets are about half and half).</summary>
+        public float femaleShare = 0.5f;
+        /// <summary>True once the woman's body has loaded with its walk, run and death.</summary>
+        public bool WomenReady { get; private set; }
+        public string WomanClipNames => m_woman != null ? m_woman.clips : "";
+        public int Women { get { int n = 0; foreach (Pedestrian p in All) if (p != null && p.female) n++; return n; } }
 
         void Awake()
         {
             Instance = this;
-            m_prefab = Resources.Load<GameObject>("People/AnimatedHuman");
+            m_man = LoadBody("People/AnimatedHuman", "People/Textures", false);
+            m_woman = LoadBody("People/AnimatedWoman", "People/WomanTextures", true);
+            Ready = m_man != null && m_man.clips.Contains("Walk") && m_man.clips.Contains("Death");
+            ClipNames = m_man != null ? m_man.clips : "";
+            WomenReady = m_woman != null && m_woman.clips.Contains("Walk") && m_woman.clips.Contains("Run") && m_woman.clips.Contains("Death");
+        }
+
+        static Body LoadBody(string model, string textures, bool female)
+        {
+            var body = new Body { prefab = Resources.Load<GameObject>(model), female = female };
             var skins = new List<Texture2D>();
-            foreach (Texture2D t in Resources.LoadAll<Texture2D>("People/Textures"))
+            foreach (Texture2D t in Resources.LoadAll<Texture2D>(textures))
             {
                 t.filterMode = FilterMode.Point;
                 skins.Add(t);
             }
-            m_skins = skins.ToArray();
-            if (m_prefab == null)
-                return;
+            body.skins = skins.ToArray();
+            if (body.prefab == null)
+                return null;
 
-            GameObject probe = Instantiate(m_prefab, Vector3.zero, Quaternion.identity);
+            GameObject probe = Instantiate(body.prefab, Vector3.zero, Quaternion.identity);
             Renderer r = probe.GetComponentInChildren<Renderer>();
             Animation anim = probe.GetComponentInChildren<Animation>();
             if (r != null && anim != null)
@@ -52,15 +75,15 @@ namespace PalmCity
                     low = Mathf.Min(low, bone.position.y);
                     high = Mathf.Max(high, bone.position.y);
                 }
-                m_modelHeight = high > low ? Mathf.Max(0.01f, (high - low) * 0.72f) : Mathf.Max(0.01f, r.bounds.size.y);
-                Debug.Log($"PEOPLE skeleton from y={low:F3} to y={high:F3}, root scale={probe.transform.localScale}, mesh scale={r.transform.lossyScale}");
+                body.height = high > low ? Mathf.Max(0.01f, (high - low) * 0.72f) : Mathf.Max(0.01f, r.bounds.size.y);
+                Debug.Log($"PEOPLE {model}: skeleton from y={low:F3} to y={high:F3}, root scale={probe.transform.localScale}, mesh scale={r.transform.lossyScale}");
                 var names = new List<string>();
                 foreach (AnimationState state in anim) names.Add(state.name);
-                ClipNames = string.Join(", ", names);
-                Ready = names.Count >= 3;
-                Debug.Log($"PEOPLE model height={m_modelHeight:F2} bounds={r.bounds.size} skins={m_skins.Length} clips={ClipNames}");
+                body.clips = string.Join(", ", names);
+                Debug.Log($"PEOPLE {model}: height={body.height:F2} bounds={r.bounds.size} skins={body.skins.Length} clips={body.clips}");
             }
             DestroyImmediate(probe);
+            return body;
         }
 
         void Update()
@@ -86,16 +109,20 @@ namespace PalmCity
             }
         }
 
-        void Spawn(Vector3 centre)
-        {
-            GameObject go = Instantiate(m_prefab);
-            go.name = "Pedestrian";
-            float height = Random.Range(1.62f, 1.9f);
-            go.transform.localScale = m_prefab.transform.localScale * (height / m_modelHeight);
+        void Spawn(Vector3 centre) => Spawn(centre, WomenReady && Random.value < femaleShare);
 
-            if (m_skins.Length > 0)
+        /// <summary>Adds one person (a woman if asked and her body loaded) somewhere around a point.</summary>
+        public Pedestrian Spawn(Vector3 centre, bool woman)
+        {
+            Body kind = woman && WomenReady ? m_woman : m_man;
+            GameObject go = Instantiate(kind.prefab);
+            go.name = kind.female ? "Pedestrian (woman)" : "Pedestrian";
+            float height = kind.female ? Random.Range(1.55f, 1.78f) : Random.Range(1.65f, 1.9f);
+            go.transform.localScale = kind.prefab.transform.localScale * (height / kind.height);
+
+            if (kind.skins.Length > 0)
             {
-                Texture2D skin = m_skins[Random.Range(0, m_skins.Length)];
+                Texture2D skin = kind.skins[Random.Range(0, kind.skins.Length)];
                 foreach (Renderer r in go.GetComponentsInChildren<Renderer>())
                 {
                     foreach (Material m in r.materials)
@@ -120,9 +147,11 @@ namespace PalmCity
             body.isKinematic = true;
 
             Pedestrian p = go.AddComponent<Pedestrian>();
+            p.female = kind.female;
             p.Init(this, go.GetComponentInChildren<Animation>());
             All.Add(p);
             Place(p, centre);
+            return p;
         }
 
         /// <summary>Puts a person on a pavement somewhere around the player, not too close.</summary>
@@ -191,7 +220,7 @@ namespace PalmCity
 
         public Mood mood;
         public State state { get; private set; }
-        /// <summary>Speaks with a woman's voice (the "F" voice banks). The current body model is a man's.</summary>
+        /// <summary>A woman: her body model, and her voice (the "F" voice banks).</summary>
         public bool female;
         public string LastLine { get; private set; }
         float m_nextLine;
