@@ -116,9 +116,10 @@ namespace PalmCity
             switch (Active.kind)
             {
                 case Kind.Food:
-                    var lines = new string[Menu.Length];
-                    for (int i = 0; i < Menu.Length; i++)
-                        lines[i] = Menu[i].name + "   $" + Menu[i].price;
+                    Meal[] menu = Active.menu ?? Menu;
+                    var lines = new string[menu.Length];
+                    for (int i = 0; i < menu.Length; i++)
+                        lines[i] = menu[i].name + "   $" + menu[i].price;
                     return lines;
                 case Kind.Barber:
                     return new[]
@@ -527,6 +528,7 @@ namespace PalmCity
         }
 
         public Place Find(Kind kind) => Places.Find(p => p.kind == kind);
+        public static bool IsWorkout(Kind k) => k == Kind.Weights || k == Kind.Treadmill || k == Kind.Bike || k == Kind.Bench;
 
         // ---------- using a place ----------
 
@@ -535,7 +537,7 @@ namespace PalmCity
             if (place == null || place.kind == Kind.Spray || Active != null || m_player.CurrentCar != null || m_player.Busy)
                 return false;
 
-            if ((place.kind == Kind.Weights || place.kind == Kind.Treadmill) && m_workedToday >= DailyWorkoutLimit)
+            if (IsWorkout(place.kind) && m_workedToday >= DailyWorkoutLimit)
             {
                 Game.Instance.Hud.Toast("You have worked out enough for today. Come back tomorrow.");
                 return false;
@@ -561,7 +563,7 @@ namespace PalmCity
             }
             Sfx.Play("UI/Click", 0.4f);
             if (place.kind == Kind.Weights && m_player != null) GymAudio.Rack(m_player.transform.position);
-            if (place.kind == Kind.Weights || place.kind == Kind.Treadmill || place.kind == Kind.Food)
+            if (IsWorkout(place.kind) || place.kind == Kind.Food)
                 m_showUntil = Time.unscaledTime + 6f;
             return true;
         }
@@ -591,7 +593,7 @@ namespace PalmCity
         /// <summary>One lift of the barbell, or one burst on the treadmill. Returns false if busy or not exercising.</summary>
         public bool Rep()
         {
-            if (Active == null || (Active.kind != Kind.Weights && Active.kind != Kind.Treadmill) || m_repTime > 0f)
+            if (Active == null || !IsWorkout(Active.kind) || m_repTime > 0f)
                 return false;
             m_repTime = 0.0001f;
             return true;
@@ -603,17 +605,25 @@ namespace PalmCity
         {
             RepsDone++;
             float gain;
-            if (Active.kind == Kind.Weights)
+            Vector3 at = m_player.transform.position;
+            if (Active.kind == Kind.Weights || Active.kind == Kind.Bench)
             {
-                gain = Mathf.Lerp(0.9f, 0.35f, Muscle / 100f);
-                SetStats(Muscle + gain, Fat - 0.25f, Stamina);
-                GymAudio.Lift(m_player.transform.position);
+                // weights build muscle and strength (the bench a little more of both); a lifter burns a little fat
+                bool bench = Active.kind == Kind.Bench;
+                gain = Mathf.Lerp(0.9f, 0.35f, Muscle / 100f) * (bench ? 1.2f : 1f);
+                SetBody(Muscle + gain, Fat - 0.25f, Stamina, Strength + gain * 1.3f, Hunger + 0.3f);
+                GymAudio.Lift(at);
             }
             else
             {
-                gain = Mathf.Lerp(0.9f, 0.35f, Stamina / 100f);
-                SetStats(Muscle, Fat - 0.6f, Stamina + gain);
-                if (Random.value < 0.3f) Sfx.PlayAt("Gym/Effort", m_player.transform.position + Vector3.up * 1.5f, 0.5f);
+                // cardio burns fat first; once lean it builds stamina (the bike burns a touch more, builds a touch less)
+                bool bike = Active.kind == Kind.Bike;
+                gain = Mathf.Lerp(0.9f, 0.35f, Stamina / 100f) * (bike ? 0.9f : 1f);
+                if (Fat > LeanFat)
+                    SetBody(Muscle, Fat - (bike ? 1.4f : 1.2f), Stamina + gain * 0.15f, Strength, Hunger + 0.4f);
+                else
+                    SetBody(Muscle, Fat - 0.1f, Stamina + gain, Strength, Hunger + 0.4f);
+                if (Random.value < 0.3f) Sfx.PlayAt("Gym/Effort", at + Vector3.up * 1.5f, 0.5f);
             }
 
             m_workedToday += gain;
@@ -631,7 +641,10 @@ namespace PalmCity
                 return false;
 
             Game game = Game.Instance;
-            Meal meal = Menu[index];
+            Meal[] menu = Active != null && Active.menu != null ? Active.menu : Menu;
+            if (index >= menu.Length)
+                return false;
+            Meal meal = menu[index];
             if (!Wallet.TrySpend(meal.price))
             {
                 game.Hud.Toast("Not enough money for the " + meal.name);
@@ -652,7 +665,9 @@ namespace PalmCity
                 return true;
             }
 
-            SetStats(Muscle, Fat + meal.fat, Stamina);
+            // eating when already full is what makes you fat
+            float overeat = Hunger < 25f ? 1.6f : Hunger > 60f ? 0.6f : 1f;
+            SetBody(Muscle, Fat + meal.fat * overeat, Stamina, Strength, Hunger - meal.filling);
             m_player.health = Mathf.Min(m_player.maxHealth, m_player.health + meal.health);
             Sfx.Play("UI/Confirm", 0.4f);
             game.Hud.Toast(meal.name + " eaten" + (Fat >= 99.5f ? ". You can't get any fatter" : ""));
