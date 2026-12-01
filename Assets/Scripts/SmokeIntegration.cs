@@ -258,9 +258,9 @@ namespace PalmCity
         IEnumerator IntPoliceShore(Game game, PlayerController player, Wanted heat, string tag)
         {
             if (heat == null) { Check("INT-B4 police system present" + tag, false); yield break; }
-            player.Teleport(new Vector3(885f, Sea.Level - 0.5f, 120f), Quaternion.identity);
+            player.Teleport(new Vector3(872f, Sea.Level - 0.5f, 120f), Quaternion.identity);   // within 55 m of the cop with a clear line: it drives straight at the swimmer
             game.Me.SetStars(2);
-            PoliceCar cop = PoliceCar.Create(OnShelf(770f, 120f, 1.0f), Quaternion.LookRotation(Vector3.right), game.Me);
+            PoliceCar cop = PoliceCar.Create(OnShelf(822f, 120f, 1.0f), Quaternion.LookRotation(Vector3.right), game.Me);
             heat.Cops.Add(cop);
             bool calm = heat.calm;
             heat.calm = true;   // no shooting: this case is about driving
@@ -279,7 +279,7 @@ namespace PalmCity
             heat.calm = calm;
             bool swimming = player.Swim != null && player.Swim.Swimming;
             Check("INT-B4 police chase to the water's edge and stop; they do not drive into the sea after a swimmer" + tag,
-                swimming && maxX > 780f && !flooded && deepest < 1.2f,
+                swimming && maxX > 828f && stopped && !flooded && deepest < 1.2f,
                 $"swimming={swimming} reached x={maxX:F0} deepest={deepest:F2} flooded={flooded} atShore={stopped}");
             game.Me.ClearWanted();
             heat.DismissAll();

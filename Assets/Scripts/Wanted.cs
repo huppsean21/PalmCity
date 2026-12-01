@@ -551,7 +551,7 @@ namespace PalmCity
             }
             // on its roof or its side and going nowhere: the officer climbs out (and gives chase on foot) (INT-B3)
             if (Officer != null && Officer.Seated && !Officer.Busy && Car.transform.up.y < 0.35f
-                && Car.Body != null && Car.Body.linearVelocity.magnitude < 2.5f)
+                && Car.Body != null && Car.Body.linearVelocity.magnitude < 6f)
             {
                 m_overturnedFor += Time.fixedDeltaTime;
                 if (m_overturnedFor > 1.2f)

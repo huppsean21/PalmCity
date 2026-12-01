@@ -154,6 +154,7 @@ namespace PalmCity
             Occupant o = cop != null ? cop.Officer : null;
             float oy = o != null ? o.transform.position.y - deck.y : 0f;
             heat.calm = calm;
+            Debug.Log($"SMOKE INFO: INT-B3 end state: car y={(cop != null && cop.Car != null ? cop.Car.transform.position.y - deck.y : -999f):F1} vel={(cop != null && cop.Car != null && cop.Car.Body != null ? cop.Car.Body.linearVelocity.magnitude : -1f):F1} up={(cop != null && cop.Car != null ? cop.Car.transform.up.y : 0f):F2} officer busy={(o != null && o.Busy)} seated={(o != null && o.Seated)} wrecked={(cop != null && cop.Car != null && cop.Car.Wrecked)} exploded={(cop != null && cop.Car != null && cop.Car.Exploded)}");
             Check("INT-B3 an overturned police car: the officer climbs out within 6 s (or the car is back on its wheels)" + tag,
                 seatedFirst && resolved && (o == null || o.Seated || (oy > -0.5f && oy < 2.5f)),
                 $"seated first={seatedFirst} resolved={resolved} t={t:F1} upright={(cop != null && cop.Car != null ? cop.Car.transform.up.y : 0f):F2} officerOut={(o != null && !o.Seated)} officerY={oy:F2} overturns={(cop != null ? cop.Overturns : 0)}");
