@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -5,18 +6,20 @@ using UnityEngine;
 namespace PalmCity
 {
     /// <summary>
-    /// Raw in-game footage of the world for Michael, ~40 s at 30 fps, 1280x720, written as JPG frames that a
+    /// Raw in-game footage of the world for Michael, ~60 s at 30 fps, 1280x720, written as JPG frames that a
     /// later ffmpeg pass turns into an iPhone-playable H.264 MP4. Triggered by DevLog/world_video.request
-    /// (deleted once consumed). Three shots, no cuts within a shot, nothing staged beyond the camera path:
-    ///   1. a chase camera behind a roster car driving down the downtown street with the most shopfronts,
+    /// (deleted once consumed). Five shots, no cuts within a shot, nothing staged beyond the camera path:
+    ///   1. a lagging chase camera behind a roster car driving down the downtown street with the most shopfronts,
     ///   2. a sunset pan from the sun over the sea round to the skyline (glare from PostFX as it renders),
-    ///   3. a dolly from the street into a parking garage and up to the second deck.
+    ///   3. a dolly from the street into a parking garage and up to the second deck,
+    ///   4. the same street at night, lamps and windows lighting the road,
+    ///   5. the same street in a storm, wet-road reflections and rain.
     /// Time.captureFramerate is fixed at 30 so traffic and people move at real speed in the clip.
     /// </summary>
     public static class WorldVideo
     {
         public const int Width = 1280, Height = 720, Fps = 30;
-        public const float DriveSeconds = 15f, SunsetSeconds = 14f, GarageSeconds = 11f;
+        public const float DriveSeconds = 14f, SunsetSeconds = 12f, GarageSeconds = 10f, NightSeconds = 12f, RainSeconds = 12f;
 
         public static string RequestPath => Path.Combine(Application.dataPath, "..", "DevLog", "world_video.request");
         public static string FrameFolder => Path.Combine(Application.dataPath, "..", "DevLog", "shots", "world", "video", "frames");
@@ -51,23 +54,12 @@ namespace PalmCity
             // ---------- 1. drive past the shopfronts ----------
             int bestCount = DriveStreet(out Vector3 centre, out Vector3 facing, out Vector3 along, out Vector3 lane);
             notes += $"shop runs on street={bestCount} ";
+            WeatherKind wasWeather = Weather.Instance != null ? Weather.Instance.Current : WeatherKind.Clear;
             game.Clock.SetHour(16.5f);
+            if (Weather.Instance != null) Weather.Instance.Set(WeatherKind.Clear, true);
             player.Teleport(centre + facing * 3f + Vector3.up * 0.3f, Quaternion.LookRotation(-along));
-            var carT = new GameObject("Video Car").transform;
-            carT.position = lane - along * 75f + Vector3.up * 0.03f;
-            CarModel.Build(carT, CarType.Sports, Car.PaintAt(3), new Vector3(2f, 0.55f, 4.3f), out _, out _, out _, out _, out _, out _, 1);
-            for (int w = 0; w < 30; w++) yield return null;   // let traffic and people settle around the spot
-            int driveFrames = Mathf.RoundToInt(DriveSeconds * Fps);
-            for (int i = 0; i < driveFrames; i++)
-            {
-                float t = i / (float)driveFrames;
-                // chase camera, swinging a little toward the shop side mid-run so the windows read
-                DriveCamera(lane, along, facing, t, out Vector3 carPos, out Vector3 eye, out Vector3 look);
-                carT.SetPositionAndRotation(carPos + Vector3.up * 0.03f, Quaternion.LookRotation(along));
-                yield return null;   // WaitForEndOfFrame never fires in -batchmode; we render by hand anyway
-                Grab(cam, eye, look, rt, tex, frame++);
-            }
-            Object.Destroy(carT.gameObject);
+            for (var e = DriveShot(cam, lane, along, facing, DriveSeconds, rt, tex, () => frame++); e.MoveNext();)
+                yield return e.Current;
 
             // ---------- 2. sunset over the sea, round to the skyline ----------
             float sunsetHour = 18.5f;
@@ -136,11 +128,26 @@ namespace PalmCity
             }
             else notes += "no garage ";
 
+            // ---------- 4. the same street at night ----------
+            game.Clock.SetHour(21.5f);
+            if (Weather.Instance != null) Weather.Instance.Set(WeatherKind.Clear, true);
+            player.Teleport(centre + facing * 3f + Vector3.up * 0.3f, Quaternion.LookRotation(-along));
+            for (var e = DriveShot(cam, lane, along, facing, NightSeconds, rt, tex, () => frame++); e.MoveNext();)
+                yield return e.Current;
+
+            // ---------- 5. the same street in a storm, wet-road reflections and rain ----------
+            game.Clock.SetHour(18.2f);
+            if (Weather.Instance != null) Weather.Instance.Set(WeatherKind.Storm, true);
+            player.Teleport(centre + facing * 3f + Vector3.up * 0.3f, Quaternion.LookRotation(-along));
+            for (var e = DriveShot(cam, lane, along, facing, RainSeconds, rt, tex, () => frame++); e.MoveNext();)
+                yield return e.Current;
+            if (Weather.Instance != null) Weather.Instance.Set(wasWeather, true);
+
             Time.captureFramerate = 0;
             GameInput.overrideEnabled = false;
             if (game.Rig != null) game.Rig.enabled = rigWas;
-            Object.Destroy(rt);
-            Object.Destroy(tex);
+            UnityEngine.Object.Destroy(rt);
+            UnityEngine.Object.Destroy(tex);
             Debug.Log($"WORLD VIDEO frames={FramesWritten} dir={FrameFolder} {notes}");
         }
 
@@ -176,6 +183,43 @@ namespace PalmCity
             Vector3 back = Quaternion.AngleAxis(-swing, Vector3.up) * along;
             eye = carPos - back * 7f + Vector3.up * 2.6f;
             look = carPos + along * 6f + Vector3.up * 1.2f - facing * (swing * 0.12f);
+        }
+
+        /// <summary>A lagging chase cam for the drive shots: follows the wanted rig with a ~0.22 s spring, plus a
+        /// little bounce, so the camera doesn't lock to the car or snap when it swings toward the shops.</summary>
+        public static void ChaseStep(Vector3 wantEye, Vector3 wantLook, ref Vector3 eye, ref Vector3 look, ref bool first, float t)
+        {
+            if (first) { eye = wantEye; look = wantLook; first = false; }
+            else
+            {
+                float k = 1f - Mathf.Exp(-Time.deltaTime / 0.22f);
+                eye = Vector3.Lerp(eye, wantEye, k);
+                look = Vector3.Lerp(look, wantLook, k);
+            }
+            eye += Vector3.up * (Mathf.Sin(t * 46f) * 0.035f);
+        }
+
+        /// <summary>One drive down the street in the current weather and hour: a roster sports car and the lagging chase cam.</summary>
+        static IEnumerator DriveShot(Camera cam, Vector3 lane, Vector3 along, Vector3 facing, float seconds,
+            RenderTexture rt, Texture2D tex, System.Func<int> nextFrame)
+        {
+            var carT = new GameObject("Video Car").transform;
+            carT.position = lane - along * 75f + Vector3.up * 0.03f;
+            CarModel.Build(carT, CarType.Sports, Car.PaintAt(3), new Vector3(2f, 0.55f, 4.3f), out _, out _, out _, out _, out _, out _, 1);
+            for (int w = 0; w < 20; w++) yield return null;
+            int n = Mathf.RoundToInt(seconds * Fps);
+            Vector3 eye = Vector3.zero, look = Vector3.zero;
+            bool first = true;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)n;
+                DriveCamera(lane, along, facing, t, out Vector3 carPos, out Vector3 wantEye, out Vector3 wantLook);
+                carT.SetPositionAndRotation(carPos + Vector3.up * 0.03f, Quaternion.LookRotation(along));
+                ChaseStep(wantEye, wantLook, ref eye, ref look, ref first, t);
+                yield return null;
+                Grab(cam, eye, look, rt, tex, nextFrame());
+            }
+            UnityEngine.Object.Destroy(carT.gameObject);
         }
 
         static void Grab(Camera cam, Vector3 eye, Vector3 look, RenderTexture rt, Texture2D tex, int index)
