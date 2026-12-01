@@ -564,7 +564,8 @@ namespace PalmCity
             Car roam = Car.Spawn(VehicleClass.Taxi, game.City.PlayerSpawn + new Vector3(4f, 0.3f, 0f), Quaternion.identity, 0);
             yield return Hold(1f, player, game);
             player.EnterCar(roam);
-            for (int i = 0; i < 12; i++)
+            // the review spec asks for an 8-12 minute uncut run: roam at least a minute, and on until 9.5 minutes in
+            for (int i = 0; i < 12 || (Time.time - m_tourT0 < 570f && i < 200); i++)
             {
                 PadSet(new Vector2(Mathf.Sin(i * 1.3f) * 0.5f, 0f), default, 0f, 0.6f);
                 yield return Hold(5f, player, game);
