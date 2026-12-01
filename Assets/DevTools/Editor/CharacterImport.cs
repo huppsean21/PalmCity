@@ -17,6 +17,9 @@ namespace PalmCity.DevTools
         const string Root = "Assets/Resources/Characters/";
         const string AnimPath = Root + "Animations/HumanAnims.fbx";
         public const string ControllerPath = Root + "Animations/Human.controller";
+        // the clips' own ground speeds (CharacterProbe.Gait); the same numbers are in CharacterKit for the game,
+        // which this editor assembly can't reference
+        const float WalkClipSpeed = 1.0f, RunClipSpeed = 6.0f, SprintClipSpeed = 8.4f;
 
         static readonly HashSet<string> Looping = new HashSet<string>
             { "Idle", "Walk", "Run", "Sprint", "JumpLoop", "Driving", "PistolIdle", "Aim", "Talk", "WalkFormal", "Punch" };
@@ -119,9 +122,9 @@ namespace PalmCity.DevTools
             tree.blendParameter = "Speed";
             tree.useAutomaticThresholds = false;
             tree.AddChild(clips["Idle"], 0f);
-            tree.AddChild(clips["Walk"], 1.8f);
-            tree.AddChild(clips["Run"], 5.0f);
-            tree.AddChild(clips["Sprint"], 9.0f);
+            tree.AddChild(clips["Walk"], WalkClipSpeed);
+            tree.AddChild(clips["Run"], RunClipSpeed);
+            tree.AddChild(clips["Sprint"], SprintClipSpeed);
             sm.defaultState = loco;
 
             // single clips, also played directly by name (people on the pavement use these)
@@ -179,6 +182,7 @@ namespace PalmCity.DevTools
             layers[1].avatarMask = mask;
             layers[1].defaultWeight = 0f;
             layers[1].blendingMode = AnimatorLayerBlendingMode.Override;
+            layers[1].iKPass = true;   // AimIK points the arms where the body faces
             ac.layers = layers;
             AnimatorStateMachine arms = ac.layers[1].stateMachine;
             AnimatorState aim = arms.AddState("Aim", new Vector3(300, 0));

@@ -63,6 +63,44 @@ namespace PalmCity.DevTools
             EditorApplication.Exit(0);
         }
 
+        /// <summary>
+        /// Command line: how fast each locomotion clip really travels. Samples the clip on the player and
+        /// reports how far the hips drift forward (root motion left in the pose) and how fast the planted foot
+        /// moves back. Run with -executeMethod PalmCity.DevTools.CharacterProbe.Gait
+        /// </summary>
+        public static void Gait()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            GameObject go = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/Characters/Player/Player.fbx"));
+            Animator a = go.GetComponent<Animator>();
+            a.applyRootMotion = false;
+            foreach (Object o in AssetDatabase.LoadAllAssetsAtPath("Assets/Resources/Characters/Animations/HumanAnims.fbx"))
+            {
+                if (!(o is AnimationClip c) || c.name.StartsWith("__preview__")) continue;
+                if (c.name != "Walk" && c.name != "Run" && c.name != "Sprint" && c.name != "WalkFormal") continue;
+                const int N = 120;
+                var L = new Vector3[N + 1]; var R = new Vector3[N + 1];
+                for (int i = 0; i <= N; i++)
+                {
+                    c.SampleAnimation(go, c.length * i / N);
+                    L[i] = a.GetBoneTransform(HumanBodyBones.LeftFoot).position;
+                    R[i] = a.GetBoneTransform(HumanBodyBones.RightFoot).position;
+                }
+                float minL = float.MaxValue, minR = float.MaxValue;
+                for (int i = 0; i <= N; i++) { minL = Mathf.Min(minL, L[i].y); minR = Mathf.Min(minR, R[i].y); }
+                Vector3 vec = Vector3.zero; float time = 0f, dt = c.length / N;
+                for (int i = 1; i <= N; i++)
+                {
+                    // a foot is planted while it is within 4 cm of its lowest point
+                    if (L[i].y < minL + 0.04f && L[i - 1].y < minL + 0.04f) { vec += L[i] - L[i - 1]; time += dt; }
+                    if (R[i].y < minR + 0.04f && R[i - 1].y < minR + 0.04f) { vec += R[i] - R[i - 1]; time += dt; }
+                }
+                vec.y = 0f;
+                Debug.Log($"GAIT {c.name}: length={c.length:F2}s planted {time / c.length * 100f:F0}% of the cycle, planted foot velocity={(vec / Mathf.Max(time, 1e-4f)).ToString("F2")} => native speed {(vec.magnitude / Mathf.Max(time, 1e-4f)):F2} m/s");
+            }
+            EditorApplication.Exit(0);
+        }
+
         static void Save(Camera cam, string name)
         {
             var rt = new RenderTexture(960, 540, 24);

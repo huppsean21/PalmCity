@@ -119,7 +119,7 @@ namespace PalmCity
                 // a simple gun in the right hand; its barrel runs down the forearm, which points forward when aiming
                 m_gun = new GameObject("Gun").transform;
                 m_gun.SetParent(m_player.Body.RightHand, false);
-                m_gun.localPosition = new Vector3(0f, -0.36f, 0.05f);
+                m_gun.localPosition = Vector3.zero;   // the mount keeps the grip in the palm
                 Color metal = new Color(0.09f, 0.09f, 0.10f);
                 Prims.Box("Barrel", m_gun, new Vector3(0f, -0.5f, 0.02f), new Vector3(0.035f, 1f, 0.05f), metal, false);
                 Prims.Box("Grip", m_gun, new Vector3(0f, 0f, -0.035f), new Vector3(0.035f, 0.05f, 0.11f), metal, false);

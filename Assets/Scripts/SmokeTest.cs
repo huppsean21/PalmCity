@@ -109,7 +109,11 @@ namespace PalmCity
             int stepsBefore = Sfx.StepsPlayed;
             Vector3 before = player.transform.position;
             GameInput.overrideMove = new Vector2(0f, 1f);
-            yield return new WaitForSeconds(1f);
+            yield return new WaitForSeconds(0.3f);
+            player.Body?.ResetFootSlide();
+            yield return new WaitForSeconds(0.7f);
+            float runSlide = player.Body != null ? player.Body.FootSlide : -1f;
+            string runSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
             float walked = Vector3.Distance(before, player.transform.position);
             Check("walk", walked > 3.5f && walked < 6.5f, "moved=" + walked.ToString("F2"));
             Check("legs swing while walking", player.Body != null && player.Body.Phase > 3f, "phase=" + (player.Body != null ? player.Body.Phase.ToString("F1") : "none"));
@@ -118,20 +122,35 @@ namespace PalmCity
 
             before = player.transform.position;
             GameInput.overrideSprint = true;
-            yield return new WaitForSeconds(1f);
+            yield return new WaitForSeconds(0.3f);
+            player.Body?.ResetFootSlide();
+            yield return new WaitForSeconds(0.7f);
+            float sprintSlide = player.Body != null ? player.Body.FootSlide : -1f;
+            string sprintSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
             float sprinted = Vector3.Distance(before, player.transform.position);
             Check("sprint is faster", sprinted > walked + 2f, "moved=" + sprinted.ToString("F2"));
             string sprintClip = player.Body != null ? player.Body.MainClip : "";
             GameInput.overrideSprint = false;
             // a gentle push on the stick: a slow walk
             GameInput.overrideMove = new Vector2(0f, 0.3f);
-            yield return new WaitForSeconds(0.8f);
+            yield return new WaitForSeconds(0.3f);
+            player.Body?.ResetFootSlide();
+            yield return new WaitForSeconds(0.5f);
+            float walkSlide = player.Body != null ? player.Body.FootSlide : -1f;
+            string walkSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
             string walkClip = player.Body != null ? player.Body.MainClip : "";
             GameInput.overrideMove = Vector2.zero;
             yield return new WaitForSeconds(0.6f);
             string idleClip = player.Body != null ? player.Body.MainClip : "";
             Check("animation follows speed: idle, walk, run and sprint", idleClip == "Idle" && walkClip == "Walk" && runClip == "Run" && sprintClip == "Sprint",
                 $"idle={idleClip} walk={walkClip} run={runClip} sprint={sprintClip}");
+            // foot sliding, measured on the ankle of the planted foot. The ankle rolls forward heel to toe even on a
+            // perfect step, so this is a guard against gross skating (legs not stepping against the ground at all,
+            // ratio near 1), not a fine measure; the numbers are logged so changes to clip speeds can be compared
+            Debug.Log($"SMOKE INFO: foot slide walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2} | walk {walkSlideDetail} | run {runSlideDetail} | sprint {sprintSlideDetail}");
+            Check("feet step against the ground (no gross skating) at walk, run and sprint",
+                walkSlide >= 0f && walkSlide < 0.85f && runSlide >= 0f && runSlide < 0.85f && sprintSlide >= 0f && sprintSlide < 0.85f,
+                $"slide walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2} (planted ankle speed / body speed)");
 
             // money and cheats
             game.Me.Earn(100);
@@ -355,17 +374,33 @@ namespace PalmCity
                 game.Me.SetStars(2);
                 PoliceCar arresting = PoliceCar.Create(new Vector3(4.5f, 0.1f, -37f), Quaternion.identity);
                 heat.Cops.Add(arresting);
-                bool aimed = false, shot = false;
+                bool aimed = false, shot = false, armed = false;
+                float aimedFor = 0f, rootOff = 180f, chestOff = 180f, armOff = 180f;
+                string armedWhy = "never measured";
                 for (float t = 0f; t < 3.5f; t += Time.deltaTime)
                 {
-                    if (arresting != null && arresting.Officer != null && arresting.Officer.HasAimed)
+                    Officer o = arresting != null ? arresting.Officer : null;
+                    if (o != null && o.HasAimed && o.Out)
                     {
                         aimed = true;
-                        if (!shot) { shot = true; Snapshot("officer_arrest", player.transform.position + new Vector3(-2.2f, 1.7f, -4.5f), player.transform.position + new Vector3(2.2f, 0.9f, 0f)); }
+                        aimedFor += Time.deltaTime;
+                        // give him a moment to turn, then measure where he faces and points the gun
+                        if (!shot && aimedFor > 0.35f)
+                        {
+                            shot = true;
+                            CharacterKit.FacingError(o.Anim, player.transform.position, out rootOff, out chestOff, out armOff);
+                            armed = CharacterKit.GunInHand(o.Gun, o.Hand, out armedWhy);
+                            Vector3 mid = (o.transform.position + player.transform.position) * 0.5f;
+                            Vector3 side = Vector3.Cross(Vector3.up, o.transform.position - player.transform.position).normalized;
+                            Snapshot("officer_arrest", mid + side * 5.5f + Vector3.up * 1.8f, mid + Vector3.up * 1.0f);
+                        }
                     }
                     yield return null;
                 }
                 Check("an officer gets out and aims during an arrest", aimed);
+                Check("the officer faces and aims at the player during an arrest (within 20 degrees)", shot && rootOff < 20f && armOff < 20f && chestOff < 30f,
+                    $"off by: body={rootOff:F0} arm={armOff:F0} chest={chestOff:F0} (the idle stance turns the chest a little, so it gets 30)");
+                Check("the officer holds a pistol in his right hand", armed, armedWhy);
                 Check("busted: fined, stars gone, back at the start", game.Me.TimesBusted == bustedBefore + 1 && game.Me.Stars == 0 && game.Me.Money == moneyBeforeBust - 300
                     && Vector3.Distance(player.transform.position, game.City.PlayerSpawn) < 3f && heat.Cops.Count == 0,
                     $"busted={game.Me.TimesBusted} stars={game.Me.Stars} money={game.Me.Money - moneyBeforeBust}");
@@ -477,8 +512,14 @@ namespace PalmCity
                     $"fired={fired} health={targetCar.health} stars={game.Me.Stars}");
                 Check("guns cannot fire faster than their rate", !arms.FireAt(targetCar.transform.position + Vector3.up * 0.9f));
                 yield return new WaitForSeconds(0.25f);
-                Snapshot("player_aiming", player.transform.position + player.transform.right * -3.2f + player.transform.forward * 1.2f + Vector3.up * 1.5f,
-                    player.transform.position + Vector3.up * 1.1f + player.transform.forward * 0.6f);
+                {
+                    string gunWhy = "no body";
+                    bool held = player.Body != null && CharacterKit.GunInHand(player.Body.RightHand, player.Body.HandBone, out gunWhy);
+                    Check("the player's pistol is drawn in the right hand while aiming", held, gunWhy);
+                }
+                // from the gun side, a little in front
+                Snapshot("player_aiming", player.transform.position + player.transform.right * 3.0f + player.transform.forward * 1.6f + Vector3.up * 1.6f,
+                    player.transform.position + Vector3.up * 1.3f + player.transform.forward * 0.5f);
                 targetCar.Damage(5000f);
                 yield return null;
                 Check("a wrecked car cannot be driven", targetCar.Wrecked && player.FindNearestCar() != targetCar);
