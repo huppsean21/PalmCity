@@ -104,6 +104,8 @@ namespace PalmCity
         public float sunFlare = 1f;
         /// <summary>Strength of the light shafts that fall between buildings when the sun is on screen (0 = off).</summary>
         public float godRays = 0.32f;
+        /// <summary>Rain on the lens, 0 (none) to 1 (soaked): round drops that bend the picture. Weather sets it.</summary>
+        public float lensDrops;
         /// <summary>The time-of-day and weather grade Weather sets each frame: gain tint and exposure, shadow lift and saturation.</summary>
         public Color moodGain = Color.white;
         /// <summary>Wet-street screen-space reflections (Weather sets this from how wet the roads are).</summary>
@@ -158,6 +160,7 @@ namespace PalmCity
             m_material.SetFloat("_HeatHaze", heatHaze);
             m_material.SetFloat("_Grain", grain);
             m_material.SetFloat("_GodRays", godRays);
+            m_material.SetFloat("_LensDrops", lensDrops);
             m_material.SetVector("_MoodGain", new Vector4(moodGain.r, moodGain.g, moodGain.b, moodExposure));
             m_material.SetVector("_MoodLift", new Vector4(moodLift.r, moodLift.g, moodLift.b, moodSaturation));
             SetSun();

@@ -23,7 +23,7 @@ Shader "Hidden/PalmCity/PostFX"
     float4 _WetSSR;        // x = strength (wetness), y = camera height above the street, z = time
     float4 _UpView;        // world up in the ViewPos frame (x right, y up, z forward)   // time-of-day and weather grade: gain (rgb, w = exposure), lift (rgb, w = saturation)
     sampler2D _LutTex;
-    float _Grade, _HeatHaze, _GodRays;
+    float _Grade, _HeatHaze, _GodRays, _LensDrops;
     float4 _Sun;           // xy = sun on screen (0-1), z = strength, w = aspect
     static const float ghostAt[4] = { 0.55, 1.1, 1.45, 1.9 };
     static const float ghostSize[4] = { 0.05, 0.09, 0.035, 0.14 };
@@ -274,6 +274,28 @@ Shader "Hidden/PalmCity/PostFX"
         return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
     }
 
+    // rain on the lens: round drops that bend the picture behind them, a few sliding down; amount 0..1 sets how many
+    float2 DropOffset (float2 uv, float amount)
+    {
+        float2 off = 0;
+        float aspect = _MainTex_TexelSize.z / _MainTex_TexelSize.w;
+        [unroll] for (int layer = 0; layer < 2; layer++)
+        {
+            float2 grid = float2(7.0 * aspect, 7.0) * (layer == 0 ? 1.0 : 1.9);
+            float2 p = uv * grid + layer * 17.3;
+            float2 id = floor(p), f = frac(p) - 0.5;
+            float h = Hash21(id), h2 = Hash21(id + 3.1), h3 = Hash21(id + 8.7);
+            if (h > amount) continue;
+            float slide = frac(_Time.y * (0.02 + 0.03 * h2) + h3);
+            float2 c = float2((h2 - 0.5) * 0.45, 0.30 - 0.6 * slide * slide);
+            float r = (layer == 0 ? 0.16 : 0.10) * (0.7 + 0.5 * h3);
+            float2 d = (f - c) / r;
+            float k = saturate(1.0 - dot(d, d));
+            off += -d * k * (layer == 0 ? 0.034 : 0.02) / float2(aspect, 1.0);
+        }
+        return off;
+    }
+
     half4 fragFinal (v2f i) : SV_Target
     {
         float2 bloomUv = i.uv;
@@ -289,6 +311,7 @@ Shader "Hidden/PalmCity/PostFX"
             float far = saturate(Linear01Depth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, bloomUv)) * 12.0 - 0.15);
             uv.x += sin(uv.y * 160.0 + _Time.y * 4.0) * cos(uv.x * 37.0 + _Time.y * 2.3) * 0.0016 * _HeatHaze * far;
         }
+        if (_LensDrops > 0.001) uv += DropOffset(i.uv, _LensDrops);
         half3 c = tex2D(_MainTex, uv).rgb;
         c = max(0.0, c + (c - Box(i.uv, 1.0)) * _Sharpen);            // crisper edges
         c *= lerp(1.0, tex2D(_AoTex, bloomUv).r, _AoOn);              // contact shadows

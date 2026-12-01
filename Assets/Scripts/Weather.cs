@@ -52,11 +52,11 @@ namespace PalmCity
         float m_skyExposure = -1f;
         Material m_sky;
         public int LightningStrikes { get; private set; }
-        public int RainParticles => m_rain != null ? m_rain.particleCount : 0;
+        public int RainParticles => (m_rain != null ? m_rain.particleCount : 0) + (m_sheets != null ? m_sheets.particleCount : 0);
         /// <summary>When set, rain falls around this instead of the main camera (pictures from fixed spots).</summary>
         public Transform rainAnchor;
 
-        ParticleSystem m_rain;
+        ParticleSystem m_rain, m_sheets;
         AudioSource m_rainLoop, m_thunderSource;
         AudioClip m_thunder;
         float m_nextChange, m_nextStrike, m_thunderAt = -1f, m_flashStart = -10f;
@@ -264,6 +264,7 @@ namespace PalmCity
             {
                 fx.heatHaze = Haze * (1f - night);
                 fx.wetReflections = Mathf.Clamp01(Wetness * 1.1f);
+                fx.lensDrops = Mathf.Clamp01(RainAmount * 0.5f + StormAmount * 0.25f);   // a few drops on the lens in rain, more in storms
                 // the mood grade, as in the benchmark: warm clear days, golden dusk with cool shadows, dark blue nights where
                 // only the lamps and windows glow, and grey, desaturated, darker storms
                 float dusk = clock != null ? clock.Dusk01 : 0f;
@@ -293,7 +294,13 @@ namespace PalmCity
                 if (anchor != null)
                     m_rain.transform.position = anchor.position + Vector3.up * 12f + anchor.forward * 8f;
                 var emission = m_rain.emission;
-                emission.rateOverTime = 2600f * RainAmount;
+                emission.rateOverTime = 5200f * RainAmount;
+                if (m_sheets != null && anchor != null)
+                {
+                    m_sheets.transform.position = anchor.position + Vector3.up * 24f + anchor.forward * 30f;
+                    var se = m_sheets.emission;
+                    se.rateOverTime = 1800f * RainAmount;
+                }
             }
             if (m_rainLoop != null)
             {
@@ -303,37 +310,52 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Pictures and checks: show or hide the falling rain (both layers) without stopping the weather.</summary>
+        public void SetRainVisible(bool on)
+        {
+            foreach (ParticleSystem ps in new[] { m_rain, m_sheets })
+                if (ps != null) ps.GetComponent<ParticleSystemRenderer>().enabled = on;
+        }
+
         void BuildRain()
         {
-            var go = new GameObject("Rain");
+            // near layer: fine bright streaks in a 44 m box around the camera; far layer ("sheets"): long, wide, faint streaks over
+            // 150 m that read as curtains of rain across the street instead of a few thin lines
+            m_rain = MakeRainLayer("Rain", 44f, 0.9f, new Vector2(0.05f, 0.09f), 0.75f, 0.07f, 6000);
+            m_sheets = MakeRainLayer("Rain Sheets", 150f, 1.5f, new Vector2(0.22f, 0.40f), 0.14f, 0.16f, 3000);
+        }
+
+        ParticleSystem MakeRainLayer(string name, float box, float life, Vector2 size, float alpha, float stretch, int max)
+        {
+            var go = new GameObject(name);
             go.transform.SetParent(transform, false);
-            m_rain = go.AddComponent<ParticleSystem>();
-            m_rain.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main = m_rain.main;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
             main.loop = true;
             main.duration = 1f;
-            main.startLifetime = 0.9f;
+            main.startLifetime = life;
             main.startSpeed = 0f;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.045f, 0.07f);
-            main.startColor = new Color(0.78f, 0.80f, 0.85f, 0.55f);
-            main.maxParticles = 2600;
+            main.startSize = new ParticleSystem.MinMaxCurve(size.x, size.y);
+            main.startColor = new Color(0.78f, 0.80f, 0.85f, alpha);
+            main.maxParticles = max;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.gravityModifier = 0f;
-            var vel = m_rain.velocityOverLifetime;
+            var vel = ps.velocityOverLifetime;
             vel.enabled = true;
             vel.space = ParticleSystemSimulationSpace.World;
             vel.x = new ParticleSystem.MinMaxCurve(1.2f);
             vel.y = new ParticleSystem.MinMaxCurve(-24f);
             vel.z = new ParticleSystem.MinMaxCurve(0.6f);
-            var shape = m_rain.shape;
+            var shape = ps.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
-            shape.scale = new Vector3(44f, 1f, 44f);
-            var emission = m_rain.emission;
+            shape.scale = new Vector3(box, 1f, box);
+            var emission = ps.emission;
             emission.rateOverTime = 0f;
 
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.renderMode = ParticleSystemRenderMode.Stretch;
-            r.velocityScale = 0.05f;
+            r.velocityScale = stretch;
             r.lengthScale = 1f;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
@@ -345,10 +367,11 @@ namespace PalmCity
                     px[y * 4 + x] = new Color(1f, 1f, 1f, Mathf.Sin(Mathf.PI * y / 31f) * (x == 1 || x == 2 ? 1f : 0.35f));
             tex.SetPixels(px);
             tex.Apply();
-            r.sharedMaterial = new Material(shader) { mainTexture = tex, name = "Rain" };
+            r.sharedMaterial = new Material(shader) { mainTexture = tex, name = name };
             if (r.sharedMaterial.HasProperty("_TintColor"))
                 r.sharedMaterial.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));
-            m_rain.Play();
+            ps.Play();
+            return ps;
         }
 
         void BuildSounds()

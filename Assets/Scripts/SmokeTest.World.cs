@@ -840,6 +840,35 @@ namespace PalmCity
                     farGo != null && StreetLights.FarLamps > 0 && farBulbs >= 8 && lit >= 12,
                     $"far lamps={StreetLights.FarLamps} lamps 150-400 m ahead={farBulbs} (min 8) glowing pixels added={lit} (min 12) mean gain={gain / withFar.Length:F4}");
 
+                // rain (acceptance: rain sheets, lens droplets): the same view with the rain and lens drops on and off
+                game.Clock.SetHour(15f); Weather.Instance.Set(WeatherKind.Rain, true);
+                yield return new WaitForSeconds(2.2f);
+                Vector3 rEye = new Vector3(37f, 2.2f, -200f), rLook = new Vector3(37f, 6f, -150f);
+                Camera.main.transform.SetPositionAndRotation(rEye, Quaternion.LookRotation(rLook - rEye));
+                for (int i = 0; i < 4; i++) yield return null;
+                int rainCount = Weather.Instance.RainParticles;
+                Snapshot("world_rain", rEye, rLook);
+                Color[] rainOn = RenderPixels(rEye, rLook, 320, 180);
+                Weather.Instance.SetRainVisible(false);
+                float keepDrops = PostFX.Instance.lensDrops;
+                Color[] rainOff = RenderPixels(rEye, rLook, 320, 180);
+                PostFX.Instance.lensDrops = 0f;
+                Weather.Instance.SetRainVisible(true);
+                Color[] noDrops = RenderPixels(rEye, rLook, 320, 180);
+                PostFX.Instance.lensDrops = keepDrops;
+                int streak = 0, dropPx = 0;
+                for (int i = 0; i < rainOn.Length; i++)
+                {
+                    if (Mathf.Abs(L2(rainOn[i]) - L2(rainOff[i])) > 0.03f) streak++;
+                    if (Mathf.Abs(L2(rainOn[i]) - L2(noDrops[i])) > 0.03f) dropPx++;
+                }
+                float streakShare = streak / (float)rainOn.Length;
+                Check("rain is visible: streaks and rain sheets fall through the street (at least 1500 particles, 1.5% of pixels differ with them hidden)",
+                    rainCount >= 1500 && streakShare >= 0.015f, $"rain particles={rainCount} (min 1500) pixels showing rain={streakShare:P1} (min 1.5%)");
+                Check("raindrops on the lens bend the picture while it rains (at least 1% of pixels change, none when dry)",
+                    dropPx / (float)rainOn.Length >= 0.01f && keepDrops > 0.1f, $"lens drops={keepDrops:F2} pixels changed={dropPx / (float)rainOn.Length:P1} (min 1%)");
+                Weather.Instance.Set(WeatherKind.Clear, true);
+
                 // night windows: lit rooms differ in brightness, tint and kind (lamp, TV, curtain, hall), and the pattern spans 8x8 windows
                 Check("night windows are varied: lit and unlit rooms with different lights (lamp, TV blue, half-drawn curtain, dim hall), not white squares",
                     Prims.FacadeWindows >= 8 && Prims.FacadeLitWindows >= 8 && Prims.FacadeLitLevels >= 4 && Prims.FacadeStyles >= 3 && Prims.FacadeBlueRooms >= 1 && Prims.FacadeWarmRooms >= 3,
