@@ -15,7 +15,17 @@ namespace PalmCity
         public float gravity = 20f;
         public float enterCarDistance = 4.5f;
 
-        public float health = 100f;
+        float m_health = 100f;
+        /// <summary>Health. Every drop is recorded with its cause (<see cref="DamageLog"/>), so no death goes unexplained.</summary>
+        public float health
+        {
+            get => m_health;
+            set
+            {
+                if (value < m_health - 0.0001f) DamageLog.Record(this, m_health - value, value);
+                m_health = value;
+            }
+        }
         public float maxHealth = 100f;
         public float armour;
         public float maxArmour = 100f;
@@ -125,6 +135,8 @@ namespace PalmCity
                 }
                 else
                     transform.position = CurrentCar.transform.position;
+                m_lastRide = CurrentCar;
+                m_lastRideAt = Time.time;
                 if (GameInput.EnterExitDown)
                     BeginExit();
                 return;
@@ -158,6 +170,8 @@ namespace PalmCity
         }
 
         float m_nextCarHit;
+        Car m_lastRide;
+        float m_lastRideAt = -10f;
 
         /// <summary>A car moving into the player at speed hurts and shoves them.</summary>
         void HitByCars()
@@ -172,9 +186,20 @@ namespace PalmCity
                 float speed = v.magnitude;
                 if (speed < 5f)
                     continue;
-                Vector3 d = transform.position - car.transform.position;
-                if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).magnitude > 2.5f || Vector3.Dot(v, d) <= 0f)
+                // the car the player has just stepped or bailed out of rolls on past them: it does not run them over
+                if (car == m_lastRide && Time.time - m_lastRideAt < 1.5f)
                     continue;
+                // only a car driving into the player hurts them: the player has to be in its path (in front of or
+                // behind its bumper, within its width) and the car closing on them, not passing alongside on the
+                // pavement (that read as a hit and took speed x 2.2 health a second: the "random deaths", Dec 1)
+                Vector3 d = transform.position - car.transform.position;
+                if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).magnitude > 3.5f)
+                    continue;
+                Vector3 local = car.transform.InverseTransformPoint(transform.position);
+                float closing = Vector3.Dot(v, new Vector3(d.x, 0f, d.z).normalized);
+                if (Mathf.Abs(local.x) > 1.3f || Mathf.Abs(local.z) > 3.2f || closing < 5f)
+                    continue;
+                speed = closing;
 
                 health -= speed * 2.2f;
                 m_nextCarHit = Time.time + 1f;
