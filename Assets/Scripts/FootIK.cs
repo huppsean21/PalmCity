@@ -63,6 +63,7 @@ namespace PalmCity
             var targets = new Vector3[2];
             var rots = new Quaternion[2];
             var ok = new bool[2];
+            var ground = new float[2];
             for (int i = 0; i < 2; i++)
             {
                 Vector3 p = m_anim.GetIKPosition(goals[i]);
@@ -71,13 +72,16 @@ namespace PalmCity
                 targets[i] = new Vector3(p.x, hit.point.y + lift, p.z);
                 rots[i] = Quaternion.FromToRotation(Vector3.up, hit.normal) * m_anim.GetIKRotation(goals[i]);
                 ok[i] = true;
+                ground[i] = hit.point.y;
                 drop = Mathf.Min(drop, targets[i].y - p.y);
             }
             // on flat ground the clip's own feet are already right: leave them alone (the IK solve would nudge the
             // planted foot about and read as sliding)
-            bool flat = true;
-            for (int i = 0; i < 2; i++)
-                if (ok[i] && Mathf.Abs(targets[i].y - m_anim.GetIKPosition(goals[i]).y) > 0.015f) flat = false;
+            // (judged against the ground under the body itself, so the controller's skin gap above the floor
+            // doesn't count as uneven ground and pull both legs every frame)
+            bool flat = Ground(root.position, out RaycastHit under);
+            for (int i = 0; i < 2 && flat; i++)
+                if (ok[i] && Mathf.Abs(ground[i] - under.point.y) > 0.015f) flat = false;
             if (flat && Mathf.Abs(m_hips) < 0.005f)
             {
                 m_hips = 0f;
