@@ -373,6 +373,7 @@ namespace PalmCity
             yield return new WaitForSeconds(0.5f);
             Car wreck = dead.Car;
             Occupant officer = dead.Officer;
+            var before = new System.Collections.Generic.HashSet<PoliceCar>(heat.Cops);   // the replacement must be a new unit
             wreck.Explode();
             float t = 0f;
             bool replaced = false;
@@ -380,7 +381,7 @@ namespace PalmCity
             {
                 t += Time.deltaTime;
                 foreach (PoliceCar c in heat.Cops)
-                    if (c != null && c != dead && c.Car != null && !c.Car.Wrecked && c.Target == game.Me) { replaced = true; break; }
+                    if (c != null && !before.Contains(c) && c.Car != null && !c.Car.Wrecked && c.Target == game.Me) { replaced = true; break; }
                 yield return null;
             }
             bool released = !heat.Cops.Contains(dead) && (officer == null || !officer.Seated || officer.transform.parent != wreck.transform);
