@@ -202,7 +202,8 @@ namespace PalmCity
             float wetRefl = Weather.Instance != null ? Weather.Instance.Wetness : 0f;
             RenderSettings.reflectionIntensity = Mathf.Lerp(Mathf.Lerp(1f, 0.4f, Night01), 1.15f, wetRefl);
             // nights are dark like the benchmark: the street is lit by lamps, signs and windows, not a bright ambient wash
-            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01);
+            // golden hour keeps its contrast: with the sun low the shade is lit by a dimmer sky, so the long shadows read
+            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01) * (1f - 0.28f * Dusk01);
 
             StreetLights.SetOn(LampsOn);
 

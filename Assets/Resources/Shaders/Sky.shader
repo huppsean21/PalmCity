@@ -68,6 +68,13 @@ Shader "PalmCity/Sky"
                 c = lerp(c, over * lerp(1.0, 0.35, _DuskW), _Cloud);
                 c = lerp(c, night * lerp(1.0, 0.6, _Cloud), _NightW);
                 c *= _Tint.rgb;
+                // the panoramas' sun is a hot HDR spot (up to 12x): left alone it bloomed into a blown-out white ball. Roll the
+                // bright core off softly so it stays a small disc with a glow, and turn it amber as it sinks toward the horizon
+                half lum = dot(c, half3(0.2126, 0.7152, 0.0722));
+                float hot = saturate((lum - 1.2) / 3.0);
+                float low = (1.0 - saturate(d.y * 4.0)) * _DuskW;
+                c *= rcp(1.0 + max(0.0, lum - 2.0) * 0.45);
+                c *= lerp(1.0, half3(1.0, 0.66, 0.38), hot * saturate(0.35 + low));
                 // smog: the low sky fades into the haze colour, like San Andreas' brown distance
                 float h = saturate(1.0 - up.y * 3.0);
                 c = lerp(c, _HorizonHaze.rgb, h * h * _HazeAmount);
