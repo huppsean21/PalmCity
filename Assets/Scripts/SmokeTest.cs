@@ -1939,9 +1939,12 @@ namespace PalmCity
                     while (swim.Current == Swimmer.Mode.Under && Time.time - rise0 < 8f)
                     {
                         Vector3 p = player.transform.position;
-                        if (shotN < 2 && sy.HasValue && p.y > sy.Value - (shotN == 0 ? 1.6f : 1.0f))
+                        if (shotN < 2 && sy.HasValue && p.y > sy.Value - (shotN == 0 ? 2.2f : 1.2f))
                         {
-                            StripShot("surface", shotN, p + Vector3.Cross(Vector3.up, player.transform.forward) * 2.6f + Vector3.up * 0.4f, p + Vector3.up * 0.3f);
+                            // keep the lens clearly under the water line so the frame shows what the diver sees
+                            Vector3 lens = p + Vector3.Cross(Vector3.up, player.transform.forward) * 2.6f + Vector3.up * 0.4f;
+                            lens.y = Mathf.Min(lens.y, sy.Value - 0.45f);
+                            StripShot("surface", shotN, lens, p + Vector3.up * 0.3f);
                             shotN++;
                         }
                         yield return null;
