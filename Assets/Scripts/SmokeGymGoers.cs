@@ -126,9 +126,9 @@ namespace PalmCity
                     Texture2D t = RenderView(cam, cam.transform.position, cam.transform.position + cam.transform.forward, cam.fieldOfView, 1280, 720);
                     SaveBodyShot(t, spawn ? "street_crowd_in_view_spawn.png" : "street_crowd_in_view.png");
                     Object.Destroy(t);
-                    string detail = $"seen={seen} women={seenW} crowd={people.All.Count} target={people.TargetNow} off-screen={offscreen} occluded={occluded} past-45m={tooFar}";
-                    if (spawn) Debug.Log("SMOKE INFO: crowd in view at the spawn point (park lawn): " + detail);
-                    else Check("a downtown street shows an SA-like crowd in view (8+ people within 45 m, men and women)", seen >= 8 && seenW > 0 && seenW < seen, detail);
+                    string crowdInfo = $"seen={seen} women={seenW} crowd={people.All.Count} target={people.TargetNow} off-screen={offscreen} occluded={occluded} past-45m={tooFar}";
+                    if (spawn) Debug.Log("SMOKE INFO: crowd in view at the spawn point (park lawn): " + crowdInfo);
+                    else Check("a downtown street shows an SA-like crowd in view (8+ people within 45 m, men and women)", seen >= 8 && seenW > 0 && seenW < seen, crowdInfo);
                 }
                 people.target = oldTarget;
             }
