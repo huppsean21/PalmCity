@@ -355,3 +355,9 @@ The User Track Player plays files from a local folder on the player's machine (`
 
 The rectangular radar, health and armour bars, radar icons, GPS route, police search circle, weapon wheel, radio-wheel track display, ground pickups, vehicle deformation, trailers and tow hooks are drawn or built by this project's own code. No Rockstar, GTA or third-party HUD or vehicle-damage assets are used.
 
+
+## Gym and the chicken shack (`Assets/Resources/Models/Gym/`, `Assets/Resources/City/Signs/`)
+
+- Sign lettering for Iron Grotto (gym) and Pluckin' Belle (chicken shack), `Assets/Resources/City/Signs/`: drawn by this project, set in Oswald (SIL Open Font License 1.1). Both names are parodies, not real brands.
+- Gym equipment (`Assets/Resources/Models/Gym/`, 26 models: power rack, benches, dumbbell, kettlebell and plate racks, barbells, treadmills, bikes, rower, leg press, lat pulldown, heavy bag, lockers, towels, fan, clock, cooler, mats): "Gym and Fitness Studio" pack by 3D Assets, https://3dassets.dev/packs/gym-and-fitness-studio (CC0 1.0). Converted from GLB to OBJ by `Blender/gym/glb2obj.py` (box-projected UVs added for the wear texture); the wear texture is generated in code. `Blender/gym/preview_kit.py` (our own code) renders 4-view previews with a SHA-256 manifest and missing-material / blank-render flags. The workflow follows the idea of gta-scout by Dryxio (MIT, https://github.com/Dryxio/gta-scout); none of its code and no game files are used.
+- Gym posters (`poster_nopain`, `poster_lift`, `poster_pump` in `Assets/Resources/City/Signs/`): drawn by this project, set in Oswald (SIL Open Font License 1.1).
