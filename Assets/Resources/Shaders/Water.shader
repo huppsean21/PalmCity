@@ -6,6 +6,7 @@ Shader "PalmCity/Water"
     {
         _Color ("Colour", Color) = (0.04, 0.22, 0.30, 1)
         _Smooth ("Smoothness", Range(0, 1)) = 0.94
+        _SeaTop ("Sea level: hidden while the camera is under it", Float) = -2.0
         _ClipBelow ("Hide faces below (the block's bottom, seen by swimmers)", Float) = -2.25
     }
     SubShader
@@ -18,7 +19,7 @@ Shader "PalmCity/Water"
 
         fixed4 _Color;
         half _Smooth;
-        float _ClipBelow;
+        float _ClipBelow, _SeaTop;
 
         struct Input
         {
@@ -29,6 +30,8 @@ Shader "PalmCity/Water"
         {
             // only the top sheet is the sea; the underside is drawn by WaterUnder
             clip(IN.worldPos.y - _ClipBelow);
+            // a swimmer under the surface sees WaterUnder instead (the block's faces drew dark ripples overhead)
+            clip(_WorldSpaceCameraPos.y - _SeaTop);
             float2 p = IN.worldPos.xz;
             float t = _Time.y;
 

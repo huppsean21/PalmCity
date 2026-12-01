@@ -947,6 +947,8 @@ namespace PalmCity
 
         /// <summary>Share of near-white (blown-out) pixels in the last Snapshot.</summary>
         float m_lastWhite = -1f;
+        /// <summary>Mean brightness of the top and bottom quarter of the last snapshot (0..1).</summary>
+        float m_lastTopLum = -1f, m_lastBottomLum = -1f;
 
         /// <summary>What near a point draws see-through or glowing (to find what lights up under water).</summary>
         static string Glowing(Vector3 at, float radius)
@@ -1004,6 +1006,16 @@ namespace PalmCity
                     int white = 0;
                     foreach (Color32 c in px) if (c.r > 242 && c.g > 242 && c.b > 242) white++;
                     m_lastWhite = white / (float)Mathf.Max(1, px.Length);
+                    double topSum = 0, botSum = 0; int band = H / 4;
+                    for (int by = 0; by < band; by++)
+                        for (int bx = 0; bx < W; bx++)
+                        {
+                            Color32 lo = px[by * W + bx], hi = px[(H - 1 - by) * W + bx];
+                            botSum += (0.2126 * lo.r + 0.7152 * lo.g + 0.0722 * lo.b) / 255.0;
+                            topSum += (0.2126 * hi.r + 0.7152 * hi.g + 0.0722 * hi.b) / 255.0;
+                        }
+                    m_lastTopLum = (float)(topSum / Mathf.Max(1, band * W));
+                    m_lastBottomLum = (float)(botSum / Mathf.Max(1, band * W));
                 }
                 string dir = Path.Combine(Application.dataPath, "..", "DevLog", "shots");
                 Directory.CreateDirectory(dir);
@@ -2090,6 +2102,20 @@ namespace PalmCity
 #if UNITY_EDITOR
                 Check("under water nothing glows blown-out white round the swimmer (San Andreas murk has no white blobs): near-white under 3% of the picture",
                     m_lastWhite >= 0f && m_lastWhite < 0.03f, $"near-white {m_lastWhite * 100f:F1}% of swim_under");
+                {
+                    // looking up at 45 degrees from beside him: the top of the frame is inside Snell's window
+                    // (within 48.6 degrees of straight up, bright sky), the bottom is the teal mirror fading to murk
+                    Vector3 luP = player.transform.position;
+                    float? luS = Water.Surface(luP);
+                    Vector3 luLens = luP + player.transform.right * 1.4f;
+                    if (luS.HasValue) luLens.y = Mathf.Min(luLens.y, luS.Value - 1.2f);
+                    Vector3 luDir = (player.transform.forward + Vector3.up).normalized;
+                    Snapshot("swim_lookup", luLens, luLens + luDir * 10f);
+                    Debug.Log($"SMOKE INFO: swim_lookup: top {m_lastTopLum:F2}, bottom {m_lastBottomLum:F2}, near-white {m_lastWhite * 100f:F1}%, lens {(luS.HasValue ? luS.Value - luLens.y : -1f):F1} m under");
+                    Check("looking up under water shows Snell's window: bright sky overhead, the teal mirror toward the horizon, nothing blown out",
+                        m_lastTopLum > 1.5f * m_lastBottomLum && m_lastTopLum > 0.3f && m_lastWhite < 0.03f,
+                        $"top {m_lastTopLum:F2} vs bottom {m_lastBottomLum:F2}, near-white {m_lastWhite * 100f:F1}%");
+                }
 #endif
                 UnderwaterView uv = Camera.main != null ? Camera.main.GetComponent<UnderwaterView>() : null;
                 bool wasUnder = uv != null && uv.Under;

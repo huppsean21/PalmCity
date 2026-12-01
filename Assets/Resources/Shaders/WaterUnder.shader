@@ -58,9 +58,10 @@ Shader "PalmCity/WaterUnder"
                 float3 mirror = _Mirror.rgb * shimmer;
 
                 // Snell's window: cos(48.6 deg) = 0.661, softened by the ripples
-                float win = smoothstep(0.62, 0.70, cosI);
+                // (a soft edge: a narrow rim read as a hard seam across the shot)
+                float win = smoothstep(0.56, 0.74, cosI);
                 float3 sky = _Window.rgb * lerp(0.75, 1.0, smoothstep(0.66, 1.0, cosI));
-                float rim = exp(-pow((cosI - 0.665) * 28.0, 2.0)) * 0.18;
+                float rim = exp(-pow((cosI - 0.665) * 9.0, 2.0)) * 0.08;
                 float3 col = lerp(mirror, sky, win) + rim * float3(0.6, 0.85, 0.85);
                 col = min(col, 0.9);                                          // never blown out under water
 
