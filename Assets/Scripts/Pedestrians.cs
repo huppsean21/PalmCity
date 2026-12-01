@@ -272,6 +272,11 @@ namespace PalmCity
                 // and, as in SA, people left behind the camera beyond 35 m are recycled to the street ahead
                 if (d > 120f || d > 70f && !InView(p.transform.position) || d > 35f && !InView(p.transform.position) && Behind(p.transform.position))
                     Place(p, centre);
+                // and, as SA culls its peds at about 50-60 m, anyone 65 m off walking away down the street the camera looks along
+                // (a speck by then) is brought back near the player rather than piling up far down the road (body17's pavement
+                // was empty for 30 m with its crowd 50 m+ away)
+                else if (d > 65f && p.Leader == null && Vector3.Dot(p.transform.forward, (p.transform.position - centre).normalized) > 0.5f)
+                    Place(p, centre);
             }
 
             if (All.Count < target && Time.time >= m_nextSpawn)
@@ -447,16 +452,31 @@ namespace PalmCity
                 bool across = Random.value < 0.5f;
                 if (mode < 0.35f && attempt < 10)
                 {
-                    // walk-past: just behind the camera on this street, heading the way the camera looks, so they
-                    // stroll past the player into view (nobody appears in front of the camera)
-                    int sbx = across ? nbx : cbx, sbz = across ? nbz : cbz;
+                    // walk-past: 8-24 m behind the player on this street, heading the way the camera looks, so they stroll
+                    // past the player into view (nobody appears in front of the camera). The spot is worked out along the
+                    // street, on this block's stretch or the one before it: a player near a corner (body17 stood 7.5 m from
+                    // one) has hardly any of their own block behind them, so the old random spot nearly always missed
+                    int sbx0 = across ? nbx : cbx, sbz0 = across ? nbz : cbz;
                     int fa = across ? na : a, fb = across ? nb : b;
-                    Vector3 ca = Corner2(sbx, sbz, fa), cb = Corner2(sbx, sbz, fb);
-                    if (Vector3.Dot((cb - ca).normalized, look) < 0f) { int t = fa; fa = fb; fb = t; }
-                    p.SetRoute(sbx, sbz, fa, ((fb - fa + 4) % 4) == 1 ? 1 : -1, Random.value);
-                    float dd = Vector3.Distance(p.transform.position, centre);
-                    if (!InView(p.transform.position) && Behind(p.transform.position) && dd > 6f && dd < 26f)
-                        return true;
+                    if (Vector3.Dot(Corner2(sbx0, sbz0, fb) - Corner2(sbx0, sbz0, fa), look) < 0f) { int t = fa; fa = fb; fb = t; }
+                    Vector3 lane = Corner2(sbx0, sbz0, fb) - Corner2(sbx0, sbz0, fa); lane.y = 0f; lane.Normalize();
+                    Vector3 want = centre - lane * Random.Range(8f, 24f);
+                    int back = -(int)Mathf.Sign(alongX ? lane.x : lane.z);
+                    for (int k = 0; k < 2; k++)
+                    {
+                        int sbx = sbx0 + (alongX ? back * k : 0), sbz = sbz0 + (alongX ? 0 : back * k);
+                        if (sbx < 0 || sbz < 0 || sbx >= CityBuilder.Blocks || sbz >= CityBuilder.Blocks) continue;
+                        if (sbx == CityBuilder.Blocks / 2 && sbz == CityBuilder.Blocks / 2) continue;
+                        Vector3 ca = Corner2(sbx, sbz, fa), cb = Corner2(sbx, sbz, fb);
+                        Vector3 e = cb - ca; e.y = 0f;
+                        Vector3 w = want - ca; w.y = 0f;
+                        float tt = Vector3.Dot(w, e) / e.sqrMagnitude;
+                        if (tt < 0.02f || tt > 0.98f) continue;
+                        p.SetRoute(sbx, sbz, fa, ((fb - fa + 4) % 4) == 1 ? 1 : -1, tt);
+                        float dd = Vector3.Distance(p.transform.position, centre);
+                        if (!InView(p.transform.position) && Behind(p.transform.position) && dd > 6f && dd < 26f)
+                            return true;
+                    }
                     continue;
                 }
                 if (mode < 0.6f && attempt < 10)   // (after 10 misses, an ordinary place on the street)

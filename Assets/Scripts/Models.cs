@@ -872,14 +872,24 @@ namespace PalmCity
                     // wrap her: elbows past her sides, hands meeting low across her back
                     Vector3 back = HugBackPoint, right = transform.right;
                     // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
-                    Vector3 side = HugTorso(m_hugPartner, 0.22f);   // a little lower: body16's elbows sat 3 cm under her shoulders, 4 needed
+                    Vector3 side = HugTorso(m_hugPartner, 0.22f);
+                    float herShoulderY = HugTorso(m_hugPartner, 1f).y;   // a little lower: body16's elbows sat 3 cm under her shoulders, 4 needed
                     for (int i = 0; i < 2; i++)
                     {
                         float sgn = i == 0 ? -1f : 1f;
                         Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
                         // elbows out round her sides and a little low, so the forearms bend up and in round her back instead of a straight bar
                         Vector3 hugElbow = side + right * sgn * 0.31f - m_hugPartner.forward * 0.03f - Vector3.up * 0.04f;
-                        AimJoint(arm, fore.position, hugElbow);
+                        // the elbow sits an upper arm from his shoulder, so aiming lower alone moves it only part way (it was
+                        // 1-3 cm under her shoulders, varying with her height): put the elbow itself 8 cm under her shoulder
+                        // line, in the direction of the aim point
+                        Vector3 sh = arm.position, to = hugElbow - sh;
+                        float upper = Vector3.Distance(fore.position, sh);
+                        float dy = Mathf.Clamp(Mathf.Min(hugElbow.y, herShoulderY - 0.08f) - sh.y, -0.9f * upper, 0.9f * upper);
+                        Vector3 flat = new Vector3(to.x, 0f, to.z);
+                        if (flat.sqrMagnitude < 1e-4f) flat = transform.forward;
+                        Vector3 elbowAt = sh + flat.normalized * Mathf.Sqrt(upper * upper - dy * dy) + Vector3.up * dy;
+                        AimJoint(arm, fore.position, elbowAt);
                         AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
                     }
                 }
