@@ -697,32 +697,54 @@ namespace PalmCity
         /// <summary>The bones the street checks look at.</summary>
         public Transform Bone(string name) => Pedestrians.FindBone(transform, name);
 
-        // ---- foot lock for the run cycle: the planted foot should stand still on the ground. If it creeps forward the
-        // clip is playing too slowly for the pace, if it slides back too fast; nudge the clip rate until it holds.
-        // (The run clip's measured stride is a model reading and was a few percent off for the men's run.)
+        // ---- run-cycle calibration against foot slip. The run clip's stride is a model reading and is a few percent
+        // off (the men's jog slid at 0.36 of body speed); a planted foot should stand still. Every runner measures how
+        // fast its lower foot slides relative to its body over short windows, and the clip-rate trim that slides least
+        // is kept per body type (men's run, women's run) and shared, so the whole crowd settles on it.
+        // (A feedback version that nudged the rate by the foot's signed creep counted flight frames and ran away: 0.63.)
         Transform m_footBoneL, m_footBoneR;
-        Vector3 m_lastFootL, m_lastFootR;
+        Vector3 m_lastFootL, m_lastFootR, m_lastBodyT;
         bool m_footSeeded;
-        float m_runTrim = 1f, m_footFloor = 9f;
+        float m_runTrim = 1f, m_windowT;
+        readonly List<float> m_slip = new List<float>();
+        static readonly Dictionary<bool, float> s_bestTrim = new Dictionary<bool, float>(), s_bestSlip = new Dictionary<bool, float>();
+        static readonly Dictionary<bool, int> s_trials = new Dictionary<bool, int>();
+        /// <summary>The shared run-clip trim for men (false) or women (true), and the slip it measured.</summary>
+        public static float RunTrim(bool woman) => s_bestTrim.TryGetValue(woman, out float t) ? t : 1f;
+        public static float RunSlip(bool woman) => s_bestSlip.TryGetValue(woman, out float s) ? s : -1f;
+        public float CurrentRunTrim => m_runTrim;
         void TrimRunToFeet(float speed, float dt)
         {
             if (m_footBoneL == null) { m_footBoneL = Bone("LeftFoot"); m_footBoneR = Bone("RightFoot"); m_footSeeded = false; }
             if (m_footBoneL == null || m_footBoneR == null || dt <= 0f) return;
-            Vector3 l = m_footBoneL.position, r = m_footBoneR.position;
-            // only while the lower foot is actually on the ground: in the flight phase both feet are up and moving
-            // with the body, and counting those frames drove the rate up until he skated worse (body14: 0.63)
-            float low = Mathf.Min(l.y, r.y) - transform.position.y;
-            m_footFloor = Mathf.Min(m_footFloor + 0.05f * dt, low);
-            bool planted = low <= m_footFloor + 0.035f * transform.lossyScale.y && Mathf.Abs(l.y - r.y) > 0.01f;
-            if (m_footSeeded && speed > 0.5f && planted)
+            Vector3 l = m_footBoneL.position, r = m_footBoneR.position, body = transform.position;
+            if (!m_footSeeded) { m_runTrim = RunTrim(female); m_windowT = 0f; m_slip.Clear(); }
+            else
             {
+                Vector3 bv = (body - m_lastBodyT) / dt; bv.y = 0f;
                 Vector3 fv = (l.y < r.y ? l - m_lastFootL : r - m_lastFootR) / dt; fv.y = 0f;
-                Vector3 fwd = transform.forward; fwd.y = 0f;
-                float creep = Vector3.Dot(fv, fwd.normalized) / speed;   // + foot creeping forward (clip slow), - sliding back (clip fast)
-                m_runTrim = Mathf.Clamp(m_runTrim + Mathf.Clamp(creep, -1f, 1f) * 1.0f * dt, 0.8f, 1.3f);
+                if (bv.magnitude > 0.5f && bv.magnitude < 8f) m_slip.Add(fv.magnitude / bv.magnitude);
+                m_windowT += dt;
+                if (m_windowT > 0.8f && m_slip.Count >= 20)
+                {
+                    m_slip.Sort();
+                    float med = m_slip[m_slip.Count / 2];
+                    float best = RunTrim(female), bestSlip = s_bestSlip.TryGetValue(female, out float bs) ? bs : 99f;
+                    if (Mathf.Abs(m_runTrim - best) < 1e-4f) s_bestSlip[female] = bestSlip > 50f ? med : Mathf.Lerp(bestSlip, med, 0.3f);
+                    else if (med < bestSlip - 0.004f) { s_bestTrim[female] = m_runTrim; s_bestSlip[female] = med; }
+                    // next window: the best so far, or a trial either side of it (steps narrow as trials add up)
+                    int n = s_trials.TryGetValue(female, out int tn) ? tn : 0; s_trials[female] = n + 1;
+                    float step = Mathf.Lerp(0.12f, 0.03f, Mathf.Clamp01(n / 60f));
+                    best = RunTrim(female);
+                    float roll = n >= 80 ? 0f : Random.value;   // after 80 windows, every runner keeps the best
+                    m_runTrim = Mathf.Clamp(roll < 0.34f ? best : best + (roll < 0.67f ? -step : step), 0.7f, 1.4f);
+                    m_windowT = 0f; m_slip.Clear();
+                }
             }
-            m_lastFootL = l; m_lastFootR = r; m_footSeeded = true;
+            m_lastFootL = l; m_lastFootR = r; m_lastBodyT = body; m_footSeeded = true;
         }
+
+
 
         /// <summary>Clip speed that makes the feet keep pace with the ground at this travel speed.</summary>
         float Rate(bool run, float speed, float fallback)
@@ -918,6 +940,7 @@ namespace PalmCity
             bool running = fleeing || m_jogger;
             Play(running ? m_run : m_walk, Rate(running, speed, fleeing ? 1.3f : (m_jogger ? 1f : m_speed / 1.5f)) * (running ? m_runTrim : 1f));
             if (running) TrimRunToFeet(speed, dt);
+            else if (!running) m_footSeeded = false;
         }
 
         void NextCorner()

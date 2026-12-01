@@ -552,7 +552,7 @@ namespace PalmCity
                 float[] r = new float[6];
                 if (jog != null) yield return StartCoroutine(WatchWalk(jog, 3f, r));
                 Check("joggers' planted feet do not slide", jog == null || r[5] == 0f && r[2] >= 30 && r[1] < 0.35f,
-                    jog == null ? "no jogger out" : $"{(jog.female ? "woman" : "man")}{(forced ? " (set off jogging for the check)" : "")} median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames");
+                    jog == null ? "no jogger out" : $"{(jog.female ? "woman" : "man")}{(forced ? " (set off jogging for the check)" : "")} median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames (run trim {(jog != null ? jog.CurrentRunTrim : 1f):F2}, best man {Pedestrian.RunTrim(false):F2}/{Pedestrian.RunSlip(false):F2} woman {Pedestrian.RunTrim(true):F2}/{Pedestrian.RunSlip(true):F2})");
             }
 
             // picture: a street with both, seen from the ordinary gameplay camera
