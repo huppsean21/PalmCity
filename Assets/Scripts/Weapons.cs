@@ -30,6 +30,28 @@ namespace PalmCity
         public Kind Current { get; private set; }
         public int ShotsFired { get; private set; }
 
+        // GTA V-style bloom: each shot opens the cone a little, moving opens it more, aiming steadies it, and it
+        // closes again within a second or two of letting off; a careful first shot from standing still is true
+        public static readonly float[] Kick = { 0f, 0.7f, 0.45f, 1.6f };
+        public const float BloomMax = 4f, BloomRecover = 2f, MovingSpread = 1.2f, AimSteady = 0.7f;
+        /// <summary>Extra cone from sustained fire, degrees.</summary>
+        public float Bloom { get; private set; }
+        /// <summary>Half-angle of the cone the next shot goes in, degrees.</summary>
+        public float SpreadNow
+        {
+            get
+            {
+                float s = Specs[(int)Current].spread + Bloom;
+                if (m_player != null && m_player.GroundSpeed > 1.5f) s += MovingSpread * Mathf.Clamp01(m_player.GroundSpeed / 5.7f);
+                if (Aiming) s *= AimSteady;
+                return s;
+            }
+        }
+        /// <summary>How far the last bullet went off the line to the target, degrees (tests).</summary>
+        public float LastDeviation { get; private set; }
+        /// <summary>A gun is up (held aim or fired in the last moment): the camera zooms for it.</summary>
+        public bool Aiming => Current != Kind.Unarmed && Time.time < m_aimUntil && CanShoot;
+
         PlayerController m_player;
         Transform m_gun;
         float m_nextShot, m_aimUntil;
@@ -146,6 +168,7 @@ namespace PalmCity
                 if (Current != Kind.Unarmed) CharacterKit.SetGrip(m_player.Body.Anim, CharacterKit.Hand.Right, 1f);
             }
 
+            Bloom = Mathf.MoveTowards(Bloom, 0f, BloomRecover * Time.deltaTime);
             if (game.Paused || GameInput.overrideEnabled)
                 return;
 
@@ -242,10 +265,16 @@ namespace PalmCity
             Flash(muzzle, 2.5f, new Color(1f, 0.8f, 0.4f), 0.05f);
 
             Vector3 direction = (point - muzzle).normalized;
+            float cone = SpreadNow;
+            Bloom = Mathf.Min(BloomMax, Bloom + Kick[(int)Current]);
+            Quaternion toAim = Quaternion.LookRotation(direction);
             for (int i = 0; i < spec.pellets; i++)
             {
-                Vector3 d = Quaternion.Euler(Random.Range(-spec.spread, spec.spread), Random.Range(-spec.spread, spec.spread), 0f) * direction;
-                if (spec.pellets == 1 && spec.spread < 1f) d = direction;
+                // a random point in the cone (uniform over its disc), not a square
+                Vector2 r = Random.insideUnitCircle * cone;
+                Vector3 d = toAim * (Quaternion.Euler(r.y, r.x, 0f) * Vector3.forward);
+                if (spec.pellets == 1 && cone < 0.45f) d = direction;
+                if (i == 0) LastDeviation = Vector3.Angle(d, direction);
                 Vector3 end = muzzle + d * spec.range;
                 if (Physics.Raycast(muzzle, d, out RaycastHit hit, spec.range, ~0, QueryTriggerInteraction.Ignore))
                 {

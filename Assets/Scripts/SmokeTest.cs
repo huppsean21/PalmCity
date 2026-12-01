@@ -607,6 +607,36 @@ namespace PalmCity
                 Check("a wrecked car cannot be driven", targetCar.Wrecked && player.FindNearestCar() != targetCar);
                 Destroy(targetCar.gameObject);
                 Check("weapons cheat", CheatCodes.Apply("LXGIWYL") && arms.Ammo[2] == 300 && arms.Ammo[3] == 60 && arms.Current == Weapons.Kind.Pistol);
+                {
+                    // GTA V-style spread: a careful first shot is true, sustained fire blooms the cone, moving widens it,
+                    // and it closes again after letting off; aiming pulls the lens in, and zoom steps in and out
+                    float spFirst = arms.SpreadNow;
+                    bool spTrue = arms.FireAt(player.transform.position + player.transform.forward * 30f + Vector3.up * 1.4f) && arms.LastDeviation < 0.01f;
+                    for (int spi = 0; spi < 8 && arms.Current != Weapons.Kind.Smg; spi++) arms.Cycle();
+                    yield return new WaitForSeconds(2.5f);
+                    float spBase = arms.SpreadNow, spDevMax = 0f;
+                    for (int spi = 0; spi < 14; spi++)
+                    {
+                        arms.FireAt(player.transform.position + player.transform.forward * 30f + Vector3.up * 1.4f);
+                        spDevMax = Mathf.Max(spDevMax, arms.LastDeviation);
+                        yield return new WaitForSeconds(Weapons.Specs[(int)Weapons.Kind.Smg].interval + 0.01f);
+                    }
+                    float spBloomed = arms.SpreadNow;
+                    float zFov = game.Rig != null ? game.Rig.Fov : 0f;
+                    if (game.Rig != null) game.Rig.zoomStep = 2;
+                    yield return new WaitForSeconds(0.5f);
+                    float zIn = game.Rig != null ? game.Rig.Fov : 0f;
+                    if (game.Rig != null) game.Rig.zoomStep = 0;
+                    yield return new WaitForSeconds(2.6f);
+                    float spRest = arms.SpreadNow, zOut = game.Rig != null ? game.Rig.Fov : 0f;
+                    Check("bullet spread: a careful first pistol shot is true, sustained SMG fire blooms the cone, it closes after letting off",
+                        spTrue && spFirst < 0.45f && spBloomed > Weapons.Specs[2].spread * Weapons.AimSteady + 1.5f && spDevMax > 0.3f && spDevMax <= Weapons.BloomMax + Weapons.Specs[2].spread + 0.01f
+                        && Mathf.Abs(spRest - Weapons.Specs[2].spread) < 0.05f,
+                        $"pistol first {spFirst:F2} true={spTrue}; smg {spBase:F2} -> {spBloomed:F2} deg after 14 shots (widest bullet {spDevMax:F2}), rest {spRest:F2}");
+                    Check("aiming a gun pulls the camera in, zoom steps further in, and it eases back out after",
+                        Mathf.Abs(zFov - CameraRig.AimFov) < 2f && zIn < CameraRig.AimFov * 0.6f && Mathf.Abs(zOut - CameraRig.BaseFov) < 1.5f,
+                        $"aiming {zFov:F1}, zoomed {zIn:F1}, after {zOut:F1}");
+                }
                 game.Me.ClearWanted();
                 heat.DismissAll();
                 arms.SetAmmo(new[] { 0, 7, 0, 3 });

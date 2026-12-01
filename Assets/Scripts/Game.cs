@@ -496,6 +496,12 @@ if (parts.Length >= 12
         /// <summary>The lens's field of view and shake (degrees) this frame (tests).</summary>
         public float Fov => m_fov;
         public float Shake => m_shake;
+
+        // aiming a gun pulls the lens in, GTA V style; the mouse wheel (or the test) steps it further in and back out
+        public const float AimFov = 50f;
+        public static readonly float[] ZoomSteps = { 1f, 0.72f, 0.5f };
+        public int zoomStep;
+        public float AimFovNow => AimFov * ZoomSteps[Mathf.Clamp(zoomStep, 0, ZoomSteps.Length - 1)];
         /// <summary>Development close-ups: a fixed camera distance and aim height (0 = normal camera).</summary>
         public float fixedDistance, fixedHeight;
 
@@ -583,8 +589,20 @@ if (parts.Length >= 12
                     wantShake = Mathf.Max(wantShake, Mathf.Lerp(0.25f, 0.9f, fall));
                 }
             }
+            Weapons arms = Game.Instance != null ? Game.Instance.Arms : null;
+            if (car == null && arms != null && arms.Aiming)
+            {
+                if (!paused && !GameInput.overrideEnabled)
+                {
+                    float wheel = Input.mouseScrollDelta.y;
+                    if (wheel > 0.1f) zoomStep = Mathf.Min(zoomStep + 1, ZoomSteps.Length - 1);
+                    else if (wheel < -0.1f) zoomStep = Mathf.Max(zoomStep - 1, 0);
+                }
+                wantFov = AimFovNow;
+                wantShake *= 0.3f;
+            }
             float dtc = Time.unscaledDeltaTime;
-            m_fov = Mathf.Lerp(m_fov, wantFov, 1f - Mathf.Exp(-(wantFov > m_fov ? 3.5f : 2.5f) * dtc));
+            m_fov = Mathf.Lerp(m_fov, wantFov, 1f - Mathf.Exp(-(wantFov < BaseFov - 1f ? 9f : wantFov > m_fov ? 3.5f : 2.5f) * dtc));
             m_shake = Mathf.Lerp(m_shake, wantShake, 1f - Mathf.Exp(-4f * dtc));
             m_camera.fieldOfView = m_fov;
             if (m_shake > 0.005f && !paused)
