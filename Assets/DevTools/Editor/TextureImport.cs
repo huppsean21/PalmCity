@@ -25,7 +25,7 @@ namespace PalmCity.DevTools
                     ti.textureType = TextureImporterType.NormalMap;
                 else if (name.EndsWith("_g"))
                     ti.sRGBTexture = false;
-                if (name == "Leaves" || name == "Frond" || name == "ChainLink" || name == "Graffiti")
+                if (name == "Leaves" || name == "Frond" || name == "ChainLink" || name == "Graffiti" || name == "Grime")
                 {
                     // alpha-cutout cards: keep the alpha, and keep thin leaves and wire from vanishing in the distance
                     ti.alphaSource = TextureImporterAlphaSource.FromInput;

@@ -215,13 +215,26 @@ namespace PalmCity
                     }
             }
             Box("Door", basePos + new Vector3(0f, 1.1f, doorSide * (d * 0.5f + 0.05f)), new Vector3(1.1f, 2.2f, 0.12f), DoorC, false);
+            // suburban shapes: some houses push a single-storey front room (a bay) out toward the street
+            bool bay = dist == District.Suburbs && hip && (hash >> 6) % 5 < 2 && w > 9f;
+            if (bay)
+            {
+                float ww = w * 0.38f, bd = 2.8f, bh = 3.2f;
+                Vector3 bc = basePos + new Vector3(-w * 0.27f, 0f, doorSide * (d * 0.5f + bd * 0.5f));
+                Box("House Bay", bc + Vector3.up * (bh * 0.5f), new Vector3(ww, bh, bd), wallC, true, skin, (ww + bd) / 8f, bh / 4f);
+                Vector3 wp = bc + new Vector3(0f, 1.6f, doorSide * (bd * 0.5f + 0.03f));
+                Box("Window Frame", wp - new Vector3(0f, 0f, doorSide * 0.01f), new Vector3(ww * 0.6f + 0.22f, 1.42f, 0.05f), trim, false, Surface.Paint);
+                Box("Window", wp + new Vector3(0f, 0f, doorSide * 0.01f), new Vector3(ww * 0.6f, 1.2f, 0.06f), GlassC, false, Surface.Glass);
+                Box("Eaves", bc + Vector3.up * (bh + 0.06f), new Vector3(ww + 0.9f, 0.14f, bd + 0.9f), trim, false, Surface.Paint);
+                MeshBuilder.Part("Roof", R, Roof(ww, bd, 0.6f * bd * 0.5f + 0.4f), Prims.Mat(HouseStyle.Roofs[(hash >> 4) % HouseStyle.Roofs.Length], Surface.RoofTile), bc + Vector3.up * bh);
+            }
             Box("Step", basePos + new Vector3(0f, 0.08f, doorSide * (d * 0.5f + 0.7f)), new Vector3(2.2f, 0.16f, 1.2f), ConcreteC, false, Surface.Concrete);
-            if (dist == District.Hood && hash % 3 != 0)
+            if ((dist == District.Hood && hash % 3 != 0) || (dist == District.Suburbs && hash % 2 == 0 && !bay))
             {
                 // a front porch: deck, two posts, a little roof, a rail (and a chair on some)
                 float pw = Mathf.Min(w - 1f, 5.5f), pz = doorSide * (d * 0.5f + 1.1f);
                 Color wood = new Color(0.52f, 0.42f, 0.32f);
-                Box("Porch", basePos + new Vector3(0f, 0.2f, pz), new Vector3(pw, 0.4f, 2.2f), wood, false, Surface.Paint);
+                Box("Porch", basePos + new Vector3(0f, 0.2f, pz), new Vector3(pw, 0.4f, 2.2f), wood, false, Surface.Wood, pw / 1.6f, 1.4f);
                 for (int s = -1; s <= 1; s += 2)
                     Box("Porch Post", basePos + new Vector3(s * (pw * 0.5f - 0.15f), 1.5f, pz + doorSide * 0.95f), new Vector3(0.16f, 2.6f, 0.16f), trim, false, Surface.Paint);
                 Box("Porch Roof", basePos + new Vector3(0f, 2.85f, pz + doorSide * 0.1f), new Vector3(pw + 0.4f, 0.14f, 2.6f), trim, false, Surface.Paint);
@@ -239,7 +252,14 @@ namespace PalmCity
                 Box("Eaves", basePos + Vector3.up * (h + 0.06f), new Vector3(w + 1.2f, 0.14f, d + 1.2f), trim, false, Surface.Paint);
                 Box("Fascia Board", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 1.25f, 0.16f, d + 1.25f), Color.Lerp(trim, Color.white, 0.4f), false, Surface.Paint);
                 bool turned = d > w;
-                float rise = 0.42f * Mathf.Min(w, d) * 0.5f + 0.6f;
+                // suburban roofs pitch steeper so they read from the pavement
+                float rise = (dist == District.Suburbs ? 0.62f : 0.42f) * Mathf.Min(w, d) * 0.5f + 0.6f;
+                if (dist == District.Suburbs && hash % 3 == 0)
+                {
+                    Vector3 ch = basePos + new Vector3(w * 0.3f, h + rise * 0.5f + 0.6f, d * 0.12f);
+                    Box("Chimney", ch, new Vector3(0.95f, rise + 1.2f, 0.95f), new Color(0.55f, 0.32f, 0.24f), false, Surface.FacadeBrick, 0.3f, 0.6f);
+                    Box("Chimney Cap", ch + Vector3.up * (rise * 0.5f + 0.65f), new Vector3(1.15f, 0.12f, 1.15f), ConcreteC, false, Surface.Concrete);
+                }
                 GameObject roof = MeshBuilder.Part("Roof", R, Roof(turned ? d : w, turned ? w : d, rise), Prims.Mat(roofCol, Surface.RoofTile), basePos + Vector3.up * h);
                 if (turned) roof.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             }
@@ -275,10 +295,10 @@ namespace PalmCity
             Vector3 mid = (a + b) * 0.5f;
             Color wood = new Color(0.55f, 0.45f, 0.34f);
             foreach (float y in new[] { 0.5f, 1.0f })
-                Box("Fence Rail", mid + Vector3.up * y, alongX ? new Vector3(len, 0.1f, 0.06f) : new Vector3(0.06f, 0.1f, len), wood, false, Surface.Paint);
+                Box("Fence Rail", mid + Vector3.up * y, alongX ? new Vector3(len, 0.1f, 0.06f) : new Vector3(0.06f, 0.1f, len), wood, false, Surface.Wood, len / 1.6f, 0.1f);
             int posts = Mathf.Max(1, Mathf.RoundToInt(len / 3f));
             for (int i = 0; i <= posts; i++)
-                Box("Fence Post", Vector3.Lerp(a, b, i / (float)posts) + Vector3.up * 0.6f, new Vector3(0.12f, 1.2f, 0.12f), wood, false, Surface.Paint);
+                Box("Fence Post", Vector3.Lerp(a, b, i / (float)posts) + Vector3.up * 0.6f, new Vector3(0.12f, 1.2f, 0.12f), wood, false, Surface.Wood, 0.1f, 0.75f);
         }
 
         static void SprayShop(District d, Vector3 basePos, Vector3 o, int hash)

@@ -19,6 +19,7 @@ namespace PalmCity
                     BlockLamps(r, g.curb, true);
                     KerbPalms(r, g.curb, H(bx, bz, 4141), 16f, 2);
                     KerbClutter(r, g.curb, H(bx, bz, 5151), true, true);
+                    Grime(r, g.curb, H(bx, bz, 6161), 5);
                     if (bx > 0 && bz > 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;
@@ -226,6 +227,15 @@ namespace PalmCity
                 float edge = doorSide < 0f ? inner.yMin - 6.5f : inner.yMax + 6.5f;
                 float near = cz + doorSide * 3.3f;
                 Box("Driveway", new Vector3(gx, y + 0.012f, (near + edge) * 0.5f), new Vector3(3.6f, 0.02f, Mathf.Abs(edge - near)), ConcreteC, false, Surface.Concrete, 1f, Mathf.Abs(edge - near) / 4f);
+                if ((lh >> 23) % 2 == 0)
+                {
+                    // a trimmed hedge along the front of the lot, broken by the front walk and the drive
+                    float hz = doorSide < 0f ? inner.yMin + 0.6f : inner.yMax - 0.6f;
+                    Color leaf = new Color(0.22f, 0.36f, 0.16f);
+                    foreach (var (h0, h1) in new[] { (cx - lot * 0.5f + 0.8f, cx - 1.2f), (cx + 1.2f, gx - 2.2f) })
+                        if (h1 - h0 > 1f)
+                            Box("Hedge", new Vector3((h0 + h1) * 0.5f, y + 0.5f, hz), new Vector3(h1 - h0, 1f, 0.8f), leaf, false, Surface.Grass, (h1 - h0) / 2f, 0.5f);
+                }
                 Mailbox(new Vector3(gx + 2.3f, y, edge - doorSide * 1.5f), new[] { new Color(0.15f, 0.15f, 0.16f), Color.white, new Color(0.2f, 0.3f, 0.55f), new Color(0.5f, 0.15f, 0.1f) }[(lh >> 21) % 4]);
                 JunkPlaced++;
                 Vector3 yard = new Vector3(cx - w * 0.5f - 1.5f, y, cz + doorSide * (d * 0.5f + 2.5f));

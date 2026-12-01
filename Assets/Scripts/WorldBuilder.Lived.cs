@@ -68,11 +68,11 @@ namespace PalmCity
             if (len < 1f) return;
             bool alongX = Mathf.Abs(b.x - a.x) > Mathf.Abs(b.z - a.z);
             Vector3 mid = (a + b) * 0.5f;
-            Box("Plank Fence", mid + Vector3.up * 0.9f, alongX ? new Vector3(len, 1.8f, 0.05f) : new Vector3(0.05f, 1.8f, len), wood, true, Surface.Paint, len / 0.6f, 1f);
+            Box("Plank Fence", mid + Vector3.up * 0.9f, alongX ? new Vector3(len, 1.8f, 0.05f) : new Vector3(0.05f, 1.8f, len), wood, true, Surface.Wood, len / 1.6f, 1.8f / 1.6f);
             Color dark = wood * 0.72f; dark.a = 1f;
             int posts = Mathf.Max(1, Mathf.RoundToInt(len / 2.4f));
             for (int i = 0; i <= posts; i++)
-                Box("Fence Post", Vector3.Lerp(a, b, i / (float)posts) + Vector3.up * 0.95f, new Vector3(0.11f, 1.9f, 0.11f), dark, false, Surface.Paint);
+                Box("Fence Post", Vector3.Lerp(a, b, i / (float)posts) + Vector3.up * 0.95f, new Vector3(0.11f, 1.9f, 0.11f), dark, false, Surface.Wood, 0.1f, 1.2f);
             Box("Fence Cap", mid + Vector3.up * 1.82f, alongX ? new Vector3(len, 0.06f, 0.1f) : new Vector3(0.1f, 0.06f, len), dark, false, Surface.Paint);
         }
 
@@ -100,6 +100,9 @@ namespace PalmCity
                     k++;
                 }
             }
+            for (int i = 0; i < 4; i++)
+                Decal(new Vector3(inner.xMin + 4f + ((hash >> i) % 9) / 8f * (inner.width - 8f), y + 0.03f + i * 0.0005f, zc + ((i % 2) - 0.5f) * 1.4f),
+                    i == 0 ? 3 : (i == 1 ? 1 : 2), i == 0 ? 2.6f : 2f, (hash >> (i * 3)) % 360);
             if (hash % 3 == 0) CarOnBlocks(new Vector3(inner.xMin + inner.width * 0.3f, y, zc + 0.3f), hash);
             if (hash % 4 == 1) Dumpster(new Vector3(inner.xMax - 6f, y, zc), hash);
         }
@@ -154,6 +157,74 @@ namespace PalmCity
             JunkPlaced++;
         }
 
+        public static int GrimePlaced { get; private set; }
+        static Material s_grime, s_puddle;
+        static MaterialPropertyBlock s_grimeBlock;
+
+        static Material GrimeMat(bool wet)
+        {
+            if (wet ? s_puddle != null : s_grime != null) return wet ? s_puddle : s_grime;
+            Texture2D tex = Resources.Load<Texture2D>("Textures/Grime");
+            var m = new Material(Shader.Find("Standard")) { name = wet ? "Puddle" : "Grime", color = Color.white };
+            if (tex != null)
+            {
+                m.mainTexture = tex;
+                m.SetFloat("_Mode", 1f);
+                m.SetFloat("_Cutoff", 0.4f);
+                m.SetOverrideTag("RenderType", "TransparentCutout");
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            m.SetFloat("_Glossiness", wet ? 0.93f : 0.12f);
+            m.SetFloat("_Metallic", wet ? 0.35f : 0f);
+            if (wet) s_puddle = m; else s_grime = m;
+            return m;
+        }
+
+        /// <summary>A flat decal on the ground from the grime atlas: 0 cracks, 1 oil stain, 2 litter, 3 puddle.</summary>
+        static void Decal(Vector3 at, int kind, float size, float yaw)
+        {
+            GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            q.name = kind == 3 ? "Puddle" : "Grime";
+            Object.Destroy(q.GetComponent<Collider>());
+            q.transform.SetParent(R, false);
+            q.transform.localPosition = at;
+            q.transform.localRotation = Quaternion.Euler(90f, yaw, 0f);
+            q.transform.localScale = new Vector3(size, size, 1f);
+            var r = q.GetComponent<Renderer>();
+            r.sharedMaterial = GrimeMat(kind == 3);
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (s_grimeBlock == null) s_grimeBlock = new MaterialPropertyBlock();
+            s_grimeBlock.Clear();
+            s_grimeBlock.SetVector("_MainTex_ST", new Vector4(0.5f, 0.5f, (kind % 2) * 0.5f, kind < 2 ? 0.5f : 0f));
+            r.SetPropertyBlock(s_grimeBlock);
+            GrimePlaced++;
+        }
+
+        /// <summary>Wear on and around a block: cracks and litter on the pavement ring, oil stains, cracks and a
+        /// puddle on the road beside it.</summary>
+        static void Grime(Rect r, float curb, int hash, int amount)
+        {
+            hash &= 0x7fffffff;
+            for (int i = 0; i < amount; i++)
+            {
+                int h = (hash >> (i % 13)) + i * 7919;
+                float t = (h % 997) / 997f;
+                bool south = (h >> 3) % 2 == 0;
+                float x = Mathf.Lerp(r.xMin + 3f, r.xMax - 3f, t);
+                float inset = 1.2f + ((h >> 5) % 5) * 0.8f;
+                float z = south ? r.yMin + inset : r.yMax - inset;
+                int kind = (h >> 8) % 3 == 0 ? 0 : 2;
+                Decal(new Vector3(x, curb + 0.012f + i * 0.0005f, z), kind, kind == 0 ? 2.6f : 2.2f, (h % 360));
+            }
+            // on the road just off the south kerb (the lane cars park and drip in)
+            float rz = r.yMin - 2.6f;
+            Decal(new Vector3(Mathf.Lerp(r.xMin + 4f, r.xMax - 4f, (hash % 101) / 100f), 0.052f, rz), 1, 2.4f, hash % 360);
+            Decal(new Vector3(Mathf.Lerp(r.xMin + 4f, r.xMax - 4f, ((hash >> 7) % 101) / 100f), 0.054f, rz - 2f), 0, 4f, (hash >> 3) % 360);
+            if (hash % 3 == 0)
+                Decal(new Vector3(Mathf.Lerp(r.xMin + 4f, r.xMax - 4f, ((hash >> 11) % 101) / 100f), 0.056f, r.yMin - 1.4f), 3, 3.2f, (hash >> 5) % 360);
+        }
+
         /// <summary>A kerbside mailbox on a post at the end of a drive.</summary>
         static void Mailbox(Vector3 at, Color c)
         {
@@ -166,15 +237,15 @@ namespace PalmCity
         /// with striped awnings every so often.</summary>
         static void Boardwalk(float x0, float x1, float z0, float z1)
         {
-            Color plank = new Color(0.56f, 0.44f, 0.32f);
+            Color plank = new Color(0.80f, 0.66f, 0.50f);
             float xc = (x0 + x1) * 0.5f, w = x1 - x0;
             for (float z = z0; z < z1; z += 100f)
             {
                 float len = Mathf.Min(100f, z1 - z);
-                Box("Boardwalk", new Vector3(xc, 0.06f, z + len * 0.5f), new Vector3(w, 0.12f, len), plank, false, Surface.Paint, w / 0.9f, len / 3f);
+                Box("Boardwalk", new Vector3(xc, 0.06f, z + len * 0.5f), new Vector3(w, 0.12f, len), plank, false, Surface.Wood, w / 1.6f, len / 1.6f);
                 for (float p = z; p < z + len; p += 4f)
-                    Box("Boardwalk Post", new Vector3(x1 - 0.1f, 0.55f, p), new Vector3(0.12f, 1f, 0.12f), plank * 0.8f, false, Surface.Paint);
-                Box("Boardwalk Rail", new Vector3(x1 - 0.1f, 1.02f, z + len * 0.5f), new Vector3(0.1f, 0.08f, len), plank * 0.8f, false, Surface.Paint);
+                    Box("Boardwalk Post", new Vector3(x1 - 0.1f, 0.55f, p), new Vector3(0.12f, 1f, 0.12f), plank * 0.8f, false, Surface.Wood, 0.1f, 0.6f);
+                Box("Boardwalk Rail", new Vector3(x1 - 0.1f, 1.02f, z + len * 0.5f), new Vector3(0.1f, 0.08f, len), plank * 0.8f, false, Surface.Wood, 0.1f, len / 1.6f);
             }
             Color[] stripes = { new Color(0.9f, 0.2f, 0.2f), new Color(0.2f, 0.5f, 0.9f), new Color(0.95f, 0.75f, 0.15f), new Color(0.2f, 0.65f, 0.45f) };
             int k = 0;

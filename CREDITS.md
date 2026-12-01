@@ -77,3 +77,9 @@ code and Blender scripts.
 ## Graffiti tags (`Assets/Resources/Textures/Graffiti.png`)
 Made for this game by `Tools/graffiti.py` (seed 1986): four invented tags (ZUMA, REKS 86, VYBE, KASPER), no real crews or gangs.
 Lettering uses Google Fonts under the SIL Open Font License 1.1: Sedgwick Ave (Kevin Burke), Knewave (Tyler Finck), Rubik Spray Paint (NaN), Permanent Marker (Font Diner). The rendered image is ours, CC0.
+
+## Wood planks and roof tiles (`Assets/Resources/Textures/Wood*.jpg`, `RoofTile*.jpg`)
+From ambientCG (https://ambientcg.com), CC0 1.0: Planks021 (fences, porches, boardwalk) and RoofingTiles006 (house roofs). Colour maps desaturated and levelled by `Tools/grime_and_wood.py` so the game can tint them.
+
+## Ground wear decals (`Assets/Resources/Textures/Grime.png`)
+Made for this game by `Tools/grime_and_wood.py` (seed 1986): cracks, an oil stain, litter and a puddle. CC0.

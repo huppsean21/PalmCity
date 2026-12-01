@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PalmCity
 {
     /// <summary>Kinds of surface. Each has its own material settings and, for most, a generated texture.</summary>
-    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk, FacadeBrick, Awning, Stucco }
+    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk, FacadeBrick, Awning, Stucco, Wood }
 
     /// <summary>
     /// Helpers for building the world out of simple shapes. Textures are made in code, and each
@@ -111,7 +111,7 @@ namespace PalmCity
         {
             return surface == Surface.Asphalt || surface == Surface.Concrete || surface == Surface.Grass
                 || surface == Surface.Sand || surface == Surface.Facade || surface == Surface.Bark || IsExtra(surface)
-                || surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco;
+                || surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco || surface == Surface.Wood;
         }
 
         static Texture2D Finish(Texture2D tex, Color[] pixels, string name)
@@ -560,6 +560,7 @@ namespace PalmCity
                 case Surface.RoofTile: smooth = 0.22f; break;
                 case Surface.Awning: smooth = 0.08f; break;
                 case Surface.Stucco: smooth = 0.12f; break;
+                case Surface.Wood: smooth = 0.14f; break;
             }
 
             if (mat.HasProperty("_Glossiness"))

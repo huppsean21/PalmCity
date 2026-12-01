@@ -88,6 +88,26 @@ namespace PalmCity
 
             Check("the outer districts carry street furniture, power lines and back-lot mess", WorldBuilder.ClutterPlaced >= 1500,
                 $"pieces={WorldBuilder.ClutterPlaced}");
+            Check("the hood, docks and alleys carry ground wear (cracks, oil, litter, puddles)", WorldBuilder.GrimePlaced >= 1200, $"decals={WorldBuilder.GrimePlaced}");
+            // parked cars sit mid-block: none on a crossing or in a junction (14 m from any junction centre along the kerb)
+            {
+                int parked = 0, badPark = 0;
+                string badAt = "";
+                for (int i = 1; i < game.City.CarSpawns.Count; i++)
+                {
+                    Vector3 p = game.City.CarSpawns[i].position;
+                    foreach (StreetGrid g in RoadNet.Grids)
+                    {
+                        if (g == RoadNet.Core || !g.HasBlocks || !g.Bounds.Contains(new Vector2(p.x, p.z))) continue;
+                        parked++;
+                        float near = 1e9f;
+                        foreach (float x in g.xs) foreach (float z in g.zs) near = Mathf.Min(near, new Vector2(p.x - x, p.z - z).magnitude);
+                        if (near < 14f) { badPark++; if (badPark <= 4) badAt += $" [{g.name} {p:F0} {near:F0}m]"; }
+                        break;
+                    }
+                }
+                Check("parked cars stay off crossings and junctions", parked >= 60 && badPark == 0, $"parked={parked} too close={badPark}{badAt}");
+            }
             Check("the hood and docks carry graffiti, alleys and yard junk; suburbs mailboxes", WorldBuilder.GraffitiPlaced >= 150 && WorldBuilder.JunkPlaced >= 150,
                 $"tags={WorldBuilder.GraffitiPlaced} junk={WorldBuilder.JunkPlaced}");
 
@@ -272,6 +292,11 @@ namespace PalmCity
                 {
                     Vector3 p = c.transform.position;
                     if (!gb.Contains(new Vector2(p.x, p.z)) || c.GetComponentInChildren<PlayerController>() != null) continue;
+                    // only cars still where they were parked (earlier tests drive some away and leave them anywhere)
+                    bool home = false;
+                    for (int i = 1; i < game.City.CarSpawns.Count && !home; i++)
+                        home = (game.City.CarSpawns[i].position - p).sqrMagnitude < 2.5f * 2.5f;
+                    if (!home) continue;
                     float dist = (new Vector3(p.x, 0f, p.z) - mid).sqrMagnitude;
                     if (dist < bestD) { bestD = dist; best = c; }
                 }
@@ -284,6 +309,13 @@ namespace PalmCity
                 player.Teleport(new Vector3(cp.x + side * 4f, g.curb + 0.1f, cp.z - 6f), Quaternion.LookRotation(Vector3.forward));
                 yield return new WaitForSeconds(0.8f);
                 Snapshot("world_parked_" + d.ToString().ToLower(), new Vector3(line - side * 1.5f, g.curb + 1.8f, cp.z - 11f), new Vector3(cp.x + side * 7f, g.curb + 2f, cp.z + 8f));
+            }
+            {
+                StreetGrid hg = RoadNet.For(District.Hood);
+                Rect hr = hg.BlockRect(2, 3);
+                player.Teleport(new Vector3(hr.xMin + 4f, hg.curb + 0.1f, hr.yMin + 3f), Quaternion.LookRotation(Vector3.right));
+                yield return new WaitForSeconds(0.5f);
+                Snapshot("world_close_grime", new Vector3(hr.xMin - 1f, hg.curb + 1.6f, hr.yMin - 4f), new Vector3(hr.xMin + 14f, hg.curb, hr.yMin + 1f));
             }
             Snapshot("world_close_alley", AlleySpot() + new Vector3(0f, 1.7f, 0f), AlleySpot() + new Vector3(20f, 1.2f, 0f));
             Snapshot("world_close_boardwalk", new Vector3(703.5f, 1.8f, -120f), new Vector3(706f, 1.5f, -60f));
