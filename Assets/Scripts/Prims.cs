@@ -206,7 +206,7 @@ namespace PalmCity
                                 float up = cy / (float)cell;
                                 c = new Color(0.26f + 0.08f * r, 0.36f + 0.08f * r + 0.05f * up, 0.46f + 0.10f * r + 0.07f * up);
                                 metallic = 0.92f; smooth = 0.96f;
-                                lit = r > 0.72f ? new Color(0.9f, 0.85f, 0.7f) : r > 0.5f ? new Color(0.25f, 0.25f, 0.22f) : Color.black;
+                                lit = r > 0.80f ? new Color(0.72f, 0.66f, 0.52f) : r > 0.62f ? new Color(0.16f, 0.16f, 0.14f) : Color.black;   // most offices dark at night
                             }
                             break;
                         }
@@ -222,8 +222,10 @@ namespace PalmCity
                             }
                             else if (v > 0.77f)
                             {
-                                float g = 0.84f + 0.06f * n;
-                                c = new Color(g, g * 0.99f, g * 0.96f); smooth = 0.25f;
+                                // painted sign band, weathered: dusty off-white with rain streaks running down from the top
+                                float streak = Mathf.PerlinNoise(u * 38f, 3.1f) * Mathf.InverseLerp(0.77f, 1f, v);
+                                float g = 0.60f + 0.05f * n - 0.12f * streak;
+                                c = new Color(g, g * 0.97f, g * 0.90f); smooth = 0.2f;
                             }
                             else if (frame)
                             {
@@ -234,7 +236,9 @@ namespace PalmCity
                                 c = new Color(0.20f + 0.04f * v, 0.25f + 0.04f * v, 0.31f + 0.05f * v);
                                 metallic = 0.9f; smooth = 0.95f;
                                 float shelf = Mathf.Repeat(v * 6f, 1f) < 0.14f ? 0.45f : 1f;   // shelves inside the shop
-                                lit = new Color(1f, 0.90f, 0.70f) * (0.75f * shelf);
+                                // ceiling lights inside: bright near the top of the glass, dim toward the floor
+                                float fall = Mathf.Lerp(0.22f, 0.55f, Mathf.InverseLerp(0.12f, 0.74f, v));
+                                lit = new Color(1f, 0.86f, 0.62f) * (fall * shelf);
                             }
                             break;
                         }

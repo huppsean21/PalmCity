@@ -147,18 +147,22 @@ namespace PalmCity
 
             // haze: smog by default, grey under cloud and rain, thick in fog, a hot pale shimmer on haze days
             Color fog = RenderSettings.fogColor;
-            Color grey = Color.Lerp(new Color(0.56f, 0.58f, 0.60f), new Color(0.04f, 0.045f, 0.06f), night);
+            Color dayGrey = Color.Lerp(new Color(0.56f, 0.58f, 0.60f), new Color(0.40f, 0.42f, 0.45f), RainAmount);
+            dayGrey = Color.Lerp(dayGrey, new Color(0.24f, 0.25f, 0.28f), StormAmount);                    // storms close in dark
+            Color grey = Color.Lerp(dayGrey, new Color(0.04f, 0.045f, 0.06f), night);
             fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * 0.7f, FogAmount));
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
             RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze);
-            RenderSettings.ambientIntensity *= 1f - 0.25f * Cloud;
+            RenderSettings.ambientIntensity *= (1f - 0.25f * Cloud) * (1f - 0.2f * RainAmount - 0.25f * StormAmount);
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;
             if (sky != null && sky.HasProperty("_Cloud"))
             {
                 sky.SetFloat("_Cloud", Mathf.Max(Cloud, FogAmount));
+                if (sky.HasProperty("_Exposure"))                                                         // DayNight resets it every Update
+                    sky.SetFloat("_Exposure", sky.GetFloat("_Exposure") * (1f - 0.40f * RainAmount - 0.30f * StormAmount));
                 sky.SetFloat("_Flash", Flash);
                 sky.SetFloat("_HazeAmount", 0.35f + 0.5f * FogAmount + 0.25f * Haze);
                 sky.SetColor("_HorizonHaze", RenderSettings.fogColor);
