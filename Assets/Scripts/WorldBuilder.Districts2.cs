@@ -280,7 +280,7 @@ namespace PalmCity
                 Box("Bay Line", new Vector3(fx + 8f, y + 0.03f, pz), new Vector3(5f, 0.01f, 0.12f), Color.white, false);
             // the pole sign: a solid panel on a pole, the sign and a neon frame on its road face
             Vector3 pole = new Vector3(inner.xMax - 1.5f, y, b.z - w * 0.5f + 4f);
-            Cyl("Sign Pole", pole + Vector3.up * 4f, new Vector3(0.4f, 4f, 0.4f), MetalC, true, Surface.Paint);
+            Cyl("Motel Pole", pole + Vector3.up * 4f, new Vector3(0.4f, 4f, 0.4f), MetalC, true, Surface.Paint);
             Box("Motel Sign Panel", pole + new Vector3(0f, 8.6f, 0f), new Vector3(0.5f, 2.4f, 8f), new Color(0.15f, 0.15f, 0.17f), true, Surface.Paint);
             Grit.StoreSign(R, sign, pole + new Vector3(0.33f, 8.6f, 0f), 7f, Vector3.right);
             Grit.NeonFrame(R, pole + new Vector3(0.33f, 8.6f, 0f), 7.4f, 2f, Vector3.right, hash);
