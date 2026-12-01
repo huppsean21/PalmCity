@@ -1600,7 +1600,7 @@ namespace PalmCity
                 float t0 = Time.time;
                 while (Time.time - t0 < 1.6f)
                 {
-                    yield return new WaitForEndOfFrame();
+                    yield return null;   // (end of frame never comes in batch mode) the bones still hold last frame's final pose
                     Vector3 fwd = Flat(player.transform.forward).normalized;
                     foreach (bool left in new[] { true, false })
                     {
@@ -1751,7 +1751,7 @@ namespace PalmCity
                 {
                     // press again just inside each move's window, like a player tapping the combo
                     if (fists.Current != Melee.Move.None && fists.Current != Melee.Move.Hook) fists.Attack();
-                    yield return new WaitForEndOfFrame();
+                    yield return null;   // (end of frame never comes in batch mode) the bones still hold last frame's final pose
                     StripShot("fightraw", shot, eye, mid + Vector3.up * 1.0f);
                     string ev = fists.Current != last ? "start" : fists.HitsLanded != lastHits ? "hit" : "";
                     last = fists.Current; lastHits = fists.HitsLanded;

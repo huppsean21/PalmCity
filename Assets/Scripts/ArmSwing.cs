@@ -16,7 +16,7 @@ namespace PalmCity
         /// <summary>Upper arm swing for a given thigh swing (both in degrees from straight down).</summary>
         public const float Gain = 0.85f;
         /// <summary>Where the arm swing is centred: a little behind straight down, so the hands pass the hips.</summary>
-        public const float Bias = -8f;
+        public const float Bias = -12f;
         /// <summary>The elbow's running bend (inside angle), San Andreas run_player / sprint_civi ~ 80-100 degrees.</summary>
         public const float ElbowMin = 78f, ElbowMax = 100f;
         /// <summary>From this pace up the swing is fully on (jog 5.7 m/s); below WalkPace it is off.</summary>
@@ -26,6 +26,8 @@ namespace PalmCity
         Transform m_root;
         Vector3 m_last;
         float m_speed, m_weight;
+        // each thigh's average swing: sprinting carries the thighs forward on average, the arms swing about straight down
+        float m_thighAvgL, m_thighAvgR;
         /// <summary>How much of the swing was applied last frame (0..1), for the smoke test.</summary>
         public float Weight => m_weight;
 
@@ -54,8 +56,8 @@ namespace PalmCity
             m_weight = Mathf.MoveTowards(m_weight, want, dt * 4f);
             if (m_weight < 0.001f) return;
             Vector3 fwd = m_root.forward; fwd.y = 0f; fwd.Normalize();
-            Arm(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, fwd);
-            Arm(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, fwd);
+            Arm(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, fwd, ref m_thighAvgR, dt);
+            Arm(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, fwd, ref m_thighAvgL, dt);
         }
 
         /// <summary>Angle in the body's side plane from straight down, forward positive.</summary>
@@ -65,7 +67,7 @@ namespace PalmCity
             return Mathf.Atan2(Vector3.Dot(v, fwd), -v.y) * Mathf.Rad2Deg;
         }
 
-        void Arm(HumanBodyBones upper, HumanBodyBones lower, HumanBodyBones hand, HumanBodyBones thigh, HumanBodyBones knee, Vector3 fwd)
+        void Arm(HumanBodyBones upper, HumanBodyBones lower, HumanBodyBones hand, HumanBodyBones thigh, HumanBodyBones knee, Vector3 fwd, ref float thighAvg, float dt)
         {
             Transform u = m_anim.GetBoneTransform(upper), l = m_anim.GetBoneTransform(lower), h = m_anim.GetBoneTransform(hand);
             Transform t = m_anim.GetBoneTransform(thigh), k = m_anim.GetBoneTransform(knee);
@@ -73,7 +75,9 @@ namespace PalmCity
             Vector3 side = Vector3.Cross(Vector3.up, fwd);   // the body's right
             // the upper arm: towards the opposite thigh's swing (the opposite leg forward = this arm forward)
             float now = Swing(u.position, l.position, fwd);
-            float target = Gain * Swing(t.position, k.position, fwd) + Bias;
+            float thighNow = Swing(t.position, k.position, fwd);
+            thighAvg = Mathf.Lerp(thighAvg, thighNow, 1f - Mathf.Exp(-dt * 1.5f));   // over about a stride
+            float target = Gain * (thighNow - thighAvg) + Bias;
             float turn = Mathf.DeltaAngle(now, target) * m_weight;
             u.rotation = Quaternion.AngleAxis(-turn, side) * u.rotation;   // about the right axis, negative swings forward
             // the elbow: keep the bend in the running range, folding the forearm forward and up
