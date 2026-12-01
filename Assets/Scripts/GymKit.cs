@@ -57,19 +57,20 @@ namespace PalmCity
                     // a jigsaw-ish join: the seam wobbles a little
                     float wob = 0.006f * Mathf.Sin((tu + tv) * 6.283f * 6f);
                     float seam = Mathf.SmoothStep(0.004f, 0.012f, edge + wob);
-                    float fleck = TexNoise.Hash(x, y, 91) > 0.93f ? 0.06f : 0f;          // coloured EPDM fleck
+                    float fleck = TexNoise.Hash(x, y, 91) > 0.92f ? 0.09f : 0f;          // coloured EPDM fleck
                     float scuff = TexNoise.Fbm(u, v, 6, 4, 92);
-                    float tileShade = 0.9f + 0.1f * TexNoise.Hash(Mathf.FloorToInt(u * 2f), Mathf.FloorToInt(v * 2f), 93);
-                    float g = (0.20f + 0.05f * TexNoise.Fbm(u, v, 48, 2, 94)) * tileShade;
+                    float tileShade = 0.82f + 0.3f * TexNoise.Hash(Mathf.FloorToInt(u * 2f), Mathf.FloorToInt(v * 2f), 93);
+                    float g = (0.30f + 0.06f * TexNoise.Fbm(u, v, 48, 2, 94)) * tileShade;
+                    float lip = Mathf.SmoothStep(0.012f, 0.02f, edge + wob) * (1f - Mathf.SmoothStep(0.02f, 0.032f, edge + wob));   // the raised, lighter edge beside each join
                     g += 0.07f * Mathf.SmoothStep(0.55f, 0.8f, scuff);                  // chalky, worn patches
-                    g = g * Mathf.Lerp(0.35f, 1f, seam) + fleck;
+                    g = g * Mathf.Lerp(0.18f, 1f, seam) + fleck + 0.08f * lip;
                     px[y * N + x] = new Color(g * 0.98f, g, g * 1.04f, 1f);
                 }
             tex.SetPixels(px); tex.Apply(true);
             var m = new Material(Shader.Find("Standard")) { name = "Gym Rubber Floor" };
             m.mainTexture = tex;
             m.mainTextureScale = new Vector2(halfSize.x, halfSize.y);   // box top face spans the floor: halfSize repeats = 1 m tiles
-            m.SetFloat("_Glossiness", 0.18f);
+            m.SetFloat("_Glossiness", 0.28f);   // a little sheen so the tiles catch the tube light
             return m;
         }
 

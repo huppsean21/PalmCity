@@ -201,7 +201,7 @@ namespace PalmCity
         }
 
         public const float DailyWorkoutLimit = 14f;
-        const float RepSeconds = 0.85f;
+        const float RepSeconds = 0.85f, BenchRepSeconds = 1.8f;
 
         /// <summary>All run from 0 to 100. Hunger: 0 = full, 100 = starving.</summary>
         public float Muscle { get; private set; }
@@ -1170,8 +1170,14 @@ namespace PalmCity
             if (m_repTime > 0f)
             {
                 m_repTime += Time.deltaTime;
-                rep = Mathf.Sin(Mathf.Clamp01(m_repTime / RepSeconds) * Mathf.PI);
-                if (m_repTime >= RepSeconds)
+                float dur = Active.kind == Kind.Bench ? BenchRepSeconds : RepSeconds;
+                float k = Mathf.Clamp01(m_repTime / dur);
+                // the bench press moves like a real lift: a slow controlled lowering to the chest, a short pause,
+                // then a firmer press back up, easing in and out at both ends (a plain sine started and stopped with a jolt)
+                rep = Active.kind == Kind.Bench
+                    ? (k < 0.52f ? Mathf.SmoothStep(0f, 1f, k / 0.52f) : k < 0.6f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (k - 0.6f) / 0.4f))
+                    : Mathf.Sin(k * Mathf.PI);
+                if (m_repTime >= dur)
                 {
                     m_repTime = 0f;
                     FinishRep();
