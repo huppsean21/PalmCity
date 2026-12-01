@@ -254,6 +254,8 @@ namespace PalmCity
         static Light[] s_pool;
 
         public static bool On { get; private set; }
+        /// <summary>Where every lamp's bulb is (for the night visibility check).</summary>
+        public static IReadOnlyList<Vector3> Bulbs => s_bulbs;
         public static int Count => s_bulbs.Count;
 
         public static int ActiveLights

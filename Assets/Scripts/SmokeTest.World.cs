@@ -706,6 +706,78 @@ namespace PalmCity
                 else Debug.Log("SMOKE INFO: sun flare not checked (sun down or post effects off)");
             }
             skip_world_flare: ;
+            if (!Sec("world.night")) goto skip_world_night;
+            if (PostFX.Instance != null && PostFX.Instance.Active && StreetLights.Bulbs.Count > 0)
+            {
+                // ATM-10 night visibility: at midnight and 03:00 you can always see your own character, under a street lamp
+                // and on a dark stretch away from the lamps, yet the night still reads as night (dark sky, far darker than noon).
+                // The player is found on screen by rendering the same view with and without the player's meshes.
+                float Lum(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                float nHour = game.Clock.hour; WeatherKind nWeather = Weather.Instance != null ? Weather.Instance.Current : WeatherKind.Clear;
+                if (Weather.Instance != null) Weather.Instance.Set(WeatherKind.Clear, true);
+                Vector3 Ground(Vector3 p) => Physics.Raycast(new Vector3(p.x, 300f, p.z), Vector3.down, out RaycastHit gh, 400f, ~0, QueryTriggerInteraction.Ignore) ? gh.point : new Vector3(p.x, 0f, p.z);
+                float NearestLamp(Vector3 p) { float b = 1e9f; foreach (Vector3 q in StreetLights.Bulbs) b = Mathf.Min(b, Vector2.Distance(new Vector2(p.x, p.z), new Vector2(q.x, q.z))); return b; }
+                // lit: the lamp nearest the main street; dark: the first open ground at least 60 m from every lamp
+                Vector3 litBulb = StreetLights.Bulbs[0];
+                foreach (Vector3 q in StreetLights.Bulbs) if ((q - new Vector3(37f, 6f, -200f)).sqrMagnitude < (litBulb - new Vector3(37f, 6f, -200f)).sqrMagnitude) litBulb = q;
+                Vector3 litSpot = Ground(litBulb + Vector3.right * 0.01f);
+                Vector3 darkSpot = Vector3.zero; bool foundDark = false;
+                for (float r = 60f; r < 1200f && !foundDark; r += 40f)
+                    for (int a = 0; a < 24 && !foundDark; a++)
+                    {
+                        Vector3 c = litSpot + Quaternion.Euler(0f, a * 15f, 0f) * Vector3.forward * r;
+                        Vector3 g = Ground(c);
+                        if (g.y < -0.5f || g.y > 25f || NearestLamp(g) < 60f) continue;
+                        if (Physics.CheckSphere(g + Vector3.up * 1.2f, 0.9f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                        darkSpot = g; foundDark = true;
+                    }
+                Renderer[] myMeshes = player.GetComponentsInChildren<Renderer>();
+                float noonFrame = -1f;
+                string[] spotNames = { "lit street", "dark road" };
+                Vector3[] spots = { litSpot, darkSpot };
+                float[] hours = { 13f, 0f, 3f };
+                foreach (float hr in hours)
+                    for (int s = 0; s < 2; s++)
+                    {
+                        if (s == 1 && !foundDark) { Check("night visibility: found a dark spot away from the lamps", false, "no open ground 60 m from a lamp"); continue; }
+                        if (hr == 13f && s == 1) continue;
+                        game.Clock.SetHour(hr); DynamicGI.UpdateEnvironment();
+                        Vector3 spot = spots[s];
+                        player.Teleport(spot + Vector3.up * 0.1f, Quaternion.LookRotation(Vector3.forward));
+                        yield return new WaitForSeconds(0.8f);
+                        Vector3 pos = player.transform.position;
+                        Vector3 nEye = pos + new Vector3(0f, 2.1f, -4.6f), nAt = pos + Vector3.up * 1.1f;
+                        StreetLights.UpdatePool(nEye);
+                        yield return null;
+                        Color[] with = RenderPixels(nEye, nAt, 320, 180);
+                        foreach (Renderer r in myMeshes) r.enabled = false;
+                        Color[] without = RenderPixels(nEye, nAt, 320, 180);
+                        foreach (Renderer r in myMeshes) r.enabled = true;
+                        int n = 0; float lp = 0f, lb = 0f, frame = 0f, sky = 0f;
+                        for (int i = 0; i < with.Length; i++)
+                        {
+                            frame += Lum(with[i]);
+                            if (i >= with.Length - 320 * 30) sky += Lum(with[i]);   // top 30 rows (rows are bottom-up)
+                            Color d = with[i] - without[i];
+                            if (Mathf.Abs(d.r) + Mathf.Abs(d.g) + Mathf.Abs(d.b) > 0.03f) { n++; lp += Lum(with[i]); lb += Lum(without[i]); }
+                        }
+                        frame /= with.Length; sky /= 320 * 30;
+                        if (n > 0) { lp /= n; lb /= n; }
+                        string tag = $"{hr:00}h_{(s == 0 ? "lit" : "dark")}";
+                        Snapshot("world_night_player_" + tag, nEye, nAt);
+                        if (hr == 13f) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
+                        float ratio = (Mathf.Max(lp, lb) + 0.05f) / (Mathf.Min(lp, lb) + 0.05f);
+                        Check($"at {hr:00}:00 on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (contrast 1.35+)",
+                            n >= 300 && lp >= 0.16f && ratio >= 1.35f && Mathf.Abs(lp - lb) >= 0.05f,
+                            $"player pixels={n} (min 300) player brightness={lp:F3} background={lb:F3} contrast={ratio:F2} spot={spot} nearest lamp={NearestLamp(spot):F0} m");
+                        Check($"at {hr:00}:00 on a {spotNames[s]} it still looks like night (frame under 60% of noon and under 0.30, sky under 0.22)",
+                            noonFrame > 0f && frame <= noonFrame * 0.6f && frame <= 0.30f && sky <= 0.22f,
+                            $"frame={frame:F3} noon={noonFrame:F3} sky={sky:F3}");
+                    }
+                game.Clock.SetHour(nHour); if (Weather.Instance != null) Weather.Instance.Set(nWeather, true);
+            }
+            else Debug.Log("SMOKE INFO: night visibility not checked (post effects off or no lamps)");
+            skip_world_night: ;
             if (!Sec("world.downtown")) goto skip_world_downtown;
             if (CityBuilder.PlazaSpots.Count > 0)
             {
