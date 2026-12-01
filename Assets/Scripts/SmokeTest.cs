@@ -1935,6 +1935,15 @@ namespace PalmCity
             float depth = swim.DepthUnder, lungsAt2 = swim.Lungs;
             p = player.transform.position;
             Snapshot("swim_under", p + new Vector3(3.2f, 0.6f, -1.5f), p);
+            {
+                UnderwaterView uv = Camera.main != null ? Camera.main.GetComponent<UnderwaterView>() : null;
+                bool wasUnder = uv != null && uv.Under;
+                bool restored = RenderSettings.fogColor != UnderwaterView.Tint || !RenderSettings.fog;
+                SeaBed bed = SeaBed.Instance;
+                Check("under water the view turns murky blue-green over a sandy sea bed with weed and rocks (San Andreas), and the haze lifts again after",
+                    wasUnder && restored && bed != null && bed.Weed >= 1000 && bed.Rocks >= 100,
+                    $"camera under={wasUnder}, fog restored={restored}, bed={(bed != null)} weed={(bed != null ? bed.Weed : 0)} rocks={(bed != null ? bed.Rocks : 0)}");
+            }
             float lungTime = swim.LungSeconds;
             Check("diving: under water, swimming down, breath running out at its rate", under && lungsAt2 < 1f - 1.5f / lungTime && lungsAt2 > 1f - 2.6f / lungTime,
                 $"mode={swim.Current} depth={depth:F1} m lungs={lungsAt2:F2} of {lungTime:F0} s");
