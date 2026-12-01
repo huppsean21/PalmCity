@@ -150,6 +150,8 @@ namespace PalmCity
             }
             Check("suburban yards are planted like GTA V: leafy hedges, shrubs along every house front, back-yard trees, lawns with grass blades",
                 WorldBuilder.YardPlants >= 600 && WorldBuilder.LawnAreas >= 80, $"plants={WorldBuilder.YardPlants} lawns={WorldBuilder.LawnAreas}");
+            Check("streets are lined with parked cars from the roster, with the odd kerbside repair",
+                WorldBuilder.KerbCars >= 250 && WorldBuilder.RepairScenes >= 8, $"kerbCars={WorldBuilder.KerbCars} repairs={WorldBuilder.RepairScenes}");
             Check("greenery frames the streets: tree and palm rows on the avenues, tree belts round the districts",
                 WorldBuilder.AvenueTrees >= 600 && WorldBuilder.TreeLineTrees >= 250, $"avenue={WorldBuilder.AvenueTrees} treeLines={WorldBuilder.TreeLineTrees}");
             Check("the hood and docks carry graffiti, alleys and yard junk; suburbs mailboxes", WorldBuilder.GraffitiPlaced >= 150 && WorldBuilder.JunkPlaced >= 150,

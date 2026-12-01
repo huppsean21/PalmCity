@@ -103,5 +103,85 @@ namespace PalmCity
             Physics.SyncTransforms();
             return tree != null;
         }
+
+        /// <summary>Cars parked along the kerbs (static, solid, drawn only nearby).</summary>
+        public static int KerbCars { get; private set; }
+        /// <summary>Kerbside repair scenes: a jack, a toolbox, a wheel off and an oil stain beside a parked car.</summary>
+        public static int RepairScenes { get; private set; }
+
+        /// <summary>
+        /// The benchmark's streets are lined with parked cars; ours had a handful. This parks the game's own car
+        /// roster nose to tail along both kerbs of every district street (gaps at the junctions and crossings),
+        /// with now and then someone's half-finished repair job beside one. Own random stream; static, no physics body.
+        /// </summary>
+        static void ParkKerbCars(CityBuilder builder, params StreetGrid[] grids)
+        {
+            KerbCars = RepairScenes = 0;
+            var rng = new System.Random(0xca75);
+            var holder = new GameObject("Kerb Cars").transform;
+            holder.SetParent(R, false);
+            Physics.SyncTransforms();
+            foreach (StreetGrid g in grids)
+            {
+                if (g == null || !g.HasBlocks || g.farm || g.highway) continue;
+                int chance = g.district == District.Hood ? 50 : g.district == District.Strip ? 42 : g.district == District.Downtown ? 30 : g.district == District.Suburbs ? 34 : 24;
+                float off = g.road * 0.5f - 1.3f;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    float[] lines = pass == 0 ? g.xs : g.zs, cross = pass == 0 ? g.zs : g.xs;
+                    for (int i = 0; i < lines.Length; i++)
+                        for (int j = 0; j < cross.Length - 1; j++)
+                            for (int side = -1; side <= 1; side += 2)
+                            {
+                                float a = cross[j] + g.road * 0.5f + 9f, b = cross[j + 1] - g.road * 0.5f - 9f;
+                                for (float t = a; t + 5.2f < b; t += 6.4f)
+                                {
+                                    if (rng.Next(100) >= chance || KerbCars >= 900) continue;
+                                    float along = t + 2.6f;
+                                    Vector3 at = pass == 0 ? new Vector3(lines[i] + side * off, 0f, along) : new Vector3(along, 0f, lines[i] + side * off);
+                                    if (!WorldMap.OnLand(at)) continue;
+                                    bool clash = false;
+                                    foreach (CityBuilder.SpawnPoint sp in builder.CarSpawns)
+                                        if ((sp.position - at).sqrMagnitude < 49f) { clash = true; break; }
+                                    if (clash) continue;
+                                    // facing with the traffic on that side of the road
+                                    Vector3 fwd = pass == 0 ? new Vector3(0f, 0f, side) : new Vector3(-side, 0f, 0f);
+                                    Quaternion rot = Quaternion.LookRotation(fwd);
+                                    if (Physics.CheckBox(at + Vector3.up * 1f, new Vector3(1.1f, 0.6f, 2.4f), rot, ~0, QueryTriggerInteraction.Ignore)) continue;
+                                    int pick = rng.Next(10);
+                                    CarType type = pick < 2 ? CarType.Sports : pick < 4 ? CarType.Truck : CarType.Sedan;
+                                    Vector3 size = type == CarType.Sports ? new Vector3(2f, 0.55f, 4.3f) : type == CarType.Truck ? new Vector3(2.1f, 0.9f, 4.5f) : new Vector3(2f, 0.7f, 4.4f);
+                                    var car = new GameObject("Kerb Car " + type).transform;
+                                    car.SetParent(holder, false);
+                                    car.position = at + Vector3.up * 0.4f;
+                                    car.rotation = rot;
+                                    CarModel.Build(car, type, Car.PaintAt(rng.Next(64)), size, out _, out _, out _, out _, out _, out _, rng.Next(0xffff));
+                                    var box = car.gameObject.AddComponent<BoxCollider>();
+                                    box.size = new Vector3(size.x, 1.3f, size.z);
+                                    box.center = new Vector3(0f, 0.35f, 0f);
+                                    if (rng.Next(100) < 7) { RepairScene(car, side, size); RepairScenes++; }
+                                    Grit.Cull(car, 0.012f);
+                                    KerbCars++;
+                                }
+                            }
+                }
+            }
+            Physics.SyncTransforms();
+            Debug.Log($"WORLD kerb cars={KerbCars} repairs={RepairScenes}");
+        }
+
+        /// <summary>A repair left half done on the kerb side: jack under the sill, a wheel off, toolbox, oil stain.</summary>
+        static void RepairScene(Transform car, int side, Vector3 size)
+        {
+            var s = new GameObject("Repair").transform;
+            s.SetParent(car, false);
+            float kx = size.x * 0.5f + 0.55f;   // the pavement side is +x in the car's frame for side -1, -x for +1; use the street side for safety
+            Prims.Box("Oil Stain", s, new Vector3(0f, -0.38f, 0.6f), new Vector3(1.4f, 0.01f, 1.8f), new Color(0.05f, 0.05f, 0.05f), false, Surface.Asphalt);
+            Prims.Box("Jack", s, new Vector3(kx - 0.35f, -0.25f, 1.2f), new Vector3(0.3f, 0.25f, 0.6f), new Color(0.7f, 0.1f, 0.08f), false, Surface.Paint);
+            Prims.Box("Toolbox", s, new Vector3(kx, -0.22f, -0.6f), new Vector3(0.5f, 0.3f, 0.25f), new Color(0.75f, 0.12f, 0.1f), false, Surface.Paint);
+            Prims.Make(PrimitiveType.Cylinder, "Spare Wheel", s, new Vector3(kx + 0.1f, -0.05f, 0.1f), new Vector3(0.62f, 0.11f, 0.62f), new Color(0.06f, 0.06f, 0.07f), false, Surface.Rubber)
+                .transform.localRotation = Quaternion.Euler(0f, 0f, 80f);
+            Prims.Box("Rag", s, new Vector3(kx - 0.1f, -0.36f, -1.2f), new Vector3(0.35f, 0.02f, 0.3f), new Color(0.6f, 0.55f, 0.45f), false, Surface.Plain);
+        }
     }
 }
