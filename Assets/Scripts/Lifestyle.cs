@@ -207,6 +207,10 @@ namespace PalmCity
         GUIStyle m_label, m_big;
         float m_rigYaw, m_rigPitch;
         bool m_rigMoved;
+        int m_padChoice;
+
+        /// <summary>The shop menu line the gamepad has highlighted (0..2).</summary>
+        public int PadChoice => m_padChoice;
 
         // ---------- stats ----------
 
@@ -439,6 +443,7 @@ namespace PalmCity
 
             Active = place;
             RepsDone = 0;
+            m_padChoice = 0;
             m_repTime = 0f;
             m_player.Frozen = true;
             m_player.Teleport(place.position + Vector3.up * 0.05f, Quaternion.Euler(0f, place.facing, 0f));
@@ -593,24 +598,24 @@ namespace PalmCity
                     Near = place;
             }
 
-            bool keys = !GameInput.overrideEnabled;
-
+            // GameInput already ignores devices while the test overrides are on, as before
             Place spray = Find(Kind.Spray);
             Car driven = m_player.CurrentCar;
             SprayReady = spray != null && driven != null && !m_player.Busy && Mathf.Abs(driven.Speed) < 5f
                 && Vector3.Distance(new Vector3(driven.transform.position.x, spray.position.y, driven.transform.position.z), spray.position) < 3.6f;
-            if (SprayReady && keys && Input.GetKeyDown(KeyCode.E))
+            if (SprayReady && GameInput.UseDown)
                 Spray();
             if (Active == null)
             {
-                if (Near != null && keys && Input.GetKeyDown(KeyCode.E))
+                if (Near != null && GameInput.UseDown)
                     Begin(Near);
                 if (Time.frameCount % 30 == 0)
                     ApplyToPlayer();
                 return;
             }
 
-            if (keys && (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.F)))
+            // E / F, or X / Y / B on a gamepad, leave
+            if (GameInput.UseDown || GameInput.EnterExitDown || GameInput.MenuBack)
             {
                 End();
                 return;
@@ -618,16 +623,19 @@ namespace PalmCity
 
             if (Active.kind == Kind.Food || Active.kind == Kind.Barber || Active.kind == Kind.Clothes || Active.kind == Kind.Guns)
             {
-                if (keys)
-                {
-                    if (Input.GetKeyDown(KeyCode.Alpha1)) Choose(0);
-                    if (Input.GetKeyDown(KeyCode.Alpha2)) Choose(1);
-                    if (Input.GetKeyDown(KeyCode.Alpha3)) Choose(2);
-                }
+                if (GameInput.ChooseDown(0)) Choose(0);
+                if (GameInput.ChooseDown(1)) Choose(1);
+                if (GameInput.ChooseDown(2)) Choose(2);
+
+                // gamepad: d-pad (or left stick) up / down picks a line, A buys it
+                if (GameInput.MenuUp) m_padChoice = (m_padChoice + 2) % 3;
+                if (GameInput.MenuDown) m_padChoice = (m_padChoice + 1) % 3;
+                if (GameInput.MenuConfirm && Active != null) Choose(m_padChoice);
                 return;
             }
 
-            if (keys && Input.GetKeyDown(KeyCode.Space))
+            // Space or A
+            if (GameInput.RepDown)
                 Rep();
 
             float rep = 0f;
@@ -708,30 +716,37 @@ namespace PalmCity
 
             float h = Screen.height;
             Color gold = new Color(1f, 0.9f, 0.4f);
+            bool pad = GameInput.PadConnected;
             if (Active == null)
             {
+                string use = pad ? "E / X" : "E";
                 if (SprayReady)
-                    Centre(h - 120, "Press E to respray and repair   $" + SprayPrice, m_big, gold);
+                    Centre(h - 120, "Press " + use + " to respray and repair   $" + SprayPrice, m_big, gold);
                 else if (Near != null)
-                    Centre(h - 120, "Press E to " + Near.prompt, m_big, gold);
+                    Centre(h - 120, "Press " + use + " to " + Near.prompt, m_big, gold);
                 return;
             }
 
             switch (Active.kind)
             {
                 case Kind.Weights:
-                    Centre(h - 150, "Tap SPACE to lift      Reps: " + RepsDone, m_big, gold);
-                    Centre(h - 116, "E to stop", m_big, Color.white);
+                    Centre(h - 150, (pad ? "Tap SPACE / A to lift      Reps: " : "Tap SPACE to lift      Reps: ") + RepsDone, m_big, gold);
+                    Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
                     break;
                 case Kind.Treadmill:
-                    Centre(h - 150, "Tap SPACE to sprint      Bursts: " + RepsDone, m_big, gold);
-                    Centre(h - 116, "E to stop", m_big, Color.white);
+                    Centre(h - 150, (pad ? "Tap SPACE / A to sprint      Bursts: " : "Tap SPACE to sprint      Bursts: ") + RepsDone, m_big, gold);
+                    Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
                     break;
                 default:
                     string[] lines = MenuLines();
                     for (int i = 0; i < lines.Length; i++)
-                        Centre(h - 220 + i * 32, (i + 1) + "   " + lines[i], m_big, gold);
-                    Centre(h - 116, "Press 1, 2 or 3 to choose      E to leave", m_big, Color.white);
+                    {
+                        string line = (i + 1) + "   " + lines[i];
+                        if (pad && i == m_padChoice)
+                            line = ">  " + line + "  <";
+                        Centre(h - 220 + i * 32, line, m_big, gold);
+                    }
+                    Centre(h - 116, pad ? "1, 2, 3 or D-pad + A to choose      E / B to leave" : "Press 1, 2 or 3 to choose      E to leave", m_big, Color.white);
                     break;
             }
         }

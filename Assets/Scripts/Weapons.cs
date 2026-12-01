@@ -78,6 +78,23 @@ namespace PalmCity
             return true;
         }
 
+        /// <summary>Steps back to the previous weapon that has ammunition (or bare fists).</summary>
+        public void CyclePrevious()
+        {
+            int count = Ammo.Length;
+            for (int step = 1; step <= count; step++)
+            {
+                int i = (((int)Current - step) % count + count) % count;
+                if (i == 0 || Ammo[i] > 0)
+                {
+                    Current = (Kind)i;
+                    break;
+                }
+            }
+            RefreshGun();
+            Sfx.Play(Sfx.Blip, 0.3f);
+        }
+
         public void Cycle()
         {
             for (int step = 1; step <= Ammo.Length; step++)
@@ -128,12 +145,22 @@ namespace PalmCity
             if (game.Paused || GameInput.overrideEnabled)
                 return;
 
-            if (Input.GetKeyDown(KeyCode.Q))
+            // Q or RB next weapon, LB previous
+            if (GameInput.WeaponNextDown)
                 Cycle();
+            if (GameInput.WeaponPrevDown)
+                CyclePrevious();
+
+            // LT holds the aiming pose (the shot still goes where the camera points)
+            if (GameInput.Aim && CanShoot)
+                m_aimUntil = Mathf.Max(m_aimUntil, Time.time + 0.15f);
 
             Spec spec = Specs[(int)Current];
-            bool trigger = spec.auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0);
-            if (trigger && Cursor.lockState == CursorLockMode.Locked)
+            // the mouse only fires while the cursor is captured (so clicking into the window does not shoot);
+            // the right trigger fires whenever the player is on foot
+            bool mouse = GameInput.FireMouse(spec.auto) && Cursor.lockState == CursorLockMode.Locked;
+            bool trigger = mouse || GameInput.FirePad(spec.auto);
+            if (trigger)
             {
                 if (Current == Kind.Unarmed) Punch();
                 else Fire();

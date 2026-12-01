@@ -1,0 +1,387 @@
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace PalmCity
+{
+    /// <summary>
+    /// All gameplay input goes through here, so that an automated test (or later a network
+    /// layer) can drive the player the same way the keyboard or a gamepad does.
+    ///
+    /// Keyboard and mouse are read through the classic Input Manager, exactly as before.
+    /// An Xbox or PlayStation style gamepad is read through the Input System package
+    /// (Gamepad.current), with San Andreas style defaults. Both always work side by side.
+    ///
+    /// Raw device state is gathered into <see cref="KeyState"/> and <see cref="PadState"/>, and
+    /// <see cref="Compose"/> turns them into one <see cref="Frame"/> of actions. Compose is a pure
+    /// function, so the smoke test can check the mappings without a real keyboard.
+    /// </summary>
+    public static class GameInput
+    {
+        // ---------- override hooks: the smoke test now, a network layer later ----------
+
+        /// <summary>When true, the overrides below drive the player and devices are ignored
+        /// (apart from Esc, F5 and the time-of-day keys, which have always stayed live).</summary>
+        public static bool overrideEnabled;
+        public static Vector2 overrideMove;
+        public static bool overrideSprint;
+        public static bool overrideHandbrake;
+
+        // ---------- settings ----------
+
+        /// <summary>Radial dead zone for both sticks (0..1 of full travel).</summary>
+        public static float stickDeadZone = 0.15f;
+        /// <summary>Trigger travel below this counts as released.</summary>
+        public static float triggerDeadZone = 0.1f;
+        /// <summary>Right stick look speed at full tilt, in mouse units per second, before sensitivity.
+        /// The camera turns sensitivity (2.2) degrees per unit, so 80 is about 175 degrees a second.</summary>
+        public const float PadLookSpeed = 80f;
+        /// <summary>Choices offered in the pause menu for the stick look sensitivity.</summary>
+        public static readonly float[] LookSensitivitySteps = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f };
+
+        const string LookPrefKey = "PalmCity.PadLookSensitivity";
+        static float s_lookSensitivity = 1f;
+        static bool s_prefsLoaded;
+
+        /// <summary>Multiplier for right stick look speed. Saved between sessions.</summary>
+        public static float LookSensitivity
+        {
+            get
+            {
+                if (!s_prefsLoaded)
+                {
+                    s_prefsLoaded = true;
+                    s_lookSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(LookPrefKey, 1f), 0.25f, 3f);
+                }
+                return s_lookSensitivity;
+            }
+            set
+            {
+                s_prefsLoaded = true;
+                s_lookSensitivity = Mathf.Clamp(value, 0.25f, 3f);
+            }
+        }
+
+        /// <summary>Steps the look sensitivity to the next choice (wrapping) and saves it.</summary>
+        public static void CycleLookSensitivity()
+        {
+            float current = LookSensitivity;
+            int next = 0;
+            for (int i = 0; i < LookSensitivitySteps.Length; i++)
+            {
+                if (LookSensitivitySteps[i] > current + 0.01f)
+                {
+                    next = i;
+                    break;
+                }
+            }
+            LookSensitivity = LookSensitivitySteps[next];
+            PlayerPrefs.SetFloat(LookPrefKey, LookSensitivity);
+            PlayerPrefs.Save();
+        }
+
+        // ---------- raw device state ----------
+
+        /// <summary>The keyboard and mouse this frame (classic Input Manager).</summary>
+        public struct KeyState
+        {
+            public bool w, a, s, d, shift, space, h, lmb;
+            public bool spaceDown, eDown, fDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
+            public bool oneDown, twoDown, threeDown;
+            public Vector2 mouse;
+        }
+
+        /// <summary>The gamepad this frame, sticks and triggers already through the dead zones.</summary>
+        public struct PadState
+        {
+            public bool connected;
+            public Vector2 leftStick, rightStick;
+            public float leftTrigger, rightTrigger;
+            public bool aHeld, bHeld, lsHeld, rtHeld;
+            public bool aDown, bDown, xDown, yDown, lbDown, rbDown, rtDown, startDown, selectDown;
+            /// <summary>Menu edges: the d-pad or the left stick pushed past halfway this frame.</summary>
+            public bool upDown, downDown;
+            public bool dpadLeftDown, dpadRightDown;
+        }
+
+        /// <summary>Everything the game asks for, after keyboard and gamepad are combined.</summary>
+        public struct Frame
+        {
+            public Vector2 move, look;
+            public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, useDown;
+            public bool mouseFire, mouseFireDown, padFire, padFireDown, aim;
+            public bool weaponNextDown, weaponPrevDown;
+            public bool pauseDown, saveDown, hourForwardDown, hourBackDown;
+            public bool menuUp, menuDown, menuConfirm, menuBack;
+            public bool choose1, choose2, choose3;
+        }
+
+        /// <summary>Radial dead zone that rescales what is left to 0..1, so small drift is ignored
+        /// and full tilt (allowing for sticks that stop just short of 1) reads as 1.</summary>
+        public static Vector2 ApplyDeadZone(Vector2 v, float deadZone)
+        {
+            float m = v.magnitude;
+            if (m <= deadZone || m < 1e-5f)
+                return Vector2.zero;
+            const float fullTilt = 0.95f;
+            float scaled = Mathf.Clamp01((m - deadZone) / Mathf.Max(0.01f, fullTilt - deadZone));
+            return v / m * scaled;
+        }
+
+        public static float ApplyTriggerDeadZone(float t, float deadZone)
+        {
+            if (t <= deadZone)
+                return 0f;
+            return Mathf.Clamp01((t - deadZone) / Mathf.Max(0.01f, 1f - deadZone));
+        }
+
+        /// <summary>
+        /// Turns raw device state into actions. San Andreas style gamepad defaults:
+        /// left stick move / steer, right stick look, RT gas or fire, LT brake-reverse or aim,
+        /// A jump / handbrake, B sprint, Y car, X use, LB/RB weapon, L3 horn, d-pad left/right time,
+        /// Start pause, Back save. <paramref name="padGameplay"/> false keeps only the menu buttons
+        /// (used while paused).
+        /// </summary>
+        public static Frame Compose(in KeyState k, in PadState p, bool inCar, bool padGameplay, float deltaTime)
+        {
+            var f = new Frame();
+            bool g = padGameplay && p.connected;
+
+            Vector2 keys = new Vector2((k.d ? 1f : 0f) - (k.a ? 1f : 0f), (k.w ? 1f : 0f) - (k.s ? 1f : 0f));
+            Vector2 pad = Vector2.zero;
+            if (g)
+                pad = inCar ? new Vector2(p.leftStick.x, p.rightTrigger - p.leftTrigger) : p.leftStick;
+            f.move = new Vector2(Mathf.Clamp(keys.x + pad.x, -1f, 1f), Mathf.Clamp(keys.y + pad.y, -1f, 1f));
+
+            f.look = k.mouse;
+            if (g)
+                f.look += p.rightStick * (PadLookSpeed * LookSensitivity * deltaTime);
+
+            f.sprint = k.shift || (g && p.bHeld);
+            f.handbrake = k.space || (g && p.aHeld);
+            f.jumpDown = k.spaceDown || (g && p.aDown);
+            f.repDown = f.jumpDown;
+            f.horn = k.h || (g && p.lsHeld);
+            f.enterExitDown = k.fDown || (g && p.yDown);
+            f.useDown = k.eDown || (g && p.xDown);
+
+            f.mouseFire = k.lmb;
+            f.mouseFireDown = k.lmbDown;
+            f.padFire = g && !inCar && p.rtHeld;
+            f.padFireDown = g && !inCar && p.rtDown;
+            f.aim = g && !inCar && p.leftTrigger > 0.5f;
+
+            f.weaponNextDown = k.qDown || (g && p.rbDown);
+            f.weaponPrevDown = g && p.lbDown;
+
+            f.pauseDown = k.escDown || (p.connected && p.startDown);
+            f.saveDown = k.f5Down || (p.connected && p.selectDown);
+            f.hourForwardDown = k.rightBracketDown || (g && p.dpadRightDown);
+            f.hourBackDown = k.leftBracketDown || (g && p.dpadLeftDown);
+
+            f.menuUp = p.connected && p.upDown;
+            f.menuDown = p.connected && p.downDown;
+            f.menuConfirm = p.connected && p.aDown;
+            f.menuBack = p.connected && p.bDown;
+
+            f.choose1 = k.oneDown;
+            f.choose2 = k.twoDown;
+            f.choose3 = k.threeDown;
+            return f;
+        }
+
+        // ---------- live reading ----------
+
+        static int s_consumedFrame = -1;
+
+        /// <summary>Call after a menu used a gamepad button, so nothing else acts on the same press.</summary>
+        public static void ConsumePad()
+        {
+            s_consumedFrame = Time.frameCount;
+        }
+
+#if ENABLE_INPUT_SYSTEM
+        /// <summary>Use this pad instead of Gamepad.current (the smoke test's virtual pad).</summary>
+        public static Gamepad forcedPad;
+
+        public static Gamepad ActivePad
+        {
+            get
+            {
+                if (forcedPad != null && forcedPad.added)
+                    return forcedPad;
+                return Gamepad.current;
+            }
+        }
+
+        public static PadState ReadPad(Gamepad pad)
+        {
+            var p = new PadState();
+            if (pad == null)
+                return p;
+            p.connected = true;
+            // unprocessed: the device's normalisation, but our own dead zone instead of the default one
+            p.leftStick = ApplyDeadZone(pad.leftStick.ReadUnprocessedValue(), stickDeadZone);
+            p.rightStick = ApplyDeadZone(pad.rightStick.ReadUnprocessedValue(), stickDeadZone);
+            p.leftTrigger = ApplyTriggerDeadZone(pad.leftTrigger.ReadValue(), triggerDeadZone);
+            p.rightTrigger = ApplyTriggerDeadZone(pad.rightTrigger.ReadValue(), triggerDeadZone);
+
+            p.aHeld = pad.buttonSouth.isPressed;
+            p.bHeld = pad.buttonEast.isPressed;
+            p.lsHeld = pad.leftStickButton.isPressed;
+            p.rtHeld = pad.rightTrigger.isPressed;
+
+            p.aDown = pad.buttonSouth.wasPressedThisFrame;
+            p.bDown = pad.buttonEast.wasPressedThisFrame;
+            p.xDown = pad.buttonWest.wasPressedThisFrame;
+            p.yDown = pad.buttonNorth.wasPressedThisFrame;
+            p.lbDown = pad.leftShoulder.wasPressedThisFrame;
+            p.rbDown = pad.rightShoulder.wasPressedThisFrame;
+            p.rtDown = pad.rightTrigger.wasPressedThisFrame;
+            p.startDown = pad.startButton.wasPressedThisFrame;
+            p.selectDown = pad.selectButton.wasPressedThisFrame;
+
+            p.upDown = pad.dpad.up.wasPressedThisFrame || pad.leftStick.up.wasPressedThisFrame;
+            p.downDown = pad.dpad.down.wasPressedThisFrame || pad.leftStick.down.wasPressedThisFrame;
+            p.dpadLeftDown = pad.dpad.left.wasPressedThisFrame;
+            p.dpadRightDown = pad.dpad.right.wasPressedThisFrame;
+            return p;
+        }
+#endif
+
+        /// <summary>True when a gamepad is plugged in (used to show gamepad hints).</summary>
+        public static bool PadConnected
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                return ActivePad != null;
+#else
+                return false;
+#endif
+            }
+        }
+
+        static KeyState ReadKeys()
+        {
+            return new KeyState
+            {
+                w = Input.GetKey(KeyCode.W),
+                a = Input.GetKey(KeyCode.A),
+                s = Input.GetKey(KeyCode.S),
+                d = Input.GetKey(KeyCode.D),
+                shift = Input.GetKey(KeyCode.LeftShift),
+                space = Input.GetKey(KeyCode.Space),
+                h = Input.GetKey(KeyCode.H),
+                lmb = Input.GetMouseButton(0),
+                spaceDown = Input.GetKeyDown(KeyCode.Space),
+                eDown = Input.GetKeyDown(KeyCode.E),
+                fDown = Input.GetKeyDown(KeyCode.F),
+                qDown = Input.GetKeyDown(KeyCode.Q),
+                escDown = Input.GetKeyDown(KeyCode.Escape),
+                f5Down = Input.GetKeyDown(KeyCode.F5),
+                leftBracketDown = Input.GetKeyDown(KeyCode.LeftBracket),
+                rightBracketDown = Input.GetKeyDown(KeyCode.RightBracket),
+                lmbDown = Input.GetMouseButtonDown(0),
+                oneDown = Input.GetKeyDown(KeyCode.Alpha1),
+                twoDown = Input.GetKeyDown(KeyCode.Alpha2),
+                threeDown = Input.GetKeyDown(KeyCode.Alpha3),
+                mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")),
+            };
+        }
+
+        static bool InCar
+        {
+            get
+            {
+                Game game = Game.Instance;
+                return game != null && game.Player != null && game.Player.CurrentCar != null;
+            }
+        }
+
+        static bool GamePaused => Game.Instance != null && Game.Instance.Paused;
+
+        /// <summary>This frame's actions from keyboard, mouse and gamepad (or the overrides).</summary>
+        public static Frame Current
+        {
+            get
+            {
+                KeyState k = ReadKeys();
+
+                if (overrideEnabled)
+                {
+                    // the overrides drive the player; only the keys that never respected the
+                    // override (pause, save, time of day) stay live, as before
+                    var o = new Frame
+                    {
+                        move = overrideMove,
+                        sprint = overrideSprint,
+                        handbrake = overrideHandbrake,
+                        pauseDown = k.escDown,
+                        saveDown = k.f5Down,
+                        hourForwardDown = k.rightBracketDown,
+                        hourBackDown = k.leftBracketDown,
+                    };
+                    return o;
+                }
+
+                var p = new PadState();
+#if ENABLE_INPUT_SYSTEM
+                if (s_consumedFrame != Time.frameCount)
+                    p = ReadPad(ActivePad);
+#endif
+                return Compose(k, p, InCar, !GamePaused, Time.deltaTime);
+            }
+        }
+
+        // ---------- what the game reads ----------
+
+        public static Vector2 Move => Current.move;
+        public static bool Sprint => Current.sprint;
+        public static bool Handbrake => Current.handbrake;
+        public static bool JumpDown => Current.jumpDown;
+        public static bool Horn => Current.horn;
+        public static bool EnterExitDown => Current.enterExitDown;
+        public static Vector2 Look => Current.look;
+
+        /// <summary>E or X: use a shop, the gym or the spray garage, or leave it.</summary>
+        public static bool UseDown => Current.useDown;
+        /// <summary>Space or A: one gym rep or treadmill burst.</summary>
+        public static bool RepDown => Current.repDown;
+        /// <summary>Keyboard 1, 2 or 3 (index 0..2) pressed this frame in a shop menu.</summary>
+        public static bool ChooseDown(int index)
+        {
+            Frame f = Current;
+            return index == 0 ? f.choose1 : index == 1 ? f.choose2 : index == 2 && f.choose3;
+        }
+
+        /// <summary>Left mouse: held for automatic guns, pressed for the rest.</summary>
+        public static bool FireMouse(bool automatic)
+        {
+            Frame f = Current;
+            return automatic ? f.mouseFire : f.mouseFireDown;
+        }
+
+        /// <summary>Right trigger on foot: held for automatic guns, pressed for the rest.</summary>
+        public static bool FirePad(bool automatic)
+        {
+            Frame f = Current;
+            return automatic ? f.padFire : f.padFireDown;
+        }
+
+        public static bool Aim => Current.aim;
+        public static bool WeaponNextDown => Current.weaponNextDown;
+        public static bool WeaponPrevDown => Current.weaponPrevDown;
+        public static bool PauseDown => Current.pauseDown;
+        public static bool SaveDown => Current.saveDown;
+        public static bool HourForwardDown => Current.hourForwardDown;
+        public static bool HourBackDown => Current.hourBackDown;
+
+        // gamepad menu navigation: pause menu and shop menus
+        public static bool MenuUp => Current.menuUp;
+        public static bool MenuDown => Current.menuDown;
+        public static bool MenuConfirm => Current.menuConfirm;
+        public static bool MenuBack => Current.menuBack;
+    }
+}

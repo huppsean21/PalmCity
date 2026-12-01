@@ -10,19 +10,28 @@ An original open-world game in Unity 6, inspired by GTA San Andreas: a Florida-s
 
 ## Controls
 
-| Key | Action |
-|---|---|
-| WASD, mouse | move, look |
-| Shift / Space | sprint / jump (handbrake in a car) |
-| F | get in or out of a car |
-| E | use a shop or the gym (stand on a red marker) |
-| 1 2 3 | choose from a shop menu |
-| Left mouse | fire, or punch with no gun |
-| Q | change weapon |
-| H | horn |
-| [ ] | time of day back / forward |
-| F5 | save |
-| Esc | pause menu |
+Keyboard and mouse, and any Xbox or PlayStation style gamepad (through Unity's Input System package), work side by side.
+
+| Keyboard / mouse | Gamepad (Xbox / PlayStation) | Action |
+|---|---|---|
+| WASD, mouse | left stick, right stick | move, look |
+| W / S in a car | RT / LT (R2 / L2) | accelerate / brake and reverse |
+| A / D in a car | left stick | steer |
+| Shift | B / Circle (hold) | sprint |
+| Space | A / Cross | jump (handbrake in a car) |
+| F | Y / Triangle | get in or out of a car |
+| E | X / Square | use a shop, the gym or the spray garage (stand on a red marker); also leaves it |
+| 1 2 3 | D-pad up / down, then A / Cross; B / Circle leaves | choose from a shop menu |
+| Space at the gym | A / Cross | lift / sprint burst |
+| Left mouse | RT / R2 | fire, or punch with no gun |
+| | LT / L2 (hold, on foot) | aim |
+| Q | RB / LB (R1 / L1) | next / previous weapon |
+| H | left stick click (L3) | horn |
+| [ ] | D-pad left / right | time of day back / forward |
+| F5 | Back / View (Share) | save |
+| Esc | Start / Menu (Options) | pause menu; navigate it with the d-pad or left stick, A / Cross to choose, B / Circle to resume |
+
+Gamepad tuning lives in `Assets/Scripts/GameInput.cs`: a stick dead zone (`stickDeadZone`, 0.15) and trigger dead zone (`triggerDeadZone`, 0.1). The right stick look speed can be changed in the pause menu ("Stick look speed", shown while a gamepad is plugged in) and is remembered.
 
 Cheat codes are typed during play (no text box): HESOYAM, AIWPRTON, VROCKPOKEY, JQNTDMH, OLDSPEEDDEMON, NIGHTPROWLER, AFZLLQLL, GOODBYECRUELWORLD, BTCDBCB, JYSDSOD, KVGYZQK, VKYPQCF, OSRBLHH, ASNAEB, LJSPQK, LXGIWYL. The pause menu lists them.
 
@@ -32,7 +41,7 @@ Cheat codes are typed during play (no text box): HESOYAM, AIWPRTON, VROCKPOKEY, 
 
 1. Create an empty file `DevLog/smoke.request` in the project folder (make the `DevLog` folder if it is missing).
 2. Press Play and wait about two minutes.
-3. In the Console, every line should read `SMOKE PASS`; the last is `SMOKE DONE pass=94 fail=0` (or higher as checks are added).
+3. In the Console, every line should read `SMOKE PASS`; the last is `SMOKE DONE pass=122 fail=0` (or higher as checks are added). 28 of those check keyboard and gamepad input, using a virtual gamepad added through the Input System.
 
 The test backs up and restores your save file. It drives the game by code, so it does not replace playing it by hand.
 
@@ -49,6 +58,7 @@ Rule: every new feature adds its own checks to `SmokeTest.cs`, and nothing is me
 | Generated textures and materials | `Assets/Scripts/Prims.cs` |
 | Player body, car models | `Assets/Scripts/Models.cs` |
 | Player control | `Assets/Scripts/PlayerController.cs` |
+| Keyboard, mouse and gamepad input | `Assets/Scripts/GameInput.cs` |
 | Car physics and damage | `Assets/Scripts/Car.cs` |
 | Gym, food, shops, body stats | `Assets/Scripts/Lifestyle.cs` |
 | Traffic | `Assets/Scripts/Traffic.cs` |
