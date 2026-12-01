@@ -735,16 +735,22 @@ namespace PalmCity
                 float noonFrame = -1f;
                 string[] spotNames = { "lit street", "dark road" };
                 Vector3[] spots = { litSpot, darkSpot };
-                float[] hours = { 13f, 0f, 3f };
-                foreach (float hr in hours)
+                // scenarios: clear noon (the reference), clear midnight and 03:00, then rain at midnight and rain at midday
+                // (Michael: rain looked "incredibly too dark"; San Andreas rain is moody but you always see your character)
+                float[] hours = { 13f, 0f, 3f, 0f, 13f };
+                bool[] rainy = { false, false, false, true, true };
+                for (int sc = 0; sc < hours.Length; sc++)
+                {
+                    float hr = hours[sc]; bool rain = rainy[sc];
                     for (int s = 0; s < 2; s++)
                     {
                         if (s == 1 && !foundDark) { Check("night visibility: found a dark spot away from the lamps", false, "no open ground 60 m from a lamp"); continue; }
                         if (hr == 13f && s == 1) continue;
+                        if (Weather.Instance != null) Weather.Instance.Set(rain ? WeatherKind.Rain : WeatherKind.Clear, true);
                         game.Clock.SetHour(hr); DynamicGI.UpdateEnvironment();
                         Vector3 spot = spots[s];
                         player.Teleport(spot + Vector3.up * 0.1f, Quaternion.LookRotation(Vector3.forward));
-                        yield return new WaitForSeconds(0.8f);
+                        yield return new WaitForSeconds(rain ? 2.0f : 0.8f);
                         Vector3 pos = player.transform.position;
                         Vector3 nEye = pos + new Vector3(0f, 2.1f, -4.6f), nAt = pos + Vector3.up * 1.1f;
                         StreetLights.UpdatePool(nEye);
@@ -753,27 +759,39 @@ namespace PalmCity
                         foreach (Renderer r in myMeshes) r.enabled = false;
                         Color[] without = RenderPixels(nEye, nAt, 320, 180);
                         foreach (Renderer r in myMeshes) r.enabled = true;
-                        int n = 0; float lp = 0f, lb = 0f, frame = 0f, sky = 0f;
+                        int n = 0; float lp = 0f, lb = 0f, frame = 0f, sky = 0f, road = 0f; int roadN = 0;
                         for (int i = 0; i < with.Length; i++)
                         {
                             frame += Lum(with[i]);
+                            if (i < 320 * 45 && Mathf.Abs(Lum(with[i]) - Lum(without[i])) < 0.01f) { road += Lum(with[i]); roadN++; }   // bottom 25% of rows, away from the player
                             if (i >= with.Length - 320 * 30) sky += Lum(with[i]);   // top 30 rows (rows are bottom-up)
                             Color d = with[i] - without[i];
                             if (Mathf.Abs(d.r) + Mathf.Abs(d.g) + Mathf.Abs(d.b) > 0.03f) { n++; lp += Lum(with[i]); lb += Lum(without[i]); }
                         }
                         frame /= with.Length; sky /= 320 * 30;
                         if (n > 0) { lp /= n; lb /= n; }
-                        string tag = $"{hr:00}h_{(s == 0 ? "lit" : "dark")}";
+                        if (roadN > 0) road /= roadN;
+                        string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : "dark")}";
                         Snapshot("world_night_player_" + tag, nEye, nAt);
-                        if (hr == 13f) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
+                        if (hr == 13f && !rain) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
                         float ratio = (Mathf.Max(lp, lb) + 0.05f) / (Mathf.Min(lp, lb) + 0.05f);
-                        Check($"at {hr:00}:00 on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (contrast 1.35+)",
+                        string what = rain ? "in rain " : "";
+                        if (rain)
+                        {
+                            // rain is moody but never murky: the road and the character read, and the picture is dimmer than a clear noon
+                            float minRoad = hr == 13f ? 0.14f : 0.06f, minFrame = hr == 13f ? 0.20f : 0.04f;
+                            Check($"at {hr:00}:00 in rain on a {spotNames[s]} the road and the whole picture are readable, not murky (road at least {minRoad:F2}, frame at least {minFrame:F2}, no darker than a clear noon allows)",
+                                road >= minRoad && frame >= minFrame && (hr != 13f || frame <= noonFrame * 0.92f),
+                                $"road={road:F3} frame={frame:F3} noon clear={noonFrame:F3}");
+                        }
+                        Check($"at {hr:00}:00 {what}on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (contrast 1.35+)",
                             n >= 300 && lp >= 0.16f && ratio >= 1.35f && Mathf.Abs(lp - lb) >= 0.05f,
                             $"player pixels={n} (min 300) player brightness={lp:F3} background={lb:F3} contrast={ratio:F2} spot={spot} nearest lamp={NearestLamp(spot):F0} m");
-                        Check($"at {hr:00}:00 on a {spotNames[s]} it still looks like night (frame under 60% of noon and under 0.30, sky under 0.22)",
+                        if (hr != 13f) Check($"at {hr:00}:00 {what}on a {spotNames[s]} it still looks like night (frame under 60% of noon and under 0.30, sky under 0.22)",
                             noonFrame > 0f && frame <= noonFrame * 0.6f && frame <= 0.30f && sky <= 0.22f,
                             $"frame={frame:F3} noon={noonFrame:F3} sky={sky:F3}");
                     }
+                }
                 game.Clock.SetHour(nHour); if (Weather.Instance != null) Weather.Instance.Set(nWeather, true);
             }
             else Debug.Log("SMOKE INFO: night visibility not checked (post effects off or no lamps)");
