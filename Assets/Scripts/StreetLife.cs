@@ -106,7 +106,10 @@ namespace PalmCity
             Color wall = StripWalls[(int)(h % (uint)StripWalls.Length)];
             Color dark = wall * 0.72f; dark.a = 1f;
 
-            Prims.Box("Strip Unit", row, new Vector3(cx, shopH * 0.5f, cz), new Vector3(w - 0.02f, shopH, depth), wall, true, Surface.Stucco, w / 2.5f, 1.5f);
+            // the shop floor sits back 0.5 m behind its pilasters and fascia, so the front has depth and shadow
+            const float recess = 0.5f;
+            float glassZ = front + recess - 0.03f;
+            Prims.Box("Strip Unit", row, new Vector3(cx, shopH * 0.5f, cz + recess * 0.5f), new Vector3(w - 0.02f, shopH, depth - recess), wall, true, Surface.Stucco, w / 2.5f, 1.5f);
             if (twoStorey)
             {
                 bool brick = H01(h, 22) < 0.4f;
@@ -123,14 +126,15 @@ namespace PalmCity
 
             // pilasters at each end of the shop front
             for (int side = -1; side <= 1; side += 2)
-                Prims.Box("Pilaster", row, new Vector3(cx + side * (w * 0.5f - 0.18f), shopH * 0.5f, front - 0.06f), new Vector3(0.34f, shopH, 0.14f), dark, false, Surface.Stucco, 0.3f, 1.5f);
+                Prims.Box("Pilaster", row, new Vector3(cx + side * (w * 0.5f - 0.2f), shopH * 0.5f, front + recess * 0.5f - 0.03f), new Vector3(0.4f, shopH, recess + 0.06f), dark, true, Surface.Stucco, 0.3f, 1.5f);
+            Prims.Box("Fascia", row, new Vector3(cx, 3.82f, front + recess * 0.5f - 0.02f), new Vector3(w - 0.02f, 1.16f, recess + 0.04f), new Color(dark.r * 0.85f, dark.g * 0.85f, dark.b * 0.85f), false, Surface.Stucco, w / 2.5f, 0.5f);
 
             int glow = (int)((h >> 9) % (uint)CityBuilder.ShopGlow.Length);
             bool closed = glow == CityBuilder.ShopGlow.Length - 1;
             float glassW = w - 0.8f;
             if (!closed)
             {
-                GameObject glass = Prims.Box("Strip Shop Front", row, new Vector3(cx, 1.62f, front - 0.04f), new Vector3(glassW, 3.0f, 0.06f), Color.white, false, Surface.Storefront,
+                GameObject glass = Prims.Box("Strip Shop Front", row, new Vector3(cx, 1.62f, glassZ), new Vector3(glassW, 3.0f, 0.06f), Color.white, false, Surface.Storefront,
                     Mathf.Max(1f, Mathf.Round(glassW / 4.2f)), 1f);
                 CityBuilder.StyleFacade(glass, (int)(h >> 9) * 7, CityBuilder.ShopGlow, false);
                 NightLights.AddSpill(row, new Vector3(cx, 0f, front - 2.1f), w, 4.2f, Vector3.back, CityBuilder.ShopGlow[glow]);
@@ -138,9 +142,9 @@ namespace PalmCity
             else
             {
                 // a closed shop behind a roll-down shutter, plastered with posters
-                Prims.Box("Shutter", row, new Vector3(cx, 1.62f, front - 0.04f), new Vector3(glassW, 3.0f, 0.06f), new Color(0.46f, 0.46f, 0.44f), false, Surface.Concrete, glassW / 1.5f, 2f);
+                Prims.Box("Shutter", row, new Vector3(cx, 1.62f, glassZ), new Vector3(glassW, 3.0f, 0.06f), new Color(0.46f, 0.46f, 0.44f), false, Surface.Concrete, glassW / 1.5f, 2f);
                 for (int i = 0; i < 6; i++)
-                    Prims.Box("Shutter Slat", row, new Vector3(cx, 0.4f + i * 0.5f, front - 0.08f), new Vector3(glassW, 0.04f, 0.03f), new Color(0.32f, 0.32f, 0.31f), false);
+                    Prims.Box("Shutter Slat", row, new Vector3(cx, 0.4f + i * 0.5f, glassZ - 0.05f), new Vector3(glassW, 0.04f, 0.03f), new Color(0.32f, 0.32f, 0.31f), false);
                 Material posters = Grit.SignMaterial("Posters", false);
                 Grit.Picture(row, "Poster", posters, new Vector3(cx - glassW * 0.2f, 1.5f, front - 0.1f), 0.8f, 1.2f, Vector3.back, (int)(h % 8u), 4, 2);
                 Grit.Picture(row, "Poster", posters, new Vector3(cx + glassW * 0.15f, 1.35f, front - 0.105f), 0.8f, 1.2f, Vector3.back, (int)((h >> 4) % 8u), 4, 2);
@@ -148,8 +152,20 @@ namespace PalmCity
             }
 
             // sign above the window, and an awning on some
-            float signW = Mathf.Min(glassW, 4.8f);
-            Grit.ShopSign(row, new Vector3(cx, 3.72f, front - 0.2f), signW, Vector3.back, (int)((h >> 14) % (uint)Grit.ShopSignCount));
+            if (!closed)
+            {
+                // window frame: kick plate, transom bar and mullions in front of the glass
+                Color frame = new Color(0.16f, 0.16f, 0.17f);
+                Prims.Box("Kick Plate", row, new Vector3(cx, 0.25f, glassZ - 0.04f), new Vector3(glassW, 0.5f, 0.05f), frame, false, Surface.Paint);
+                Prims.Box("Transom", row, new Vector3(cx, 2.55f, glassZ - 0.04f), new Vector3(glassW, 0.07f, 0.05f), frame, false, Surface.Paint);
+                int panes = Mathf.Max(2, Mathf.RoundToInt(glassW / 1.6f));
+                for (int i = 1; i < panes; i++)
+                    Prims.Box("Mullion", row, new Vector3(x0 + 0.4f + glassW * i / panes, 1.62f, glassZ - 0.04f), new Vector3(0.07f, 3.0f, 0.05f), frame, false, Surface.Paint);
+                StripProps += 2 + panes;
+            }
+
+            float signW = Mathf.Min(glassW, 4.4f);
+            Grit.ShopSign(row, new Vector3(cx, 3.84f, front - 0.05f), signW, Vector3.back, (int)((h >> 14) % (uint)Grit.ShopSignCount));
             if (!closed && H01(h, 18) < 0.6f)
             {
                 Color awning = CityBuilder.Awnings[(int)((h >> 7) % (uint)CityBuilder.Awnings.Length)];

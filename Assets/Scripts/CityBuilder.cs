@@ -440,7 +440,8 @@ namespace PalmCity
                     GameObject body = Prims.Box("Building", block, new Vector3(cx, baseY + lowerH * 0.5f, cz), new Vector3(w, lowerH, d),
                         color, true, skin, TileX((w + d) * 0.5f), TileY(lowerH));
                     body.isStatic = true;
-                    StyleFacade(body, lotHash, glassTower ? GlassGlow : OfficeGlow);
+                    int lightHash = (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 4242) & 0x7fffffff);   // well mixed, unlike lotHash
+                    StyleFacade(body, lightHash, glassTower ? GlassGlow : OfficeGlow);
                     Prims.Box("Parapet", block, new Vector3(cx, baseY + lowerH + 0.3f, cz), new Vector3(w + 0.8f, 0.6f, d + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
                     if (!glassTower)
                     {
@@ -458,7 +459,7 @@ namespace PalmCity
                         float upperH = h - lowerH;
                         GameObject upper = Prims.Box("Upper Floors", block, new Vector3(cx, baseY + lowerH + upperH * 0.5f, cz), new Vector3(topW, upperH, topD),
                             color, true, skin, TileX((topW + topD) * 0.5f), TileY(upperH));
-                        StyleFacade(upper, lotHash * 7 + 3, glassTower ? GlassGlow : OfficeGlow);
+                        StyleFacade(upper, lightHash >> 4, glassTower ? GlassGlow : OfficeGlow);
                         Prims.Box("Parapet", block, new Vector3(cx, baseY + h + 0.3f, cz), new Vector3(topW + 0.8f, 0.6f, topD + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
                         top = baseY + h + 0.6f;
                     }
@@ -472,7 +473,7 @@ namespace PalmCity
                     float bays = Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 4.5f));
                     GameObject shops = Prims.Box("Shops", block, new Vector3(cx, baseY + 2.1f, cz), new Vector3(w + 0.5f, 4.2f, d + 0.5f),
                         Color.white, false, Surface.Storefront, bays, 1f);
-                    int shopLight = StyleFacade(shops, lotHash * 13 + bx, ShopGlow, false);
+                    int shopLight = StyleFacade(shops, lightHash >> 9, ShopGlow, false);
                     if (shopLight != ShopGlow.Length - 1)   // the last one is a closed-up shop: no light on the pavement
                     {
                         float street = iz == 0 ? -1f : 1f;   // the side facing the road
