@@ -36,6 +36,9 @@ namespace PalmCity
         public float Wetness { get; private set; }
         /// <summary>How strongly raindrops bead on car paint and glass right now (0 dry, 1 soaked).</summary>
         public float BeadLevel { get; private set; }
+        /// <summary>The grade Weather last set on the post effects (exposure and saturation multipliers).</summary>
+        public float MoodExposure { get; private set; } = 1f;
+        public float MoodSaturation { get; private set; } = 1f;
         public float Flash { get; private set; }
         /// <summary>Sun intensity after this frame's weather (read in LateUpdate order).</summary>
         public float SunAfterWeather { get; private set; }
@@ -208,7 +211,24 @@ namespace PalmCity
 
             PostFX fx = PostFX.Instance;
             if (fx != null)
+            {
                 fx.heatHaze = Haze * (1f - night);
+                // the mood grade, as in the benchmark: warm clear days, golden dusk with cool shadows, dark blue nights where
+                // only the lamps and windows glow, and grey, desaturated, darker storms
+                float dusk = clock != null ? clock.Dusk01 : 0f;
+                float wet = Mathf.Max(RainAmount, StormAmount);
+                Color gain = new Color(1.03f, 1.0f, 0.95f);
+                gain = Color.Lerp(gain, new Color(1.12f, 0.97f, 0.80f), dusk);
+                gain = Color.Lerp(gain, new Color(0.72f, 0.84f, 1.10f), night);
+                gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));
+                Color lift = Color.Lerp(new Color(0f, 0.004f, 0.012f), new Color(0f, 0.012f, 0.035f), Mathf.Max(dusk, night * 0.6f));
+                fx.moodGain = gain;
+                fx.moodLift = lift;
+                fx.moodExposure = Mathf.Lerp(1f, 0.62f, night) * Mathf.Lerp(1f, 0.82f, wet) * Mathf.Lerp(1f, 0.92f, FogAmount);
+                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.08f, dusk * (1f - wet));
+                MoodExposure = fx.moodExposure;
+                MoodSaturation = fx.moodSaturation;
+            }
 
             // rain follows the camera: a box of falling streaks just above it
             Camera cam = Camera.main;

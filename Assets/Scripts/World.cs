@@ -21,6 +21,8 @@ namespace PalmCity
 
         /// <summary>0 in full daylight, 1 in full night.</summary>
         public float Night01 { get; private set; }
+        /// <summary>Golden hour: 1 with the sun on the horizon, 0 by mid-morning and at night.</summary>
+        public float Dusk01 { get; private set; }
         public bool LampsOn => Night01 > 0.45f;
 
         // smoggy, warm distance like San Andreas' Los Santos rather than clean sea air
@@ -131,6 +133,7 @@ namespace PalmCity
 
             Night01 = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-2f, 14f, elevation));
             float dusk = isDay ? 1f - Mathf.InverseLerp(0f, 20f, elevation) : 0f;
+            Dusk01 = dusk * (1f - Night01);
 
             if (sun != null)
             {

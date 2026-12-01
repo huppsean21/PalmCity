@@ -424,6 +424,29 @@ namespace PalmCity
                 Vector3 along = Vector3.Cross(Vector3.up, ff);
                 Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
             }
+            if (Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
+            {
+                // mood: a storm is greyer and darker than a clear noon; midnight is dark and blue, not warm daylight
+                WeatherKind wasKind = Weather.Instance.Current;
+                float wasHour = game.Clock.hour;
+                Vector3 eye = new Vector3(37f, 2.2f, -200f), look = new Vector3(37f, 12f, 0f);
+                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                Color clear = MeanColour(eye, look, out float clearSat);
+                Weather.Instance.Set(WeatherKind.Storm, true); yield return null; yield return null;
+                Color storm = MeanColour(eye, look, out float stormSat);
+                Snapshot("world_mood_storm", eye, look);
+                Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(0.5f); yield return null; yield return null;
+                Color night = MeanColour(eye, look, out float nightSat);
+                Snapshot("world_mood_night", eye, look);
+                game.Clock.SetHour(18.9f); yield return null; yield return null;
+                Snapshot("world_mood_dusk", eye, look);
+                float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                Check("storms look grey and wet: less colour and darker than a clear noon", stormSat < clearSat * 0.75f && L(storm) < L(clear) * 0.9f,
+                    $"saturation clear={clearSat:F3} storm={stormSat:F3}, brightness clear={L(clear):F3} storm={L(storm):F3}");
+                Check("midnight is dark and blue (lamps and windows glow), not warm daylight", L(night) < L(clear) * 0.45f && night.b >= night.r,
+                    $"brightness noon={L(clear):F3} midnight={L(night):F3}, midnight rgb={night.r:F3},{night.g:F3},{night.b:F3}");
+                Weather.Instance.Set(wasKind, true); game.Clock.SetHour(wasHour); yield return null;
+            }
             Snapshot("world_clouds", new Vector3(37f, 2f, -300f), new Vector3(400f, 520f, 600f));
             Check("the sky has volumetric clouds (ray-marched slab with self-shadowing), not a flat sheet",
                 game.Clock != null && game.Clock.VolumetricClouds, "clouds shader " + (game.Clock != null && game.Clock.VolumetricClouds ? "volumetric" : "flat or missing"));
@@ -500,6 +523,39 @@ namespace PalmCity
             finally
             {
                 QualitySettings.lodBias = oldBias;
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
+        /// <summary>Average colour of one rendered view (post effects included) and its mean saturation (max-min of rgb).</summary>
+        Color MeanColour(Vector3 from, Vector3 at, out float saturation)
+        {
+            saturation = 0f;
+            Camera cam = Camera.main;
+            if (cam == null) return Color.black;
+            const int W = 320, H = 180;
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                Color sum = Color.black; float sat = 0f;
+                Color[] px = tex.GetPixels();
+                foreach (Color c in px) { sum += c; sat += Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b)); }
+                saturation = sat / px.Length;
+                return sum / px.Length;
+            }
+            finally
+            {
                 cam.transform.SetPositionAndRotation(oldPos, oldRot);
                 cam.targetTexture = oldTarget;
                 RenderTexture.active = null;

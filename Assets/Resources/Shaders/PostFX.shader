@@ -19,6 +19,7 @@ Shader "Hidden/PalmCity/PostFX"
     sampler2D _AoTex;
     float4 _ProjInfo;      // x = 1 / projection[0][0], y = 1 / projection[1][1]
     float _AoRadius, _AoStrength, _AoOn, _Sharpen, _Grain;
+    float4 _MoodGain, _MoodLift;   // time-of-day and weather grade: gain (rgb, w = exposure), lift (rgb, w = saturation)
     sampler2D _LutTex;
     float _Grade, _HeatHaze;
     float4 _Sun;           // xy = sun on screen (0-1), z = strength, w = aspect
@@ -185,12 +186,14 @@ Shader "Hidden/PalmCity/PostFX"
         c += tex2D(_BloomTex, bloomUv).rgb * _Intensity;
         c += SunFlare(i.uv, bloomUv);                                    // sun glare and lens flare
         if (_AoOn > 1.5) return half4(tex2D(_AoTex, bloomUv).rrr, 1.0);   // development view: contact shadows only
-        c *= _Exposure;
+        c *= _Exposure * _MoodGain.w;
         c = Filmic(c);
         c = lerp(c, ApplyLut(c), _Grade);                               // San Andreas colour grade
+        // mood: cool blue nights, golden dusk, grey wet storms (gain tints the lights, lift tints the shadows)
+        c = c * _MoodGain.rgb + _MoodLift.rgb * (1.0 - c);
 
         half grey = dot(c, half3(0.2126, 0.7152, 0.0722));
-        c = lerp(grey.xxx, c, _Saturation);
+        c = lerp(grey.xxx, c, _Saturation * _MoodLift.w);
         c = (c - 0.5) * _Contrast + 0.5;
 
         float2 d = i.uv - 0.5;

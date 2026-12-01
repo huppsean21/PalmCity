@@ -102,6 +102,11 @@ namespace PalmCity
         }
 
         public float sunFlare = 1f;
+        /// <summary>The time-of-day and weather grade Weather sets each frame: gain tint and exposure, shadow lift and saturation.</summary>
+        public Color moodGain = Color.white;
+        public float moodExposure = 1f;
+        public Color moodLift = Color.clear;
+        public float moodSaturation = 1f;
         /// <summary>How much sun flare the last frame drew (0 = sun off screen, below the horizon or dim).</summary>
         public float LastSunFlare { get; private set; }
 
@@ -143,6 +148,8 @@ namespace PalmCity
             m_material.SetFloat("_Grade", grade);
             m_material.SetFloat("_HeatHaze", heatHaze);
             m_material.SetFloat("_Grain", grain);
+            m_material.SetVector("_MoodGain", new Vector4(moodGain.r, moodGain.g, moodGain.b, moodExposure));
+            m_material.SetVector("_MoodLift", new Vector4(moodLift.r, moodLift.g, moodLift.b, moodSaturation));
             SetSun();
 
             // contact shadows at half size, softened, then multiplied into the picture
