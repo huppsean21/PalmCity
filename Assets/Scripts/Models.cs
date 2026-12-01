@@ -885,7 +885,7 @@ namespace PalmCity
                         // line, in the direction of the aim point
                         Vector3 sh = arm.position, to = hugElbow - sh;
                         float upper = Vector3.Distance(fore.position, sh);
-                        float dy = Mathf.Clamp(Mathf.Min(hugElbow.y, herShoulderY - 0.08f) - sh.y, -0.9f * upper, 0.9f * upper);
+                        float dy = Mathf.Clamp(Mathf.Min(hugElbow.y, herShoulderY - 0.12f) - sh.y, -0.9f * upper, 0.9f * upper);
                         Vector3 flat = new Vector3(to.x, 0f, to.z);
                         if (flat.sqrMagnitude < 1e-4f) flat = transform.forward;
                         Vector3 elbowAt = sh + flat.normalized * Mathf.Sqrt(upper * upper - dy * dy) + Vector3.up * dy;

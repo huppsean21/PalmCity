@@ -632,22 +632,35 @@ namespace PalmCity
                 yield return new WaitForSeconds(10f);
                 Check("people wear many different outfits, women and men alike", people.OutfitsInCrowd >= 12,
                     $"outfits={people.OutfitsInCrowd} among {people.All.Count} people");
-                // everyone's feet on the pavement or road (nobody sunk into the ground or floating), and scales as spawned
+                // everyone's feet on the pavement or road (nobody sunk into the ground or floating), and scales as spawned.
+                // Watched over 0.6 s (a full stride): sunk if a foot goes 25 cm under the ground on any frame; floating if
+                // neither foot comes within 25 cm of it all that time. (A single instant failed body21 on a jogger mid-stride,
+                // both feet in the air as a run has, which is not floating.)
                 {
-                    int sunk = 0, n = 0; string worst = "";
-                    foreach (Pedestrian q in people.All)
+                    var minUp = new Dictionary<Pedestrian, float>(); var ground = new Dictionary<Pedestrian, float>();
+                    var sunkSet = new HashSet<Pedestrian>(); string worstSunk = "";
+                    for (float tw = 0f; tw < 0.6f; tw += Time.deltaTime)
                     {
-                        if (q == null || q.Dead) continue;
-                        n++;
-                        // the ground under them: the highest surface below knee height (an awning or shelter roof overhead is not ground)
-                        float groundY = float.NegativeInfinity;
-                        foreach (RaycastHit gh in Physics.RaycastAll(q.transform.position + Vector3.up * 0.5f, Vector3.down, 3f, ~0, QueryTriggerInteraction.Ignore))
-                            if (!gh.transform.IsChildOf(q.transform) && gh.point.y > groundY) groundY = gh.point.y;
-                        if (float.IsNegativeInfinity(groundY)) groundY = -99f;   // nothing under them at all: off the ground
-                        float foot = Mathf.Min(q.Bone("LeftFoot").position.y, q.Bone("RightFoot").position.y);
-                        if (Mathf.Abs(foot - groundY) > 0.25f) { sunk++; worst = $"{q.name} foot={foot:F2} ground={groundY:F2}"; }
+                        foreach (Pedestrian q in people.All)
+                        {
+                            if (q == null || q.Dead) continue;
+                            // the ground under them: the highest surface below knee height (an awning or shelter roof overhead is not ground)
+                            float groundY = float.NegativeInfinity;
+                            foreach (RaycastHit gh in Physics.RaycastAll(q.transform.position + Vector3.up * 0.5f, Vector3.down, 3f, ~0, QueryTriggerInteraction.Ignore))
+                                if (!gh.transform.IsChildOf(q.transform) && gh.point.y > groundY) groundY = gh.point.y;
+                            if (float.IsNegativeInfinity(groundY)) groundY = -99f;   // nothing under them at all: off the ground
+                            float foot = Mathf.Min(q.Bone("LeftFoot").position.y, q.Bone("RightFoot").position.y);
+                            float up = foot - groundY;
+                            if (up < -0.25f && sunkSet.Add(q)) worstSunk = $"{q.name} sunk foot={foot:F2} ground={groundY:F2}";
+                            if (!minUp.TryGetValue(q, out float m) || up < m) { minUp[q] = up; ground[q] = groundY; }
+                        }
+                        yield return null;
                     }
-                    Check("everyone in the crowd has their feet on the ground", n >= 18 && sunk == 0, $"people={n} off-ground={sunk} {worst}");
+                    int floating = 0; string worstFloat = "";
+                    foreach (var kv in minUp)
+                        if (kv.Value > 0.25f) { floating++; worstFloat = $"{kv.Key.name}{(kv.Key.Jogger ? " (jogger)" : "")} lowest foot {kv.Value:F2} above ground={ground[kv.Key]:F2}"; }
+                    Check("everyone in the crowd has their feet on the ground", minUp.Count >= 18 && sunkSet.Count == 0 && floating == 0,
+                        $"people={minUp.Count} sunk={sunkSet.Count} floating={floating} {worstSunk} {worstFloat}");
                 }
                 // frame rate with the full crowd about
                 int f0 = Time.frameCount; float t0 = Time.realtimeSinceStartup;
