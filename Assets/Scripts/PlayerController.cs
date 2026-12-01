@@ -7,7 +7,9 @@ namespace PalmCity
     [RequireComponent(typeof(CharacterController))]
     public class PlayerController : MonoBehaviour
     {
-        public float walkSpeed = 5f;
+        /// <summary>Jogging pace at full stick (San Andreas: 5.7 m/s); a light push walks at 1.6.</summary>
+        public float walkSpeed = 5.7f;
+        /// <summary>Top sprint, reached by tapping sprint (San Andreas: about 9.4 m/s); held, a sprint is 6.7.</summary>
         public float sprintSpeed = 9.5f;
         public float jumpSpeed = 6.5f;
         public float gravity = 20f;
@@ -18,6 +20,8 @@ namespace PalmCity
 
         public Car CurrentCar { get; private set; }
         public bool IsGrounded => m_controller != null && m_controller.isGrounded;
+        /// <summary>Up (+) or down (-) speed, m/s (the camera widens on a long fall).</summary>
+        public float VerticalSpeed => m_verticalSpeed;
 
         /// <summary>Camera yaw in degrees; movement is relative to it.</summary>
         public float lookYaw;
@@ -41,6 +45,15 @@ namespace PalmCity
 
             var player = go.AddComponent<PlayerController>();
             player.BuildVisual();
+            player.Fists = go.AddComponent<Melee>();
+            player.Swim = go.AddComponent<Swimmer>();
+            player.Cover = go.AddComponent<Cover>();
+            // the feet meet the real ground on slopes and kerbs
+            if (player.Body != null && player.Body.Anim != null)
+            {
+                FootIK feet = player.Body.Anim.gameObject.AddComponent<FootIK>();
+                feet.owner = go.transform;
+            }
             return player;
         }
 
@@ -121,6 +134,10 @@ namespace PalmCity
                 }
             }
 
+            if (Swim != null && Swim.Tick(Time.deltaTime))
+                return;
+            if (Cover != null && Cover.Tick(Time.deltaTime))
+                return;
             HitByCars();
             Move();
         }
@@ -153,30 +170,134 @@ namespace PalmCity
             }
         }
 
+        // ---------- on foot, San Andreas style ----------
+        // CJ's paces (citwiki ped style data: WALK_player, run_player, sprint_civi): a walk at 1.6 m/s on a
+        // gentle push of the stick, a jog at 5.7 at full tilt, a sprint at 6.7 while sprint is held, and up to
+        // ~9.4 (34 km/h) when it is tapped. Starting and stopping take a moment (about a third of a second from a
+        // jog), turning is quick but not instant (a 180 at a jog takes ~0.35 s) and wider at a sprint, and
+        // sprinting uses up breath, more so when tapping, that comes back while not sprinting.
+        public const float Accel = 16f, Decel = 16f;
+        public const float WalkTurn = 720f, JogTurn = 520f, SprintTurn = 320f;
+        /// <summary>The share of sprintSpeed (the tapped top speed) that a held sprint reaches: 6.7 of 9.5.</summary>
+        public const float HeldSprintShare = CharacterKit.SprintClipSpeed / 9.5f;
+
+        float m_groundSpeed, m_burst, m_lastSprintPress = -9f;
+        bool m_sprintWas, m_winded;
+
+        /// <summary>Current speed over the ground on foot, metres a second.</summary>
+        public float GroundSpeed => m_groundSpeed;
+        /// <summary>Breath for sprinting, 0..1. At 0 the player can only jog until it is back over 0.3.</summary>
+        public float Breath { get; private set; } = 1f;
+        public bool Winded => m_winded;
+        /// <summary>Extra pace from tapping sprint, 0..1.</summary>
+        public float Burst => m_burst;
+        /// <summary>True while the sprint button is held or was tapped in the last 0.35 s.</summary>
+        public bool Sprinting { get; private set; }
+        /// <summary>Swimming (surface, under, climbing out).</summary>
+        public Swimmer Swim { get; private set; }
+        /// <summary>Taking cover behind walls and cars (GTA V).</summary>
+        public Cover Cover { get; private set; }
+        /// <summary>The melee fighting on foot (fists, kicks, lock-on, block).</summary>
+        public Melee Fists { get; private set; }
+
+        /// <summary>Full breath again (tests, respawning).</summary>
+        public void RestoreBreath() { Breath = 1f; m_winded = false; m_burst = 0f; }
+
+        /// <summary>The speed the stick and sprint ask for (before acceleration).</summary>
+        float TargetSpeed(float stick, bool sprintHeld, bool sprintPressed, float dt)
+        {
+            if (stick < 0.05f)
+                return 0f;
+            float lifeStamina = Game.Instance != null && Game.Instance.Life != null ? Game.Instance.Life.Stamina / 100f : 0f;
+            float slow = CharacterKit.WalkClipSpeed * walkSpeed / CharacterKit.RunClipSpeed;   // walk scales with the jog (fat)
+            float pace = stick <= 0.6f ? slow : Mathf.Lerp(slow, walkSpeed, Mathf.InverseLerp(0.6f, 0.85f, stick));
+
+            if (sprintPressed && !m_winded)
+            {
+                m_lastSprintPress = Time.time;
+                m_burst = Mathf.Min(1f, m_burst + 0.45f);
+            }
+            Sprinting = stick > 0.6f && !m_winded && (sprintHeld || Time.time - m_lastSprintPress < 0.35f);
+            m_burst = Mathf.Max(0f, m_burst - dt * 0.3f);
+            if (Sprinting)
+            {
+                // a fitter body (the treadmill's stamina stat) runs out of breath later: ~9 s to ~22 s held
+                float drain = Mathf.Lerp(0.11f, 0.045f, lifeStamina) * (1f + m_burst);
+                Breath = Mathf.Max(0f, Breath - drain * dt);
+                if (Breath <= 0f) { m_winded = true; m_burst = 0f; }
+                float held = sprintSpeed * HeldSprintShare;
+                pace = Mathf.Max(pace, held + (sprintSpeed - held) * m_burst);
+            }
+            else
+            {
+                Breath = Mathf.Min(1f, Breath + dt * 0.2f);
+                if (m_winded && Breath > 0.3f) m_winded = false;
+                if (!sprintHeld) m_burst = Mathf.Max(0f, m_burst - dt * 0.6f);
+            }
+            return pace;
+        }
+
         void Move()
         {
+            float dt = Time.deltaTime;
             Vector2 input = GameInput.Move;
             Quaternion yaw = Quaternion.Euler(0f, lookYaw, 0f);
             Vector3 dir = yaw * new Vector3(input.x, 0f, input.y);
+            float stick = Mathf.Min(1f, dir.magnitude);
             if (dir.sqrMagnitude > 1f)
                 dir.Normalize();
 
-            float speed = GameInput.Sprint ? sprintSpeed : walkSpeed;
+            bool sprintHeld = GameInput.Sprint;
+            bool sprintPressed = sprintHeld && !m_sprintWas;
+            m_sprintWas = sprintHeld;
+
+            if (Fists == null) Fists = GetComponent<Melee>();
+            bool locked = Fists != null && Fists.LockedOn;
+            bool committed = Fists != null && Fists.Attacking;
+
+            float target;
+            if (committed) target = 0f;                                    // a swing plants the feet
+            else if (locked) target = stick < 0.05f ? 0f : CharacterKit.WalkClipSpeed * 1.1f;   // circling in a fighting stance
+            else target = TargetSpeed(stick, sprintHeld, sprintPressed && (Fists == null || !Fists.WantsKick), dt);
+            if (committed || locked) { Sprinting = false; Breath = Mathf.Min(1f, Breath + dt * 0.2f); }
+
+            Vector3 forward = transform.forward;
+            if (dir.sqrMagnitude > 0.0025f && !locked && !committed)
+            {
+                // turn toward the stick; a sharp turn sheds speed first (the weight of the body)
+                float off = Vector3.Angle(forward, dir);
+                target *= Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(70f, 170f, off));
+                float rate = m_groundSpeed < CharacterKit.RunClipSpeed
+                    ? Mathf.Lerp(WalkTurn, JogTurn, Mathf.InverseLerp(CharacterKit.WalkClipSpeed, CharacterKit.RunClipSpeed, m_groundSpeed))
+                    : Mathf.Lerp(JogTurn, SprintTurn, Mathf.InverseLerp(CharacterKit.RunClipSpeed, sprintSpeed, m_groundSpeed));
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), rate * dt);
+            }
+            else if (locked && Fists.Target != null)
+            {
+                Vector3 to = Fists.Target.Root.position - transform.position;
+                to.y = 0f;
+                if (to.sqrMagnitude > 0.01f)
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to), 720f * dt);
+            }
+
+            m_groundSpeed = Mathf.MoveTowards(m_groundSpeed, target, (target > m_groundSpeed ? Accel : Decel) * dt);
+            // moving the way the body faces (or, locked on, the way the stick points while facing the target)
+            Vector3 heading = locked && dir.sqrMagnitude > 0.0025f ? dir.normalized : transform.forward;
 
             if (m_controller.isGrounded)
             {
                 m_verticalSpeed = -1f;
-                if (GameInput.JumpDown)
+                if (GameInput.JumpDown && !locked)
                     m_verticalSpeed = jumpSpeed;
             }
             else
             {
-                m_verticalSpeed -= gravity * Time.deltaTime;
+                m_verticalSpeed -= gravity * dt;
             }
 
             float fallSpeed = m_verticalSpeed;
-            Vector3 velocity = dir * speed + Vector3.up * m_verticalSpeed;
-            m_controller.Move(velocity * Time.deltaTime);
+            Vector3 velocity = heading * m_groundSpeed + Vector3.up * m_verticalSpeed;
+            m_controller.Move(velocity * dt);
 
             // footsteps while moving on the ground, and a thump when landing
             bool grounded = m_controller.isGrounded;
@@ -185,27 +306,22 @@ namespace PalmCity
             m_wasGrounded = grounded;
 
             if (Body != null)
-                Body.SetMotion(dir.magnitude * speed, grounded);
+                Body.SetMotion(m_groundSpeed, grounded);
 
-            if (grounded && dir.sqrMagnitude > 0.01f)
+            if (grounded && m_groundSpeed > 0.5f)
             {
-                m_stepTimer += Time.deltaTime;
-                float interval = GameInput.Sprint ? 0.27f : 0.42f;
+                m_stepTimer += dt;
+                bool fast = m_groundSpeed > CharacterKit.RunClipSpeed + 0.3f;
+                float interval = fast ? 0.27f : m_groundSpeed > 3f ? 0.36f : 0.5f;
                 if (m_stepTimer >= interval)
                 {
                     m_stepTimer = 0f;
-                    Sfx.PlayStep(GameInput.Sprint ? 0.45f : 0.32f, transform.position, true);
+                    Sfx.PlayStep(fast ? 0.45f : 0.32f, transform.position, true);
                 }
             }
             else
             {
                 m_stepTimer = 0.3f;   // first step comes quickly after starting to move
-            }
-
-            if (dir.sqrMagnitude > 0.01f)
-            {
-                Quaternion target = Quaternion.LookRotation(dir);
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, target, 720f * Time.deltaTime);
             }
         }
 
@@ -630,6 +746,9 @@ namespace PalmCity
             transform.SetPositionAndRotation(position, rotation);
             m_controller.enabled = true;
             m_verticalSpeed = 0f;
+            m_groundSpeed = 0f;
+            m_burst = 0f;
+            if (Swim != null) Swim.Reset();
         }
     }
 }

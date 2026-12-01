@@ -14,18 +14,20 @@ Keyboard and mouse, and any Xbox or PlayStation style gamepad (through Unity's I
 
 | Keyboard / mouse | Gamepad (Xbox / PlayStation) | Action |
 |---|---|---|
-| WASD, mouse | left stick, right stick | move, look |
+| WASD, mouse | left stick, right stick | move (a light push on the stick walks, full tilt jogs), look |
 | W / S in a car | RT / LT (R2 / L2) | accelerate / brake and reverse |
 | A / D in a car | left stick | steer |
-| Shift | B / Circle (hold) | sprint |
+| Shift | B / Circle | sprint: hold to run (6.7 m/s), tap repeatedly to go flat out (~9.4 m/s); it uses up breath |
 | Space | A / Cross | jump (handbrake in a car) |
 | F | Y / Triangle | get in or out of a car by the driver's door (drags out anyone at the wheel; press it at speed to dive out) |
 | G | D-pad up | get in by the passenger's door and slide across to the wheel |
 | E | X / Square | use a shop, the gym or the spray garage (stand on a red marker); also leaves it |
 | 1 2 3 | D-pad up / down, then A / Cross; B / Circle leaves | choose from a shop menu |
 | Space at the gym | A / Cross | lift / sprint burst |
-| Left mouse | RT / R2 | fire, or punch with no gun |
-| | LT / L2 (hold, on foot) | aim |
+| Left mouse | RT / R2 | fire; bare handed, punch: press again in the second half of a punch for jab, cross, hook; at a run it's a kick, on someone down a stomp |
+| Right mouse (hold) | LT / L2 (hold, on foot) | aim; bare handed, lock on to the nearest person in front |
+| Space while locked on | A / Cross while locked on | block (hold) |
+| Shift while locked on | B / Circle while locked on | kick |
 | Q | RB / LB (R1 / L1) | next / previous weapon |
 | H | left stick click (L3) | horn |
 | [ ] | D-pad left / right | time of day back / forward |
@@ -111,6 +113,9 @@ The player, the police and the crowd are CC0 Quaternius models (see `CREDITS.md`
 - **Police**: `Police/Officer.fbx` sits in every police car. When the car stops near a wanted player on foot, he steps out and aims, fires when the car shoots, and gets back in when it drives on. If the player takes the car, he's gone.
 - **Crowd**: ten men and women from Ultimate Modular Men and Women (`Crowd/`), each spawned with a random skin and hair tint.
 - **Animator**: a speed blend tree on the base layer (idle, walk, run, sprint), plus jump, driving, punch and death. An upper-body layer handles pistol aim and shoot. Clip speed follows ground speed so feet don't skate. Gameplay code only sets `Speed`, `Grounded` and `Seated` and the layer weight, so movement and AI logic didn't change.
+- **Fighting** (`Melee.cs`): San Andreas's standard fist style. Jab 0.43 s, cross 0.77 s, hook 0.87 s (the hook knocks down), a kick and a stomp, lock-on and block. People and officers flinch, get knocked down, lie there and get up (`MeleeReactions`). Hitting an officer raises the wanted level.
+- **Moving** (`PlayerController.Move`): CJ's paces (walk 1.6, jog 5.7, sprint 6.7, tapped up to 9.4 m/s) with a little momentum, turns that shed speed, and breath for sprinting (the treadmill's stamina stat makes it last longer).
+- **Hands**: every body has a relaxed finger curl, from two finger layers on the controller. `CharacterKit.SetGrip(animator, CharacterKit.Hand.Left / Right / Both, 0..1)` closes a hand into a grip (wheel, handlebar, gun, fist), and `CharacterKit.RelaxHands(animator)` opens it again. `CharacterKit.FingerCurl(animator, left)` measures it. Vehicles call these, and nothing else is needed.
 - **Import**: `CharacterImport.cs` sets the rig and clip settings on every import. To rebuild the controller from the command line, run `-executeMethod PalmCity.DevTools.CharacterImport.BuildFromCommandLine`. `CharacterProbe.Run` lines everyone up in a test scene and saves pictures to `DevLog/shots/`.
 
 ## Third-party assets (all CC0, licence files kept beside them; full list in CREDITS.md)

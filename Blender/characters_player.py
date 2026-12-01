@@ -48,7 +48,7 @@ arm=[o for o in base if o.type=='ARMATURE'][0]
 arm.name='PlayerArmature'
 objs={o.name:o for o in base if o.type=='MESH'}
 body,feet,head,legs=objs['Casual_Body'],objs['Casual_Feet'],objs['Casual_Head'],objs['Casual_Legs']
-body.name='Body'; feet.name='Feet'; head.name='Head'; legs.name='Legs'
+body.name='Player_Body'; feet.name='Player_Feet'; head.name='Player_Head'; legs.name='Player_Legs'
 retarget_slots(body,{'Purple':shirt,'Skin':skin})
 retarget_slots(feet,{'Purple':shoe,'White':sole})
 retarget_slots(legs,{'LightBlue':jeans,'Skin':skin})
@@ -67,6 +67,45 @@ for f,mats,name in styles:
         if md.type=='ARMATURE': md.object=arm
     for o in new:
         if o!=part: bpy.data.objects.remove(o,do_unlink=True)
+
+# rounder hands: the source hands are a few hundred faces and read as blocky up close, and worse once the fingers
+# curl into a grip. Subdivide the faces weighted to the hand and finger bones once, smoothly (the new vertices take
+# interpolated skin weights), and shade them smooth.
+import bmesh
+def round_hands(obj):
+    names={g.index:g.name.lower() for g in obj.vertex_groups}
+    keys=('hand','thumb','index','middle','ring','pinky')
+    def handy(v):
+        w=sum(g.weight for g in v.groups if any(k in names[g.group] for k in keys))
+        return w>0.5
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.context.view_layer.objects.active=obj; obj.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_mode(type='FACE')
+    bpy.ops.mesh.select_all(action='DESELECT')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    n=0
+    for p in obj.data.polygons:
+        if all(handy(obj.data.vertices[i]) for i in p.vertices): p.select=True; n+=1
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.subdivide(number_cuts=1, smoothness=1.0)
+    bpy.ops.mesh.faces_shade_smooth()
+    bpy.ops.object.mode_set(mode='OBJECT')
+    print('HANDS subdivided', n, 'faces; body now', len(obj.data.vertices), 'verts')
+for o in [x for x in bpy.data.objects if x.type=='MESH']:
+    # the parts are exported with every face's corners split apart; weld them so smoothing can cross the edges
+    bpy.ops.object.select_all(action='DESELECT'); bpy.context.view_layer.objects.active=o; o.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.remove_doubles(threshold=0.0001); bpy.ops.mesh.mark_sharp(clear=True)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    print('WELD', o.name, len(o.data.vertices))
+round_hands(body)
+# the source meshes carry flat custom normals (every face its own), which is what makes them look faceted: drop them
+# and shade smooth, so normals are worked out from the shape (Unity recalculates with a 70 degree crease too)
+for o in [x for x in bpy.data.objects if x.type=='MESH']:
+    bpy.ops.object.select_all(action='DESELECT'); bpy.context.view_layer.objects.active=o; o.select_set(True)
+    if o.data.has_custom_normals: bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    for p in o.data.polygons: p.use_smooth=True
 # clean unused slots
 for o in bpy.data.objects:
     if o.type=='MESH':

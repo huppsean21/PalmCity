@@ -69,6 +69,13 @@ namespace PalmCity
             Shadowed(new Rect(w - 420, 20, 400, 44), "$" + game.Me.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
             Bar(new Rect(w - 220, 70, 200, 16), player.health / player.maxHealth, new Color(0.8f, 0.15f, 0.15f));
 
+            // the breath meter: under water, and while sprinting has used some
+            Swimmer swim = player.Swim;
+            if (swim != null && swim.Current == Swimmer.Mode.Under)
+                Bar(new Rect(w - 220, 92, 200, 10), swim.Lungs, new Color(0.85f, 0.9f, 1f));
+            else if (player.CurrentCar == null && player.Breath < 0.999f)
+                Bar(new Rect(w - 220, 92, 200, 6), player.Breath, player.Winded ? new Color(0.9f, 0.5f, 0.2f) : new Color(0.85f, 0.85f, 0.3f));
+
             m_toast.alignment = TextAnchor.MiddleRight;
             Shadowed(new Rect(w - 420, 150, 400, 30), game.Clock.ClockText, m_toast, Color.white);
             m_toast.alignment = TextAnchor.MiddleCenter;

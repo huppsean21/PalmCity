@@ -6,6 +6,7 @@ namespace PalmCity
     /// Guns: bought at the gun store, fired with the left mouse button where the camera points.
     /// Bullets damage cars; a car with no health left is wrecked.
     /// </summary>
+    [DefaultExecutionOrder(900)]
     public class Weapons : MonoBehaviour
     {
         public enum Kind { Unarmed, Pistol, Smg, Shotgun }
@@ -29,6 +30,28 @@ namespace PalmCity
         public readonly int[] Ammo = new int[4];
         public Kind Current { get; private set; }
         public int ShotsFired { get; private set; }
+
+        // GTA V-style bloom: each shot opens the cone a little, moving opens it more, aiming steadies it, and it
+        // closes again within a second or two of letting off; a careful first shot from standing still is true
+        public static readonly float[] Kick = { 0f, 0.7f, 0.45f, 1.6f };
+        public const float BloomMax = 4f, BloomRecover = 2f, MovingSpread = 1.2f, AimSteady = 0.7f;
+        /// <summary>Extra cone from sustained fire, degrees.</summary>
+        public float Bloom { get; private set; }
+        /// <summary>Half-angle of the cone the next shot goes in, degrees.</summary>
+        public float SpreadNow
+        {
+            get
+            {
+                float s = Specs[(int)Current].spread + Bloom;
+                if (m_player != null && m_player.GroundSpeed > 1.5f) s += MovingSpread * Mathf.Clamp01(m_player.GroundSpeed / 5.7f);
+                if (Aiming) s *= AimSteady;
+                return s;
+            }
+        }
+        /// <summary>How far the last bullet went off the line to the target, degrees (tests).</summary>
+        public float LastDeviation { get; private set; }
+        /// <summary>A gun is up (held aim or fired in the last moment): the camera zooms for it.</summary>
+        public bool Aiming => Current != Kind.Unarmed && Time.time < m_aimUntil && CanShoot;
 
         PlayerController m_player;
         Transform m_gun;
@@ -89,8 +112,37 @@ namespace PalmCity
         }
 
         /// <summary>Steps back to the previous weapon that has ammunition (or bare fists).</summary>
+        // GTA V-style switch: the old weapon goes down to the hip, the new one comes up from it; no shooting
+        // until it is up (holster 0.2 s, draw 0.25 s)
+        public const float HolsterSeconds = 0.2f, DrawSeconds = 0.25f;
+        float m_switchAt = -10f;
+        /// <summary>A weapon change is under way (can't fire yet).</summary>
+        public bool Switching => Time.time - m_switchAt < HolsterSeconds + DrawSeconds;
+        /// <summary>How far the switching arm has dropped toward the hip, 0..1 (tests).</summary>
+        public float SwitchDrop { get; private set; }
+
+        void StartSwitch(Kind was)
+        {
+            if (Current != was) m_switchAt = Time.time;
+        }
+
+        void LateUpdate()
+        {
+            float t = Time.time - m_switchAt;
+            if (t < 0f || t > HolsterSeconds + DrawSeconds) { SwitchDrop = 0f; return; }
+            SwitchDrop = t < HolsterSeconds ? Mathf.SmoothStep(0f, 1f, t / HolsterSeconds) : Mathf.SmoothStep(1f, 0f, (t - HolsterSeconds) / DrawSeconds);
+            if (m_gun != null) m_gun.gameObject.SetActive(Current != Kind.Unarmed && t >= HolsterSeconds);
+            if (m_player == null || m_player.Body == null || m_player.Body.Anim == null) return;
+            Animator a = m_player.Body.Anim;
+            Transform upper = a.GetBoneTransform(HumanBodyBones.RightUpperArm), lower = a.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Vector3 axis = m_player.transform.right;
+            if (upper != null) upper.rotation = Quaternion.AngleAxis(60f * SwitchDrop, axis) * upper.rotation;
+            if (lower != null) lower.rotation = Quaternion.AngleAxis(-25f * SwitchDrop, axis) * lower.rotation;
+        }
+
         public void CyclePrevious()
         {
+            Kind was = Current;
             int count = Ammo.Length;
             for (int step = 1; step <= count; step++)
             {
@@ -101,12 +153,14 @@ namespace PalmCity
                     break;
                 }
             }
+            StartSwitch(was);
             RefreshGun();
             Sfx.Play("Weapons/Switch", 0.5f);
         }
 
         public void Cycle()
         {
+            Kind was = Current;
             for (int step = 1; step <= Ammo.Length; step++)
             {
                 int i = ((int)Current + step) % Ammo.Length;
@@ -116,6 +170,7 @@ namespace PalmCity
                     break;
                 }
             }
+            StartSwitch(was);
             RefreshGun();
             Sfx.Play("Weapons/Switch", 0.5f);
         }
@@ -150,8 +205,13 @@ namespace PalmCity
                 return;
 
             if (m_player.Body != null)
+            {
                 m_player.Body.SetAim((Current != Kind.Unarmed || Time.time < m_punching) && Time.time < m_aimUntil && CanShoot ? 1f : 0f);
+                // a gun in hand: the right hand grips it (bare handed, Melee clenches or relaxes the fists)
+                if (Current != Kind.Unarmed) CharacterKit.SetGrip(m_player.Body.Anim, CharacterKit.Hand.Right, 1f);
+            }
 
+            Bloom = Mathf.MoveTowards(Bloom, 0f, BloomRecover * Time.deltaTime);
             if (game.Paused || GameInput.overrideEnabled)
                 return;
 
@@ -172,7 +232,8 @@ namespace PalmCity
             bool trigger = mouse || GameInput.FirePad(spec.auto);
             if (trigger)
             {
-                if (Current == Kind.Unarmed) Punch();
+                // bare handed: the San Andreas combo, kicks and stomps (Melee); Punch() stays as the one-off jab
+                if (Current == Kind.Unarmed) { if (m_player.Fists != null) m_player.Fists.Attack(); else Punch(); }
                 else Fire();
             }
         }
@@ -246,7 +307,7 @@ namespace PalmCity
         public bool FireAt(Vector3 point)
         {
             Spec spec = Specs[(int)Current];
-            if (Current == Kind.Unarmed || !CanShoot || Time.time < m_nextShot)
+            if (Current == Kind.Unarmed || !CanShoot || Time.time < m_nextShot || Switching)
                 return false;
             if (Ammo[(int)Current] <= 0)
             {
@@ -276,10 +337,16 @@ namespace PalmCity
             Flash(muzzle, 2.5f, new Color(1f, 0.8f, 0.4f), 0.05f);
 
             Vector3 direction = (point - muzzle).normalized;
+            float cone = SpreadNow;
+            Bloom = Mathf.Min(BloomMax, Bloom + Kick[(int)Current]);
+            Quaternion toAim = Quaternion.LookRotation(direction);
             for (int i = 0; i < spec.pellets; i++)
             {
-                Vector3 d = Quaternion.Euler(Random.Range(-spec.spread, spec.spread), Random.Range(-spec.spread, spec.spread), 0f) * direction;
-                if (spec.pellets == 1 && spec.spread < 1f) d = direction;
+                // a random point in the cone (uniform over its disc), not a square
+                Vector2 r = Random.insideUnitCircle * cone;
+                Vector3 d = toAim * (Quaternion.Euler(r.y, r.x, 0f) * Vector3.forward);
+                if (spec.pellets == 1 && cone < 0.45f) d = direction;
+                if (i == 0) LastDeviation = Vector3.Angle(d, direction);
                 Vector3 end = muzzle + d * spec.range;
                 bool solid = Physics.Raycast(muzzle, d, out RaycastHit hit, spec.range, ~0, QueryTriggerInteraction.Ignore);
                 // people at the wheel (through the glass) and drivers on foot have no collider: test the ray against their bodies

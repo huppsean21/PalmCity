@@ -11,7 +11,7 @@ namespace PalmCity
     /// can drag them out of their seat (a carjack): they land on the ground, get up and flee, fight back,
     /// or (gang members) pull a gun. All of it is animated in code on the same body rig as the player.
     /// </summary>
-    public class Occupant : MonoBehaviour
+    public class Occupant : MonoBehaviour, IMeleeTarget
     {
         public enum Role { Civilian, Gang, Cop }
         public enum Reaction { Flee, Fight, Weapon }
@@ -63,6 +63,43 @@ namespace PalmCity
         /// <summary>A police officer's pistol, in the right hand while aiming.</summary>
         public Transform Gun { get; private set; }
         public Transform Hand => Body != null ? Body.HandBone : null;
+
+        // ---- fighting on foot (feature/movement's melee, written for the old Officer; police are Occupants now) ----
+        public Transform Root => transform;
+        public bool CanBeHit => phase != Phase.Seated && !Dead && Body != null;
+        public bool IsDown => Down;
+        public bool IsPolice => role == Role.Cop;
+        /// <summary>Knocked off his feet (a hook, a kick, thrown from the car): lying there, then getting up.</summary>
+        public bool Down => Time.time < m_downUntil || phase == Phase.Down;
+        /// <summary>Can't shoot right now: down, reeling from a punch, or dead.</summary>
+        public bool Incapacitated => Dead || Down || Time.time < m_reelUntil;
+        /// <summary>Tests and pictures: stay standing beside the car whatever the wanted level.</summary>
+        public bool HoldOut;
+        float m_downUntil, m_reelUntil;
+
+        public void TakeHit(MeleeHit hit)
+        {
+            if (!CanBeHit) return;
+            Hurt(hit.damage, true, hit.by, hit.from);   // health, heat (assaulting an officer) and death, as for any blow
+            if (Dead || Anim == null) return;
+            if (hit.knockdown)
+            {
+                MeleeReactions.KnockDown(Anim, transform, hit.from);
+                m_downUntil = Time.time + MeleeReactions.DownSeconds;
+            }
+            else
+            {
+                MeleeReactions.Flinch(Anim, transform, hit.from, hit.move);
+                m_reelUntil = Time.time + MeleeReactions.ReelSeconds;
+            }
+        }
+
+        /// <summary>Tests and pictures: get out and stand at the car door.</summary>
+        public void StepOut()
+        {
+            HoldOut = true;
+            if (phase == Phase.Seated && !Busy) GetOut();
+        }
         public bool Seated => phase == Phase.Seated;
         public bool Lying => phase == Phase.Down;
         public int Punches { get; private set; }

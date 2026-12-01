@@ -9,6 +9,8 @@ Shader "PalmCity/Water"
         _Color ("Colour", Color) = (0.04, 0.22, 0.30, 1)
         _Deep ("Deep colour", Color) = (0.02, 0.12, 0.20, 1)
         _Smooth ("Smoothness", Range(0, 1)) = 0.94
+        _SeaTop ("Sea level: hidden while the camera is under it", Float) = -2.0
+        _ClipBelow ("Hide faces below (the block's bottom, seen by swimmers)", Float) = -2.25
     }
     SubShader
     {
@@ -28,6 +30,7 @@ Shader "PalmCity/Water"
         static const float freqs[8] = { 0.21, 0.37, 0.61, 0.97, 1.53, 2.41, 3.83, 6.07 };
         // slope weights: long swells are gentle (steep long waves read as bands across the whole sea at a grazing view)
         static const float amps[8]  = { 0.018, 0.024, 0.03, 0.034, 0.034, 0.03, 0.024, 0.018 };
+        float _ClipBelow, _SeaTop;
 
         struct Input
         {
@@ -59,6 +62,10 @@ Shader "PalmCity/Water"
 
         void surf (Input IN, inout SurfaceOutputStandard o)
         {
+            // only the top sheet is the sea; the underside is drawn by WaterUnder
+            clip(IN.worldPos.y - _ClipBelow);
+            // a swimmer under the surface sees WaterUnder instead (the block's faces drew dark ripples overhead)
+            clip(_WorldSpaceCameraPos.y - _SeaTop);
             float2 p = IN.worldPos.xz;
             float t = _Time.y;
             float footprint = max(length(ddx(p)), length(ddy(p)));   // metres per pixel here

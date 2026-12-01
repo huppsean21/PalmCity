@@ -264,7 +264,7 @@ namespace PalmCity
         }
     }
 
-    public class Pedestrian : MonoBehaviour
+    public class Pedestrian : MonoBehaviour, IMeleeTarget
     {
         public enum Mood { Calm, Nervous, Aggressive }
         public enum State { Walk, Flee, Attack, Dead }
@@ -293,6 +293,41 @@ namespace PalmCity
         }
         public float health = 100f;
         public bool Dead => state == State.Dead;
+
+        // ---------- taking a beating ----------
+        float m_downUntil, m_getUpAt, m_reelUntil;
+        /// <summary>Knocked off their feet: lying there, then getting up.</summary>
+        public bool Down => !Dead && Time.time < m_downUntil;
+        /// <summary>Flinching from a punch.</summary>
+        public bool Reeling => !Dead && Time.time < m_reelUntil;
+        public Transform Root => transform;
+        public bool CanBeHit => !Dead && gameObject.activeInHierarchy;
+        public bool IsDown => Down;
+        public bool IsPolice => false;
+
+        public void TakeHit(MeleeHit hit)
+        {
+            if (Dead)
+                return;
+            m_playing = null;
+            if (hit.knockdown || hit.move == Melee.Move.Stomp)
+            {
+                if (!Down)
+                {
+                    MeleeReactions.KnockDown(m_anim, transform, hit.from);
+                    m_downUntil = Time.time + MeleeReactions.DownSeconds;
+                    m_getUpAt = Time.time + MeleeReactions.LieSeconds;
+                }
+                else m_getUpAt = Mathf.Max(m_getUpAt, Time.time + 0.6f);   // stomped: stays down a little longer
+                m_downUntil = Mathf.Max(m_downUntil, m_getUpAt + 1.4f);
+            }
+            else
+            {
+                MeleeReactions.Flinch(m_anim, transform, hit.from, hit.move);
+                m_reelUntil = Time.time + MeleeReactions.ReelSeconds;
+            }
+            Damage(hit.damage, hit.by != null, hit.by);
+        }
         public float Walked { get; private set; }
 
         Pedestrians m_owner;
@@ -350,8 +385,10 @@ namespace PalmCity
         public void Revive()
         {
             Scripted = false;
+            Ragdoll.Clear(m_anim);
             m_playing = null;
             m_pause = 0f;
+            m_downUntil = m_getUpAt = m_reelUntil = 0f;
             HoldPace = false;
             FullDetail = false;
             Detail = -1;
@@ -359,7 +396,7 @@ namespace PalmCity
             float roll = Random.value;
             mood = roll < 0.5f ? Mood.Calm : roll < 0.8f ? Mood.Nervous : Mood.Aggressive;
             m_jogger = Random.value < 0.12f;
-            m_speed = m_jogger ? Random.Range(3.0f, 3.6f) : Random.Range(1.2f, 1.8f);
+            m_speed = m_jogger ? Random.Range(3.6f, 4.3f) : Random.Range(1.2f, 1.8f);
             if (m_anim != null)
             {
                 m_anim.enabled = true;
@@ -490,6 +527,13 @@ namespace PalmCity
             Camera cam = Camera.main;
             UpdateDetail(cam != null ? Vector3.Distance(transform.position, cam.transform.position) : toPlayer, dt);
 
+            // knocked down or flinching: the reaction plays out, frozen crowd or not
+            if (Down || Reeling)
+            {
+                if (Down && Time.time >= m_getUpAt && m_anim != null) m_anim.SetFloat(CharacterKit.GetUpSpeedId, 1f);
+                return;
+            }
+
             if (m_owner.frozen)
             {
                 Move(0f);
@@ -538,7 +582,7 @@ namespace PalmCity
                     if (Time.time >= m_nextPunch)
                     {
                         m_nextPunch = Time.time + 0.9f;
-                        player.health -= 6f;
+                        Melee.HurtPlayer(player, 6f);
                         Sfx.PlayAt("Melee/Whoosh", transform.position + Vector3.up * 1.3f, 0.5f);
                         Sfx.PlayAt("Melee/Hit", player.transform.position + Vector3.up * 1.3f, 0.8f);
                         if (Random.value < 0.3f) Say("Voice/Insult");
@@ -710,7 +754,7 @@ namespace PalmCity
                 PlayerState driver = PlayerState.Of(car);
                 if (driver != null)
                     driver.AddHeat("Ran someone over", 1, 5f);
-                Die(driver);
+                Die(driver, v * 0.7f + Vector3.up * 2.5f);
                 m_owner.Alarm(transform.position, 25f);
                 return;
             }
@@ -761,6 +805,16 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Away from the player, the way a blow or a shot carries the body.</summary>
+        Vector3 DeathPush()
+        {
+            PlayerController pc = Game.Instance != null ? Game.Instance.Player : null;
+            Vector3 d = pc != null ? transform.position - pc.transform.position : -transform.forward;
+            d.y = 0f;
+            if (d.sqrMagnitude < 0.01f) d = -transform.forward;
+            return d.normalized * 2.2f + Vector3.up * 0.6f;
+        }
+
         /// <summary>Hurts this person. byPlayer: a player did it, the attacker if known (else the local player).</summary>
         public void Damage(float amount, bool byPlayer, PlayerState attacker = null)
         {
@@ -783,7 +837,7 @@ namespace PalmCity
             }
         }
 
-        void Die(PlayerState byPlayer)
+        void Die(PlayerState byPlayer, Vector3? push = null)
         {
             state = State.Dead;
             m_deadAt = Time.time;
@@ -794,7 +848,8 @@ namespace PalmCity
             if (m_anim != null) m_anim.enabled = true;
             Detail = 0;
             m_playing = null;
-            Play(m_death, 1f);
+            // GTA V: the body goes limp and falls under physics, carried by what killed it (the canned clip if there's no rig)
+            if (Ragdoll.Go(m_anim, push ?? DeathPush()) == null) Play(m_death, 1f);
             m_owner.NoteKilled();
 
             if (byPlayer != null)
