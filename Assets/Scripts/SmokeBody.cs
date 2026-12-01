@@ -388,15 +388,10 @@ namespace PalmCity
                     Animation pa = p.GetComponentInChildren<Animation>();
                     if (pa != null && p.IdleClip != null)
                     {
-                        AnimationState idle = pa[p.IdleClip];
-                        bool wasOn = idle.enabled; float wasW = idle.weight, wasT = idle.time;
-                        var others = new List<(AnimationState st, float w)>();
-                        foreach (AnimationState st in pa) if (st != idle && st.enabled) { others.Add((st, st.weight)); st.weight = 0f; }
-                        idle.enabled = true; idle.weight = 1f; idle.time = 0f;
-                        pa.Sample();
+                        // pose the bones straight from the idle clip without touching the playing states
+                        // (rewriting state weights froze a cross-fade half way and left a man skating with his arms up)
+                        pa[p.IdleClip].clip.SampleAnimation(pa.gameObject, 0f);
                         float hs = Pedestrians.MeshHeight(p.gameObject);
-                        idle.enabled = wasOn; idle.weight = wasW; idle.time = wasT;
-                        foreach (var o in others) o.st.weight = o.w;
                         pa.Sample();
                         heights.Add(hs);
                     }
