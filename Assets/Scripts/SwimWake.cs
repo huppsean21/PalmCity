@@ -12,6 +12,9 @@ namespace PalmCity
         public Animator anim;
         /// <summary>Particles thrown so far (tests).</summary>
         public int Emitted { get; private set; }
+        /// <summary>Foam particles alive now (tests: none once under).</summary>
+        public int Alive => m_ps != null ? m_ps.particleCount : 0;
+        Swimmer m_swimmer;
 
         ParticleSystem m_ps;
         Vector3 m_last, m_lastL, m_lastR;
@@ -21,6 +24,7 @@ namespace PalmCity
         void Start()
         {
             if (anim == null) anim = GetComponentInChildren<Animator>();
+            m_swimmer = GetComponent<Swimmer>();
             var go = new GameObject("Wake");
             go.transform.SetParent(transform, false);
             m_ps = go.AddComponent<ParticleSystem>();
@@ -33,7 +37,8 @@ namespace PalmCity
             main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.26f);
             main.startColor = new Color(0.95f, 0.98f, 1f, 0.8f);
             main.gravityModifier = 0.9f;
-            var emission = m_ps.emission; emission.rateOverTime = 0f;
+            main.startSpeed = 0f;
+            var emission = m_ps.emission; emission.rateOverTime = 0f; emission.enabled = false;   // only hand-placed Emit()
             var shape = m_ps.shape; shape.enabled = false;
             var col = m_ps.colorOverLifetime; col.enabled = true;
             var g = new Gradient();
@@ -74,9 +79,10 @@ namespace PalmCity
             float? s = Water.Surface(p);
             Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
             // only at the surface with the head out (not diving or under, where white water would hang in the murk)
-            if (!s.HasValue || head == null || head.position.y < s.Value - 0.05f || head.position.y > s.Value + 0.7f)
+            bool surfaceSwim = m_swimmer == null || m_swimmer.Current == Swimmer.Mode.Surface;
+            if (!surfaceSwim || !s.HasValue || head == null || head.position.y < s.Value - 0.05f || head.position.y > s.Value + 0.7f)
             {
-                if (s.HasValue && head != null && head.position.y < s.Value - 0.3f && m_ps.particleCount > 0) m_ps.Clear();
+                if (m_ps.particleCount > 0 && (!surfaceSwim || (s.HasValue && head != null && head.position.y < s.Value - 0.3f))) m_ps.Clear();
                 m_lastL = m_lastR = Vector3.zero;
                 return;
             }
