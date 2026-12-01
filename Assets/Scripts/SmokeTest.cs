@@ -2186,6 +2186,29 @@ namespace PalmCity
             }
             GameInput.overrideMove = Vector2.zero;
             GameInput.overrideSprint = false;
+            // diagnosis (info only): the same walk and run with the foot IK off, and where the ground under the run is uneven
+            {
+                FootIK fik = player.Body != null && player.Body.Anim != null ? player.Body.Anim.GetComponent<FootIK>() : null;
+                if (fik != null) fik.enabled = false;
+                foreach (var (dn, dstick) in new[] { ("walk", 0.3f), ("run", 1f) })
+                {
+                    player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                    GameInput.overrideMove = new Vector2(0f, dstick);
+                    yield return new WaitForSeconds(0.6f);
+                    GaitOf(player).Restart();
+                    float hmin = 99f, hmax = -99f;
+                    float tEnd = Time.time + 1.6f;
+                    while (Time.time < tEnd)
+                    {
+                        if (Physics.Raycast(player.transform.position + Vector3.up, Vector3.down, out RaycastHit gh, 3f)) { hmin = Mathf.Min(hmin, gh.point.y); hmax = Mathf.Max(hmax, gh.point.y); }
+                        yield return null;
+                    }
+                    GaitOf(player).Measure(out string dd, out float dside, out float dyaw);
+                    Debug.Log($"SMOKE INFO: gait diag {dn} with foot IK off: {dd} | ground under the path {hmin:F3}..{hmax:F3}");
+                }
+                GameInput.overrideMove = Vector2.zero;
+                if (fik != null) fik.enabled = true;
+            }
             Check("player steps match ground speed (planted foot slide under 10% at walk and run, 25% at sprint)", slideOk, results.ToString());
             Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift at walk and run)", worstYaw < 10f && sideOk,
                 $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
