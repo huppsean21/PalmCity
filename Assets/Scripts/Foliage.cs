@@ -139,6 +139,7 @@ namespace PalmCity
                 float len = Range(rng, 20f, 32f), wid = Range(rng, 7f, 11f);
                 float g = Range(rng, 0.36f, 0.60f);
                 var col = new Color(g * Range(rng, 0.45f, 0.72f), g, g * Range(rng, 0.18f, 0.32f));
+                col = new Color(col.r * 1.10f + 0.03f, col.g * 0.80f, col.b * 1.15f + 0.01f);   // dusty olive, not cartoon green
                 float ca = Mathf.Cos(angle), sa = Mathf.Sin(angle);
 
                 int r = Mathf.CeilToInt(len) + 1;
@@ -200,7 +201,7 @@ namespace PalmCity
                         {
                             float hash = Mathf.Repeat(Mathf.Sin(Mathf.Floor(s) * 12.9898f) * 43758.5453f, 1f);
                             float g = 0.40f + 0.16f * hash - 0.10f * d;
-                            c = new Color(g * 0.5f, g, g * 0.22f, 1f);
+                            c = new Color(g * 0.62f, g * 0.86f, g * 0.30f, 1f);   // sun-bleached fronds
                         }
                     }
 

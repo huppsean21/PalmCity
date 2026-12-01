@@ -154,5 +154,48 @@ namespace PalmCity
                 sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }
+
+        public static int BeachPlants { get; private set; }
+
+        /// <summary>
+        /// Clumps of palms and dry scrub out on the sand between the city and the water, so the beach reads as
+        /// coast rather than an empty slab from the air. Own random numbers; nothing else in the layout moves.
+        /// </summary>
+        public static void PlantBeach(Transform parent, float citySize, float island, int seed)
+        {
+            BeachPlants = 0;
+            var rng = new System.Random(seed + 4242);
+            var holder = new GameObject("Beach Plants").transform;
+            holder.SetParent(parent, false);
+            float inner = citySize / 2f + 8f, outer = island / 2f - 18f;
+            for (int c = 0; c < 70; c++)
+            {
+                // a clump centre somewhere in the beach band, on any of the four sides
+                int side = rng.Next(4);
+                float along = Mathf.Lerp(-outer, outer, (float)rng.NextDouble());
+                float across = Mathf.Lerp(inner, outer, (float)rng.NextDouble());
+                Vector3 centre = side switch
+                {
+                    0 => new Vector3(along, 0f, across),
+                    1 => new Vector3(along, 0f, -across),
+                    2 => new Vector3(across, 0f, along),
+                    _ => new Vector3(-across, 0f, along),
+                };
+                bool palms = rng.NextDouble() < 0.45;
+                int n = palms ? rng.Next(2, 5) : rng.Next(3, 8);
+                var clump = new GameObject(palms ? "Palm Clump" : "Scrub").transform;
+                clump.SetParent(holder, false);
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 p = centre + new Vector3((float)rng.NextDouble() * 10f - 5f, -0.05f, (float)rng.NextDouble() * 10f - 5f);
+                    if (Mathf.Abs(p.x) < inner && Mathf.Abs(p.z) < inner) continue;
+                    if (Mathf.Abs(p.x) > outer || Mathf.Abs(p.z) > outer) continue;
+                    if (palms) Foliage.CreatePalm(clump, p, rng);
+                    else Foliage.CreateBush(clump, p, rng);
+                    BeachPlants++;
+                }
+                Grit.Cull(clump, 0.012f);
+            }
+        }
     }
 }

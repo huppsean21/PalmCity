@@ -33,6 +33,8 @@ namespace PalmCity
         public float Flash { get; private set; }
         /// <summary>Sun intensity after this frame's weather (read in LateUpdate order).</summary>
         public float SunAfterWeather { get; private set; }
+        float m_skyExposure = -1f;
+        Material m_sky;
         public int LightningStrikes { get; private set; }
         public int RainParticles => m_rain != null ? m_rain.particleCount : 0;
         /// <summary>When set, rain falls around this instead of the main camera (pictures from fixed spots).</summary>
@@ -161,8 +163,12 @@ namespace PalmCity
             if (sky != null && sky.HasProperty("_Cloud"))
             {
                 sky.SetFloat("_Cloud", Mathf.Max(Cloud, FogAmount));
-                if (sky.HasProperty("_Exposure"))                                                         // DayNight resets it every Update
-                    sky.SetFloat("_Exposure", sky.GetFloat("_Exposure") * (1f - 0.40f * RainAmount - 0.30f * StormAmount));
+                if (sky.HasProperty("_Exposure"))
+                {
+                    // the photo sky's exposure is set once when it is built, so scale from that, never compound
+                    if (m_skyExposure < 0f || m_sky != sky) { m_sky = sky; m_skyExposure = sky.GetFloat("_Exposure"); }
+                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.40f * RainAmount - 0.30f * StormAmount));
+                }
                 sky.SetFloat("_Flash", Flash);
                 sky.SetFloat("_HazeAmount", 0.35f + 0.5f * FogAmount + 0.25f * Haze);
                 sky.SetColor("_HorizonHaze", RenderSettings.fogColor);

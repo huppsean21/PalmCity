@@ -27,6 +27,7 @@ namespace PalmCity
         public readonly List<SpawnPoint> CarSpawns = new List<SpawnPoint>();
         public readonly List<Vector3> HouseDoors = new List<Vector3>();
         public static int TreeCount { get; private set; }
+        int m_seed;
 
         static readonly Color Leaf = new Color(0.20f, 0.44f, 0.16f);
         static readonly Color LeafLight = new Color(0.30f, 0.52f, 0.20f);
@@ -75,6 +76,8 @@ namespace PalmCity
         {
             CityKit.Reset();
             Grit.Reset();
+            HouseStyle.Reset();
+            m_seed = seed;
             DetailCount = 0;
             var rng = new System.Random(seed);
             Transform root = new GameObject("City").transform;
@@ -94,6 +97,7 @@ namespace PalmCity
                 sea.GetComponent<Renderer>().sharedMaterial = new Material(waterShader) { name = "Sea", color = Water };
             GameObject beach = Prims.Box("Beach", root, new Vector3(0f, -1.05f, 0f), new Vector3(island, 2f, island), Sand, true, Surface.Sand, island / 6f, island / 6f);
             Scenery.DressBeach(root, beach, island, Sand);
+            Scenery.PlantBeach(root, size, island, seed);
             Prims.Box("Asphalt", root, new Vector3(0f, -0.5f, 0f), new Vector3(size, 1f, size), Asphalt, true, Surface.Asphalt, size / 5f, size / 5f);
 
             // dry hills across the water fade into the smog (own random numbers)
@@ -241,6 +245,8 @@ namespace PalmCity
         };
 
         /// <summary>A roof that slopes on all four sides, with tile coordinates in metres.</summary>
+        internal static Mesh HipRoofMesh(float w, float d, float rise, float overhang) => HipRoof(w, d, rise, overhang);
+
         static Mesh HipRoof(float w, float d, float rise, float overhang)
         {
             // built with the ridge along x; the caller turns it when the house is deeper than it is wide
@@ -350,8 +356,28 @@ namespace PalmCity
                         // a downloaded house model if there is one for this lot, facing the nearer street
                         Color tint = rng.Next(100) < 70 ? Color.white : new Color(0.56f, 0.62f, 0.74f);
                         string kitHouse = "City/Suburban/building-type-" + (char)('a' + Mathf.Abs(bx * 7 + bz * 13 + ix * 3 + iz * 5) % 21);
-                        if (CityKit.Place(block, kitHouse, new Vector3(cx, baseY, cz), w + 3f, d + 3f, doorSide > 0f ? 0f : 180f, out Vector3 kitSize) != null)
+                        // every lot its own: a palette no neighbour has, a kit model or a built house, its own yard
+                        int gx = bx * 2 + ix, gz = bz * 2 + iz;
+                        uint style = HouseStyle.Hash(gx, gz, m_seed * 31 + 7);
+                        bool built = style % 100u < 35u;
+                        Vector3 lotCentre = new Vector3(cx, baseY, cz);
+                        HouseStyle.Lot look = HouseStyle.Choose(gx, gz, built ? "built" : kitHouse, built, m_seed, block.position + lotCentre, doorSide);
+                        if (built)
                         {
+                            Vector3 builtSize = HouseStyle.BuildHouse(block, look, lotCentre, w, d, doorSide, style);
+                            HouseStyle.DressYard(block, look, lotCentre, lot, builtSize, doorSide, style >> 3);
+                            HouseDoors.Add(block.position + new Vector3(cx, baseY, cz + doorSide * (d * 0.5f + 1.5f)));
+                            continue;
+                        }
+                        GameObject kitGo = CityKit.Place(block, kitHouse, lotCentre, w + 3f, d + 3f, doorSide > 0f ? 0f : 180f, out Vector3 kitSize);
+                        if (kitGo != null)
+                        {
+                            // taller or squatter than the stock model, repainted in this lot's palette
+                            float stretch = 0.92f + 0.12f * ((style >> 20) % 4u);
+                            Vector3 ks = kitGo.transform.localScale;
+                            kitGo.transform.localScale = new Vector3(ks.x, ks.y * stretch, ks.z);
+                            HouseStyle.PaintKit(kitGo, look);
+                            HouseStyle.DressYard(block, look, lotCentre, lot, kitSize, doorSide, style >> 3);
                             HouseDoors.Add(block.position + new Vector3(cx, baseY, cz + doorSide * (kitSize.z * 0.5f + 1.2f)));
                             continue;
                         }

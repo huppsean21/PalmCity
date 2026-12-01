@@ -199,7 +199,7 @@ namespace PalmCity
         }
 
         /// <summary>Small things are not drawn from far away, which keeps the frame rate up.</summary>
-        static void Cull(Transform root, float screenSize)
+        internal static void Cull(Transform root, float screenSize)
         {
             Renderer[] rs = root.GetComponentsInChildren<Renderer>();
             if (rs.Length == 0) return;

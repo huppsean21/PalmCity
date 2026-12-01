@@ -84,7 +84,45 @@ namespace PalmCity
             Check("distant hills ring the bay", Scenery.Hills != null && Scenery.Hills.GetComponent<MeshFilter>().sharedMesh.vertexCount > 5000);
             GameObject beachGo = GameObject.Find("Beach");
             Material beachMat = beachGo != null ? beachGo.GetComponent<Renderer>().sharedMaterial : null;
+            Check("beach has palms and scrub", Scenery.BeachPlants > 150, "plants=" + Scenery.BeachPlants);
             Check("beach has scrub and dirt patches", beachMat != null && beachMat.GetTexture("_DetailAlbedoMap") != null && beachMat.IsKeywordEnabled("_DETAIL_MULX2"));
+
+            // --- every house its own ---
+            var lots = HouseStyle.Lots;
+            int clashes = 0, wallTwins = 0, builtCount = 0;
+            string clash = "";
+            var walls = new HashSet<int>(); var roofs = new HashSet<int>(); var combos = new HashSet<string>();
+            foreach (var a in lots)
+            {
+                walls.Add(a.wall); roofs.Add(a.roof); combos.Add(a.model + a.wall + "/" + a.roof);
+                if (a.built) builtCount++;
+                foreach (var b in lots)
+                {
+                    int dx = Mathf.Abs(a.gx - b.gx), dz = Mathf.Abs(a.gz - b.gz);
+                    if ((dx == 0 && dz == 0) || dx > 1 || dz > 1) continue;
+                    if (a.model == b.model && a.wall == b.wall && a.roof == b.roof) { if (clashes++ == 0) clash = $"{a.gx},{a.gz}~{b.gx},{b.gz}"; }
+                    if (a.wall == b.wall) wallTwins++;
+                }
+            }
+            Check("no two neighbouring houses share model, palette and roof", lots.Count > 40 && clashes == 0 && wallTwins == 0,
+                $"houses={lots.Count} clashes={clashes} sameWall={wallTwins} first={clash}");
+            Check("house palettes vary widely", walls.Count >= 12 && roofs.Count >= 5 && combos.Count >= lots.Count * 0.9f,
+                $"walls={walls.Count}/{HouseStyle.Walls.Length} roofs={roofs.Count} combos={combos.Count}");
+            Check("houses mix kit models and built archetypes, each with a dressed yard", builtCount >= 10 && lots.Count - builtCount >= 20 && HouseStyle.Dressings == lots.Count,
+                $"built={builtCount} kit={lots.Count - builtCount} yards={HouseStyle.Dressings}");
+            var paintedKits = new HashSet<string>();
+            foreach (Renderer r in FindObjectsByType<Renderer>())
+                foreach (Material m in r.sharedMaterials)
+                    if (m != null && m.mainTexture != null && m.mainTexture.name.StartsWith("Colormap ")) paintedKits.Add(m.mainTexture.name);
+            Check("kit houses are repainted per lot", paintedKits.Count >= 10, "variants=" + paintedKits.Count);
+            if (lots.Count > 8)
+            {
+                // a suburban street, from the kerb and from above
+                var l = lots[lots.Count / 3];
+                Vector3 street = l.position + new Vector3(0f, 0f, l.doorSide * 19f);
+                Snapshot("gfx_suburb", street + new Vector3(-22f, 1.8f, 0f), l.position + new Vector3(14f, 2.5f, l.doorSide * 4f));
+                Snapshot("gfx_suburb_air", street + new Vector3(-40f, 28f, l.doorSide * 30f), l.position + new Vector3(10f, 0f, 0f));
+            }
 
             // pictures from the fixed spots in clear weather
             foreach (var spot in GfxSpots)
@@ -178,6 +216,11 @@ namespace PalmCity
                 Check("frame rate holds in a storm", fps >= FpsFloor, $"fps={fps:F0} floor={FpsFloor}");
 
                 weather.Set(WeatherKind.Clear, true);
+                yield return null;
+                yield return null;
+                Material skyMat = RenderSettings.skybox;
+                float skyExp = skyMat != null && skyMat.HasProperty("_Exposure") ? skyMat.GetFloat("_Exposure") : 0f;
+                Check("sky brightness recovers after a storm", skyExp > 0.95f, "exposure=" + skyExp.ToString("F2"));
                 Destroy(anchor.gameObject);
             }
 
