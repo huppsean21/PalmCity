@@ -651,6 +651,47 @@ namespace PalmCity
             yield return new WaitForSeconds(1f);
         }
 
+        /// <summary>
+        /// Every active person is animated: has a controller and a valid humanoid avatar, is in a real state, and
+        /// is not standing in the bind pose (upper arms straight out to the sides).
+        /// </summary>
+        IEnumerator PoseChecks(Pedestrians people, string when)
+        {
+            int judged = 0, bad = 0;
+            var problems = new System.Text.StringBuilder();
+            foreach (Pedestrian p in people.All)
+            {
+                if (p == null || p.Dead) continue;
+                Animator a = p.GetComponentInChildren<Animator>(true);
+                judged++;
+                string why = null;
+                if (a == null || a.runtimeAnimatorController == null) why = "no controller";
+                else if (a.avatar == null || !a.avatar.isValid || !a.isHuman) why = "no avatar";
+                else
+                {
+                    AnimatorStateInfo st = a.GetCurrentAnimatorStateInfo(0);
+                    Transform l = a.GetBoneTransform(HumanBodyBones.LeftUpperArm), le = a.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                    Transform r = a.GetBoneTransform(HumanBodyBones.RightUpperArm), re = a.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                    if (st.fullPathHash == 0) why = "no state";
+                    else if (l == null || le == null || r == null || re == null) why = "no arm bones";
+                    else
+                    {
+                        // an arm hanging or swinging points well down; the bind pose holds it level
+                        float ld = Vector3.Dot((le.position - l.position).normalized, Vector3.down);
+                        float rd = Vector3.Dot((re.position - r.position).normalized, Vector3.down);
+                        if (ld < 0.5f || rd < 0.5f) why = $"arms out (down {ld:F2}/{rd:F2})";
+                    }
+                }
+                if (why != null)
+                {
+                    bad++;
+                    if (bad <= 5) problems.Append($" [{p.Variant} detail {p.Detail} {p.state}: {why}]");
+                }
+            }
+            Check($"every active pedestrian is animated, none in a T-pose ({when})", judged > 0 && bad == 0, $"{judged - bad} of {judged} posed{problems}");
+            yield return null;
+        }
+
         IEnumerator DensityChecks(Game game, PlayerController player)
         {
             Pedestrians people = game.People;
@@ -705,17 +746,7 @@ namespace PalmCity
             int near = people.AtDetail(0), mid = people.AtDetail(1), far = people.AtDetail(2);
             Check("people close by animate fully and distant ones cheaply", near > 0 && mid + far > 0 && near < pBusy, $"full={near} reduced={mid} distant={far}");
             yield return new WaitForSeconds(0.5f);
-            int posed = 0, judged = 0;
-            foreach (Pedestrian p in people.All)
-            {
-                if (p == null || p.Dead || p.Detail == 0) continue;
-                Animator a = p.GetComponentInChildren<Animator>();
-                Transform shoulder = a != null ? a.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null, hand = a != null ? a.GetBoneTransform(HumanBodyBones.LeftHand) : null;
-                if (shoulder == null || hand == null) continue;
-                judged++;
-                if (shoulder.position.y - hand.position.y > 0.3f) posed++;   // arms down at the sides, not out in a T
-            }
-            Check("distant people are posed by their cheap animation (arms down, no T-poses)", judged > 0 && posed >= judged * 0.9f, $"{posed} of {judged} posed");
+            yield return StartCoroutine(PoseChecks(people, "at Busy"));
             yield return new WaitForSeconds(12f);   // let people walk in close before the pictures
             Pedestrian.AllFullDetail = true;   // as a drawing camera would see them
             yield return null; yield return null; yield return null;
@@ -765,6 +796,8 @@ namespace PalmCity
             }
             Check("people and traffic go when left behind and fill in around the player", leftBehind && refilled
                 && people.Recycled > recycledP && roads.Recycled > recycledC, trip);
+            yield return new WaitForSeconds(0.5f);
+            yield return StartCoroutine(PoseChecks(people, "after being pooled and reused"));
             bool pAccounted = people.All.Count + people.Pooled == people.Created;
             bool cAccounted = roads.Cars.Count + roads.Pooled + roads.Converted == roads.Created;
             Check("the pools do not leak (bodies and cars are reused, every one accounted for)",

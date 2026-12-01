@@ -442,7 +442,10 @@ namespace PalmCity
             int tier = distance < NearDetail || FullDetail || AllFullDetail ? 0 : distance < MidDetail ? 1 : 2;
             if (tier != Detail)
             {
+                bool first = Detail < 0;
                 Detail = tier;
+                // fresh out of the pool: evaluate once so the body starts posed, whatever the level
+                if (first && tier > 0) { m_anim.enabled = true; m_anim.Update(0f); }
                 m_anim.enabled = tier == 0;
                 m_lodTime = 0f;
                 foreach (SkinnedMeshRenderer r in m_skins)
@@ -454,9 +457,9 @@ namespace PalmCity
             }
             // close up: the animator runs itself and skips work off screen; further out it is updated by hand
             // a few times a second, which must pose the bones whether or not a camera sees them
-            AnimatorCullingMode cull = tier == 0 && !(FullDetail || AllFullDetail) ? AnimatorCullingMode.CullUpdateTransforms : AnimatorCullingMode.AlwaysAnimate;
-            if (m_anim.cullingMode != cull)
-                m_anim.cullingMode = cull;
+            // (the few people close by are always posed too: culling left anyone the camera had not drawn yet in a T-pose)
+            if (m_anim.cullingMode != AnimatorCullingMode.AlwaysAnimate)
+                m_anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             if (tier == 0)
                 return;
 
