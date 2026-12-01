@@ -539,21 +539,22 @@ namespace PalmCity
                 return;
 
             float m = m_muscle, f = m_fat;
-            float chest = 1f + 0.20f * m + 0.14f * f;
-            Grow(m_torsoVis, chest, 1f, 1f + 0.14f * m + 0.22f * f);
+            // max muscle is San Andreas's built CJ: broad shoulders and chest, thick arms, a waist that stays narrow
+            float chest = 1f + 0.34f * m + 0.14f * f;
+            Grow(m_torsoVis, chest, 1f + 0.04f * m, 1f + 0.24f * m + 0.22f * f);
             Grow(m_bellyVis, 0.95f + 0.30f * f, 1f, 0.55f + 1.15f * f);
             Grow(m_pelvisVis, 1f + 0.04f * m + 0.18f * f, 1f, 1f + 0.25f * f);
             for (int i = 0; i < 2; i++)
             {
-                float arm = 1f + 0.58f * m + 0.22f * f, fore = 1f + 0.38f * m + 0.15f * f;
-                float thigh = 1f + 0.20f * m + 0.24f * f, shin = 1f + 0.10f * m + 0.12f * f;
+                float arm = 1f + 0.85f * m + 0.22f * f, fore = 1f + 0.55f * m + 0.15f * f;
+                float thigh = 1f + 0.28f * m + 0.24f * f, shin = 1f + 0.14f * m + 0.12f * f;
                 Grow(m_upperVis[i], arm, 1f, arm);
                 Grow(m_lowerVis[i], fore, 1f, fore);
                 Grow(m_thighVis[i], thigh, 1f, thigh);
                 Grow(m_shinVis[i], shin, 1f, shin);
             }
-            m_armL.localPosition = new Vector3(-0.225f * chest - 0.012f * m, 0.545f, 0f);
-            m_armR.localPosition = new Vector3(0.225f * chest + 0.012f * m, 0.545f, 0f);
+            m_armL.localPosition = new Vector3(-0.225f * chest - 0.03f * m, 0.545f, 0f);
+            m_armR.localPosition = new Vector3(0.225f * chest + 0.03f * m, 0.545f, 0f);
             m_thighL.localPosition = new Vector3(-0.092f * (1f + 0.2f * f), -0.02f, 0f);
             m_thighR.localPosition = new Vector3(0.092f * (1f + 0.2f * f), -0.02f, 0f);
         }

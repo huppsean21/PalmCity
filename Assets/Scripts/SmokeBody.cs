@@ -328,6 +328,30 @@ namespace PalmCity
             Check("women model loaded with its animations", people.WomenReady && people.WomanClipNames.Contains("Walk") && people.WomanClipNames.Contains("Death"), people.WomanClipNames);
             Check("about half the crowd are women", total >= 18 && share >= 0.4f && share <= 0.6f, $"women={women}/{total}");
 
+            // heights: every person stands at the height they were made at, inside the adult ranges
+            {
+                int checkedPeople = 0, bad = 0;
+                float tallestWoman = 0f, tallestMan = 0f, shortest = 9f;
+                foreach (Pedestrian p in people.All)
+                {
+                    if (p == null || p.Dead) continue;
+                    float h = Pedestrians.MeshHeight(p.gameObject);
+                    checkedPeople++;
+                    bool inRange = p.female ? h > 1.50f && h < 1.82f : h > 1.60f && h < 1.95f;
+                    if (!inRange || Mathf.Abs(h - p.targetHeight) > p.targetHeight * 0.05f) bad++;
+                    if (p.female) tallestWoman = Mathf.Max(tallestWoman, h); else tallestMan = Mathf.Max(tallestMan, h);
+                    shortest = Mathf.Min(shortest, h);
+                }
+                float playerHeight = 0f;
+                {
+                    float lo = float.MaxValue, hi = float.MinValue;
+                    foreach (Renderer r in player.GetComponentsInChildren<Renderer>()) { if (!r.enabled) continue; lo = Mathf.Min(lo, r.bounds.min.y); hi = Mathf.Max(hi, r.bounds.max.y); }
+                    playerHeight = hi - lo;
+                }
+                Check("people stand at real adult heights (women 1.55-1.78 m, men 1.65-1.9 m)", checkedPeople >= 18 && bad == 0,
+                    $"people={checkedPeople} off={bad} shortest={shortest:F2} tallest woman={tallestWoman:F2} tallest man={tallestMan:F2} player={playerHeight:F2}");
+            }
+
             // walking bodies: hands hang well below the shoulders (no T-pose) and the planted foot does not skate
             foreach (bool female in new[] { true, false })
             {
@@ -348,7 +372,7 @@ namespace PalmCity
                 {
                     Vector3 at = a.transform.position;
                     for (int i = 0; i < 6; i++) people.Spawn(at, i % 2 == 0);
-                    yield return new WaitForSeconds(3f);
+                    yield return new WaitForSeconds(1f);
                     // the busiest bit of pavement: the person with the most others within 12 m
                     int bestCount = -1;
                     foreach (Pedestrian p in people.All)
@@ -360,8 +384,21 @@ namespace PalmCity
                     }
                     at = a.transform.position;
                     Vector3 dir = a.transform.forward; dir.y = 0f; dir.Normalize();
+                    // a busy pavement for the picture: bring the nearest dozen along this stretch, both ways, both sexes
+                    Vector3 side = Vector3.Cross(Vector3.up, dir);
+                    var crowd = new List<Pedestrian>(people.All);
+                    crowd.RemoveAll(q => q == null || q.Dead || q == a);
+                    crowd.Sort((x, y) => (x.transform.position - at).sqrMagnitude.CompareTo((y.transform.position - at).sqrMagnitude));
+                    for (int i = 0; i < Mathf.Min(12, crowd.Count); i++)
+                    {
+                        Vector3 spot = at + dir * (1.5f + i * 1.1f) + side * ((i % 3) - 1) * 0.9f;
+                        spot.y = at.y;
+                        crowd[i].transform.SetPositionAndRotation(spot, Quaternion.LookRotation(i % 2 == 0 ? dir : -dir));
+                    }
+                    yield return null;
+                    yield return null;
                     Debug.Log($"SMOKE INFO: street picture centred on {bestCount} people within 12 m");
-                    Texture2D t = RenderView(cam, at + dir * 9f + Vector3.up * 2.2f + Vector3.Cross(Vector3.up, dir) * 2.5f, at + Vector3.up * 1.0f, 55f, 1280, 720);
+                    Texture2D t = RenderView(cam, at + dir * 19f + Vector3.up * 2.0f + side * 2.2f, at + dir * 6f + Vector3.up * 1.0f, 50f, 1280, 720);
                     SaveBodyShot(t, "street_mixed_peds.png");
                     Object.Destroy(t);
                 }

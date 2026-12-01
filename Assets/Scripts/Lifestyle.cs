@@ -613,7 +613,7 @@ namespace PalmCity
         Place AddPlace(Transform root, Kind kind, string prompt, Vector3 position, float facing)
         {
             GameObject marker = Prims.Make(PrimitiveType.Cylinder, "Marker " + kind, root, position + Vector3.up * 0.04f,
-                new Vector3(1.3f, 0.03f, 1.3f), new Color(0.9f, 0.1f, 0.1f), false);
+                new Vector3(0.9f, 0.02f, 0.9f), new Color(0.85f, 0.62f, 0.12f), false);   // a small amber disc, not a glowing red pad
             var place = new Place { kind = kind, prompt = prompt, position = position, facing = facing, marker = marker.transform };
             Places.Add(place);
             return place;
@@ -830,10 +830,10 @@ namespace PalmCity
 
             // markers pulse; find the one the player is standing on
             Near = null;
-            float pulse = 1.3f + 0.12f * Mathf.Sin(Time.time * 4f);
+            float pulse = 0.85f + 0.05f * Mathf.Sin(Time.time * 3f);
             foreach (Place place in Places)
             {
-                place.marker.localScale = new Vector3(pulse * place.size / 1.3f, 0.03f, pulse * place.size / 1.3f);
+                place.marker.localScale = new Vector3(pulse * place.size / 1.3f, 0.02f, pulse * place.size / 1.3f);
                 Vector3 d = m_player.transform.position - place.position;
                 d.y = 0f;
                 if (place.kind == Kind.Spray)

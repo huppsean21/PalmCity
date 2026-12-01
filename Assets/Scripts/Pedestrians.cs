@@ -77,7 +77,9 @@ namespace PalmCity
                     low = Mathf.Min(low, bone.position.y);
                     high = Mathf.Max(high, bone.position.y);
                 }
-                body.height = high > low ? Mathf.Max(0.01f, (high - low) * 0.72f) : Mathf.Max(0.01f, r.bounds.size.y);
+                // standing height from the skinned mesh itself as posed (crown to sole), not a guess from the bones
+                float meshHeight = MeshHeight(probe);
+                body.height = meshHeight > 0.01f ? meshHeight : high > low ? Mathf.Max(0.01f, (high - low) * 0.72f) : Mathf.Max(0.01f, r.bounds.size.y);
                 Debug.Log($"PEOPLE {model}: skeleton from y={low:F3} to y={high:F3}, root scale={probe.transform.localScale}, mesh scale={r.transform.lossyScale}");
                 var names = new List<string>();
                 foreach (AnimationState state in anim) names.Add(state.name);
@@ -126,6 +128,25 @@ namespace PalmCity
                 lPrev = l; rPrev = r;
             }
             return time > 0f ? Mathf.Abs(travel / time) * probe.transform.lossyScale.z : 0f;
+        }
+
+        /// <summary>Crown-to-sole height in metres of everything a person's skinned meshes draw, as posed right now.</summary>
+        public static float MeshHeight(GameObject person)
+        {
+            float low = float.MaxValue, high = float.MinValue;
+            var baked = new Mesh();
+            foreach (SkinnedMeshRenderer sk in person.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                sk.BakeMesh(baked, true);
+                Matrix4x4 m = Matrix4x4.TRS(sk.transform.position, sk.transform.rotation, Vector3.one);
+                foreach (Vector3 v in baked.vertices)
+                {
+                    float y = m.MultiplyPoint3x4(v).y;
+                    low = Mathf.Min(low, y); high = Mathf.Max(high, y);
+                }
+            }
+            DestroyImmediate(baked);
+            return high > low ? high - low : 0f;
         }
 
         public static Transform FindBone(Transform root, string name)
@@ -210,6 +231,7 @@ namespace PalmCity
 
             Pedestrian p = go.AddComponent<Pedestrian>();
             p.female = kind.female;
+            p.targetHeight = height;
             p.Init(this, go.GetComponentInChildren<Animation>());
             float k = height / kind.height;
             p.SetGait(kind.walkSpeed * k, kind.runSpeed * k);
@@ -284,6 +306,8 @@ namespace PalmCity
 
         public Mood mood;
         public State state { get; private set; }
+        /// <summary>The standing height this person was made at, in metres.</summary>
+        public float targetHeight;
         /// <summary>A woman: her body model, and her voice (the "F" voice banks).</summary>
         public bool female;
         public string LastLine { get; private set; }
