@@ -327,6 +327,7 @@ namespace PalmCity
 
         int m_ni = -1, m_nj;
         float m_stuck, m_reverseUntil, m_nextShot;
+        bool m_replan;
         Light m_lamp;
 
         public static readonly string[] ModelNames = Models;
@@ -438,7 +439,8 @@ namespace PalmCity
                     StreetGrid home = RoadNet.Nearest(target, true);
                     Rect hb = home != null ? home.Bounds : default;
                     bool near = home != null && pos.x > hb.xMin - 25f && pos.x < hb.xMax + 25f && pos.z > hb.yMin - 25f && pos.z < hb.yMax + 25f;
-                    m_grid = near ? home : RoadNet.Nearest(pos) ?? RoadNet.Core;
+                    m_grid = near || (m_replan && home != null) ? home : RoadNet.Nearest(pos) ?? RoadNet.Core;
+                    m_replan = false;
                     m_ni = m_grid.NearestI(pos.x); m_nj = m_grid.NearestJ(pos.z);
                 }
                 int pi = m_grid.NearestI(target.x), pj = m_grid.NearestJ(target.z);
@@ -463,7 +465,7 @@ namespace PalmCity
                         bool there = Vector3.Distance(new Vector3(pos.x, 0f, pos.z), new Vector3(kerbside.x, 0f, kerbside.z)) < 8f;
                         destination = there ? target : kerbside;
                         // level with the suspect on a highway or another district's edge, still far off: re-plan on theirs
-                        if (there && distance > 45f && m_grid != RoadNet.Nearest(target, true)) m_ni = -1;
+                        if (there && distance > 45f && m_grid != RoadNet.Nearest(target, true)) { m_ni = -1; m_replan = true; }
                     }
                 }
             }

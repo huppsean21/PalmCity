@@ -197,7 +197,11 @@ namespace PalmCity
                     reached = closest < 25f || me.TimesBusted > bustedBefore;
                     yield return null;
                 }
-                Check($"{d}: police reach the player at three stars", reached, $"closest={closest:F0} m busted={me.TimesBusted > bustedBefore}");
+                string copsAt = "";
+                if (!reached)
+                    foreach (PoliceCar cop in police.Cops)
+                        if (cop != null) copsAt += $" [{(cop.Grid != null ? cop.Grid.name : "-")} {cop.transform.position:F0} {Vector3.Distance(cop.transform.position, me.Position):F0}m]";
+                Check($"{d}: police reach the player at three stars", reached, $"closest={closest:F0} m busted={me.TimesBusted > bustedBefore}{copsAt}");
                 police.DismissAll();
                 me.ClearWanted();
                 me.Restore(money, 0, 0f, busts);
