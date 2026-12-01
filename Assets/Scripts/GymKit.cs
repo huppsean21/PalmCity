@@ -5,7 +5,7 @@ namespace PalmCity
 {
     /// <summary>
     /// Real gym equipment models (CC0 "Gym and Fitness Studio" pack from 3dassets.dev, converted to OBJ under
-    /// Resources/Models/Gym) placed in the Iron Grotto, with worn materials: every part gets a tiled scuff-and-grime
+    /// Resources/Models/Gym) placed in the Iron Pit Gym, with worn materials: every part gets a tiled scuff-and-grime
     /// texture over its own colour, so the kit looks used, like San Andreas's gyms, not showroom-new.
     /// Material names carry the source colour and finish: m{i}_{name}_r{rough}_k{metal}_c{rrggbb}.
     /// </summary>

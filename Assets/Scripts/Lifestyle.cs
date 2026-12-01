@@ -399,12 +399,12 @@ namespace PalmCity
             Prims.Box("Console", mill, new Vector3(0f, 1.38f, 0.85f), new Vector3(0.9f, 0.3f, 0.1f), new Color(0.15f, 0.16f, 0.18f), false);
             Prims.Box("Screen", mill, new Vector3(0f, 1.38f, 0.79f), new Vector3(0.5f, 0.18f, 0.02f), new Color(0.2f, 0.7f, 0.9f), false, Surface.Glass);
 
-            // (the gym is an indoor room now: its Iron Grotto sign hangs over the door, see GymRoom)
+            // (the gym is an indoor room now: its Iron Pit Gym sign hangs over the door, see GymRoom)
 
             AddPlace(root, Kind.Weights, "lift weights", new Vector3(-8.3f, y, 0.55f), 180f);
             AddPlace(root, Kind.Treadmill, "run on the treadmill", new Vector3(-8.3f, y + 0.2f, 2.7f), 0f);
 
-            // the gym's name over the entrance on the east wall, facing the park centre: Iron Grotto (a parody, not a real gym)
+            // the gym's name over the entrance on the east wall, facing the park centre: Iron Pit Gym (a parody, not a real gym)
             GymRoom(gym, steel, black);
             Grit.StoreSign(gym, "Gym", new Vector3(GymHalfX + 0.14f, 3.25f, 0f), 5.2f, Vector3.right);   // the city's storefront sign style
 
@@ -539,7 +539,7 @@ namespace PalmCity
         public static int GymLights { get; private set; }
 
         /// <summary>
-        /// The Iron Grotto as a room, like San Andreas's gyms: brick-red walls, a mirror wall behind the weights,
+        /// The Iron Pit Gym as a room, like San Andreas's gyms: brick-red walls, a mirror wall behind the weights,
         /// a ceiling with strip lights, a glass entrance door on the east side under the sign, and posters.
         /// </summary>
         void GymRoom(Transform gym, Color steel, Color black)
