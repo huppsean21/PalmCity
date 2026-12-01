@@ -39,6 +39,12 @@ namespace PalmCity.DevTools
             var existing = AssetDatabase.LoadAssetAtPath<AudioMixer>(MixerPath);
             if (existing != null && existing.FindMatchingGroups("Master/Music").Length == 1)
                 return;
+            if (existing != null)
+            {
+                // an incomplete mixer (from a failed earlier build) is replaced
+                Debug.LogWarning("AudioSetup: rebuilding incomplete " + MixerPath);
+                AssetDatabase.DeleteAsset(MixerPath);
+            }
             try
             {
                 Build();
@@ -74,7 +80,8 @@ namespace PalmCity.DevTools
             {
                 object group = createGroup.Invoke(controller, new object[] { name, false });
                 addChild.Invoke(controller, new[] { group, master });
-                addToView?.Invoke(controller, new[] { group });
+                // (only for the mixer window's layout; a fresh controller may have no view yet)
+                try { addToView?.Invoke(controller, new[] { group }); } catch (TargetInvocationException) { }
                 GUID guid = (GUID)volumeGuid.Invoke(group, null);
                 object path = Activator.CreateInstance(pathType, all, null, new[] { group, (object)guid }, null);
                 addExposed.Invoke(controller, new[] { path });

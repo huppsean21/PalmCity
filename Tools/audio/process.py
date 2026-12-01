@@ -307,7 +307,7 @@ for sid in (377742,635014,397673,433921):
 for fn in ttsl('IntimateLine'):
     write('Intimate/Line',os.path.basename(fn)[:-4].lower(),fade(peak(muffle(trim(ttsa(fn)),1300),-10)),T(fn))
 write('Intimate/Murmur','murmur_260124',rms(loop(muffle(fs(260124),700),0.5),-30),F(260124))
-ui={'UI/Click':['interface-sounds/Audio/click_00%d.ogg'%i for i in (1,2,3)],'UI/Confirm':['interface-sounds/Audio/confirmation_00%d.ogg'%i for i in (1,2)],
+ui={'UI/Click':['interface-sounds/Audio/click_001.ogg','interface-sounds/Audio/select_001.ogg','interface-sounds/Audio/select_002.ogg'],'UI/Confirm':['interface-sounds/Audio/confirmation_00%d.ogg'%i for i in (1,2)],
     'UI/Back':['interface-sounds/Audio/back_00%d.ogg'%i for i in (1,2)],'UI/Error':['interface-sounds/Audio/error_00%d.ogg'%i for i in (4,6)],
     'UI/Cheat':['interface-sounds/Audio/confirmation_004.ogg'],'UI/Pickup':['rpg-audio/Audio/handleCoins.ogg','rpg-audio/Audio/handleCoins2.ogg'],
     'UI/Passed':['voiceover-pack/Male/mission_completed.ogg'],'UI/Save':['interface-sounds/Audio/confirmation_003.ogg']}

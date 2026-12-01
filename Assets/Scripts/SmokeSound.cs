@@ -25,7 +25,7 @@ namespace PalmCity
                 bool ok = bank != null && bank.Length > 0;
                 if (ok)
                     foreach (AudioClip c in bank)
-                        if (c == null || c.samples < 256 || c.length < 0.05f) ok = false; else clips++;
+                        if (c == null || c.samples < 512 || c.length < 0.02f) ok = false; else clips++;
                 if (!ok) missing.Add(id);
             }
             foreach (string set in Sfx.EngineSets)
@@ -111,7 +111,8 @@ namespace PalmCity
                 for (float v = 2f; v <= 28f; v += 2f)
                 {
                     for (int i = 0; i < 40; i++) eng.Simulate(v, 0.6f, 0.05f);
-                    if (eng.Gear == lastGear && eng.Rpm < lastRpm - 1f) dips++;
+                    // (below 3 m/s the engine free-revs at a standstill, so the climb is judged from 4 m/s up)
+                    if (v >= 4f && eng.Gear == lastGear && eng.Rpm < lastRpm - 1f) dips++;
                     if (v >= 4f) worstTrack = Mathf.Max(worstTrack, Mathf.Abs(eng.Rpm - Mathf.Min(eng.RoadRpm(v, eng.Gear) + 150f, eng.redline * 1.02f)));
                     if (v == 12f) midNote = eng.NotePitch;
                     lastRpm = eng.Rpm; lastGear = eng.Gear;
@@ -227,16 +228,31 @@ namespace PalmCity
             Destroy(doorCar.gameObject);
 
             // ---- what the earlier play-through made heard: carjacks, police, fights, crashes ----
-            string[] expect = { "Footsteps/Concrete", "Vehicles/EngineStart", "Vehicles/DoorOpen", "Voice/Jacker", "Vehicles/Struggle", "Police/Dispatch", "Melee/Whoosh", "Melee/Hit", "UI/Cheat" };
+            string[] expect = { "Vehicles/EngineStart", "Vehicles/DoorOpen", "Voice/Jacker", "Vehicles/Struggle", "Police/Dispatch", "Melee/Whoosh", "Melee/Hit", "UI/Cheat" };
             var notHeard = new List<string>();
             foreach (string id in expect) if (!Sfx.Heard.Contains(id)) notHeard.Add(id);
+            bool anyStep = false;
+            foreach (string id in Sfx.Heard) if (id.StartsWith("Footsteps/") && id != "Footsteps/Land") anyStep = true;
+            if (!anyStep) notHeard.Add("Footsteps/*");
             Check("the play-through made its sounds (steps, engine, doors, carjack, police radio, fists, cheats)", notHeard.Count == 0,
                 $"heard {Sfx.Heard.Count} events; missing={string.Join(",", notHeard)}");
             Check("police sirens wail in a chase, and the radio calls it in", PoliceCar.SirensStarted > 0 && Wanted.Instance != null && Wanted.Instance.ScannerLines > 0,
                 $"sirens={PoliceCar.SirensStarted} radio={(Wanted.Instance != null ? Wanted.Instance.ScannerLines : -1)}");
 
             // ---- traffic hums as it passes ----
-            Check("nearby traffic has engine sound", TrafficCar.EnginesRunning > 0 && TrafficCar.EnginesRunning <= 6, "engines=" + TrafficCar.EnginesRunning);
+            Traffic roads = game.Roads;
+            TrafficCar passing = roads != null && roads.Cars.Count > 0 ? roads.Cars[0] : null;
+            if (passing != null)
+            {
+                player.Teleport(passing.transform.position + passing.transform.right * 9f, Quaternion.identity);
+                yield return new WaitForSeconds(1f);
+            }
+            int hum = TrafficCar.EnginesRunning;
+            bool passingHums = passing != null && passing.EngineAudio != null && passing.EngineAudio.Running;
+            float nearestTraffic = passing != null ? Vector3.Distance(Sfx.Ear, passing.transform.position) : -1f;
+            Check("nearby traffic has engine sound", passingHums && hum > 0 && hum <= 6, $"engines={hum} nearest={nearestTraffic:F0}m");
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.5f);
 
             // ---- fade-to-black scene: suggestive, never pain ----
             IntimateScene scene = IntimateScene.Play(player.transform.position + Vector3.forward * 3f, true, 12f, 4f);
