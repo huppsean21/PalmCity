@@ -258,9 +258,9 @@ namespace PalmCity
         /// <summary>Melee damage multiplier: muscle and strength each add up to half again.</summary>
         public float MeleeFactor => 1f + 0.5f * Muscle / 100f + 0.5f * Strength / 100f;
         /// <summary>How long a full sprint lasts, in seconds (San Andreas: stamina stretches the sprint).</summary>
-        public float SprintSeconds => 6f + 0.24f * Stamina - 0.03f * Fat;
+        public float SprintSeconds => 1f / Mathf.Lerp(0.11f, 0.045f, Stamina / 100f);   // a held sprint on PlayerController's breath (9 s to 22 s)
         /// <summary>How long the player can hold their breath under water, for the swimming code.</summary>
-        public float BreathSeconds => 10f + 0.25f * Stamina;
+        public float BreathSeconds => 10f + 0.2f * Stamina;   // Swimmer.LungSeconds
 
         /// <summary>
         /// Sex appeal, 0..100, as in San Andreas: a fit body, good clothes and a good car. Fat costs appeal past a
@@ -1090,6 +1090,8 @@ namespace PalmCity
                 && Vector3.Distance(new Vector3(driven.transform.position.x, spray.position.y, driven.transform.position.z), spray.position) < 3.6f;
             if (SprayReady && GameInput.UseDown)
                 Spray();
+            if (GameInput.StatsDown)
+                StatsOpen = !StatsOpen;
             if (Active == null)
             {
                 // E / X, or F / Y (when no car is in reach to get into) start using the place underfoot
@@ -1202,7 +1204,7 @@ namespace PalmCity
                 Bar(x + 40f, y + 56f + i * 34f, rows[i].name, rows[i].value, colors[i], 260f, 120f);
             string extra = $"Sprint {SprintSeconds:F0} s     Lung capacity {BreathSeconds:F0} s     Punch x{MeleeFactor:F2}";
             GUI.Label(new Rect(x + 40f, y + 270f, w - 60f, 24f), extra, m_label);
-            GUI.Label(new Rect(x + 40f, y + 296f, w - 60f, 24f), Starving ? "You are starving: eat something!" : (GameInput.PadConnected ? "R3 to close" : "Tab to close"), m_label);
+            GUI.Label(new Rect(x + 40f, y + 296f, w - 60f, 24f), Starving ? "You are starving: eat something!" : "I to close", m_label);
         }
 
         void Bar(float x, float y, string name, float value, Color color, float width = 160f, float label = 86f)
