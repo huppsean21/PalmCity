@@ -476,8 +476,27 @@ namespace PalmCity
 
             // joggers: the run cycle on a jogger must not skate either (kept apart from the walking check, same limit)
             {
+                // a man: the men's run clip is the one that skated (body11); if no man is out jogging, one sets off
                 Pedestrian jog = null; float best = 1e9f;
+                bool forced = false;
                 foreach (Pedestrian p in people.All)
+                    if (p != null && !p.female && p.Jogger && p.state == Pedestrian.State.Walk && !p.Embracing && !p.Dead)
+                    {
+                        float d = (p.transform.position - player.transform.position).sqrMagnitude;
+                        if (d < best) { best = d; jog = p; }
+                    }
+                if (jog == null)
+                {
+                    foreach (Pedestrian p in people.All)
+                        if (p != null && !p.female && !p.Dead && p.state == Pedestrian.State.Walk && !p.Embracing && p.Leader == null)
+                        {
+                            float d = (p.transform.position - player.transform.position).sqrMagnitude;
+                            if (d < best) { best = d; jog = p; }
+                        }
+                    if (jog != null) { people.MakeJogger(jog); forced = true; yield return new WaitForSeconds(0.5f); }
+                }
+                best = 1e9f;
+                if (jog == null) foreach (Pedestrian p in people.All)
                     if (p != null && !p.Dead && p.Jogger && p.state == Pedestrian.State.Walk && !p.Embracing)
                     {
                         float d = (p.transform.position - player.transform.position).sqrMagnitude;
@@ -486,7 +505,7 @@ namespace PalmCity
                 float[] r = new float[6];
                 if (jog != null) yield return StartCoroutine(WatchWalk(jog, 3f, r));
                 Check("joggers' planted feet do not slide", jog == null || r[5] == 0f && r[2] >= 30 && r[1] < 0.35f,
-                    jog == null ? "no jogger out" : $"{(jog.female ? "woman" : "man")} median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames");
+                    jog == null ? "no jogger out" : $"{(jog.female ? "woman" : "man")}{(forced ? " (set off jogging for the check)" : "")} median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames");
             }
 
             // picture: a street with both, seen from the ordinary gameplay camera

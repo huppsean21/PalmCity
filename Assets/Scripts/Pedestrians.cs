@@ -269,7 +269,8 @@ namespace PalmCity
             {
                 if (p.Dead || p.state != Pedestrian.State.Walk || p.Embracing) continue;
                 float d = Vector3.Distance(p.transform.position, centre);
-                if (d > 120f || d > 70f && !InView(p.transform.position))
+                // and, as in SA, people left behind the camera beyond 35 m are recycled to the street ahead
+                if (d > 120f || d > 70f && !InView(p.transform.position) || d > 35f && !InView(p.transform.position) && Behind(p.transform.position))
                     Place(p, centre);
             }
 
@@ -363,6 +364,11 @@ namespace PalmCity
             int cbx = Mathf.Clamp(Mathf.FloorToInt((centre.x - CityBuilder.BlockOrigin(0, 0).x + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
             int cbz = Mathf.Clamp(Mathf.FloorToInt((centre.z - CityBuilder.BlockOrigin(0, 0).z + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
 
+            // SA-style: two in five go on the street the player is on, both pavements, walking either way, a few blocks
+            // up and down it; just beyond the no-pop-in distance where the camera looks (28 m), from 12 m where it does not
+            if (Random.value < 0.4f && PlaceOnPlayersStreet(p, centre, cbx, cbz))
+                return;
+
             // mostly the blocks round the player; close in (12 m) where the camera is not looking, further (28 m) where it is,
             // so nobody pops into view
             for (int attempt = 0; attempt < 30; attempt++)
@@ -400,7 +406,57 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Puts a person on one of the two pavements of the street the player is standing by. False if no spot fits.</summary>
+        bool PlaceOnPlayersStreet(Pedestrian p, Vector3 centre, int cbx, int cbz)
+        {
+            Vector3 c = CityBuilder.BlockOrigin(cbx, cbz) + new Vector3(CityBuilder.BlockSize * 0.5f, 0f, CityBuilder.BlockSize * 0.5f);
+            Vector3 d = centre - c;
+            // which side of their block the player is nearest: that side's pavement, and the facing pavement of the
+            // block across the road; the street runs along that side
+            int a, b, nbx = cbx, nbz = cbz, na, nb; bool alongX;
+            if (Mathf.Abs(d.z) >= Mathf.Abs(d.x))
+            {
+                alongX = true;
+                if (d.z < 0f) { a = 0; b = 1; nbz = cbz - 1; na = 3; nb = 2; }
+                else { a = 3; b = 2; nbz = cbz + 1; na = 0; nb = 1; }
+            }
+            else
+            {
+                alongX = false;
+                if (d.x < 0f) { a = 0; b = 3; nbx = cbx - 1; na = 1; nb = 2; }
+                else { a = 1; b = 2; nbx = cbx + 1; na = 0; nb = 3; }
+            }
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                bool across = Random.value < 0.5f;
+                int shift = Random.Range(-1, 2);   // this block's stretch of the street or the next one up or down it
+                int bx = (across ? nbx : cbx) + (alongX ? shift : 0), bz = (across ? nbz : cbz) + (alongX ? 0 : shift);
+                if (bx < 0 || bz < 0 || bx >= CityBuilder.Blocks || bz >= CityBuilder.Blocks) continue;
+                if (bx == CityBuilder.Blocks / 2 && bz == CityBuilder.Blocks / 2) continue;   // the park has its own paths
+                int from = across ? na : a, to = across ? nb : b;
+                if (Random.value < 0.5f) { int t = from; from = to; to = t; }   // walking toward or away from the player
+                int dir = ((to - from + 4) % 4) == 1 ? 1 : -1;
+                p.SetRoute(bx, bz, from, dir, Random.value);
+                float dist = Vector3.Distance(p.transform.position, centre);
+                if (dist > (InView(p.transform.position) ? 28f : 12f) && dist < 80f)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>A person whose running cycle is being checked: out for a run at a jogging pace, on their own.</summary>
+        public void MakeJogger(Pedestrian p) => p.StartJogging();
+
         /// <summary>Whether a point (a person's chest) is inside the main camera's view.</summary>
+        static bool Behind(Vector3 at)
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return false;
+            Vector3 v = at - cam.transform.position; v.y = 0f;
+            Vector3 f = cam.transform.forward; f.y = 0f;
+            return Vector3.Dot(v, f) < 0f;
+        }
+
         public static bool InView(Vector3 at)
         {
             Camera cam = Camera.main;
@@ -500,6 +556,12 @@ namespace PalmCity
         public Pedestrian Leader => m_leader;
         /// <summary>Standing still a while (window shopping, waiting), not walking.</summary>
         public bool Loitering => m_pause > 0f && m_leader == null;
+
+        public void StartJogging()
+        {
+            m_jogger = true; m_leader = null; m_pause = 0f;
+            m_speed = Random.Range(3.0f, 3.6f);
+        }
 
         /// <summary>Walks alongside a friend: beside or a step behind them, at their pace, stopping when they stop.</summary>
         public void Join(Pedestrian leader, float side, float back)
