@@ -465,7 +465,7 @@ namespace PalmCity
                 yield return new WaitForSeconds(0.5f);
                 Vector3 tp = player.transform.position;
                 player.lookYaw = 0f;
-                GameObject tree = Foliage.CreateTree(null, tp + new Vector3(0f, 0f, 0.95f), new System.Random(7), 1.15f);
+                GameObject tree = Foliage.CreateTree(null, tp + new Vector3(0f, 0f, 0.95f), new System.Random(7), 0.9f);   // a street palm: trunk about 0.5 m
                 Physics.SyncTransforms();
                 yield return null;
                 float width = 9f;

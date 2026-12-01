@@ -499,6 +499,8 @@ namespace PalmCity
         public void SetTumble(float degreesPerSecond) { m_tumbleRate = degreesPerSecond; if (degreesPerSecond <= 0f) m_tumbleAngle = 0f; }
         public bool Tumbling => m_tumbleRate > 1f;
         /// <summary>Stands the body straight at once (a fatal landing hands an upright body to the ragdoll).</summary>
+        /// <summary>True while a ragdoll has the body (no pose, bend or root offset is applied then).</summary>
+        public bool Limp => Anim != null && Anim.TryGetComponent<Ragdoll>(out _);
         public void SnapUpright() { m_tumbleRate = 0f; m_tumbleAngle = 0f; m_diveW = 0f; m_diveTarget = 0f; transform.localRotation = Quaternion.identity; transform.localPosition = Vector3.zero; }
         float m_diveTarget, m_diveW;
         /// <summary>Falling toward water from a height: arms overhead, body straight and tipped head first (TRV-14). 0 = off.</summary>
@@ -752,6 +754,8 @@ namespace PalmCity
 
             if (Anim == null)
                 return;
+            // limp under physics: the ragdoll owns the bones and the model root, so nothing here may move them
+            if (Limp) return;
             Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.08f, dt);
             // a character controller can lose touch with the ground for a frame or two: only a real fall counts
             m_airTime = m_grounded ? 0f : m_airTime + dt;
@@ -789,6 +793,7 @@ namespace PalmCity
             if (Anim == null || !Modelled)
                 return;
             ApplyScales();
+            if (Limp) { CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim); return; }
             // lifting a barbell: upper arms a little forward, forearms curl up with each rep
             if (m_lift > 0.001f)
             {
