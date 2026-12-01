@@ -398,7 +398,7 @@ namespace PalmCity.DevTools
                 if (clips.TryGetValue("PunchCross", out AnimationClip crossSrc) && crossSrc != null)
                     clips["PunchCross"] = Upright(crossSrc, idle, 0.35f);
                 if (clips.TryGetValue("Hook", out AnimationClip hookSrc) && hookSrc != null)
-                    clips["Hook"] = Upright(hookSrc, idle, 0.35f);
+                    clips["Hook"] = Upright(hookSrc, idle, 0.2f);
                 clips["HandRelaxed"] = Author("HandRelaxed", null, rig, 1f, true, Hands(new[] { 0.3f, 0.36f, 0.42f, 0.48f }, 0.2f));
                 clips["HandGrip"] = Author("HandGrip", null, rig, 1f, true, Hands(new[] { 0.9f, 0.92f, 0.94f, 0.95f }, 0.7f));
             }

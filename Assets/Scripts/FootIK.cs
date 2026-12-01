@@ -22,6 +22,18 @@ namespace PalmCity
         /// <summary>Tests: how much the last frame lowered the hips.</summary>
         public float HipDrop => m_hips;
 
+        bool? m_hasSeated;
+        bool HasSeated()
+        {
+            if (m_hasSeated == null)
+            {
+                m_hasSeated = false;
+                foreach (AnimatorControllerParameter q in m_anim.parameters)
+                    if (q.nameHash == CharacterKit.SeatedId) m_hasSeated = true;
+            }
+            return m_hasSeated.Value;
+        }
+
         void Awake() { m_anim = GetComponent<Animator>(); if (owner == null) owner = transform.root; }
 
         bool Ground(Vector3 at, out RaycastHit hit)
@@ -45,12 +57,22 @@ namespace PalmCity
             AnimatorStateInfo st = m_anim.GetCurrentAnimatorStateInfo(0);
             bool onFeet = st.IsName("Locomotion") || st.IsName("Idle") || st.IsName("Walk") || st.IsName("Run") || st.IsName("Sprint")
                 || st.IsName("Jab") || st.IsName("Cross") || st.IsName("Talk");
+            Transform root = transform;
+            // the character controller rests its skin width above the floor: the clips stand on the root, so on
+            // foot the whole body comes down by that gap (a rigid shift, no leg IK) to put the soles on the ground
+            float gap = 0f;
+            bool seated = HasSeated() && m_anim.GetBool(CharacterKit.SeatedId);
+            if (!seated && Ground(root.position, out RaycastHit below))
+            {
+                float g = root.position.y - below.point.y;
+                if (g > 0.005f && g < 0.15f) gap = g;
+            }
             if (!onFeet || m_anim.IsInTransition(0) && !st.IsName("Locomotion"))
             {
-                m_hips = Mathf.MoveTowards(m_hips, 0f, Time.deltaTime);
+                m_hips = Mathf.MoveTowards(m_hips, -gap, Time.deltaTime);
+                if (Mathf.Abs(m_hips) > 0.0005f) m_anim.bodyPosition += Vector3.up * m_hips;
                 return;
             }
-            Transform root = transform;
             float floor = root.position.y;
             if (m_ankle < 0f)
             {
@@ -82,9 +104,10 @@ namespace PalmCity
             bool flat = Ground(root.position, out RaycastHit under);
             for (int i = 0; i < 2 && flat; i++)
                 if (ok[i] && Mathf.Abs(ground[i] - under.point.y) > 0.015f) flat = false;
-            if (flat && Mathf.Abs(m_hips) < 0.005f)
+            if (flat)
             {
-                m_hips = 0f;
+                m_hips = Mathf.MoveTowards(m_hips, -gap, Time.deltaTime);
+                m_anim.bodyPosition += Vector3.up * m_hips;
                 return;
             }
             // the hips come down as far as the lower foot needs (never up: the legs can't stretch)
