@@ -704,11 +704,15 @@ namespace PalmCity
         void MakeGymGoers()
         {
             m_gymGoers = true;
+            // the mirror's reflection was captured before the kit and the people were in the room (it read as a black wall):
+            // capture it again now the room is furnished
+            ReflectionProbe rp = m_gymT.GetComponentInChildren<ReflectionProbe>();
+            if (rp != null) { rp.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting; rp.RenderProbe(); }
             Pedestrians people = Pedestrians.Instance;
             Quaternion r = m_gymT.rotation;
             float yaw = r.eulerAngles.y;
             people.GymGoer(m_gymT.TransformPoint(new Vector3(-1.4f, 0.22f, 2.75f)), yaw, false, "run", 2.6f);
-            people.GymGoer(m_gymT.TransformPoint(new Vector3(1.8f, 0f, -2.85f)), yaw + 180f, false, "punch");
+            people.GymGoer(m_gymT.TransformPoint(new Vector3(1.8f, 0f, -2.6f)), yaw + 180f, false, "punch");   // clear of the bag's weighted base
             people.GymGoer(m_gymT.TransformPoint(new Vector3(-3.4f, 0.07f, -3.7f)), yaw + 90f, true, "rest");
             people.GymGoer(m_gymT.TransformPoint(new Vector3(-1.9f, 0f, 4.2f)), yaw + 230f, false, "rest");
         }

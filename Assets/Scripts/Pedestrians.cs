@@ -535,16 +535,19 @@ namespace PalmCity
         public Pedestrian InFront(Vector3 from, Vector3 forward, float reach)
         {
             Pedestrian best = null;
-            float bestDist = reach;
+            float bestDist = float.MaxValue;
             foreach (Pedestrian p in All)
             {
                 if (p == null || p.Dead)
                     continue;
                 Vector3 d = p.transform.position - from;
                 d.y = 0f;
-                if (d.magnitude < bestDist && Vector3.Dot(d.normalized, forward) > 0.3f)
+                // the one you are facing wins over one at your elbow (as SA locks a punch to who you face): distance
+                // counts more the further off your line they stand
+                float dot = Vector3.Dot(d.normalized, forward), score = d.magnitude * (2f - dot);
+                if (d.magnitude < reach && dot > 0.3f && score < bestDist)
                 {
-                    bestDist = d.magnitude;
+                    bestDist = score;
                     best = p;
                 }
             }
