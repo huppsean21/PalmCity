@@ -18,7 +18,6 @@ Shader "PalmCity/WaterUnder"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile_fog
             #include "UnityCG.cginc"
 
             fixed4 _Mirror, _Window;
@@ -27,7 +26,6 @@ Shader "PalmCity/WaterUnder"
             {
                 float4 pos : SV_POSITION;
                 float3 wpos : TEXCOORD0;
-                UNITY_FOG_COORDS(1)
             };
 
             v2f vert (appdata_base v)
@@ -35,7 +33,6 @@ Shader "PalmCity/WaterUnder"
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.wpos = mul(unity_ObjectToWorld, v.vertex).xyz;
-                UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
             }
 
@@ -67,9 +64,12 @@ Shader "PalmCity/WaterUnder"
                 float3 col = lerp(mirror, sky, win) + rim * float3(0.6, 0.85, 0.85);
                 col = min(col, 0.9);                                          // never blown out under water
 
-                fixed4 c = fixed4(col, 1.0);
-                UNITY_APPLY_FOG(i.fogCoord, c);
-                return c;
+                // the underwater haze, applied by hand so it holds whatever fog variants the build keeps
+                // (exp2, as the underwater view sets it)
+                float fd = unity_FogParams.x * distance(i.wpos, _WorldSpaceCameraPos);
+                float keep = saturate(exp2(-fd * fd));
+                col = lerp(unity_FogColor.rgb, col, keep);
+                return fixed4(col, 1.0);
             }
             ENDCG
         }
