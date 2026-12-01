@@ -316,14 +316,16 @@ if (parts.Length >= 12
 
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Escape))
+            // Esc or Start
+            if (GameInput.PauseDown)
                 SetPaused(!Paused);
 
-            // square brackets move the clock an hour back or forward
-            if (Input.GetKeyDown(KeyCode.RightBracket)) Clock.SetHour(Clock.hour + 1f);
-            if (Input.GetKeyDown(KeyCode.LeftBracket)) Clock.SetHour(Clock.hour - 1f);
+            // square brackets (or d-pad left / right) move the clock an hour back or forward
+            if (GameInput.HourForwardDown) Clock.SetHour(Clock.hour + 1f);
+            if (GameInput.HourBackDown) Clock.SetHour(Clock.hour - 1f);
 
-            if (Input.GetKeyDown(KeyCode.F5))
+            // F5 or Back / View
+            if (GameInput.SaveDown)
             {
                 Save();
                 Sfx.Play(Sfx.Blip, 0.5f);
@@ -524,7 +526,7 @@ if (parts.Length >= 12
                 target = car.transform.position + Vector3.up * 1.6f;
                 wantedDistance = car.type == CarType.Tank ? 13f : 9f;
 
-                // drift behind the car while it moves and the mouse is still
+                // drift behind the car while it moves and the mouse (and right stick) is still
                 if (!paused && GameInput.Look.sqrMagnitude < 0.0001f && Mathf.Abs(car.Speed) > 3f)
                 {
                     float behind = car.transform.eulerAngles.y + (car.Speed < 0f ? 180f : 0f);

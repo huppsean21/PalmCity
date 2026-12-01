@@ -1,6 +1,10 @@
 using System.Collections;
 using System.IO;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+#endif
 
 namespace PalmCity
 {
@@ -33,6 +37,7 @@ namespace PalmCity
         }
 
         int m_pass, m_fail;
+        float m_startYaw;
 
         void Check(string name, bool ok, string detail = "")
         {
@@ -45,6 +50,7 @@ namespace PalmCity
             Game game = Game.Instance;
             PlayerController player = game.Player;
             GameInput.overrideEnabled = true;
+            m_startYaw = game.Rig != null ? game.Rig.yaw : 0f;
 
             // this test must not touch a real save
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
@@ -456,6 +462,9 @@ namespace PalmCity
 
             Check("contact shadows running", PostFX.Instance != null && PostFX.Instance.AoRunning);
 
+            // gamepad and the keyboard mappings behind it
+            yield return StartCoroutine(InputChecks(game, player));
+
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
             int frames = Time.frameCount;
@@ -467,5 +476,263 @@ namespace PalmCity
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
         }
+
+        // ---------- input: keyboard mappings and a virtual gamepad ----------
+
+        IEnumerator InputChecks(Game game, PlayerController player)
+        {
+            // the mappings themselves, as pure functions (no device needed)
+            var noPad = new GameInput.PadState();
+            var keys = new GameInput.KeyState
+            {
+                w = true, d = true, shift = true, space = true, spaceDown = true, fDown = true, eDown = true, qDown = true,
+                escDown = true, f5Down = true, rightBracketDown = true, lmb = true, twoDown = true, mouse = new Vector2(0.5f, -0.25f),
+            };
+            GameInput.Frame f = GameInput.Compose(keys, noPad, false, true, 0.016f);
+            Check("keyboard still maps the same", f.move == new Vector2(1f, 1f) && f.sprint && f.handbrake && f.jumpDown && f.enterExitDown
+                && f.useDown && f.weaponNextDown && !f.weaponPrevDown && f.pauseDown && f.saveDown && f.hourForwardDown && !f.hourBackDown
+                && f.mouseFire && !f.padFire && f.choose2 && !f.choose1 && !f.choose3 && f.look == new Vector2(0.5f, -0.25f), "move=" + f.move);
+            var keys2 = new GameInput.KeyState { s = true, a = true, h = true, leftBracketDown = true, oneDown = true, lmbDown = true };
+            f = GameInput.Compose(keys2, noPad, true, true, 0.016f);
+            Check("keyboard reverse, horn, time back and menu keys", f.move == new Vector2(-1f, -1f) && f.horn && f.hourBackDown && f.choose1
+                && f.mouseFireDown && !f.mouseFire && !f.jumpDown, "move=" + f.move);
+
+            var pad = new GameInput.PadState
+            {
+                connected = true, leftStick = new Vector2(-1f, 0.4f), rightTrigger = 1f, leftTrigger = 0.25f,
+                rtHeld = true, rtDown = true, aHeld = true, bHeld = true, yDown = true, xDown = true, lbDown = true, lsHeld = true,
+            };
+            GameInput.Frame foot = GameInput.Compose(new GameInput.KeyState(), pad, false, true, 0.1f);
+            Check("gamepad maps on foot", foot.move == new Vector2(-1f, 0.4f) && foot.padFire && foot.padFireDown && foot.sprint
+                && foot.enterExitDown && foot.useDown && foot.weaponPrevDown && !foot.weaponNextDown && !foot.jumpDown && !foot.aim, "move=" + foot.move);
+            GameInput.Frame drive = GameInput.Compose(new GameInput.KeyState(), pad, true, true, 0.1f);
+            Check("gamepad maps in a car", drive.move == new Vector2(-1f, 0.75f) && drive.handbrake && drive.horn && !drive.padFire, "move=" + drive.move);
+            var menuPad = new GameInput.PadState { connected = true, leftStick = new Vector2(0f, 1f), aDown = true, downDown = true, startDown = true, dpadRightDown = true };
+            GameInput.Frame paused = GameInput.Compose(new GameInput.KeyState(), menuPad, false, false, 0.1f);
+            Check("a paused gamepad only drives the menu", paused.move == Vector2.zero && !paused.jumpDown && !paused.hourForwardDown
+                && paused.menuConfirm && paused.menuDown && paused.pauseDown);
+            Check("stick dead zone", GameInput.ApplyDeadZone(new Vector2(0.1f, 0.05f), 0.15f) == Vector2.zero
+                && Mathf.Abs(GameInput.ApplyDeadZone(new Vector2(1f, 0f), 0.15f).x - 1f) < 0.001f
+                && Mathf.Abs(GameInput.ApplyDeadZone(new Vector2(0.55f, 0f), 0.15f).x - 0.5f) < 0.01f
+                && GameInput.ApplyTriggerDeadZone(0.05f, 0.1f) == 0f);
+            float oldSensitivity = GameInput.LookSensitivity;
+            GameInput.LookSensitivity = 2f;
+            GameInput.Frame look = GameInput.Compose(new GameInput.KeyState(), new GameInput.PadState { connected = true, rightStick = new Vector2(1f, 0f) }, false, true, 0.1f);
+            GameInput.LookSensitivity = oldSensitivity;
+            Check("right stick look follows the sensitivity setting", Mathf.Abs(look.look.x - GameInput.PadLookSpeed * 2f * 0.1f) < 0.01f, "x=" + look.look.x);
+
+#if ENABLE_INPUT_SYSTEM
+            // a virtual gamepad, driven through the Input System's own event queue
+            InputSettings settings = InputSystem.settings;
+            InputSettings.BackgroundBehavior oldBackground = settings.backgroundBehavior;
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+#if UNITY_EDITOR
+            InputSettings.EditorInputBehaviorInPlayMode oldEditor = settings.editorInputBehaviorInPlayMode;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+            m_pad = InputSystem.AddDevice<Gamepad>("SmokeTestGamepad");
+            m_pad.MakeCurrent();
+            GameInput.forcedPad = m_pad;
+            yield return null;
+            Check("virtual gamepad connected", GameInput.PadConnected && GameInput.ActivePad == m_pad);
+
+            // the override hooks (and later the network layer) still win over a device
+            GameInput.overrideMove = Vector2.zero;
+            Pad(new GamepadState { leftStick = new Vector2(1f, 0f) });
+            yield return null;
+            Check("test overrides win over the gamepad", GameInput.overrideEnabled && GameInput.Move == Vector2.zero);
+            Pad(new GamepadState());
+            yield return null;
+
+            GameInput.overrideEnabled = false;
+            Weapons arms = game.Arms;
+            game.Heat.Clear();
+            game.Heat.DismissAll();
+            arms.SetAmmo(null);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            if (game.Rig != null) { game.Rig.yaw = m_startYaw; game.Rig.pitch = 14f; }
+            yield return new WaitForSeconds(0.4f);
+
+            // walk, sprint, look, jump
+            Vector3 before = player.transform.position;
+            Pad(new GamepadState { leftStick = new Vector2(0f, 1f) });
+            yield return new WaitForSeconds(1f);
+            float padWalked = Vector3.Distance(before, player.transform.position);
+            Check("gamepad left stick walks", padWalked > 3f && padWalked < 7f, "moved=" + padWalked.ToString("F2"));
+            before = player.transform.position;
+            Pad(new GamepadState { leftStick = new Vector2(0f, 1f) }.WithButton(GamepadButton.East));
+            yield return new WaitForSeconds(1f);
+            float padSprinted = Vector3.Distance(before, player.transform.position);
+            Check("gamepad B sprints", padSprinted > padWalked + 1.5f, "moved=" + padSprinted.ToString("F2"));
+            Pad(new GamepadState());
+            yield return new WaitForSeconds(0.4f);
+
+            float yawBefore = game.Rig.yaw;
+            Pad(new GamepadState { rightStick = new Vector2(1f, 0f) });
+            yield return new WaitForSeconds(0.3f);
+            Pad(new GamepadState());
+            yield return null;
+            float yawTurned = Mathf.Abs(Mathf.DeltaAngle(yawBefore, game.Rig.yaw));
+            Check("gamepad right stick turns the camera", yawTurned > 10f, "turned=" + yawTurned.ToString("F0"));
+
+            float groundY = player.transform.position.y;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.South)));
+            yield return null;
+            Check("gamepad A jumps", player.transform.position.y > groundY + 0.05f, "rise=" + (player.transform.position.y - groundY).ToString("F2"));
+            yield return new WaitForSeconds(1f);
+
+            // weapons: RB / LB change, RT fires
+            arms.SetAmmo(new[] { 0, 10, 0, 0 });
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.RightShoulder)));
+            Weapons.Kind afterRb = arms.Current;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.LeftShoulder)));
+            Check("gamepad RB / LB change weapon", afterRb == Weapons.Kind.Unarmed && arms.Current == Weapons.Kind.Pistol, "rb=" + afterRb + " lb=" + arms.Current);
+            yield return new WaitForSeconds(0.5f);
+            int shots = arms.ShotsFired;
+            yield return StartCoroutine(Tap(new GamepadState { rightTrigger = 1f }));
+            Check("gamepad RT fires", arms.ShotsFired == shots + 1 && arms.Ammo[1] == 9, $"shots={arms.ShotsFired - shots} ammo={arms.Ammo[1]}");
+            arms.SetAmmo(null);
+            game.Heat.Clear();
+            game.Heat.DismissAll();
+
+            // shops: X opens, d-pad picks, A buys, B leaves
+            Lifestyle life = game.Life;
+            var guns = life.Find(Lifestyle.Kind.Guns);
+            game.AddMoney(1000);
+            player.Teleport(guns.position + Vector3.up * 0.3f, Quaternion.identity);
+            yield return new WaitForSeconds(0.4f);
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.West)));
+            bool opened = life.Active == guns;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.DpadDown)));
+            bool picked = life.PadChoice == 1;
+            int moneyBefore = game.Money;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.South)));
+            bool bought = arms.Ammo[2] > 0 && game.Money == moneyBefore - Weapons.Specs[2].price;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.East)));
+            Check("gamepad X opens a shop, d-pad picks, A buys, B leaves", opened && picked && bought && life.Active == null,
+                $"opened={opened} picked={picked} bought={bought} open={(life.Active != null)}");
+            life.End();
+            arms.SetAmmo(null);
+
+            // driving: RT gas, left stick steer, L3 horn, LT brake, A handbrake, Y out
+            Vector3 road = new Vector3(40f, 0.1f, CityBuilder.RoadCentre(CityBuilder.Blocks / 2) + 2.5f);
+            Car padCar = Car.Spawn(CarType.Sedan, road, Quaternion.Euler(0f, -90f, 0f), 0);
+            yield return new WaitForSeconds(1f);
+            player.Teleport(padCar.ExitPosition, Quaternion.identity);
+            yield return null;
+            player.EnterCar(padCar);
+            Vector3 carStart = padCar.transform.position;
+            Pad(new GamepadState { rightTrigger = 1f });
+            yield return new WaitForSeconds(2f);
+            float padDriven = Vector3.Distance(carStart, padCar.transform.position);
+            Check("gamepad RT accelerates", player.CurrentCar == padCar && padDriven > 8f && padCar.Speed > 5f,
+                $"moved={padDriven:F1} speed={padCar.Speed:F1}");
+            float heading = padCar.transform.eulerAngles.y;
+            Pad(new GamepadState { rightTrigger = 1f, leftStick = new Vector2(-1f, 0f) }.WithButton(GamepadButton.LeftStick));
+            yield return new WaitForSeconds(0.5f);
+            bool horn = GameInput.Horn;
+            float padTurned = Mathf.Abs(Mathf.DeltaAngle(heading, padCar.transform.eulerAngles.y));
+            Check("gamepad left stick steers", padTurned > 10f, "turned=" + padTurned.ToString("F0"));
+            Check("gamepad left stick click sounds the horn", horn);
+            float speedBefore = padCar.Speed;
+            Pad(new GamepadState { leftTrigger = 1f });
+            yield return new WaitForSeconds(0.8f);
+            Check("gamepad LT brakes", padCar.Speed < speedBefore - 3f, $"from={speedBefore:F1} to={padCar.Speed:F1}");
+            Pad(new GamepadState(GamepadButton.South));
+            yield return new WaitForSeconds(2.5f);
+            Check("gamepad A handbrake stops the car", Mathf.Abs(padCar.Speed) < 2f, "speed=" + padCar.Speed.ToString("F1"));
+            Pad(new GamepadState());
+            yield return null;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.North)));
+            float until = Time.time + 4f;
+            while (player.CurrentCar != null && Time.time < until)
+                yield return null;
+            Check("gamepad Y gets out of the car", player.CurrentCar == null && padCar.Driver == null);
+            yield return new WaitForSeconds(0.5f);
+            if (player.CurrentCar != null)
+                player.ExitCar();
+            Destroy(padCar.gameObject);
+            yield return null;
+
+            // time of day on the d-pad
+            float hour = game.Clock.hour;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.DpadRight)));
+            float forward = Mathf.Repeat(game.Clock.hour - hour, 24f);
+            hour = game.Clock.hour;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.DpadLeft)));
+            float back = Mathf.Repeat(hour - game.Clock.hour, 24f);
+            Check("gamepad d-pad left / right moves the clock", forward > 0.9f && forward < 1.2f && back > 0.8f && back < 1.1f,
+                $"forward={forward:F2} back={back:F2}");
+
+            // Back / View saves (the real save file is put back afterwards)
+            string path = Game.SavePath;
+            string backup = File.Exists(path) ? File.ReadAllText(path) : null;
+            if (backup != null) File.Delete(path);
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.Select)));
+            bool saved = File.Exists(path);
+            if (backup != null) File.WriteAllText(path, backup); else if (File.Exists(path)) File.Delete(path);
+            Check("gamepad Back saves", saved);
+
+            // pause menu: Start opens, d-pad and stick move, A chooses, B closes (game time is frozen, so count frames)
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.Start)));
+            bool pausedByStart = game.Paused && Time.timeScale == 0f;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.DpadDown)));
+            int afterDpad = game.Hud.MenuIndex;
+            yield return StartCoroutine(Tap(new GamepadState { leftStick = new Vector2(0f, -1f) }));
+            int afterStick = game.Hud.MenuIndex;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.DpadUp)));
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.DpadUp)));
+            int afterUp = game.Hud.MenuIndex;
+            Check("gamepad Start pauses", pausedByStart);
+            Check("gamepad navigates the pause menu", game.Paused && afterDpad == 1 && afterStick == 2 && afterUp == 0,
+                $"dpad={afterDpad} stick={afterStick} up={afterUp}");
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.South)));
+            Check("gamepad A on Resume unpauses", !game.Paused && Time.timeScale == 1f);
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.Start)));
+            bool pausedAgain = game.Paused;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.East)));
+            Check("gamepad B closes the pause menu", pausedAgain && !game.Paused && Time.timeScale == 1f);
+            if (game.Paused)
+                game.SetPaused(false);
+
+            // tidy up
+            Pad(new GamepadState());
+            yield return null;
+            GameInput.forcedPad = null;
+            InputSystem.RemoveDevice(m_pad);
+            m_pad = null;
+            settings.backgroundBehavior = oldBackground;
+#if UNITY_EDITOR
+            settings.editorInputBehaviorInPlayMode = oldEditor;
+#endif
+            GameInput.overrideEnabled = true;
+            game.Heat.Clear();
+            game.Heat.DismissAll();
+            player.health = player.maxHealth;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+#else
+            Check("Input System package enabled for gamepads", false, "set Active Input Handling to Both");
+            yield return null;
+#endif
+        }
+
+#if ENABLE_INPUT_SYSTEM
+        Gamepad m_pad;
+
+        void Pad(GamepadState state)
+        {
+            InputSystem.QueueStateEvent(m_pad, state);
+        }
+
+        /// <summary>Holds a state for one frame, then lets go, so "pressed this frame" fires exactly once.</summary>
+        IEnumerator Tap(GamepadState state)
+        {
+            Pad(state);
+            yield return null;
+            Pad(new GamepadState());
+            yield return null;
+        }
+#endif
     }
 }
