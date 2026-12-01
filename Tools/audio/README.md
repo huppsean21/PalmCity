@@ -8,3 +8,5 @@
 
 Each folder under `Assets/Resources/Audio` is one sound event (`Sfx.Play("Footsteps/Grass")`); engines are
 `Vehicles/Engine/<Set>/<Idle|Low|Med|High>` loops recorded at about 850, 1450, 2000 and 2550 rpm.
+
+4. Radio stations: `radio/stations.json` plus `radio/fetch_radio.py` (Kevin MacLeod, CC BY 4.0) and `radio/generate_voices.py` (Piper TTS for DJs, ads and talk). Tracklist and licences: `radio/TRACKLIST.md`. User-track notes: `RADIO.md`.

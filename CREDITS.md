@@ -247,3 +247,20 @@ No real brands or places are named; the police are the Palm City Police.
 - Voice/Jacker: "Out of the car! Now!" (am_onyx); "Move it!" (am_onyx); "Get out!" (am_onyx); "Thanks for the ride, chump." (am_onyx)
 - Voice/Victim: "Hey! That's my car!" (am_fenrir); "Thief! Somebody stop him!" (am_michael); "Are you kidding me?" (am_adam); "Hey! Get your hands off my car!" (am_echo)
 - Voice/VictimF: "Get outta my car!" (af_sarah); "Not my ride! Come on!" (af_bella); "My car! Somebody stop him!" (af_nicole)
+
+
+## Radio (`Assets/Resources/Audio/Music/`)
+
+Ten parody music stations, Night Desk AM talk radio, Radio Off, and a User Track Player. The station list, titles, lengths, licences and source URLs are in `Assets/Resources/Audio/Music/TRACKLIST.md` (same file at `Tools/audio/radio/TRACKLIST.md`).
+
+Every shipped music track is an original composition by [Kevin MacLeod](https://incompetech.com/music/royalty-free/) (incompetech.com), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No covers of copyrighted popular songs are included.
+
+Required attribution:
+
+> Music by Kevin MacLeod (incompetech.com)
+> Licensed under Creative Commons: By Attribution 4.0
+> https://creativecommons.org/licenses/by/4.0/
+
+DJ intros, station IDs, parody ads and Night Desk AM talk bits are original Palm City writing, voiced with [Piper](https://github.com/rhasspy/piper) open-source TTS and the `en_US-lessac-medium`, `en_US-amy-medium`, `en_US-ryan-medium`, `en_US-joe-medium` and `en_GB-alan-medium` voice models from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices).
+
+The User Track Player plays files from a local folder on the player's machine (`~/Music/PalmCity`). Those files are never committed.

@@ -88,8 +88,9 @@ namespace PalmCity
         {
             public bool w, a, s, d, shift, space, h, lmb;
             public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
-            public bool oneDown, twoDown, threeDown;
+            public bool oneDown, twoDown, threeDown, minusDown, equalsDown, commaDown, periodDown, rHeld;
             public Vector2 mouse;
+            public float mouseScroll;
         }
 
         /// <summary>The gamepad this frame, sticks and triggers already through the dead zones.</summary>
@@ -102,7 +103,7 @@ namespace PalmCity
             public bool aDown, bDown, xDown, yDown, lbDown, rbDown, rtDown, startDown, selectDown;
             /// <summary>Menu edges: the d-pad or the left stick pushed past halfway this frame.</summary>
             public bool upDown, downDown;
-            public bool dpadLeftDown, dpadRightDown, dpadUpDown;
+            public bool dpadLeftDown, dpadRightDown, dpadUpDown, dpadDownHeld;
         }
 
         /// <summary>Everything the game asks for, after keyboard and gamepad are combined.</summary>
@@ -115,6 +116,7 @@ namespace PalmCity
             public bool pauseDown, saveDown, hourForwardDown, hourBackDown;
             public bool menuUp, menuDown, menuConfirm, menuBack;
             public bool choose1, choose2, choose3;
+            public bool radioNextDown, radioPrevDown, radioWheelHeld;
         }
 
         /// <summary>Radial dead zone that rescales what is left to 0..1, so small drift is ignored
@@ -173,8 +175,12 @@ namespace PalmCity
             f.padFireDown = g && !inCar && p.rtDown;
             f.aim = g && !inCar && p.leftTrigger > 0.5f;
 
-            f.weaponNextDown = k.qDown || (g && p.rbDown);
-            f.weaponPrevDown = g && p.lbDown;
+            f.weaponNextDown = k.qDown || (g && !inCar && p.rbDown);
+            f.weaponPrevDown = g && !inCar && p.lbDown;
+
+            f.radioNextDown = k.equalsDown || k.periodDown || k.mouseScroll > 0.02f || (g && inCar && p.rbDown);
+            f.radioPrevDown = k.minusDown || k.commaDown || k.mouseScroll < -0.02f || (g && inCar && p.lbDown);
+            f.radioWheelHeld = k.rHeld || (g && p.dpadDownHeld);
 
             f.pauseDown = k.escDown || (p.connected && p.startDown);
             f.saveDown = k.f5Down || (p.connected && p.selectDown);
@@ -248,6 +254,7 @@ namespace PalmCity
             p.dpadLeftDown = pad.dpad.left.wasPressedThisFrame;
             p.dpadRightDown = pad.dpad.right.wasPressedThisFrame;
             p.dpadUpDown = pad.dpad.up.wasPressedThisFrame;
+            p.dpadDownHeld = pad.dpad.down.isPressed;
             return p;
         }
 #endif
@@ -298,7 +305,13 @@ namespace PalmCity
                 oneDown = Input.GetKeyDown(KeyCode.Alpha1),
                 twoDown = Input.GetKeyDown(KeyCode.Alpha2),
                 threeDown = Input.GetKeyDown(KeyCode.Alpha3),
+                minusDown = Input.GetKeyDown(KeyCode.Minus),
+                equalsDown = Input.GetKeyDown(KeyCode.Equals),
+                commaDown = Input.GetKeyDown(KeyCode.Comma),
+                periodDown = Input.GetKeyDown(KeyCode.Period),
+                rHeld = Input.GetKey(KeyCode.R),
                 mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")),
+                mouseScroll = Input.mouseScrollDelta.y,
             };
         }
 
@@ -396,5 +409,12 @@ namespace PalmCity
         public static bool MenuDown => Current.menuDown;
         public static bool MenuConfirm => Current.menuConfirm;
         public static bool MenuBack => Current.menuBack;
+
+        /// <summary>Equals, period, mouse wheel up, or (in a car) RB: next radio station.</summary>
+        public static bool RadioNextDown => Current.radioNextDown;
+        /// <summary>Minus, comma, mouse wheel down, or (in a car) LB: previous radio station.</summary>
+        public static bool RadioPrevDown => Current.radioPrevDown;
+        /// <summary>R or d-pad down held: radio wheel.</summary>
+        public static bool RadioWheelHeld => Current.radioWheelHeld;
     }
 }

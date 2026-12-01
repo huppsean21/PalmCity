@@ -1,0 +1,20 @@
+{
+  "license_note": "Every shipped station track is an original composition by Kevin MacLeod, licensed CC BY 4.0. No covers of copyrighted popular songs are included. Attribution: 'Music by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/'",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://incompetech.com/music/royalty-free/",
+  "mp3_base": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/",
+  "stations": [
+    {"id":"cutlass","name":"Cutlass 93.5","freq":"93.5 FM","genre":"West Coast / boom-bap hip-hop (instrumental)","dj":"Big Cee","titles":["Too Cool","MTA","Lewis and Dekalb","Slow Jam","Ice Flow","Dream Catcher","Laser Groove","Got Funk","District Four","Funky One","Loopster","Organic Grunge"]},
+    {"id":"goldsoul","name":"Gold Soul 98","freq":"98.1 FM","genre":"Funk / soul","dj":"Lady Silk","titles":["Funky Chunk","Funkorama","Style Funk","Fork and Spoon","Protofunk","Flutey Funk","Aces High","Enter the Party","Your Call","Miami Viceroy","Shaving Mirror","ZigZag"]},
+    {"id":"faultline","name":"Fault Line FM","freq":"104.2 FM","genre":"Classic and hard rock","dj":"Crash Dillon","titles":["Big Rock","Cool Rock","Eighties Action","Motherlode","Surf Shimmy","Riptide","Rock on Chicago","Highlight Reel","Breakdown","Delay Rock","Welcome to the Show","Pilot Error"]},
+    {"id":"cactus","name":"Cactus Country","freq":"97.3 FM","genre":"Country / americana","dj":"Dusty Ray","titles":["Bama Country","Guts and Bourbon","Still Pickin","Hillbilly Swing","River Valley Breakdown","Drankin Song","Porch Swing Days - faster","Fireflies and Stardust","Southern Gothic","Cattails","Neo Western","Smoking Gun"]},
+    {"id":"warehouse","name":"Warehouse 101","freq":"101.1 FM","genre":"House / disco / dance","dj":"DJ Pulse","titles":["Who Likes to Party","Club Seamus","Disco Lounge","Disco Medusae","Disco con Tutti","Electro Cabello","Ether Disco","Stringed Disco","Realizer","Show Your Moves","Bit Quest","Beauty Flow"]},
+    {"id":"ironpalms","name":"Iron Palms","freq":"88.7 FM","genre":"Metal / heavy rock","dj":"Rox Hammer","titles":["Metalmania","Summon the Rawk","Take the Lead","Ready Aim Fire","Twisted","Raw","Noise Attack","Hotrock","Neolith","Exhilarate","Motivator","Pulse"]},
+    {"id":"reefrock","name":"Reef Rock","freq":"105.9 FM","genre":"Reggae / dub","dj":"Irie Mo","titles":["Easy Jam","Maccary Bay","Mandeville","Montego","Stealth Groover","Tea Roots","Thief in the Night","Yallahs","Gonna Start v2","Firmament","Dub Feral","Dub Eastern"]},
+    {"id":"callepalma","name":"Calle Palma","freq":"96.6 FM","genre":"Latin (cumbia, salsa, bossa, merengue)","dj":"DJ Sol","titles":["Del Rio Bravo","Verano Sensual","Arroz Con Pollo","Wepa","BossaBossa","Casa Bossa Nova","Cuban Sandwich","Carnivale Intrigue","Beachfront Celebration","No Frills Cumbia","No Frills Salsa","Notanico Merengue"]},
+    {"id":"bluehour","name":"Blue Hour Jazz","freq":"90.3 FM","genre":"Jazz","dj":"Miles Evening","titles":["Bossa Antigua","Jazz Brunch","Backbay Lounge","Lobby Time","George Street Shuffle","Cool Vibes","Kool Kats","Acid Trumpet","Night on the Docks - Sax","Smooth Lovin","Hep Cats","Shades of Spring"]},
+    {"id":"palmpop","name":"Palm Pop 107","freq":"107.3 FM","genre":"Pop","dj":"Jackie Bright","titles":["Aerosol of my Love","Glitter Blast","Werq","Android Sock Hop","Bummin on Tremelo","Life of Riley","Blown Away","Sunshine (version 2)","Clear Air","Somewhere Sunny (ver 2)","Almost Bliss","Carefree"]}
+  ]
+}

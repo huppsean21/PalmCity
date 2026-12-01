@@ -485,6 +485,7 @@ namespace PalmCity
             yield return StartCoroutine(CarjackChecks(game, player));
             yield return StartCoroutine(DriverChecks(game, player));
             yield return StartCoroutine(SoundChecks(game, player));
+            yield return StartCoroutine(RadioChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

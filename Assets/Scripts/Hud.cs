@@ -84,11 +84,11 @@ namespace PalmCity
             string help;
             if (GameInput.PadConnected)
                 help = car != null
-                    ? "LS steer   RT gas   LT brake/reverse   A handbrake   L3 horn   Y exit   X spray   D-pad time   Start pause"
+                    ? "LS steer   RT gas   LT brake/reverse   A handbrake   L3 horn   Y exit   X spray   LB/RB radio   hold D-pad down wheel   D-pad L/R time   Start pause"
                     : "LS move   RS look   B sprint   A jump   Y enter car   X use   RT fire   LT aim   LB/RB weapon   D-pad time   Start pause";
             else
                 help = car != null
-                    ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   [ ] time   Esc pause"
+                    ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   -/= radio   hold R wheel   [ ] time   Esc pause"
                     : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   [ ] time   Esc pause";
             Shadowed(new Rect(20, h - 34, 1100, 24), help, m_label, Color.white);
 

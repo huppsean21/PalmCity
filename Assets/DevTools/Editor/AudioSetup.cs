@@ -124,12 +124,14 @@ namespace PalmCity.DevTools
             importer.forceToMono = !stereoBed;
             AudioImporterSampleSettings s = importer.defaultSampleSettings;
             long bytes = new FileInfo(assetPath).Length;
-            s.loadType = bytes > 400_000 ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
+            bool radio = folder.StartsWith("Music/");
+            // radio songs are long: stream them so ten stations do not sit in memory at once
+            s.loadType = radio ? AudioClipLoadType.Streaming : (bytes > 400_000 ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad);
             s.compressionFormat = AudioCompressionFormat.Vorbis;
-            s.quality = 0.7f;
-            s.preloadAudioData = true;
+            s.quality = radio ? 0.55f : 0.7f;
+            s.preloadAudioData = !radio;
             importer.defaultSampleSettings = s;
-            importer.loadInBackground = false;
+            importer.loadInBackground = radio;
         }
     }
 }

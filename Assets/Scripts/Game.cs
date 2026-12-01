@@ -116,6 +116,7 @@ namespace PalmCity
             var ambience = new GameObject("Ambience");
             ambience.transform.SetParent(transform, false);
             ambience.AddComponent<Ambience>();
+            Radio.Create(transform);
 
             City = new CityBuilder();
             m_cityRoot = City.Build(CitySeed);
