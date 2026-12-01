@@ -175,7 +175,7 @@ namespace PalmCity
             {
                 Transform gym = GameObject.Find("Gym").transform;
                 yield return new WaitForSeconds(0.3f);
-                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(-2.6f, 2.3f, -4.1f)), gym.TransformPoint(new Vector3(1.4f, 0.9f, 2.2f)), 60f, 1280, 720);
+                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(-4.3f, 2.7f, -5.3f)), gym.TransformPoint(new Vector3(1.2f, 0.8f, 2.4f)), 64f, 1280, 720);
                 SaveBodyShot(t, "gym_in_use.png");
                 Object.Destroy(t);
             }
@@ -193,7 +193,8 @@ namespace PalmCity
                 bool roofed = Physics.Raycast(inside, Vector3.up, out RaycastHit roofHit, 6f) && roofHit.collider.name == "Roof";
                 Check("the gym is a room: solid walls, an open doorway under the sign, a roof, strip lights, a mirror wall and posters",
                     doorOpen && wallBlocks && roofed && Lifestyle.GymLights >= 3 && GameObject.Find("Mirror") != null && GameObject.Find("Entrance Door") != null
-                    && GameObject.Find("Gym Reflections") != null && Lifestyle.SignsBuilt >= 3,
+                    && GameObject.Find("Gym Reflections") != null && Lifestyle.SignsBuilt >= 7
+                    && GameObject.Find("Squat Rack") != null && GameObject.Find("Cable Machine") != null && GameObject.Find("Treadmill 2") != null,
                     $"door={doorOpen}({(doorHit.collider != null ? doorHit.collider.name : "-")}) wall={wallBlocks}({(wallHit.collider != null ? wallHit.collider.name : "-")}) roof={roofed} lights={Lifestyle.GymLights} signs={Lifestyle.SignsBuilt}");
                 {
                     Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX, 1.8f, 0f)), 55f, 1280, 720);

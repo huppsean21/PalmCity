@@ -44,6 +44,7 @@ The older Free Low Poly Vehicles Pack by Raphael Gonçalves (rgsdev, CC0) is sti
 - Animated Human by Quaternius (CC0): `Assets/Resources/People/`
 - Animated Woman by Quaternius (CC0, https://quaternius.com/packs/animatedwoman.html): `Assets/Resources/People/AnimatedWoman.fbx` (the "_smooth" version) and `People/WomanTextures/`
 - Sign lettering for Iron Grotto (gym) and Pluckin' Belle (chicken shack), `Assets/Resources/City/Signs/`: drawn by this project, set in Oswald (SIL Open Font License 1.1). Both names are parodies, not real brands.
+- Gym posters (`poster_nopain`, `poster_lift`, `poster_pump` in `Assets/Resources/City/Signs/`): drawn by this project, set in Oswald (SIL Open Font License 1.1).
 
 Car doors: where a model has its own door parts (the `door_*` nodes), they are hinged as they are; where it has none, `Blender/vehicles/tevy_convert.py` cuts each front door out of the body shell along the door lines and gives it a dark inner skin, so every car's doors swing on a hinge.
 

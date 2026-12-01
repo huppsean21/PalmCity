@@ -360,7 +360,7 @@ namespace PalmCity
             Transform gym = new GameObject("Gym").transform;
             gym.SetParent(root, false);
             gym.localPosition = new Vector3(-8.5f, y, 0f);
-            Prims.Box("Mat", gym, new Vector3(0f, 0.03f, 0f), new Vector3(7f, 0.06f, 9f), new Color(0.16f, 0.17f, 0.19f), false, Surface.Rubber, 4f, 5f);
+            Prims.Box("Mat", gym, new Vector3(0f, 0.03f, 0f), new Vector3(GymHalfX * 2f - 0.2f, 0.06f, GymHalfZ * 2f - 0.2f), new Color(0.16f, 0.17f, 0.19f), false, Surface.Rubber, 6f, 7f);
 
             // bench press with a second barbell on its rack (set dressing)
             Prims.Box("Bench", gym, new Vector3(-1.9f, 0.45f, -2.4f), new Vector3(0.5f, 0.1f, 1.5f), red);
@@ -556,7 +556,7 @@ namespace PalmCity
 
         /// <summary>A flat painted sign board (its picture under Resources/City/Signs) facing local -z, turned by rot.</summary>
         /// <summary>Half size of the gym room inside its walls (x across, z along), and the wall height.</summary>
-        public const float GymHalfX = 3.6f, GymHalfZ = 4.6f, GymWallHeight = 4.2f, GymDoorWidth = 2.0f, GymDoorHeight = 2.5f;
+        public const float GymHalfX = 5.0f, GymHalfZ = 6.0f, GymWallHeight = 4.2f, GymDoorWidth = 2.0f, GymDoorHeight = 2.5f;
         public static int GymLights { get; private set; }
 
         /// <summary>
@@ -635,8 +635,47 @@ namespace PalmCity
                 GymLights++;
             }
 
-            // posters: the gym's own name inside over the mirror, and a pump-up poster by the door
+            // posters: the gym's own name inside over the mirror, and pump-up posters round the walls
             Sign(room, "gym_sign", new Vector3(-hx + 0.13f, 3.15f, 0f), Quaternion.Euler(0f, 90f, 0f), new Vector2(3.6f, 0.9f));
+            Sign(room, "poster_nopain", new Vector3(-2.2f, 1.9f, hz - 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(1.6f, 1.9f, hz - 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_pump", new Vector3(-1.0f, 1.9f, -hz + 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(hx - 0.12f, 1.9f, -3.8f), Quaternion.Euler(0f, -90f, 0f), new Vector2(1.0f, 1.5f));
+
+            // more kit, like an SA gym: a squat rack, a cable machine, a second treadmill, kettlebells, a plate tree, a water cooler
+            Transform rack = new GameObject("Squat Rack").transform;
+            rack.SetParent(room, false);
+            rack.localPosition = new Vector3(-3.4f, 0f, 4.6f);
+            foreach (Vector2 c in new[] { new Vector2(-0.65f, -0.5f), new Vector2(0.65f, -0.5f), new Vector2(-0.65f, 0.5f), new Vector2(0.65f, 0.5f) })
+                Prims.Box("Rack Upright", rack, new Vector3(c.x, 1.15f, c.y), new Vector3(0.08f, 2.3f, 0.08f), steel);
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Rack Top", rack, new Vector3(0f, 2.28f, s * 0.5f), new Vector3(1.38f, 0.06f, 0.06f), steel, false);
+            Barbell(rack, new Vector3(0f, 1.42f, -0.5f), steel, black, 0.24f, 1.9f);
+            Transform cable = new GameObject("Cable Machine").transform;
+            cable.SetParent(room, false);
+            cable.localPosition = new Vector3(3.6f, 0f, 4.8f);
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Cable Post", cable, new Vector3(s * 0.45f, 1.1f, 0f), new Vector3(0.09f, 2.2f, 0.09f), steel);
+            Prims.Box("Cable Top", cable, new Vector3(0f, 2.2f, 0f), new Vector3(1.0f, 0.1f, 0.12f), steel, false);
+            Prims.Box("Weight Stack", cable, new Vector3(0f, 0.55f, 0f), new Vector3(0.38f, 0.9f, 0.18f), black);
+            Prims.Box("Cable Seat", cable, new Vector3(0f, 0.45f, -0.9f), new Vector3(0.45f, 0.1f, 0.5f), new Color(0.75f, 0.12f, 0.10f));
+            Transform mill2 = new GameObject("Treadmill 2").transform;
+            mill2.SetParent(room, false);
+            mill2.localPosition = new Vector3(-1.4f, 0f, 2.9f);
+            Prims.Box("Deck", mill2, new Vector3(0f, 0.1f, 0f), new Vector3(0.85f, 0.2f, 1.9f), black, true, Surface.Rubber);
+            Prims.Box("Post", mill2, new Vector3(-0.4f, 0.75f, 0.85f), new Vector3(0.06f, 1.2f, 0.06f), steel, false);
+            Prims.Box("Post", mill2, new Vector3(0.4f, 0.75f, 0.85f), new Vector3(0.06f, 1.2f, 0.06f), steel, false);
+            Prims.Box("Console", mill2, new Vector3(0f, 1.38f, 0.85f), new Vector3(0.9f, 0.3f, 0.1f), new Color(0.15f, 0.16f, 0.18f), false);
+            for (int i = 0; i < 6; i++)
+            {
+                float r = 0.11f + 0.015f * i;
+                Prims.Make(PrimitiveType.Sphere, "Kettlebell", room, new Vector3(-0.6f + i * 0.45f, r, -hz + 0.45f), Vector3.one * r * 2f, black, false);
+            }
+            Prims.Make(PrimitiveType.Cylinder, "Plate Tree", room, new Vector3(-4.3f, 0.6f, -1.6f), new Vector3(0.08f, 0.6f, 0.08f), steel, false);
+            for (int i = 0; i < 4; i++)
+                Prims.Make(PrimitiveType.Cylinder, "Plate", room, new Vector3(-4.3f, 0.25f + i * 0.28f, -1.6f), new Vector3(0.45f - i * 0.06f, 0.02f, 0.45f - i * 0.06f), black, false);
+            Prims.Box("Water Cooler", room, new Vector3(hx - 0.35f, 0.55f, 2.8f), new Vector3(0.35f, 1.1f, 0.35f), new Color(0.9f, 0.9f, 0.92f));
+            Prims.Make(PrimitiveType.Cylinder, "Water Bottle", room, new Vector3(hx - 0.35f, 1.3f, 2.8f), new Vector3(0.26f, 0.2f, 0.26f), new Color(0.45f, 0.7f, 0.95f), false, Surface.Glass);
         }
 
         static void Sign(Transform parent, string picture, Vector3 pos, Quaternion rot, Vector2 size)
