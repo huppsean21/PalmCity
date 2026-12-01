@@ -69,7 +69,7 @@ namespace PalmCity
                 int missing = TargetNow - Cars.Count;
                 if (missing > 0 && Time.time >= m_nextSpawn)
                 {
-                    bool filling = Time.timeSinceLevelLoad < 2f || missing > 10;
+                    bool filling = Time.timeSinceLevelLoad < 2f || missing > 4;
                     m_nextSpawn = Time.time + (filling ? 0f : 0.4f);
                     for (int n = filling ? Mathf.Min(missing, 3) : 1; n > 0; n--)
                         TrySpawn(m_centres[Random.Range(0, m_centres.Count)]);

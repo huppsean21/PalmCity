@@ -787,7 +787,7 @@ namespace PalmCity
             {
                 Vector3 from = player.transform.position;
                 player.Teleport(spot, Quaternion.identity);
-                yield return StartCoroutine(FillStreets(people, roads, 10f));
+                yield return StartCoroutine(FillStreets(people, roads, 14f));
                 int behind = 0;
                 foreach (Pedestrian p in people.All) if (Vector3.Distance(p.transform.position, from) < 50f) behind++;
                 // cars may still be driving out of the ring; none may be left beyond it
