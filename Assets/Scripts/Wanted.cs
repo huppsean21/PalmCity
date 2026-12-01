@@ -445,6 +445,9 @@ namespace PalmCity
         /// <summary>True while the siren is wailing.</summary>
         public bool SirenOn => m_siren != null && m_siren.isPlaying;
         public int Hails { get; private set; }
+        /// <summary>Times the officer climbed out of this car after it overturned.</summary>
+        public int Overturns { get; private set; }
+        float m_overturnedFor;
 
         /// <summary>How many times a police siren has started (for tests).</summary>
         public static int SirensStarted { get; private set; }
@@ -546,6 +549,26 @@ namespace PalmCity
                 Car.AiInput.Stop();
                 return;
             }
+            // on its roof or its side and going nowhere: the officer climbs out (and gives chase on foot) (INT-B3)
+            if (Officer != null && Officer.Seated && !Officer.Busy && Car.transform.up.y < 0.35f
+                && Car.Body != null && Car.Body.linearVelocity.magnitude < 2.5f)
+            {
+                m_overturnedFor += Time.fixedDeltaTime;
+                if (m_overturnedFor > 1.2f)
+                {
+                    m_overturnedFor = 0f;
+                    Overturns++;
+                    if (chasing && suspect.Controller != null && suspect.Controller.CurrentCar == null)
+                        Officer.ChaseOnFoot(suspect.Controller, this);
+                    else
+                        Officer.GetOut();
+                    Car.AiInput.Stop();
+                    return;
+                }
+            }
+            else
+                m_overturnedFor = 0f;
+
             // pulled up by a suspect on foot: get out and give chase
             if (Officer != null && chasing && suspect.Controller != null && suspect.Controller.CurrentCar == null && !suspect.Controller.Busy
                 && Time.time >= m_nextFootChase && Mathf.Abs(Car.Speed) < 1.5f && !Officer.Busy

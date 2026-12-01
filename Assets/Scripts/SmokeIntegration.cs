@@ -45,6 +45,16 @@ namespace PalmCity
                 IntIsolate(player);
                 yield return StartCoroutine(IntPoliceCarDestroyed(game, player, heat, tag));
                 IntIsolate(player);
+                yield return StartCoroutine(IntRamming(game, player, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntRampPursuit(game, player, heat, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntPoliceOverturn(game, player, heat, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntDriveBy(game, player, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntDieDuringCarjack(game, player, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntTerminalClearsWanted(game, player, heat, PlayerMode.Wasted, tag));
                 IntIsolate(player);
                 yield return StartCoroutine(IntTerminalClearsWanted(game, player, heat, PlayerMode.Busted, tag));
