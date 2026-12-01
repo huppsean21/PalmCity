@@ -348,7 +348,7 @@ namespace PalmCity
                     else { c.x = b.max.x + off; yaw = -90f; }
                     Vector3 local = R.InverseTransformPoint(new Vector3(c.x, baseY, c.z));
                     // streaks over the full height; a dirty base band (darker at the ground, ~25% of a storey up)
-                    WallQuad(streak, local + Vector3.up * (h * 0.5f), yaw, len, h, len / 6f, hash + f);
+                    WallQuad(streak, local + Vector3.up * (h * 0.5f), yaw, len, h, len / 11f, hash + f);
                     WallQuad(dirt, local + Vector3.up * 0.7f, yaw, len, 1.4f, len / 9f, hash + f + 17);
                     if (GrimedWallSpots.Count < 2000 && f == 0) GrimedWallSpots.Add(new Vector3(c.x, baseY, c.z));
                 }

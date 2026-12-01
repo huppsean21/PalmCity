@@ -21,9 +21,9 @@ c=cell(0); d=ImageDraw.Draw(c)
 def crack(x,y,a,L,w):
     if L<8 or w<1: return
     for s in range(int(L/6)):
-        nx=x+6*math.cos(a); ny=y+6*math.sin(a); g=random.randint(78,98); d.line([x,y,nx,ny],fill=(g,g-4,g-8,255),width=max(1,int(w))); x,y=nx,ny; a+=random.uniform(-0.16,0.16)
+        nx=x+6*math.cos(a); ny=y+6*math.sin(a); g=random.randint(58,74); d.line([x,y,nx,ny],fill=(g,g-4,g-8,255),width=max(1,int(w))); x,y=nx,ny; a+=random.uniform(-0.16,0.16)
         if random.random()<0.03: crack(x,y,a+random.choice([-1,1])*random.uniform(0.5,1.1),L*0.5,w*0.7)
-crack(20,250,0.05,560,5); crack(250,20,1.55,420,4)
+crack(60,250,0.05,380,3); crack(250,70,1.55,300,2)
 A.paste(c,(0,0))
 # oil stain: a soaked-in smear -- dark core fading to a ragged, lighter rim, plus drips
 import numpy as np
@@ -114,11 +114,11 @@ top=np.clip(1-yy/(SH*0.12),0,1)**1.5*0.22             # damp band under the eave
 dk+=top
 nz=0.35*tile_noise(8,4)+0.35*tile_noise(32,16)+0.3*tile_noise(128,64)            # reuse the wrap-in-u noise (DW x DH) -> resize
 nz=np.array(Image.fromarray((nz*255).astype(np.uint8)).resize((SW,SH),Image.BICUBIC),float)/255.
-for k in range(9):                                      # stained / peeling patches, ragged
+for k in range(4):                                      # stained / peeling patches, ragged (few, so tiling doesn't show)
     cx=rng.uniform(0,SW); cy=rng.uniform(SH*0.15,SH*0.85); r=rng.uniform(25,70)
     xs=np.arange(SW)[None,:]; dx=np.minimum(np.abs(xs-cx),SW-np.abs(xs-cx))
     f=np.exp(-((dx/r)**2+((yy-cy)/(r*0.8))**2))+(nz-0.5)*0.9
-    dk+=np.where(f>0.45,rng.uniform(0.09,0.17)*(0.7+0.6*nz),0)
+    dk+=np.where(f>0.45,rng.uniform(0.05,0.10)*(0.6+0.8*nz),0)
 dk+=0.06*nz                                             # general uneven weathering
 dk=np.clip(dk,0,0.55)
 W2=np.stack([1-dk,1-dk*1.05,1-dk*1.12],-1).clip(0,1)
