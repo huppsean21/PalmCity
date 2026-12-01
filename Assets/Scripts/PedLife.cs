@@ -24,6 +24,9 @@ namespace PalmCity
         public string IdleKind = "walk";
         public int PropCount;
         public bool HasHat, HasBag, HasPhone, HasSmoke, HasCane;
+        public ClothesLayer Clothes = ClothesLayer.Street;
+        /// <summary>Every current pedestrian is an adult. Child archetypes, if added later, must set this false and never undress.</summary>
+        public bool IsAdult = true;
 
         public static int Dressed;
         public static int LastCower, LastCallCops, LastPoint, LastNearMiss, LastBump, LastShove, LastGangHostile, LastTurfLine, LastSnubLine, LastChat;
@@ -163,6 +166,8 @@ namespace PalmCity
             if (life.Look == PedLook.Elderly)
                 p.SetPace(Random.Range(0.85f, 1.15f));
 
+            life.IsAdult = true;
+            life.Clothes = PedMature.PickNpcClothes(life, p.female);
             ApplyLook(p, life);
             AttachProps(p, life);
             Count(s_looks, life.Look);
@@ -304,6 +309,13 @@ namespace PalmCity
         }
 
         static Color Grey() => new Color(0.62f, 0.62f, 0.64f) * Random.Range(0.85f, 1.05f);
+
+        public static void RefreshLook(Pedestrian p)
+        {
+            if (p == null) return;
+            PedLife life = p.GetComponent<PedLife>();
+            if (life != null) ApplyLook(p, life);
+        }
 
         static void ApplyLook(Pedestrian p, PedLife life)
         {
@@ -517,6 +529,12 @@ namespace PalmCity
             Profile prof = Profiles[life.District];
 
             MaybeHostile(p, life, player, dist, prof);
+            PedMature.TickExposure();
+            if (PedMature.PlayerShowing && dist < 12f && dist > 1.2f && Random.value < dt * 0.55f
+                && life.IsAdult && life.IdleKind != "cower" && life.IdleKind != "callcops")
+            {
+                PedMature.ReactToPlayer(p, life);
+            }
 
             // two people chatting (statement and reply), including in-group hood banter when it applies
             if (life.IdleKind == "walk" && Time.time >= s_nextChat && Random.value < dt * 0.12f)

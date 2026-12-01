@@ -88,6 +88,12 @@ namespace PalmCity
         public int SkinTone { get; private set; } = 4;
         /// <summary>0..100. Starts in the middle; shops and street standing blend this in.</summary>
         public float Respect { get; private set; } = 50f;
+        public bool Female { get; private set; }
+        public ClothesLayer Clothes { get; private set; } = ClothesLayer.Street;
+        /// <summary>0 = comically tiny, 1 = comically huge. Cosmetic, non-sexual, ignored when Mature nudity is off or the player is clothed.</summary>
+        public float Package { get; private set; } = 0.5f;
+        public float ChestSize { get; private set; } = 0.5f;
+        public float ChestShape { get; private set; } = 0.5f;
 
         public static readonly Swatch[] SkinTones =
         {
@@ -109,7 +115,33 @@ namespace PalmCity
             if (skinTone >= 0) SkinTone = skinTone % SkinTones.Length;
             if (respect >= 0f) Respect = Mathf.Clamp(respect, 0f, 100f);
             ApplyLook();
+            PedMature.ApplyPlayerVisuals(this);
         }
+
+        public void SetFemale(bool female)
+        {
+            Female = female;
+            PedMature.ApplyPlayerVisuals(this);
+        }
+
+        public void SetClothes(ClothesLayer layer)
+        {
+            Clothes = PedMature.Enabled ? layer : ClothesLayer.Street;
+            PedMature.ApplyPlayerVisuals(this);
+        }
+
+        public void SetBodyComedy(float package, float chestSize, float chestShape)
+        {
+            Package = Mathf.Clamp01(package);
+            ChestSize = Mathf.Clamp01(chestSize);
+            ChestShape = Mathf.Clamp01(chestShape);
+            PedMature.ApplyPlayerVisuals(this);
+        }
+
+        public void ApplyClothes() => PedMature.ApplyPlayerVisuals(this);
+
+        public void SetFade(float alpha) { FadeAlpha = Mathf.Clamp01(alpha); }
+        public void NoteScene(IntimateScene scene) { LastScene = scene; }
 
         public void SetLook(int[] look)
         {
@@ -1109,6 +1141,8 @@ namespace PalmCity
                 Spray();
             if (GameInput.StatsDown)
                 StatsOpen = !StatsOpen;
+            if (StreetWork.Tick(this, m_player))
+                return;
             if (PrivateOffered && GameInput.UseDown)
             {
                 StartCoroutine(Private(Partner, m_privateCar));
@@ -1410,6 +1444,8 @@ namespace PalmCity
                     Centre(h - 120, "Press " + (pad ? "X" : "E") + " to respray and repair   $" + SprayPrice, m_big, gold);
                 else if (Near != null)
                     Centre(h - 120, "Press " + use + " to " + Near.prompt, m_big, gold);
+                else if (!string.IsNullOrEmpty(StreetWork.Prompt))
+                    Centre(h - 120, StreetWork.Prompt, m_big, gold);
                 else if (PrivateOffered)
                     Centre(h - 120, "Press " + (pad ? "X" : "E") + " to go somewhere private", m_big, gold);
                 else if (!InDate && m_player.CurrentCar == null && FlirtTarget() != null)

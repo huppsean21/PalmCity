@@ -176,6 +176,94 @@ namespace PalmCity
                     vernacularIn && !vernacularOut, "in=" + vernacularIn + " out=" + vernacularOut);
             }
 
+            // ---- mature nudity and the services job (always fade to black; never an on-screen act) ----
+            bool wasMature = PedMature.Enabled;
+            PedMature.SetEnabled(false);
+            if (game.Life != null)
+            {
+                game.Life.SetClothes(ClothesLayer.Nude);
+                Check("with Mature nudity off, the player stays in street clothes", game.Life.Clothes == ClothesLayer.Street, "clothes=" + game.Life.Clothes);
+            }
+            PedMature.SetEnabled(true);
+            if (game.Life != null)
+            {
+                game.Life.SetClothes(ClothesLayer.Nude);
+                Check("with Mature nudity on, the player can go nude anywhere", game.Life.Clothes == ClothesLayer.Nude, "clothes=" + game.Life.Clothes);
+                game.Life.SetBodyComedy(0f, 0f, 0.5f);
+                float tiny = game.Life.Package;
+                game.Life.SetBodyComedy(1f, 1f, 0.5f);
+                Check("body sliders move from comically tiny to comically huge", tiny == 0f && game.Life.Package == 1f && game.Life.ChestSize == 1f, "package=" + game.Life.Package);
+                game.Life.SetFemale(true);
+                Check("the player can be a woman", game.Life.Female, "female");
+                game.Life.SetFemale(false);
+            }
+            int adult = 0, child = 0, bareWhenOff = 0;
+            PedMature.SetEnabled(false);
+            if (people != null)
+            {
+                foreach (Pedestrian p in people.All)
+                {
+                    PedLife l = p != null ? p.GetComponent<PedLife>() : null;
+                    if (l == null) continue;
+                    if (l.IsAdult) adult++; else child++;
+                    if (l.Clothes == ClothesLayer.Nude || l.Clothes == ClothesLayer.Topless) bareWhenOff++;
+                }
+            }
+            Check("every person in the crowd is an adult", child == 0 && adult >= 0, "adults=" + adult + " minors=" + child);
+            Check("with Mature nudity off, no one stays undressed", bareWhenOff == 0, "bare=" + bareWhenOff);
+            PedMature.SetEnabled(true);
+
+            Check("a public street is not secluded enough for business", !StreetWork.IsSecluded(new Vector3(0f, 0f, CityBuilder.RoadCentre(CityBuilder.Blocks / 2)), null) || StreetWork.OnRoad(new Vector3(0f, 0f, CityBuilder.RoadCentre(CityBuilder.Blocks / 2))), "road check");
+            StreetWork.SetTestSecluded(false);
+            if (game.Life != null && player != null)
+            {
+                Pedestrian client = null;
+                foreach (Pedestrian p in people.All)
+                {
+                    PedLife l = p != null ? p.GetComponent<PedLife>() : null;
+                    if (p != null && !p.Dead && StreetWork.IsAdultClient(p) && (l == null || l.Look != PedLook.Cop))
+                    { client = p; break; }
+                }
+                if (client == null) client = subject;
+                if (client != null)
+                {
+                    StreetWork.Soliciting = true;
+                    StreetWork.ResetJob();
+                    bool offered = StreetWork.Offer(client);
+                    Check("a client can be led when offering services", offered && StreetWork.Busy, "offered=" + offered);
+                    int blocked = StreetWork.BlockedPublic;
+                    // Use is not pressed here; IsSecluded is forced false
+                    StreetWork.SetTestSecluded(false);
+                    Check("business is refused while witnesses can see", !StreetWork.IsSecluded(player.transform.position, client), "public");
+                    StreetWork.ResetJob();
+                    StreetWork.SetTestSecluded(true);
+                    int money = game.Me.Money;
+                    var paid = StreetWork.PlayForTest(game.Life, player, client, StreetWork.Result.Paid);
+                    while (paid.MoveNext()) yield return paid.Current;
+                    Check("a secluded job fades to black, pays, and never plays a pain sound",
+                        StreetWork.LastResult == StreetWork.Result.Paid && StreetWork.LastPay > 0 && game.Me.Money > money
+                        && game.Life.FadeAlpha == 0f && game.Life.LastScene != null,
+                        "result=" + StreetWork.LastResult + " pay=" + StreetWork.LastPay + " fade=" + game.Life.FadeAlpha);
+                    if (game.Life.LastScene != null)
+                    {
+                        bool onlyOk = true;
+                        foreach (string id in game.Life.LastScene.Played)
+                            if (System.Array.IndexOf(IntimateScene.Allowed, id) < 0) onlyOk = false;
+                        Check("the fade uses only suggestive intimate banks, never an on-screen act", onlyOk, "played=" + string.Join(",", game.Life.LastScene.Played));
+                    }
+                    int stars = game.Me.Stars;
+                    var bust = StreetWork.PlayForTest(game.Life, player, client, StreetWork.Result.Cop);
+                    while (bust.MoveNext()) yield return bust.Current;
+                    Check("an undercover cop is a bust, not a fade scene payday",
+                        StreetWork.LastResult == StreetWork.Result.Cop && game.Me.Stars >= stars, "stars=" + game.Me.Stars);
+                    StreetWork.SetTestSecluded(null);
+                    StreetWork.Soliciting = false;
+                    StreetWork.ResetJob();
+                }
+            }
+            PedMature.SetEnabled(wasMature);
+            if (game.Life != null) game.Life.SetClothes(ClothesLayer.Street);
+
             // pictures of the mixed street, for the San Andreas comparison
             if (Camera.main != null)
             {

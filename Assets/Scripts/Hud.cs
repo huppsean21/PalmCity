@@ -111,8 +111,8 @@ namespace PalmCity
         public int MenuIndex => m_menuIndex;
 
         /// <summary>Pause menu entries top to bottom: 0 resume, 1 save, 2 cheat codes, 3 new game, 4 quit,
-        /// 5 sound, and 6 stick look speed while a gamepad is plugged in.</summary>
-        public int MenuCount => GameInput.PadConnected ? 7 : 6;
+        /// 5 sound, 6 mature nudity, 7 clothes, 8 body sliders, 9 offer services, and stick look speed last on a gamepad.</summary>
+        public int MenuCount => GameInput.PadConnected ? 11 : 10;
 
         string MenuLabel(Game game, int index)
         {
@@ -124,6 +124,14 @@ namespace PalmCity
                 case 3: return "New game";
                 case 4: return "Quit";
                 case 5: return game.SoundOn ? "Sound: on" : "Sound: off";
+                case 6: return PedMature.Enabled ? "Mature nudity: on" : "Mature nudity: off";
+                case 7:
+                    return "Clothes: " + (PedMature.Enabled ? PedMature.Label(game.Life != null ? game.Life.Clothes : ClothesLayer.Street) : "street (setting off)");
+                case 8:
+                    if (game.Life != null && game.Life.Female)
+                        return "Body: chest " + Mathf.RoundToInt(game.Life.ChestSize * 4f + 1f) + "/5  (woman)";
+                    return "Body: package " + Mathf.RoundToInt((game.Life != null ? game.Life.Package : 0.5f) * 4f + 1f) + "/5  (man)";
+                case 9: return StreetWork.Soliciting ? "Offer services: on" : "Offer services: off";
                 default: return "Stick look speed: " + GameInput.LookSensitivity.ToString("0.##") + "x";
             }
         }
@@ -159,6 +167,34 @@ namespace PalmCity
                     game.SetSound(!game.SoundOn);
                     break;
                 case 6:
+                    PedMature.SetEnabled(!PedMature.Enabled);
+                    break;
+                case 7:
+                    if (!PedMature.Enabled) { Toast("Turn on Mature nudity first"); break; }
+                    if (game.Life != null) game.Life.SetClothes(PedMature.Cycle(game.Life.Clothes));
+                    break;
+                case 8:
+                    if (!PedMature.Enabled) { Toast("Turn on Mature nudity first"); break; }
+                    if (game.Life == null) break;
+                    if (GameInput.MenuBack || false) { }
+                    if (game.Life.Female)
+                    {
+                        float next = game.Life.ChestSize + 0.25f;
+                        if (next > 1.01f) next = 0f;
+                        game.Life.SetBodyComedy(game.Life.Package, next, game.Life.ChestShape);
+                    }
+                    else
+                    {
+                        float next = game.Life.Package + 0.25f;
+                        if (next > 1.01f) next = 0f;
+                        game.Life.SetBodyComedy(next, game.Life.ChestSize, game.Life.ChestShape);
+                    }
+                    break;
+                case 9:
+                    if (!PedMature.Enabled) { Toast("Turn on Mature nudity first"); break; }
+                    StreetWork.Soliciting = !StreetWork.Soliciting;
+                    break;
+                case 10:
                     GameInput.CycleLookSensitivity();
                     break;
             }

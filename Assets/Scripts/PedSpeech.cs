@@ -205,7 +205,11 @@ namespace PalmCity
                     if (!ok) hits.Add("untagged or out-group nigga in: " + l.text);
                 }
             }
-            foreach (string raw in PedLife.WrittenAttitudeLines)
+            var extra = new System.Collections.Generic.List<string>();
+            extra.AddRange(PedLife.WrittenAttitudeLines);
+            extra.AddRange(PedMature.WrittenLines);
+            extra.AddRange(StreetWork.WrittenLines);
+            foreach (string raw in extra)
             {
                 string t = " " + raw.ToLowerInvariant() + " ";
                 foreach (string w in banned)

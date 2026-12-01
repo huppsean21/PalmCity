@@ -69,12 +69,12 @@ namespace PalmCity
 
         public static string SavePath => Path.Combine(Application.persistentDataPath, "save.json");
 
-        public const int SaveVersion = 4;
+        public const int SaveVersion = 5;
 
         [Serializable]
         class SaveData
         {
-            /// <summary>1: the first format. 2: adds the wanted level (stars, heat) and times busted. 3: adds strength and hunger. 4: adds heritage, skin tone and respect.</summary>
+            /// <summary>1: first format. 2: wanted level. 3: strength and hunger. 4: heritage, skin tone and respect. 5: mature nudity, clothes layer, body sliders and player sex.</summary>
             public int version = SaveVersion;
             public int money;
             public int stars;
@@ -91,6 +91,11 @@ namespace PalmCity
             public int heritage = (int)PedHeritage.Mixed;
             public int skinTone = 4;
             public float respect = 50f;
+            public bool matureNudity = true;
+            public bool female;
+            public int clothes;
+            public float package = 0.5f, chestSize = 0.5f, chestShape = 0.5f;
+            public bool soliciting;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -425,6 +430,11 @@ if (parts.Length >= 12
                     heritage = (int)Life.Heritage,
                     skinTone = Life.SkinTone,
                     respect = Life.Respect,
+                    matureNudity = PedMature.Enabled,
+                    female = Life.Female,
+                    clothes = (int)Life.Clothes,
+                    package = Life.Package, chestSize = Life.ChestSize, chestShape = Life.ChestShape,
+                    soliciting = StreetWork.Soliciting,
                 };
 
                 string temp = SavePath + ".tmp";
@@ -463,6 +473,14 @@ if (parts.Length >= 12
                     Life.SetHeritage((PedHeritage)data.heritage, data.skinTone, data.respect);
                 else
                     Life.SetHeritage(PedHeritage.Mixed, 4, 50f);
+                if (data.version >= 5)
+                {
+                    PedMature.SetEnabled(data.matureNudity);
+                    Life.SetFemale(data.female);
+                    Life.SetBodyComedy(data.package, data.chestSize, data.chestShape);
+                    Life.SetClothes((ClothesLayer)data.clothes);
+                    StreetWork.Soliciting = data.soliciting;
+                }
                 Arms.SetAmmo(data.ammo);
                 Player.health = Mathf.Clamp(data.health, 1f, Player.maxHealth);
 
