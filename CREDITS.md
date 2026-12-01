@@ -87,5 +87,8 @@ Made for this game by `Tools/grime_and_wood.py` (seed 1986): cracks, an oil stai
 ## Grubby ground base (`Assets/Resources/Textures/Dirt.png`)
 Made for this game by `Tools/grime_and_wood.py`: tiling dirt noise, heavier toward kerbs and walls, laid as multiply strips by the `PalmCity/GroundGrime` shader. CC0.
 
+## Wall weathering (`Assets/Resources/Textures/Streaks.png`)
+Made for this game by `Tools/grime_and_wood.py`: rain streaks from the roofline and sills, stained patches and a damp band under the eaves, laid on hood and dock walls as multiply quads. CC0.
+
 ## Clapboard siding (`Assets/Resources/Textures/Siding*.jpg`)
 From ambientCG (https://ambientcg.com), CC0 1.0: WoodSiding008. Desaturated, levelled and given lap shadows by a small script so the game can paint it.

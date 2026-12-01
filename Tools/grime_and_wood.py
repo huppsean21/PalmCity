@@ -85,8 +85,41 @@ n=0.5*tile_noise(8,3)+0.3*tile_noise(32,8)+0.2*tile_noise(128,32)
 v=np.linspace(0,1,DH)[:,None]
 edge=np.clip(1-v/0.55,0,1)**1.6                         # strong in the first ~half
 blot=np.clip((n-0.42)*2.2,0,1)                          # patchy stains
-dirt=0.10*n+0.16*blot+edge*(0.20+0.22*n)                # 0 clean .. ~0.6 grubby
-dirt=np.clip(dirt,0,0.62)
+dirt=0.10*n+0.16*blot+edge*(0.26+0.28*n)                # 0 clean .. ~0.7 grubby (edges ~25% darker, round 7)
+dirt=np.clip(dirt,0,0.72)
 r=1-dirt; g=1-dirt*1.04; b=1-dirt*1.12
 D=(np.stack([r,g,b],-1).clip(0,1)*255).astype(np.uint8)
 Image.fromarray(D[::-1].copy(),'RGB').save('out/Dirt.png')   # PIL row 0 is v=1, so flip: dirty edge at v=0
+
+
+# Streaks.png: wall grime (multiply), u tiles every ~6 m, v=0 at the ground, v=1 at the roofline.
+# Rain streaks hanging from the roofline and from sill heights, stained/peeling patches, and a damp, darker top band.
+rng=np.random.default_rng(11)
+SW,SH=1024,512
+dk=np.zeros((SH,SW))                                    # row 0 = top of the wall (PIL), flipped on save
+yy=np.arange(SH)[:,None]
+def drip(x,y0,L,w,a):
+    xs=np.arange(SW)
+    for y in range(int(y0),min(SH,int(y0+L))):
+        t=(y-y0)/L
+        cx=x+3*np.sin(y*0.05+x)                         # a little wobble
+        d=np.minimum(np.abs(xs-cx),SW-np.abs(xs-cx))    # wrap in u
+        dk[y]+=a*(1-t)**1.3*np.clip(1-d/(w*(1-0.5*t)),0,1)
+for k in range(70):                                     # from the roofline
+    drip(rng.uniform(0,SW),rng.uniform(0,12),rng.uniform(60,330),rng.uniform(3,13),rng.uniform(0.12,0.30))
+for sill in (0.30,0.62):                                # under window sills (roughly one storey up / two up)
+    for k in range(26):
+        drip(rng.uniform(0,SW),sill*SH+rng.uniform(-8,8),rng.uniform(30,140),rng.uniform(3,9),rng.uniform(0.10,0.24))
+top=np.clip(1-yy/(SH*0.12),0,1)**1.5*0.22             # damp band under the eaves
+dk+=top
+nz=0.35*tile_noise(8,4)+0.35*tile_noise(32,16)+0.3*tile_noise(128,64)            # reuse the wrap-in-u noise (DW x DH) -> resize
+nz=np.array(Image.fromarray((nz*255).astype(np.uint8)).resize((SW,SH),Image.BICUBIC),float)/255.
+for k in range(9):                                      # stained / peeling patches, ragged
+    cx=rng.uniform(0,SW); cy=rng.uniform(SH*0.15,SH*0.85); r=rng.uniform(25,70)
+    xs=np.arange(SW)[None,:]; dx=np.minimum(np.abs(xs-cx),SW-np.abs(xs-cx))
+    f=np.exp(-((dx/r)**2+((yy-cy)/(r*0.8))**2))+(nz-0.5)*0.9
+    dk+=np.where(f>0.45,rng.uniform(0.09,0.17)*(0.7+0.6*nz),0)
+dk+=0.06*nz                                             # general uneven weathering
+dk=np.clip(dk,0,0.55)
+W2=np.stack([1-dk,1-dk*1.05,1-dk*1.12],-1).clip(0,1)
+Image.fromarray((W2*255).astype(np.uint8),'RGB').save('out/Streaks.png')   # row 0 is the roofline = v=1

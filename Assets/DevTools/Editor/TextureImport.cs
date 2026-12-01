@@ -25,7 +25,7 @@ namespace PalmCity.DevTools
                     ti.textureType = TextureImporterType.NormalMap;
                 else if (name.EndsWith("_g"))
                     ti.sRGBTexture = false;
-                if (name == "Dirt")
+                if (name == "Dirt" || name == "Streaks")
                     ti.wrapModeV = TextureWrapMode.Clamp;   // the grubby strip: tiles along, fades across
                 if (name == "Leaves" || name == "Frond" || name == "ChainLink" || name == "Graffiti" || name == "Grime")
                 {
