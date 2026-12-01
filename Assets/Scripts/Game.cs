@@ -39,7 +39,7 @@ namespace PalmCity
         public bool Paused { get; private set; }
 
         public float autosaveInterval = 30f;
-        float m_nextAutosave;
+        float m_nextAutosave, m_wastedAt;
         Transform m_cityRoot;
 
         public bool Optimized { get; private set; }
@@ -424,8 +424,16 @@ if (parts.Length >= 12
                 }
             }
 
-            // one terminal outcome per life, through the player's state machine (INT-A4, INT-C3, INT-C5)
-            if (Player != null && Player.health <= 0f && PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "health"))
+            // one terminal outcome per life, through the player's state machine (INT-A4, INT-C3, INT-C5); the body
+            // then lies as a ragdoll with the camera on it, San Andreas style, before the respawn (TRV-07)
+            if (Player != null && Player.health <= 0f && !Player.Wasted && PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "health"))
+            {
+                Player.Die();
+                Hud.Toast("Wasted");
+                m_wastedAt = Time.time;
+            }
+            if (Player != null && Player.Wasted && Time.time - m_wastedAt >= PlayerController.WastedHold
+                && (Player.Death == null || Player.Death.Settled || Time.time - m_wastedAt >= PlayerController.WastedMax))
                 Respawn("Wasted");
         }
 
@@ -460,6 +468,7 @@ if (parts.Length >= 12
             if (Me != null) Me.CancelArrest();   // an arrest from the life that just ended is over
             if (Player.CurrentCar != null)
                 Player.ExitCar();
+            Player.Revive();
             Player.Teleport(City.PlayerSpawn, Quaternion.identity);
             Player.health = Player.maxHealth;
             Player.armour = 0f;
@@ -652,8 +661,14 @@ if (parts.Length >= 12
             Car car = player.CurrentCar;
             Vector3 target;
             float wantedDistance;
+            bool watchingDeath = player.Wasted && player.Death != null && player.Death.Hips != null;
 
-            if (car != null)
+            if (watchingDeath)
+            {
+                target = player.Death.Hips.position + Vector3.up * 0.35f;
+                wantedDistance = 3.4f;
+            }
+            else if (car != null)
             {
                 target = car.transform.position + Vector3.up * 1.6f;
                 wantedDistance = car.type == CarType.Tank ? 13f : car.Spec != null ? car.Spec.cameraDistance : 9f;
@@ -671,7 +686,7 @@ if (parts.Length >= 12
                 wantedDistance = 6f;
             }
 
-            if (fixedDistance > 0f && car == null)
+            if (fixedDistance > 0f && car == null && !watchingDeath)
             {
                 wantedDistance = fixedDistance;
                 target = player.transform.position + Vector3.up * fixedHeight;
@@ -682,11 +697,17 @@ if (parts.Length >= 12
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
             Vector3 back = rotation * Vector3.back;
 
-            // keep the camera out of walls
+            // keep the camera out of walls, but look through thin foliage (leaves, slim trunks)
             float distance = m_distance;
-            if (Physics.SphereCast(target, 0.3f, back, out RaycastHit hit, m_distance, ~0, QueryTriggerInteraction.Ignore)
-                && hit.rigidbody == null)
-                distance = Mathf.Max(1.2f, hit.distance);
+            float nearest = m_distance + 1f;
+            foreach (RaycastHit hit in Physics.SphereCastAll(target, 0.3f, back, m_distance, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.rigidbody != null || Foliage.IsThinForCamera(hit.collider)) continue;
+                if (hit.collider != null && hit.collider.GetComponentInParent<PlayerController>() != null) continue;
+                nearest = Mathf.Min(nearest, hit.distance);
+            }
+            if (nearest <= m_distance)
+                distance = Mathf.Max(1.2f, nearest);
 
             // field of view and shake: sprint and fall (on foot, out of the water)
             float wantFov = BaseFov, wantShake = 0f;

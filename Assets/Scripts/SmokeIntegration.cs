@@ -155,6 +155,15 @@ namespace PalmCity
             yield return null;
         }
 
+        /// <summary>Waits for the respawn that ends a life (a Wasted body lies 3.5-5.5 s first, TRV-07), then 0.6 s
+        /// more so a duplicate outcome would still be counted.</summary>
+        static IEnumerator AfterOutcome(Game game, int respawns0)
+        {
+            float t = 0f;
+            while (game.Respawns == respawns0 && t < PlayerController.WastedMax + 1f) { t += Time.deltaTime; yield return null; }
+            yield return new WaitForSeconds(0.6f);
+        }
+
         // INT-A4: die inside a vehicle: one Wasted, seat released, one respawn, control back
         IEnumerator IntDieInCar(Game game, PlayerController player, string tag)
         {
@@ -167,7 +176,7 @@ namespace PalmCity
             yield return new WaitForSeconds(0.2f);
             int respawns0 = game.Respawns, terminals0 = flow.Terminals, life0 = flow.Life;
             player.health = 0f;
-            yield return new WaitForSeconds(1.0f);
+            yield return AfterOutcome(game, respawns0);
             Check("INT-A4 dying in a car: exactly one Wasted and one respawn, the seat is released, on foot with full health" + tag,
                 game.Respawns == respawns0 + 1 && flow.Terminals == terminals0 + 1 && flow.Life == life0 + 1 && car.Driver == null && player.CurrentCar == null
                 && player.health >= player.maxHealth - 0.01f && flow.Mode == PlayerMode.OnFoot && !player.Busy,
@@ -284,7 +293,7 @@ namespace PalmCity
             game.Me.BeginArrest();
             player.Hurt(player.health + player.armour + 1f, false);
             int fine = heat.Bust(game.Me);
-            yield return new WaitForSeconds(0.6f);
+            yield return AfterOutcome(game, respawns0);
             int outcomes = game.Respawns - respawns0;
             Check("INT-C3 shot during an arrest: exactly one terminal outcome (one respawn, no second fine)" + tag,
                 outcomes == 1 && flow.Terminals == terminals0 + 1 && game.Me.TimesBusted - busted0 <= 1 && (fine < 0 || game.Me.Money == money0 - fine),
@@ -303,7 +312,7 @@ namespace PalmCity
             fine = heat.Bust(game.Me);
             yield return null;
             int late = heat.Bust(game.Me);   // a late booking after the death must not be a second outcome in the same incident
-            yield return new WaitForSeconds(0.6f);
+            yield return AfterOutcome(game, respawns0);
             outcomes = game.Respawns - respawns0;
             Check("INT-C5 the car explodes during an arrest: exactly one terminal outcome, no duplicate fine or respawn" + tag,
                 outcomes == 1 && flow.Terminals == terminals0 + 1 && game.Me.TimesBusted - busted0 <= 1 && car.Driver == null,

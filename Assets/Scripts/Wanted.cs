@@ -707,7 +707,13 @@ namespace PalmCity
             if (hits && player != null)
             {
                 if (player.CurrentCar != null) player.CurrentCar.Damage(30f);
-                else if (Cover.Exposed(player, from)) player.health -= 7f;   // behind cover the cover takes it
+                else if (Cover.Exposed(player, from))
+                {
+                    player.health -= 7f;   // behind cover the cover takes it
+                    Vector3 push = player.transform.position - from; push.y = 0f;
+                    if (push.sqrMagnitude < 0.01f) push = -player.transform.forward;
+                    player.LastHit = push.normalized * 3.2f + Vector3.up * 0.8f;
+                }
             }
         }
 

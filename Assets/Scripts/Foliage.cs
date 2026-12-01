@@ -465,10 +465,26 @@ namespace PalmCity
 
         // ---------------------------------------------------------------- placing
 
+        /// <summary>True when this collider is thin foliage (a street tree, palm or bush) that the
+        /// camera should look through, the way GTA V's camera slides past leaves and slim trunks.</summary>
+        public static bool IsThinForCamera(Collider c)
+        {
+            if (c == null) return false;
+            FoliageMarker mark = c.GetComponentInParent<FoliageMarker>();
+            if (mark == null) return false;
+            if (c is CapsuleCollider cap)
+            {
+                float worldRadius = cap.radius * Mathf.Max(c.transform.lossyScale.x, c.transform.lossyScale.z);
+                return worldRadius <= 0.4f;
+            }
+            return true;
+        }
+
         static GameObject Place(string name, Transform parent, Vector3 localPos, float yaw, float scale, Mesh trunk, Material bark,
             Mesh leaves, Material leafMat, float colliderHeight, float colliderRadius)
         {
             var go = new GameObject(name);
+            go.AddComponent<FoliageMarker>();
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
@@ -518,6 +534,9 @@ namespace PalmCity
                 null, null, s_bushes[rng.Next(s_bushes.Count)], LeafFor(parent, localPos + Vector3.one * 3.1f), 0f, 0f);
         }
     }
+
+    /// <summary>Marks a tree, palm or bush so the camera can look through thin foliage.</summary>
+    public sealed class FoliageMarker : MonoBehaviour { }
 
     /// <summary>
     /// Draws blades of grass over lawns and parks. Each instance is a small clump of blades;

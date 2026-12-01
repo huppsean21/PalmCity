@@ -97,7 +97,7 @@ namespace PalmCity
 
         void Update()
         {
-            if (Busy)
+            if (Busy || Wasted)
                 return;
 
             if (Frozen)
@@ -177,6 +177,7 @@ namespace PalmCity
                     continue;
 
                 health -= speed * 2.2f;
+                LastHit = v.normalized * Mathf.Min(speed * 0.55f, 6f) + Vector3.up * 2f;
                 m_nextCarHit = Time.time + 1f;
                 Sfx.Play("Melee/HitHeavy", 0.8f);
                 Sfx.Play("Voice/Pain", 0.8f);
@@ -214,6 +215,41 @@ namespace PalmCity
         public Cover Cover { get; private set; }
         /// <summary>The melee fighting on foot (fists, kicks, lock-on, block).</summary>
         public Melee Fists { get; private set; }
+
+        /// <summary>How long a wasted body is left on the ground before the respawn, and the most it will wait.</summary>
+        public const float WastedHold = 3.5f, WastedMax = 5.5f;
+        /// <summary>True while the player is down and the body is a ragdoll, until the respawn.</summary>
+        public bool Wasted { get; private set; }
+        /// <summary>The death ragdoll, if one is running.</summary>
+        public Ragdoll Death { get; private set; }
+        /// <summary>World velocity of the last blow or shot (carries the body when it goes limp).</summary>
+        public Vector3 LastHit;
+
+        /// <summary>The player goes limp under physics, carried by the last blow (or <paramref name="push"/>).</summary>
+        public void Die(Vector3? push = null)
+        {
+            if (Wasted) return;
+            InterruptTransition();
+            if (Cover != null && Cover.InCover) Cover.Leave();
+            if (CurrentCar != null) ExitCar();
+            Wasted = true;
+            health = 0f;
+            if (m_controller != null) m_controller.enabled = false;
+            Vector3 v = push ?? (LastHit.sqrMagnitude > 0.01f ? LastHit : -transform.forward * 2.2f + Vector3.up * 0.8f);
+            Death = Body != null ? Ragdoll.Go(Body.Anim, v) : null;
+        }
+
+        /// <summary>Clears a death ragdoll and stands the player back up (the respawn teleports after).</summary>
+        public void Revive()
+        {
+            if (Body != null) Ragdoll.Clear(Body.Anim);
+            Death = null;
+            Wasted = false;
+            LastHit = Vector3.zero;
+            health = maxHealth;
+            if (m_controller != null) m_controller.enabled = true;
+            RestoreBreath();
+        }
 
         /// <summary>Full breath again (tests, respawning).</summary>
         public void RestoreBreath() { Breath = 1f; m_winded = false; m_burst = 0f; }
@@ -774,7 +810,7 @@ namespace PalmCity
             // a CharacterController ignores direct position changes unless it is disabled first
             m_controller.enabled = false;
             transform.SetPositionAndRotation(position, rotation);
-            m_controller.enabled = true;
+            if (!Wasted) m_controller.enabled = true;
             m_verticalSpeed = 0f;
             m_groundSpeed = 0f;
             m_burst = 0f;
