@@ -249,6 +249,7 @@ namespace PalmCity
             Stamina = Mathf.Clamp(stamina, 0f, 100f);
             Strength = Mathf.Clamp(strength, 0f, 100f);
             Hunger = Mathf.Clamp(hunger, 0f, 100f);
+            if (Hunger < 100f) Starving = false;
             ApplyToPlayer();
             if (show)
                 m_showUntil = Time.unscaledTime + 6f;
@@ -707,6 +708,9 @@ namespace PalmCity
         }
 
         /// <summary>One lift of the barbell, or one burst on the treadmill. Returns false if busy or not exercising.</summary>
+        /// <summary>Starts a fresh day's workout allowance (what midnight does; tests use it to train past the limit).</summary>
+        public void NewDay() { m_workedToday = 0f; }
+
         public bool Rep()
         {
             if (Active == null || !IsWorkout(Active.kind) || m_repTime > 0f)

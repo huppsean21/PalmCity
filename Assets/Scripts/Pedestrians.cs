@@ -158,7 +158,20 @@ namespace PalmCity
             }
         }
 
-        void Spawn(Vector3 centre) => Spawn(centre, WomenReady && Random.value < femaleShare);
+        /// <summary>
+        /// Keeps the crowd near the female share: a woman when women are under their share of the crowd (counting
+        /// the new arrival), a man when over, a coin toss when it is exactly balanced.
+        /// </summary>
+        void Spawn(Vector3 centre)
+        {
+            if (!WomenReady) { Spawn(centre, false); return; }
+            int alive = 0;
+            foreach (Pedestrian p in All) if (p != null) alive++;
+            float want = femaleShare * (alive + 1);
+            int women = Women;
+            bool woman = women + 1 <= want + 0.25f && (women + 0.5f < want || Random.value < femaleShare);
+            Spawn(centre, woman);
+        }
 
         /// <summary>Adds one person (a woman if asked and her body loaded) somewhere around a point.</summary>
         public Pedestrian Spawn(Vector3 centre, bool woman)

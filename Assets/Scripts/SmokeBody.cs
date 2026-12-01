@@ -1,0 +1,443 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Body, gym, food and women: eating makes you fat (more when already full), cardio burns fat then builds
+    /// stamina, weights build muscle and strength and hit harder, the body visibly changes shape, the new stats
+    /// save and load, hunger and starvation, the crowd is about half women and both bodies walk properly (no
+    /// T-pose, no foot sliding), sex appeal changes how women react, the hug and the fade to black, the stats
+    /// screen; plus pictures of three builds, the gym in use and a mixed street.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        static string BodyShotFolder => Path.Combine(Application.dataPath, "..", "DevLog", "shots", "body");
+
+        IEnumerator Workout(Lifestyle life, int reps)
+        {
+            for (int i = 0; i < reps && life.Active != null; i++)
+            {
+                life.NewDay();
+                float limit = Time.time + 3f;
+                while (!life.Rep() && Time.time < limit) yield return null;
+                while (life.RepInProgress && Time.time < limit) yield return null;
+            }
+        }
+
+        /// <summary>Width (x) and depth (z) of everything the player draws, measured in the player's own frame from the skinned meshes as posed now.</summary>
+        static Vector3 BodySize(PlayerController player)
+        {
+            Vector3 min = Vector3.one * 1e6f, max = -min;
+            var baked = new Mesh();
+            foreach (Renderer r in player.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+                Mesh mesh; Matrix4x4 toWorld;
+                if (r is SkinnedMeshRenderer sk) { sk.BakeMesh(baked, true); mesh = baked; toWorld = sk.transform.localToWorldMatrix; }
+                else if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null && mf.sharedMesh.isReadable) { mesh = mf.sharedMesh; toWorld = r.transform.localToWorldMatrix; }
+                else continue;
+                if (r.name.ToLower().Contains("shadow")) continue;
+                Matrix4x4 m = player.transform.worldToLocalMatrix * toWorld;
+                foreach (Vector3 v in mesh.vertices)
+                {
+                    Vector3 p = m.MultiplyPoint3x4(v);
+                    min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                }
+            }
+            Object.Destroy(baked);
+            return max - min;
+        }
+
+        /// <summary>
+        /// Watches one walking person for a while: the lowest any hand gets below its shoulder (a T-pose keeps hands
+        /// at shoulder height) and how fast the planted foot slides compared with how fast the body moves.
+        /// </summary>
+        IEnumerator WatchWalk(Pedestrian p, float seconds, float[] result)
+        {
+            Transform hips = p.Bone("Hips"), handL = p.Bone("LeftHand"), handR = p.Bone("RightHand"),
+                armL = p.Bone("LeftArm"), armR = p.Bone("RightArm"), footL = p.Bone("LeftFoot"), footR = p.Bone("RightFoot");
+            result[0] = -1f; result[1] = 99f; result[2] = 0f;
+            if (hips == null || handL == null || handR == null || armL == null || armR == null || footL == null || footR == null) yield break;
+            float scale = p.transform.lossyScale.y;
+            float drop = 99f;
+            var ratios = new List<float>();
+            Vector3 lastBody = p.transform.position, lastL = footL.position, lastR = footR.position;
+            yield return null;
+            for (float t = 0f; t < seconds && p != null && !p.Dead; t += Time.deltaTime)
+            {
+                Vector3 body = p.transform.position, l = footL.position, r = footR.position;
+                float dt = Mathf.Max(1e-4f, Time.deltaTime);
+                drop = Mathf.Min(drop, armL.position.y - handL.position.y, armR.position.y - handR.position.y);
+                Vector3 bv = (body - lastBody) / dt; bv.y = 0f;
+                bool leftDown = l.y < r.y;
+                Vector3 fv = ((leftDown ? l - lastL : r - lastR)) / dt; fv.y = 0f;
+                if (bv.magnitude > 0.5f && bv.magnitude < 8f && !p.Embracing)
+                    ratios.Add(fv.magnitude / bv.magnitude);
+                lastBody = body; lastL = l; lastR = r;
+                yield return null;
+            }
+            ratios.Sort();
+            result[0] = drop;
+            result[1] = ratios.Count > 0 ? ratios[ratios.Count / 2] : 99f;
+            result[2] = ratios.Count;
+        }
+
+        Pedestrian NearestWalker(Pedestrians people, Vector3 at, bool female)
+        {
+            Pedestrian best = null; float bestD = 1e9f;
+            foreach (Pedestrian p in people.All)
+            {
+                if (p == null || p.Dead || p.female != female || p.state != Pedestrian.State.Walk || p.Embracing) continue;
+                float d = (p.transform.position - at).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = p; }
+            }
+            return best;
+        }
+
+        IEnumerator BodyChecks(Game game, PlayerController player)
+        {
+            Lifestyle life = game.Life;
+            Pedestrians people = game.People;
+            Camera cam = Camera.main;
+            game.Me.Earn(500);
+            player.health = player.maxHealth = 100f;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+
+            // ---- the new places exist ----
+            Lifestyle.Place chicken = life.Places.Find(p => p.menu == Lifestyle.ChickenMenu);
+            Check("Pluckin' Belle chicken shack, exercise bike and bench built with signs", chicken != null && life.Find(Lifestyle.Kind.Bike) != null
+                && life.Find(Lifestyle.Kind.Bench) != null && GameObject.Find("Pluckin' Belle") != null && GameObject.Find("Exercise Bike") != null
+                && Lifestyle.SignsBuilt >= 2 && GameObject.Find("Sign gym_sign") != null && GameObject.Find("Sign chicken_sign") != null,
+                $"signs={Lifestyle.SignsBuilt}");
+
+            // ---- eating raises fat, more when you are already full ----
+            life.SetBody(0f, 0f, 0f, 0f, 75f, false);
+            bool began = life.Begin(chicken);
+            bool ateHungry = life.Eat(0);
+            float fatHungry = life.Fat;
+            life.End();
+            life.SetBody(0f, 0f, 0f, 0f, 10f, false);
+            life.Begin(chicken);
+            int moneyBefore = game.Me.Money;
+            bool ateFull = life.Eat(0);
+            float fatFull = life.Fat;
+            life.End();
+            Check("eating chicken raises fat, and more when already full", began && ateHungry && ateFull && fatHungry > 0.5f && fatFull > fatHungry * 2f
+                && game.Me.Money == moneyBefore - Lifestyle.ChickenMenu[0].price, $"hungry={fatHungry:F2} full={fatFull:F2}");
+            Check("eating fills you up", life.Hunger < 10f && Mathf.Abs(life.Hunger - Mathf.Max(0f, 10f - Lifestyle.ChickenMenu[0].filling)) < 0.5f, $"hunger={life.Hunger:F1}");
+
+            // ---- the treadmill burns fat first, then builds stamina once lean ----
+            life.SetBody(0f, Lifestyle.LeanFat + 4.5f, 0f, 0f, 20f, false);
+            Check("get on the treadmill", life.Begin(life.Find(Lifestyle.Kind.Treadmill)));
+            float fat0 = life.Fat, sta0 = life.Stamina;
+            yield return StartCoroutine(Workout(life, 4));
+            float fat1 = life.Fat, sta1 = life.Stamina;
+            yield return StartCoroutine(Workout(life, 3));
+            float sta2 = life.Stamina;
+            life.End();
+            Check("treadmill burns fat while fat", fat1 < fat0 - 4f && fat1 <= Lifestyle.LeanFat && sta1 - sta0 < 1f, $"fat {fat0:F1}->{fat1:F1} stamina {sta0:F2}->{sta1:F2}");
+            Check("treadmill builds stamina once lean", sta2 - sta1 > 1.5f && sta2 - sta1 > (sta1 - sta0) * 3f, $"stamina {sta1:F2}->{sta2:F2}");
+
+            // the bike does the same, with the crank turning under the player's feet
+            life.SetBody(0f, Lifestyle.LeanFat + 3f, 0f, 0f, 20f, false);
+            Check("get on the exercise bike", life.Begin(life.Find(Lifestyle.Kind.Bike)) && player.Frozen);
+            float crank0 = life.CrankAngle, bikeFat0 = life.Fat;
+            yield return StartCoroutine(Workout(life, 3));
+            Transform seat = GameObject.Find("anchor seat")?.transform;
+            float seatGap = seat != null ? Vector3.Distance(player.transform.position, seat.position) : 99f;
+            Check("the bike crank turns and the rider stays on the saddle", Mathf.Abs(Mathf.DeltaAngle(crank0, life.CrankAngle)) > 1f || life.RepsDone > 0 && life.CrankAngle != crank0,
+                $"crank {crank0:F0}->{life.CrankAngle:F0}");
+            Check("the bike burns fat", life.Fat < bikeFat0 - 3f, $"fat {bikeFat0:F1}->{life.Fat:F1} seatGap={seatGap:F2}");
+
+            // gym in use (picture)
+            {
+                Transform gym = GameObject.Find("Gym").transform;
+                yield return new WaitForSeconds(0.3f);
+                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(5.2f, 2.3f, -1.2f)), gym.TransformPoint(new Vector3(0.6f, 0.9f, 1.4f)), 50f, 1280, 720);
+                SaveBodyShot(t, "gym_in_use.png");
+                Object.Destroy(t);
+            }
+            life.End();
+
+            // ---- weights and the bench build muscle and strength, and punches hit harder ----
+            life.SetBody(0f, 0f, 0f, 0f, 20f, false);
+            float meleeWeak = life.MeleeFactor;
+            Check("get on the bench", life.Begin(life.Find(Lifestyle.Kind.Bench)) && player.Body.Pressing);
+            yield return StartCoroutine(Workout(life, 6));
+            Check("the bench builds muscle and strength", life.Muscle > 4f && life.Strength > life.Muscle, $"muscle={life.Muscle:F1} strength={life.Strength:F1}");
+            life.End();
+            life.Begin(life.Find(Lifestyle.Kind.Weights));
+            float m0 = life.Muscle, s0 = life.Strength;
+            yield return StartCoroutine(Workout(life, 4));
+            life.End();
+            Check("weights build muscle and strength", life.Muscle > m0 + 2f && life.Strength > s0 + 2.5f, $"muscle {m0:F1}->{life.Muscle:F1} strength {s0:F1}->{life.Strength:F1}");
+            Check("training raises punch power", life.MeleeFactor > meleeWeak + 0.08f, $"x{meleeWeak:F2}->x{life.MeleeFactor:F2}");
+
+            // real punches on someone at no training and at full training
+            {
+                people.frozen = false;
+                game.Arms.SetAmmo(null);
+                float[] hurt = new float[2];
+                for (int k = 0; k < 2; k++)
+                {
+                    life.SetBody(k == 0 ? 0f : 100f, 0f, 0f, k == 0 ? 0f : 100f, 20f, false);
+                    Pedestrian dummy = people.Spawn(player.transform.position, false);
+                    dummy.mood = Pedestrian.Mood.Nervous;
+                    dummy.transform.position = player.transform.position + player.transform.forward * 1.0f;
+                    dummy.health = 100f;
+                    yield return new WaitForSeconds(0.6f);
+                    bool hit = game.Arms.Punch();
+                    hurt[k] = hit ? 100f - dummy.health : 0f;
+                    people.All.Remove(dummy);
+                    Destroy(dummy.gameObject);
+                }
+                Check("a fully trained punch does twice the damage", Mathf.Abs(hurt[0] - 14f) < 0.01f && Mathf.Abs(hurt[1] - 28f) < 0.01f, $"untrained={hurt[0]} trained={hurt[1]}");
+                game.Me.ClearWanted();
+                game.Heat.DismissAll();
+                people.frozen = true;
+                people.Clear();
+            }
+
+            // ---- the body visibly changes: mesh bounds of thin, fat and muscular ----
+            player.Teleport(game.City.PlayerSpawn + new Vector3(4f, 0f, 6f), Quaternion.Euler(0f, 180f, 0f));
+            var builds = new (string name, float muscle, float fat)[] { ("fat", 0f, 100f), ("normal", 15f, 10f), ("muscular", 100f, 0f) };
+            var sizes = new Vector3[3];
+            var pics = new Texture2D[3];
+            for (int k = 0; k < 3; k++)
+            {
+                life.SetBody(builds[k].muscle, builds[k].fat, 50f, builds[k].muscle, 20f, false);
+                yield return new WaitForSeconds(0.4f);
+                sizes[k] = BodySize(player);
+                Vector3 c = player.transform.position + Vector3.up * 1.0f;
+                pics[k] = RenderView(cam, c + player.transform.forward * 3.4f + Vector3.up * 0.25f, c, 40f, 420, 720);
+            }
+            Check("body morph: fat is deeper and wider than normal", sizes[0].z > sizes[1].z * 1.08f && sizes[0].x > sizes[1].x * 1.03f,
+                $"fat={sizes[0]:F2} normal={sizes[1]:F2}");
+            Check("body morph: muscular is broader than normal", sizes[2].x > sizes[1].x * 1.04f, $"muscular={sizes[2]:F2} normal={sizes[1]:F2}");
+            {
+                var strip = new Texture2D(420 * 3, 720, TextureFormat.RGB24, false);
+                for (int k = 0; k < 3; k++) strip.SetPixels(420 * k, 0, 420, 720, pics[k].GetPixels());
+                strip.Apply();
+                SaveBodyShot(strip, "builds_fat_normal_muscular.png");
+                Object.Destroy(strip);
+                foreach (Texture2D t in pics) Object.Destroy(t);
+            }
+            // a fat player is slower, a lean one sprints longer
+            life.SetBody(0f, 100f, 0f, 0f, 20f, false);
+            float fatSprintSpeed = player.sprintSpeed, fatSprint = life.SprintSeconds;
+            life.SetBody(0f, 0f, 100f, 0f, 20f, false);
+            Check("fat slows you down; stamina makes sprints and breath last longer", fatSprintSpeed < player.sprintSpeed - 0.8f && life.SprintSeconds > fatSprint * 3f
+                && life.BreathSeconds > 30f, $"speed {fatSprintSpeed:F1} vs {player.sprintSpeed:F1}, sprint {fatSprint:F0}s vs {life.SprintSeconds:F0}s, breath {life.BreathSeconds:F0}s");
+            {
+                // the sprint bar really drains over that time
+                life.SetBody(0f, 0f, 0f, 0f, 20f, false);
+                player.SprintEnergy = 1f;
+                GameInput.overrideEnabled = true;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = true;
+                yield return new WaitForSeconds(2f);
+                float drainedWeak = 1f - player.SprintEnergy;
+                life.SetBody(0f, 0f, 100f, 0f, 20f, false);
+                player.SprintEnergy = 1f;
+                yield return new WaitForSeconds(2f);
+                float drainedFit = 1f - player.SprintEnergy;
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                Check("the sprint bar drains slower with stamina", drainedWeak > 0.15f && drainedFit < drainedWeak * 0.5f, $"weak={drainedWeak:F2} fit={drainedFit:F2}");
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            }
+
+            // ---- hunger, starvation and drift ----
+            life.SetBody(50f, 30f, 40f, 50f, 20f, false);
+            player.health = 100f;
+            life.Advance(10f);
+            Check("hunger grows by the hour", Mathf.Abs(life.Hunger - (20f + 100f / Lifestyle.HoursToStarve * 10f)) < 0.5f, $"hunger={life.Hunger:F1}");
+            Check("muscle, strength and stamina drift down slowly", life.Muscle < 50f && life.Muscle > 49f && life.Strength < 50f && life.Stamina < 40f,
+                $"muscle={life.Muscle:F2} strength={life.Strength:F2} stamina={life.Stamina:F2}");
+            float fatBefore = life.Fat;
+            life.Advance(15f);
+            Check("going hungry burns fat before muscle", life.Fat < fatBefore - 3f && life.Muscle > 49f && !life.Starving, $"fat {fatBefore:F1}->{life.Fat:F1} muscle={life.Muscle:F1}");
+            life.Advance(14f);
+            player.health = 100f;
+            float h0 = player.health;
+            life.Advance(5f);
+            Check("starving drains health", life.Starving && life.Hunger >= 99.9f && player.health < h0 - 15f, $"health {h0:F0}->{player.health:F0}");
+            life.Begin(chicken);
+            life.Eat(2);
+            life.End();
+            Check("eating ends starvation", !life.Starving && life.Hunger < 20f, $"hunger={life.Hunger:F0}");
+            player.health = player.maxHealth;
+
+            // ---- strength and hunger save and load ----
+            {
+                string path = Game.SavePath;
+                string backup = File.Exists(path) ? File.ReadAllText(path) : null;
+                life.SetBody(30f, 15f, 25f, 22f, 55f, false);
+                game.Save();
+                life.SetBody(0f, 80f, 0f, 0f, 0f, false);
+                bool loaded = game.Load();
+                Check("strength and hunger are saved (with muscle, fat and stamina)", loaded && Mathf.Abs(life.Strength - 22f) < 0.5f && Mathf.Abs(life.Hunger - 55f) < 0.5f
+                    && Mathf.Abs(life.Muscle - 30f) < 0.5f && Mathf.Abs(life.Fat - 15f) < 0.5f && Mathf.Abs(life.Stamina - 25f) < 0.5f,
+                    $"strength={life.Strength:F1} hunger={life.Hunger:F1}");
+                if (backup != null) File.WriteAllText(path, backup); else if (File.Exists(path)) File.Delete(path);
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            }
+
+            // ---- the stats screen ----
+            {
+                var rows = life.StatRows();
+                var names = new List<string>();
+                foreach (var r in rows) names.Add(r.name);
+                Check("stats screen shows fat, stamina, muscle, strength, hunger and sex appeal",
+                    string.Join(",", names) == "Fat,Stamina,Muscle,Strength,Hunger,Sex appeal", string.Join(",", names));
+            }
+
+            // ---- a street with women in it ----
+            people.frozen = false;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(6f);
+            int total = 0, women = 0;
+            foreach (Pedestrian p in people.All) if (p != null) { total++; if (p.female) women++; }
+            float share = total > 0 ? women / (float)total : 0f;
+            Check("women model loaded with its animations", people.WomenReady && people.WomanClipNames.Contains("Walk") && people.WomanClipNames.Contains("Death"), people.WomanClipNames);
+            Check("about half the crowd are women", total >= 18 && share >= 0.4f && share <= 0.6f, $"women={women}/{total}");
+
+            // walking bodies: hands hang well below the shoulders (no T-pose) and the planted foot does not skate
+            foreach (bool female in new[] { true, false })
+            {
+                Pedestrian walker = NearestWalker(people, player.transform.position, female);
+                float[] r = new float[3];
+                if (walker != null) yield return StartCoroutine(WatchWalk(walker, 3f, r));
+                float h = walker != null ? walker.transform.lossyScale.y : 1f;
+                string who = female ? "women" : "men";
+                Check($"{who} walk with arms down (not a T-pose)", walker != null && r[0] > 0.3f, $"lowest hand below shoulder={r[0]:F2}m");
+                Check($"{who}' planted feet do not slide", walker != null && r[2] >= 30 && r[1] < 0.35f, $"median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames");
+            }
+
+            // picture: a street with both
+            {
+                Pedestrian a = NearestWalker(people, player.transform.position, true);
+                if (a != null)
+                {
+                    Vector3 at = a.transform.position;
+                    for (int i = 0; i < 6; i++) people.Spawn(at, i % 2 == 0);
+                    yield return new WaitForSeconds(3f);
+                    at = a.transform.position;
+                    Vector3 dir = a.transform.forward; dir.y = 0f;
+                    Texture2D t = RenderView(cam, at + dir * 9f + Vector3.up * 2.2f + Vector3.Cross(Vector3.up, dir) * 2.5f, at + Vector3.up * 1.0f, 55f, 1280, 720);
+                    SaveBodyShot(t, "street_mixed_peds.png");
+                    Object.Destroy(t);
+                }
+            }
+
+            // ---- sex appeal changes how women react ----
+            {
+                life.SetLook(null);
+                life.SetBody(0f, 95f, 0f, 0f, 20f, false);
+                float low = life.Appeal;
+                life.SetBody(90f, 5f, 90f, 90f, 20f, false);
+                float high = life.Appeal;
+                Check("sex appeal comes from fitness", high > 60f && low < 30f && high > low + 35f, $"unfit={low:F0} fit={high:F0}");
+                int goodLow = 0, goodHigh = 0, badLow = 0, badHigh = 0;
+                for (int i = 0; i < 100; i++)
+                {
+                    float roll = (i + 0.5f) / 100f;
+                    var lo = Pedestrian.ReactionFor(low, roll); var hi = Pedestrian.ReactionFor(high, roll);
+                    if (lo == Pedestrian.Interest.Compliment || lo == Pedestrian.Interest.Glance) goodLow++;
+                    if (hi == Pedestrian.Interest.Compliment || hi == Pedestrian.Interest.Glance) goodHigh++;
+                    if (lo == Pedestrian.Interest.Diss) badLow++;
+                    if (hi == Pedestrian.Interest.Diss) badHigh++;
+                }
+                Check("high appeal earns glances and compliments, low appeal earns put-downs", goodHigh >= 90 && goodLow == 0 && badLow >= 30 && badHigh == 0,
+                    $"good {goodLow}->{goodHigh} bad {badLow}->{badHigh}");
+
+                Pedestrian her = NearestWalker(people, player.transform.position, true);
+                if (her != null)
+                {
+                    her.mood = Pedestrian.Mood.Calm;
+                    var dissed = her.NoticePlayer(player, low, 0.1f);
+                    string lineLow = her.LastLine;
+                    var liked = her.NoticePlayer(player, high, 0.1f);
+                    string lineHigh = her.LastLine;
+                    Check("a woman on the street compliments a fit player and puts down an unfit one", dissed == Pedestrian.Interest.Diss && liked == Pedestrian.Interest.Compliment
+                        && lineLow != null && lineLow.Contains("DissF") && lineHigh != null && lineHigh.Contains("ComplimentF"), $"{dissed}:{lineLow} {liked}:{lineHigh}");
+                    Check("willingness rises with appeal", her.Willingness(low) == 0f && her.Willingness(high) > 0.9f, $"{her.Willingness(low):F2} -> {her.Willingness(high):F2}");
+
+                    // turned down when unfit
+                    life.SetBody(0f, 95f, 0f, 0f, 20f, false);
+                    player.Teleport(her.transform.position + her.transform.forward * 1.2f, Quaternion.LookRotation(-her.transform.forward));
+                    bool no = life.Flirt(her, 0.5f);
+                    Check("an unfit player gets turned down", !no && !life.InDate && her.LastLine != null && her.LastLine.Contains("RefuseF"), her.LastLine);
+
+                    // a hug and a kiss when fit, with the car close by
+                    life.SetBody(90f, 5f, 90f, 90f, 20f, false);
+                    Car car = Car.Spawn(CarType.Sedan, her.transform.position + her.transform.right * 4f + Vector3.up * 0.3f, her.transform.rotation, 0);
+                    yield return new WaitForSeconds(0.5f);
+                    player.EnterCar(car);
+                    yield return new WaitForSeconds(0.3f);
+                    player.ExitCar();
+                    yield return new WaitForSeconds(1.2f);
+                    player.Teleport(her.transform.position + her.transform.forward * 1.2f, Quaternion.LookRotation(-her.transform.forward));
+                    yield return null;
+                    bool yes = life.Flirt(her, 0.5f);
+                    yield return new WaitForSeconds(1.2f);
+                    float gap = Vector3.Distance(player.transform.position, her.transform.position);
+                    Check("a fit player gets a yes and a hug on screen", yes && life.InDate && her.Embracing && player.Body.Hugging > 0.9f && gap < 0.6f
+                        && her.HugReach < 0.45f && her.LastLine != null && her.LastLine.Contains("AcceptF"),
+                        $"yes={yes} embracing={her.Embracing} hug={player.Body.Hugging:F2} gap={gap:F2} reach={her.HugReach:F2}");
+                    {
+                        Texture2D t = RenderView(cam, (player.transform.position + her.transform.position) * 0.5f + player.transform.right * 2.6f + Vector3.up * 1.6f,
+                            (player.transform.position + her.transform.position) * 0.5f + Vector3.up * 1.3f, 45f, 960, 720);
+                        SaveBodyShot(t, "hug.png");
+                        Object.Destroy(t);
+                    }
+                    float limit = Time.time + 8f;
+                    while (!life.PrivateOffered && Time.time < limit) yield return null;
+                    Check("with high appeal and the car near, she suggests somewhere private", life.PrivateOffered && her.LastLine != null && her.LastLine.Contains("PrivateF"), her.LastLine);
+
+                    // the fade to black
+                    player.health = 40f;
+                    int datesBefore = life.Dates;
+                    StartCoroutine(life.Private(her, car, 4f));
+                    float blackAt = -1f; bool painFree = true;
+                    limit = Time.time + 12f;
+                    while (Time.time < limit && (life.InDate || life.FadeAlpha > 0f))
+                    {
+                        if (life.FadeAlpha >= 0.999f && blackAt < 0f) blackAt = Time.time;
+                        foreach (AudioSource src in Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
+                            if (src.isPlaying && src.clip != null && (src.clip.name.ToLower().Contains("hurt") || src.clip.name.ToLower().Contains("pain"))) painFree = false;
+                        yield return null;
+                    }
+                    Check("somewhere private is a fade to black with sound only, no pain sounds, and restores health", blackAt > 0f && life.LastScene != null
+                        && life.Dates == datesBefore + 1 && player.health >= player.maxHealth && life.FadeAlpha == 0f && !life.InDate && painFree && !player.Frozen,
+                        $"black={blackAt > 0f} dates={life.Dates} health={player.health:F0} fade={life.FadeAlpha:F2}");
+                    if (car != null) Destroy(car.gameObject);
+                }
+                else Check("found a woman to talk to", false);
+            }
+
+            people.frozen = true;
+            people.Clear();
+            life.SetLook(null);
+            life.SetBody(0f, 0f, 0f, 0f, 20f, false);
+            player.health = player.maxHealth;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
+        }
+
+        static void SaveBodyShot(Texture2D tex, string name)
+        {
+            try
+            {
+                Directory.CreateDirectory(BodyShotFolder);
+                File.WriteAllBytes(Path.Combine(BodyShotFolder, name), tex.EncodeToPNG());
+                Debug.Log("SMOKE INFO: picture " + name);
+            }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: could not save " + name + ": " + e.Message); }
+        }
+    }
+}

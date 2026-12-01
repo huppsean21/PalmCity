@@ -214,7 +214,7 @@ namespace PalmCity
             Check("player wears the Blender body", player.Body != null && player.Body.Modelled);
             life.SetStats(0f, 0f, 0f);
             float thinArm = player.Body.ArmWidth, thinBelly = player.Body.BellyDepth;
-            Check("gym and burger stand built", life.Places.Count == 7 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
+            Check("gym and burger stand built", life.Places.Count == 10 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
 
             Check("start lifting", life.Begin(life.Find(Lifestyle.Kind.Weights)) && player.Frozen);
             for (int i = 0; i < 3; i++)
@@ -485,6 +485,9 @@ namespace PalmCity
             yield return StartCoroutine(CarjackChecks(game, player));
             yield return StartCoroutine(DriverChecks(game, player));
             yield return StartCoroutine(SoundChecks(game, player));
+
+            // body stats, gym, chicken, women on the street, sex appeal
+            yield return StartCoroutine(BodyChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
@@ -926,6 +929,14 @@ namespace PalmCity
                 $"opened={opened} picked={picked} bought={bought} open={(life.Active != null)}");
             life.End();
             arms.SetAmmo(null);
+
+            // the stats screen: R3 opens it and closes it
+            bool statsBefore = life.StatsOpen;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.RightStick)));
+            bool statsOpened = life.StatsOpen == !statsBefore;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.RightStick)));
+            Check("gamepad R3 opens and closes the stats screen", statsOpened && life.StatsOpen == statsBefore, $"opened={statsOpened}");
+            life.StatsOpen = false;
 
             // driving: RT gas, left stick steer, L3 horn, LT brake, A handbrake, Y out
             Vector3 road = new Vector3(40f, 0.1f, CityBuilder.RoadCentre(CityBuilder.Blocks / 2) + 2.5f);
