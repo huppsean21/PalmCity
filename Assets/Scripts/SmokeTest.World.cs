@@ -108,6 +108,9 @@ namespace PalmCity
                 CityBuilder.Blocks >= 9 && CityBuilder.CoreTowers >= 40 && CityBuilder.TallTowers >= 10 && CityBuilder.TallestTower >= 150f
                 && CityBuilder.Plazas >= 2 && CityBuilder.Garages >= 2,
                 $"blocks={CityBuilder.Blocks} towers={CityBuilder.CoreTowers} over100m={CityBuilder.TallTowers} tallest={CityBuilder.TallestTower:F0}m plazas={CityBuilder.Plazas} garages={CityBuilder.Garages}");
+            Check("the skyline is a compact Los Santos cluster: chunky towers, a few wide landmarks, nothing over 260 m, no needles",
+                CityBuilder.Landmarks >= 2 && CityBuilder.TallestTower <= 260f && CityBuilder.SlimTowers == 0,
+                $"landmarks={CityBuilder.Landmarks} tallest={CityBuilder.TallestTower:F0}m slim(h/w>7)={CityBuilder.SlimTowers}");
             Check("hood and dock buildings are weathered: dirty bases, rain streaks and stained patches on every face",
                 WorldBuilder.StreakShaderOk && WorldBuilder.WallsGrimed >= 200 && WorldBuilder.WallGrimeQuads == WorldBuilder.WallsGrimed * 8,
                 $"shader ok={WorldBuilder.StreakShaderOk} buildings={WorldBuilder.WallsGrimed} quads={WorldBuilder.WallGrimeQuads}");
