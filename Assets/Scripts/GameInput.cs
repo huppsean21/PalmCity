@@ -27,6 +27,8 @@ namespace PalmCity
         public static Vector2 overrideMove;
         public static bool overrideSprint;
         public static bool overrideHandbrake;
+        /// <summary>Hold aim (bare handed: lock on to the nearest person) while the overrides drive the player.</summary>
+        public static bool overrideAim;
 
         // ---------- settings ----------
 
@@ -86,7 +88,7 @@ namespace PalmCity
         /// <summary>The keyboard and mouse this frame (classic Input Manager).</summary>
         public struct KeyState
         {
-            public bool w, a, s, d, shift, space, h, lmb;
+            public bool w, a, s, d, shift, space, h, lmb, rmb;
             public bool spaceDown, eDown, fDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
             public bool oneDown, twoDown, threeDown;
             public Vector2 mouse;
@@ -170,7 +172,8 @@ namespace PalmCity
             f.mouseFireDown = k.lmbDown;
             f.padFire = g && !inCar && p.rtHeld;
             f.padFireDown = g && !inCar && p.rtDown;
-            f.aim = g && !inCar && p.leftTrigger > 0.5f;
+            // hold to aim (or, bare handed, to lock on to someone): the right mouse button or LT
+            f.aim = !inCar && (k.rmb || (g && p.leftTrigger > 0.5f));
 
             f.weaponNextDown = k.qDown || (g && p.rbDown);
             f.weaponPrevDown = g && p.lbDown;
@@ -275,6 +278,7 @@ namespace PalmCity
                 space = Input.GetKey(KeyCode.Space),
                 h = Input.GetKey(KeyCode.H),
                 lmb = Input.GetMouseButton(0),
+                rmb = Input.GetMouseButton(1),
                 spaceDown = Input.GetKeyDown(KeyCode.Space),
                 eDown = Input.GetKeyDown(KeyCode.E),
                 fDown = Input.GetKeyDown(KeyCode.F),
@@ -318,6 +322,7 @@ namespace PalmCity
                         move = overrideMove,
                         sprint = overrideSprint,
                         handbrake = overrideHandbrake,
+                        aim = overrideAim,
                         pauseDown = k.escDown,
                         saveDown = k.f5Down,
                         hourForwardDown = k.rightBracketDown,

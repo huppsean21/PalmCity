@@ -140,7 +140,11 @@ namespace PalmCity
                 return;
 
             if (m_player.Body != null)
+            {
                 m_player.Body.SetAim((Current != Kind.Unarmed || Time.time < m_punching) && Time.time < m_aimUntil && CanShoot ? 1f : 0f);
+                // a gun in hand: the right hand grips it (bare handed, Melee clenches or relaxes the fists)
+                if (Current != Kind.Unarmed) CharacterKit.SetGrip(m_player.Body.Anim, CharacterKit.Hand.Right, 1f);
+            }
 
             if (game.Paused || GameInput.overrideEnabled)
                 return;
@@ -162,7 +166,8 @@ namespace PalmCity
             bool trigger = mouse || GameInput.FirePad(spec.auto);
             if (trigger)
             {
-                if (Current == Kind.Unarmed) Punch();
+                // bare handed: the San Andreas combo, kicks and stomps (Melee); Punch() stays as the one-off jab
+                if (Current == Kind.Unarmed) { if (m_player.Fists != null) m_player.Fists.Attack(); else Punch(); }
                 else Fire();
             }
         }

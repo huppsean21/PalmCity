@@ -469,6 +469,9 @@ namespace PalmCity
             Wanted wanted = Wanted.Instance;
             if (!clearShot || suspect.Stars < 2 || Time.time < m_nextShot || (wanted != null && wanted.calm))
                 return;
+            // an officer on the ground or reeling from a punch doesn't get a shot off
+            if (Officer != null && Officer.Incapacitated)
+                return;
 
             m_nextShot = Time.time + Random.Range(0.7f, 1.3f);
             PlayerController player = suspect.Controller;

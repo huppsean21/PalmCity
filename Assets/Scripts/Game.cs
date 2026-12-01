@@ -358,10 +358,12 @@ if (parts.Length >= 12
             }
 
             // fell in the water or off the map
-            if (Player != null && Player.transform.position.y < -1.6f)
+            // (the sea is swimmable: only falling under the sea bed or into a hole counts)
+            if (Player != null && (Water.Surface(Player.transform.position).HasValue
+                    ? Player.transform.position.y < Water.Bed(Player.transform.position) - 1f : Player.transform.position.y < -1.6f))
             {
                 Sfx.Play(Sfx.Splash, 0.7f);
-                Respawn("You can't swim yet");
+                Respawn("Fell off the world");
             }
 
             if (Player != null && Player.health <= 0f)

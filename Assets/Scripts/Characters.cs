@@ -32,9 +32,10 @@ namespace PalmCity
             }
         }
 
-        // how fast each locomotion clip travels when played at speed 1, measured from its planted feet by
-        // CharacterProbe.Gait; the blend tree thresholds use these, so steps match ground speed
-        public const float WalkClipSpeed = 1.5f, RunClipSpeed = 5.0f, SprintClipSpeed = 9.5f;
+        // the speed blend's thresholds: San Andreas's paces for CJ (citwiki ped style data) of walk 1.6 m/s, jog 5.7
+        // and held sprint 6.7. Each clip plays at the rate (CharacterImport.ClipRate, measured from its planted
+        // feet) that makes its steps cover exactly that, so steps match the ground speed
+        public const float WalkClipSpeed = 1.6f, RunClipSpeed = 5.7f, SprintClipSpeed = 6.7f;
 
         public static readonly int SpeedId = Animator.StringToHash("Speed");
         public static readonly int GroundedId = Animator.StringToHash("Grounded");
@@ -43,6 +44,72 @@ namespace PalmCity
         public static readonly int PunchId = Animator.StringToHash("Punch");
         public static readonly int ShootId = Animator.StringToHash("Shoot");
         public static readonly int HitId = Animator.StringToHash("Hit");
+        public static readonly int GripLId = Animator.StringToHash("GripL");
+        public static readonly int GripRId = Animator.StringToHash("GripR");
+        public static readonly int GetUpSpeedId = Animator.StringToHash("GetUpSpeed");
+
+        // ---------- hands ----------
+        // Every body on the shared controller has two finger layers (LeftHand, RightHand, masked to the fingers):
+        // a relaxed curl at grip 0 and a closed grip (steering wheel, handlebar, gun, fist) at 1, blended by the
+        // GripL / GripR parameters. Vehicles and weapons call SetGrip; nothing else is needed.
+
+        public enum Hand { Left, Right, Both }
+
+        /// <summary>Closes a hand: 0 = relaxed, 1 = a full grip around a bar ~3-4 cm thick (wheel rim, handlebar,
+        /// pistol grip). Safe on any animator (does nothing without the hand layers).</summary>
+        public static void SetGrip(Animator anim, Hand hand, float amount)
+        {
+            if (anim == null || anim.runtimeAnimatorController == null)
+                return;
+            amount = Mathf.Clamp01(amount);
+            if (hand != Hand.Right && HasParam(anim, GripLId)) anim.SetFloat(GripLId, amount);
+            if (hand != Hand.Left && HasParam(anim, GripRId)) anim.SetFloat(GripRId, amount);
+        }
+
+        /// <summary>How closed a hand is (0 relaxed .. 1 gripping).</summary>
+        public static float GetGrip(Animator anim, Hand hand)
+        {
+            if (anim == null || anim.runtimeAnimatorController == null)
+                return 0f;
+            int id = hand == Hand.Left ? GripLId : GripRId;
+            return HasParam(anim, id) ? anim.GetFloat(id) : 0f;
+        }
+
+        /// <summary>Both hands back to the relaxed curl.</summary>
+        public static void RelaxHands(Animator anim) => SetGrip(anim, Hand.Both, 0f);
+
+        static bool HasParam(Animator anim, int id)
+        {
+            foreach (AnimatorControllerParameter p in anim.parameters)
+                if (p.nameHash == id) return true;
+            return false;
+        }
+
+        /// <summary>How bent a finger is, in degrees (0 = dead straight): the angle between its first and second
+        /// bones, averaged over index, middle, ring and little fingers. For tests and for the vehicles' hand checks.</summary>
+        public static float FingerCurl(Animator anim, bool left)
+        {
+            if (anim == null || !anim.isHuman)
+                return -1f;
+            HumanBodyBones[] first = left
+                ? new[] { HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftLittleProximal }
+                : new[] { HumanBodyBones.RightIndexProximal, HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightRingProximal, HumanBodyBones.RightLittleProximal };
+            float sum = 0f;
+            int n = 0;
+            foreach (HumanBodyBones b in first)
+            {
+                Transform a = anim.GetBoneTransform(b), m = anim.GetBoneTransform(b + 1), d = anim.GetBoneTransform(b + 2);
+                if (a == null || m == null) continue;
+                Vector3 one = m.position - a.position;
+                Vector3 two = d != null ? d.position - m.position : m.rotation * (Quaternion.Inverse(a.rotation) * one);
+                // the hand to the knuckle, then the finger: a curl bends at the knuckle too
+                Transform hand = anim.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                float knuckle = hand != null ? Vector3.Angle(a.position - hand.position, one) : 0f;
+                sum += Vector3.Angle(one, two) + knuckle;
+                n++;
+            }
+            return n > 0 ? sum / n : -1f;
+        }
 
         /// <summary>
         /// Makes a body from a character prefab: sets up its Animator and replaces each material with the
@@ -336,10 +403,13 @@ namespace PalmCity
 
         void OnAnimatorIK(int layer)
         {
-            if (m_anim == null || !m_anim.isHuman || m_anim.layerCount < 2)
+            // the arms layer's pass only (the base layer's pass plants the feet, FootIK)
+            if (layer != 1 || m_anim == null || !m_anim.isHuman || m_anim.layerCount < 2)
                 return;
             Transform body = Body != null ? Body : transform;
             float w = m_anim.GetLayerWeight(1);
+            // the fists-up guard shares the arms layer: no gun to point
+            if (m_anim.GetCurrentAnimatorStateInfo(1).IsName("Block") || m_anim.GetNextAnimatorStateInfo(1).IsName("Block")) w = 0f;
             m_anim.SetIKPositionWeight(AvatarIKGoal.RightHand, w);
             m_anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, w * 0.9f);
             if (w < 0.01f)
@@ -360,8 +430,69 @@ namespace PalmCity
     /// A police officer: sits at the wheel of a police car, and when the car has pulled up beside a
     /// suspect on foot, gets out and aims at them. Purely visual; the arrest itself is decided by Wanted.
     /// </summary>
-    public class Officer : MonoBehaviour
+    public class Officer : MonoBehaviour, IMeleeTarget
     {
+        /// <summary>Every officer in the world (in a car or out of it).</summary>
+        public static readonly List<Officer> All = new List<Officer>();
+        public float health = 100f;
+        public bool Dead { get; private set; }
+        /// <summary>Knocked off his feet (a hook, a kick): lying there, then getting up.</summary>
+        public bool Down => Time.time < m_downUntil;
+        /// <summary>Can't shoot right now: down, reeling from a punch, or dead.</summary>
+        public bool Incapacitated => Dead || Down || Time.time < m_reelUntil;
+        /// <summary>Tests and pictures: stay standing beside the car whatever the wanted level.</summary>
+        public bool HoldOut;
+        float m_downUntil, m_getUpAt, m_reelUntil;
+
+        void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        void OnDisable() { All.Remove(this); }
+
+        // ---------- melee ----------
+        public Transform Root => transform;
+        public bool CanBeHit => Out && !Dead && Anim != null;
+        public bool IsDown => Down;
+        public bool IsPolice => true;
+
+        public void TakeHit(MeleeHit hit)
+        {
+            if (!CanBeHit)
+                return;
+            health -= hit.damage;
+            if (hit.by != null)
+                hit.by.AddHeat("Assaulted an officer", 1, 3f);
+            if (health <= 0f)
+            {
+                Dead = true;
+                health = 0f;
+                Anim.SetLayerWeight(1, 0f);
+                Anim.SetBool(CharacterKit.DeadId, true);
+                if (Gun != null) Gun.gameObject.SetActive(false);
+                return;
+            }
+            if (hit.knockdown)
+            {
+                MeleeReactions.KnockDown(Anim, transform, hit.from);
+                m_downUntil = Time.time + MeleeReactions.DownSeconds;
+                m_getUpAt = Time.time + MeleeReactions.LieSeconds;
+            }
+            else
+            {
+                MeleeReactions.Flinch(Anim);
+                m_reelUntil = Time.time + MeleeReactions.ReelSeconds;
+            }
+        }
+
+        /// <summary>Tests and pictures: get out and stand at the car door.</summary>
+        public void StepOut()
+        {
+            HoldOut = true;
+            if (Out || m_car == null) return;
+            Out = true;
+            transform.SetParent(null, true);
+            transform.position = m_car.ExitPosition;
+            if (Anim != null) Anim.SetBool(CharacterKit.SeatedId, false);
+            if (Gun != null) Gun.gameObject.SetActive(true);
+        }
         public Animator Anim { get; private set; }
         public bool Out { get; private set; }
         /// <summary>True at any time since spawning that the officer stood beside the car aiming.</summary>
@@ -434,7 +565,18 @@ namespace PalmCity
                 Anim.SetBool(CharacterKit.DeadId, true);
                 return;
             }
-            bool getOut = suspect.HasValue && stopped && Vector3.Distance(m_car.transform.position, suspect.Value) < reach;
+            if (Dead)
+                return;
+            if (Out && (Down || Time.time < m_reelUntil))
+            {
+                // on the ground or reeling: no aiming, no getting back in until he is up
+                m_aim = 0f;
+                Anim.SetLayerWeight(1, 0f);
+                CharacterKit.SetGrip(Anim, CharacterKit.Hand.Right, 1f);
+                if (Down && Time.time >= m_getUpAt) Anim.SetFloat(CharacterKit.GetUpSpeedId, 1f);
+                return;
+            }
+            bool getOut = HoldOut || (suspect.HasValue && stopped && Vector3.Distance(m_car.transform.position, suspect.Value) < reach);
             if (getOut && !Out)
             {
                 Out = true;
@@ -459,12 +601,14 @@ namespace PalmCity
             }
             m_aim = Mathf.MoveTowards(m_aim, Out ? 1f : 0f, Time.deltaTime * 5f);
             Anim.SetLayerWeight(1, m_aim);
+            // the pistol hand grips; the other rests in a relaxed curl
+            CharacterKit.SetGrip(Anim, CharacterKit.Hand.Right, Out ? 1f : 0f);
             if (m_aim > 0.9f) HasAimed = true;
         }
 
         public void Shoot()
         {
-            if (Out && Anim != null)
+            if (Out && Anim != null && !Incapacitated)
                 Anim.SetTrigger(CharacterKit.ShootId);
         }
 

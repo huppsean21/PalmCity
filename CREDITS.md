@@ -10,6 +10,8 @@ Nothing here needs attribution, but the authors deserve it.
 |---|---|---|---|---|
 | Universal Base Characters (free version) | Quaternius | https://quaternius.com/packs/universalbasecharacters.html (also https://quaternius.itch.io/universal-base-characters) | CC0 1.0 | the player (`Player/Player.fbx`: body, head, hair and beard parts) |
 | Universal Animation Library (free version) | Quaternius | https://quaternius.com/packs/universalanimationlibrary.html (also https://quaternius.itch.io/universal-animation-library) | CC0 1.0 | every animation (`Animations/HumanAnims.fbx`: idle, walk, run, sprint, jump, driving, punch, pistol aim and shoot, death and more) |
+| Universal Animation Library 2 (free Standard version) | Quaternius | https://quaternius.itch.io/universal-animation-library-2 | CC0 1.0 | the melee hook and its recovery, the knockback onto the ground, getting up, the head-hit flinch (in `Animations/HumanAnims.fbx`, merged by `Blender/characters_animations.py`) |
+| Kick, stomp, fists-up guard, relaxed and gripping hands | made for Palm City (`CharacterImport.AuthorClips`) | - | same as the game | humanoid muscle-curve clips in `Animations/Authored/`, timed to San Andreas's fight data (FightKick, FightA_G, FightA_block) |
 | Ultimate Modular Men | Quaternius | https://quaternius.com/packs/ultimatemodularcharacters.html | CC0 1.0 | five crowd men (`Crowd/Man_*.fbx`) and the police officer (`Police/Officer.fbx`, the pack's SWAT outfit) |
 | Ultimate Modular Women | Quaternius | https://quaternius.com/packs/ultimatemodularwomen.html | CC0 1.0 | five crowd women (`Crowd/Woman_*.fbx`) |
 

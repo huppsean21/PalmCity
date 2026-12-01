@@ -229,7 +229,7 @@ namespace PalmCity
         }
     }
 
-    public class Pedestrian : MonoBehaviour
+    public class Pedestrian : MonoBehaviour, IMeleeTarget
     {
         public enum Mood { Calm, Nervous, Aggressive }
         public enum State { Walk, Flee, Attack, Dead }
@@ -238,6 +238,41 @@ namespace PalmCity
         public State state { get; private set; }
         public float health = 100f;
         public bool Dead => state == State.Dead;
+
+        // ---------- taking a beating ----------
+        float m_downUntil, m_getUpAt, m_reelUntil;
+        /// <summary>Knocked off their feet: lying there, then getting up.</summary>
+        public bool Down => !Dead && Time.time < m_downUntil;
+        /// <summary>Flinching from a punch.</summary>
+        public bool Reeling => !Dead && Time.time < m_reelUntil;
+        public Transform Root => transform;
+        public bool CanBeHit => !Dead && gameObject.activeInHierarchy;
+        public bool IsDown => Down;
+        public bool IsPolice => false;
+
+        public void TakeHit(MeleeHit hit)
+        {
+            if (Dead)
+                return;
+            m_playing = null;
+            if (hit.knockdown || hit.move == Melee.Move.Stomp)
+            {
+                if (!Down)
+                {
+                    MeleeReactions.KnockDown(m_anim, transform, hit.from);
+                    m_downUntil = Time.time + MeleeReactions.DownSeconds;
+                    m_getUpAt = Time.time + MeleeReactions.LieSeconds;
+                }
+                else m_getUpAt = Mathf.Max(m_getUpAt, Time.time + 0.6f);   // stomped: stays down a little longer
+                m_downUntil = Mathf.Max(m_downUntil, m_getUpAt + 1.4f);
+            }
+            else
+            {
+                MeleeReactions.Flinch(m_anim);
+                m_reelUntil = Time.time + MeleeReactions.ReelSeconds;
+            }
+            Damage(hit.damage, hit.by != null, hit.by);
+        }
         public float Walked { get; private set; }
 
         Pedestrians m_owner;
@@ -291,6 +326,7 @@ namespace PalmCity
         {
             m_playing = null;
             m_pause = 0f;
+            m_downUntil = m_getUpAt = m_reelUntil = 0f;
             HoldPace = false;
             FullDetail = false;
             Detail = -1;
@@ -298,7 +334,7 @@ namespace PalmCity
             float roll = Random.value;
             mood = roll < 0.5f ? Mood.Calm : roll < 0.8f ? Mood.Nervous : Mood.Aggressive;
             m_jogger = Random.value < 0.12f;
-            m_speed = m_jogger ? Random.Range(3.0f, 3.6f) : Random.Range(1.2f, 1.8f);
+            m_speed = m_jogger ? Random.Range(3.6f, 4.3f) : Random.Range(1.2f, 1.8f);
             if (m_anim != null)
             {
                 m_anim.enabled = true;
@@ -417,6 +453,13 @@ namespace PalmCity
             Camera cam = Camera.main;
             UpdateDetail(cam != null ? Vector3.Distance(transform.position, cam.transform.position) : toPlayer, dt);
 
+            // knocked down or flinching: the reaction plays out, frozen crowd or not
+            if (Down || Reeling)
+            {
+                if (Down && Time.time >= m_getUpAt && m_anim != null) m_anim.SetFloat(CharacterKit.GetUpSpeedId, 1f);
+                return;
+            }
+
             if (m_owner.frozen)
             {
                 Move(0f);
@@ -453,7 +496,7 @@ namespace PalmCity
                     if (Time.time >= m_nextPunch)
                     {
                         m_nextPunch = Time.time + 0.9f;
-                        player.health -= 6f;
+                        Melee.HurtPlayer(player, 6f);
                         Sfx.Play(Sfx.Land, 0.5f);
                     }
                     return;
