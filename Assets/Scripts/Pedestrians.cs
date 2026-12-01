@@ -264,6 +264,21 @@ namespace PalmCity
             {
                 m_nextSpawn = Time.time + 0.15f;
                 Spawn(centre);
+                Pedestrian p = All[All.Count - 1];
+                float roll = Random.value;
+                if (!p.Jogger && roll < 0.35f && All.Count + 1 < target)
+                {
+                    // friends and couples: two or three walking together
+                    int friends = Random.value < 0.7f ? 1 : 2;
+                    for (int i = 0; i < friends && All.Count < target; i++)
+                    {
+                        Spawn(centre);
+                        Pedestrian f = All[All.Count - 1];
+                        f.Join(p, i == 0 ? 0.75f : -0.75f, i == 0 ? 0.1f : 0.35f);
+                    }
+                }
+                else if (!p.Jogger && roll < 0.55f)
+                    p.Loiter(Random.Range(15f, 45f));   // window shopping or waiting at the shopfront
             }
         }
 
@@ -465,6 +480,42 @@ namespace PalmCity
 
         static readonly int[] Sx = { -1, 1, 1, -1 }, Sz = { -1, -1, 1, 1 };
 
+        // ---- company and loitering, as on SA's busy pavements ----
+        Pedestrian m_leader;
+        float m_side, m_back, m_along;
+        /// <summary>Who this person is walking with (null when alone).</summary>
+        public Pedestrian Leader => m_leader;
+        /// <summary>Standing still a while (window shopping, waiting), not walking.</summary>
+        public bool Loitering => m_pause > 0f && m_leader == null;
+
+        /// <summary>Walks alongside a friend: beside or a step behind them, at their pace, stopping when they stop.</summary>
+        public void Join(Pedestrian leader, float side, float back)
+        {
+            m_bx = leader.m_bx; m_bz = leader.m_bz; m_from = leader.m_from; m_to = leader.m_to; m_dir = leader.m_dir; m_lane = leader.m_lane;
+            m_leader = leader; m_side = side; m_back = back;
+            m_jogger = false;
+            m_speed = leader.m_speed;
+            transform.SetPositionAndRotation(leader.transform.position + leader.transform.right * side - leader.transform.forward * back, leader.transform.rotation);
+            state = State.Walk;
+        }
+
+        /// <summary>Stands at the shopfront side of the pavement for a while, looking in the window or out at the street.</summary>
+        public void Loiter(float seconds)
+        {
+            m_jogger = false;
+            m_lane = 24.3f + Random.Range(-0.2f, 0.2f);
+            Vector3 a = Corner(m_bx, m_bz, m_from), b = Corner(m_bx, m_bz, m_to);
+            transform.position = Vector3.Lerp(a, b, m_along);
+            Vector3 c = CityBuilder.BlockOrigin(m_bx, m_bz) + new Vector3(CityBuilder.BlockSize * 0.5f, 0f, CityBuilder.BlockSize * 0.5f);
+            Vector3 toShop = c - transform.position; toShop.y = 0f;
+            Vector3 along = (b - a).normalized;
+            // half look in the window, half lean back against it watching the street
+            Vector3 face = Random.value < 0.5f ? toShop.normalized : -toShop.normalized;
+            transform.rotation = Quaternion.LookRotation(Vector3.Slerp(face, along, 0.2f));
+            m_pause = seconds;
+            Play(m_idle, 1f);
+        }
+
         public void Init(Pedestrians owner, Animation anim)
         {
             m_owner = owner;
@@ -523,8 +574,10 @@ namespace PalmCity
             m_from = from;
             m_to = ((from + dir) % 4 + 4) % 4;
             m_lane = 25.5f + Random.Range(-0.4f, 0.6f);
+            m_leader = null; m_pause = 0f;
             Vector3 a = Corner(bx, bz, m_from), b = Corner(bx, bz, m_to);
             transform.position = Vector3.Lerp(a, b, along);
+            m_along = along;
             transform.rotation = Quaternion.LookRotation((b - a).normalized);
             state = State.Walk;
             health = 100f;
@@ -632,6 +685,37 @@ namespace PalmCity
                         Sfx.PlayAt("Melee/Hit", player.transform.position + Vector3.up * 1.3f, 0.8f);
                         if (Random.value < 0.3f) Say("Voice/Insult");
                     }
+                    return;
+                }
+            }
+
+            // walking with a friend: keep beside them
+            if (m_leader != null)
+            {
+                Pedestrian l = m_leader;
+                Vector3 gap = Vector3.zero;
+                if (l != null) { gap = l.transform.position + l.transform.right * m_side - l.transform.forward * m_back - transform.position; gap.y = 0f; }
+                if (l == null || l.Dead || l.state != State.Walk || gap.magnitude > 6f)
+                {
+                    m_leader = null;   // lost them: carry on alone along the same block
+                }
+                else
+                {
+                    if (l.m_pause > 0f && gap.magnitude < 0.5f)
+                    {
+                        Face(transform.position + l.transform.forward, dt);
+                        Play(m_idle, 1f);
+                        return;
+                    }
+                    float pace = Mathf.Clamp(l.m_speed + gap.magnitude * 1.2f, 0.6f, l.m_speed * 1.4f + 0.2f);
+                    Vector3 pos = transform.position, step = gap.magnitude > 0.05f ? gap.normalized * Mathf.Min(gap.magnitude, pace * dt) : Vector3.zero;
+                    pos += step;
+                    pos.y = Mathf.MoveTowards(pos.y, l.transform.position.y, dt * 2f);
+                    transform.position = pos;
+                    Walked += step.magnitude;
+                    Face(transform.position + (gap.magnitude > 0.3f ? gap : l.transform.forward), dt);
+                    m_bx = l.m_bx; m_bz = l.m_bz; m_from = l.m_from; m_to = l.m_to; m_dir = l.m_dir;
+                    Play(m_walk, Rate(false, Mathf.Max(0.6f, step.magnitude / Mathf.Max(1e-4f, dt)), 1f));
                     return;
                 }
             }
