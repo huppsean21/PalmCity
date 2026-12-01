@@ -23,13 +23,13 @@ def crack(x,y,a,L,w):
     for s in range(int(L/6)):
         nx=x+6*math.cos(a); ny=y+6*math.sin(a); d.line([x,y,nx,ny],fill=(20,18,16,255),width=int(w)); x,y=nx,ny; a+=random.uniform(-0.35,0.35)
         if random.random()<0.06: crack(x,y,a+random.choice([-1,1])*random.uniform(0.5,1.1),L*0.5,w*0.7)
-crack(30,260,0,520,4); crack(250,30,1.5,400,3)
+crack(30,260,0,520,11); crack(250,30,1.5,400,8)
 A.paste(c,(0,0))
 # oil stain
 c=cell(1); d=ImageDraw.Draw(c)
 for k in range(60):
     r=random.uniform(30,120); x=256+random.gauss(0,50); y=256+random.gauss(0,40)
-    d.ellipse([x-r,y-r*0.7,x+r,y+r*0.7],fill=(58,54,50,255))
+    d.ellipse([x-r,y-r*0.7,x+r,y+r*0.7],fill=(26,25,24,255))
 c=c.filter(ImageFilter.GaussianBlur(6))
 px=c.load()
 for y in range(S):

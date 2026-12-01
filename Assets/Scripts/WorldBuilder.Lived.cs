@@ -214,14 +214,14 @@ namespace PalmCity
                 float x = Mathf.Lerp(r.xMin + 3f, r.xMax - 3f, t);
                 float inset = 1.2f + ((h >> 5) % 5) * 0.8f;
                 float z = south ? r.yMin + inset : r.yMax - inset;
-                int kind = (h >> 8) % 3 == 0 ? 0 : 2;
-                Decal(new Vector3(x, curb + 0.012f + i * 0.0005f, z), kind, kind == 0 ? 2.6f : 2.2f, (h % 360));
+                int kind = (h >> 8) % 3 == 0 ? 0 : ((h >> 8) % 3 == 1 ? 1 : 2);
+                Decal(new Vector3(x, curb + 0.012f + i * 0.0005f, z), kind, kind == 0 ? 3.6f : 3f, (h % 360));
             }
             // on the road just off the south kerb (the lane cars park and drip in)
             float rz = r.yMin - 2.6f;
-            Decal(new Vector3(Mathf.Lerp(r.xMin + 4f, r.xMax - 4f, (hash % 101) / 100f), 0.052f, rz), 1, 2.4f, hash % 360);
+            Decal(new Vector3(Mathf.Lerp(r.xMin + 4f, r.xMax - 4f, (hash % 101) / 100f), 0.052f, rz), 1, 3.2f, hash % 360);
             Decal(new Vector3(Mathf.Lerp(r.xMin + 4f, r.xMax - 4f, ((hash >> 7) % 101) / 100f), 0.054f, rz - 2f), 0, 4f, (hash >> 3) % 360);
-            if (hash % 3 == 0)
+            if (hash % 2 == 0)
                 Decal(new Vector3(Mathf.Lerp(r.xMin + 4f, r.xMax - 4f, ((hash >> 11) % 101) / 100f), 0.056f, r.yMin - 1.4f), 3, 3.2f, (hash >> 5) % 360);
         }
 
