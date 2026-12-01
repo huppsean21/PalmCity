@@ -24,6 +24,7 @@ namespace PalmCity
             life.SetBody(30f, 5f, 40f, 30f, 20f, false);
             bool onBench = life.Begin(life.Find(Lifestyle.Kind.Bench));
             yield return new WaitForSeconds(0.8f);
+            yield return new WaitForEndOfFrame();   // after LateUpdate: the pose, not the animator's raw bones
             {
                 CharacterAnimator body = player.Body;
                 Transform hipsB = body.Hips, headB = body.Anim.GetBoneTransform(HumanBodyBones.Head);
@@ -100,9 +101,9 @@ namespace PalmCity
             Pedestrian her = null;
             while (her == null && Time.time - wait < 20f)
             {
+                // any woman walking anywhere in the crowd (the player then goes to her pavement, as when walking up to someone)
                 foreach (Pedestrian p in people.All)
-                    if (p != null && p.female && !p.Dead && p.state == Pedestrian.State.Walk && !p.Jogger
-                        && Vector3.Distance(p.transform.position, player.transform.position) < 60f) { her = p; break; }
+                    if (p != null && p.female && !p.Dead && p.state == Pedestrian.State.Walk && !p.Jogger) { her = p; break; }
                 yield return null;
             }
             if (her == null) { Check("found a woman to talk to", false, $"crowd={people.All.Count}"); people.target = oldTarget; yield break; }
