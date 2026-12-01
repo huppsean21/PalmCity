@@ -632,6 +632,19 @@ if (parts.Length >= 12
         /// <summary>Development close-ups: a fixed camera distance and aim height (0 = normal camera).</summary>
         public float fixedDistance, fixedHeight;
 
+        // the camera has give on foot (TRV-05): it follows the player through a critically damped spring, so it trails a
+        // run by a beat, swings round a turn and settles when he stops; never a locked offset
+        public const float FollowSeconds = 0.15f, FollowSecondsVertical = 0.07f, FollowTeleport = 6f;
+        Vector3 m_follow, m_followVel;
+        float m_followVelY;
+        bool m_followInit;
+        float m_fallLook;
+        /// <summary>How far the camera's aim point is behind the player's (metres) and the vector from it to the player (tests).</summary>
+        public Vector3 FollowOffset { get; private set; }
+        public float FollowLag => FollowOffset.magnitude;
+        /// <summary>The camera's aim point (tests).</summary>
+        public Vector3 FollowPoint => m_follow;
+
         void Awake()
         {
             m_camera = gameObject.AddComponent<Camera>();
@@ -683,7 +696,7 @@ if (parts.Length >= 12
             else
             {
                 target = player.transform.position + Vector3.up * 1.6f;
-                wantedDistance = 6f;
+                wantedDistance = 5.6f;
             }
 
             if (fixedDistance > 0f && car == null && !watchingDeath)
@@ -691,10 +704,33 @@ if (parts.Length >= 12
                 wantedDistance = fixedDistance;
                 target = player.transform.position + Vector3.up * fixedHeight;
             }
+            // on foot the aim point follows through the spring; a long fall pulls the camera back and tilts it to look down
+            bool onFoot = car == null && !watchingDeath && fixedDistance <= 0f;
+            bool tumbling = onFoot && player.Body != null && player.Body.Tumbling;
+            if (onFoot)
+            {
+                if (player.Sprinting && player.GroundSpeed > 6.2f) wantedDistance += 0.5f;
+                if (tumbling) wantedDistance += 2.6f;
+                float sdt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                if (!m_followInit || (target - m_follow).sqrMagnitude > FollowTeleport * FollowTeleport)
+                {
+                    m_follow = target; m_followVel = Vector3.zero; m_followVelY = 0f; m_followInit = true;
+                }
+                else if (sdt > 0f)
+                {
+                    Vector3 flat = Vector3.SmoothDamp(new Vector3(m_follow.x, 0f, m_follow.z), new Vector3(target.x, 0f, target.z), ref m_followVel, FollowSeconds, Mathf.Infinity, sdt);
+                    float yy = Mathf.SmoothDamp(m_follow.y, target.y, ref m_followVelY, FollowSecondsVertical, Mathf.Infinity, sdt);
+                    m_follow = new Vector3(flat.x, yy, flat.z);
+                }
+                FollowOffset = target - m_follow;
+                target = m_follow;
+            }
+            else { m_follow = target; m_followVel = Vector3.zero; m_followVelY = 0f; m_followInit = true; FollowOffset = Vector3.zero; }
+            m_fallLook = Mathf.MoveTowards(m_fallLook, tumbling ? 24f : 0f, (tumbling ? 40f : 60f) * Time.unscaledDeltaTime);
             m_distance = Mathf.Lerp(m_distance, wantedDistance, 5f * Time.unscaledDeltaTime);
             player.lookYaw = yaw;
 
-            Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+            Quaternion rotation = Quaternion.Euler(pitch + m_fallLook, yaw, 0f);
             Vector3 back = rotation * Vector3.back;
 
             // keep the camera out of walls, but look through thin foliage (leaves, slim trunks)

@@ -29,6 +29,8 @@ namespace PalmCity
         public static bool overrideHandbrake;
         /// <summary>Hold aim (bare handed: lock on to the nearest person) while the overrides drive the player.</summary>
         public static bool overrideAim;
+        /// <summary>One-shot presses for the tests (consumed by the first read): jump and dodge.</summary>
+        public static bool overrideJumpDown, overrideDodgeDown;
 
         // ---------- settings ----------
 
@@ -91,7 +93,7 @@ namespace PalmCity
             public bool w, a, s, d, shift, space, h, lmb, rmb;
             public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
             public bool oneDown, twoDown, threeDown, cDown, minusDown, equalsDown, commaDown, periodDown, rHeld;
-            public bool tabHeld, qHeld, pDown;
+            public bool tabHeld, qHeld, pDown, xDown;
             public Vector2 mouse;
             public float mouseScroll;
         }
@@ -115,7 +117,7 @@ namespace PalmCity
             public Vector2 move, look;
             public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, enterPassengerDown, useDown;
             public bool mouseFire, mouseFireDown, padFire, padFireDown, aim;
-            public bool weaponNextDown, weaponPrevDown, coverDown;
+            public bool weaponNextDown, weaponPrevDown, coverDown, dodgeDown;
             public bool pauseDown, saveDown, hourForwardDown, hourBackDown;
             public bool menuUp, menuDown, menuConfirm, menuBack;
             public bool choose1, choose2, choose3;
@@ -181,9 +183,12 @@ namespace PalmCity
             f.aim = !inCar && (k.rmb || (g && p.leftTrigger > 0.5f));
 
             f.weaponNextDown = k.qDown || (g && !inCar && p.rbDown);
-            f.weaponPrevDown = g && !inCar && p.lbDown;
+            bool padAiming = g && p.leftTrigger > 0.5f;
+            f.weaponPrevDown = g && !inCar && p.lbDown && !padAiming;
             // C or the right stick click: take or leave cover (GTA V)
             f.coverDown = k.cDown || (g && p.rsDown);
+            // X, or LB while LT holds the lock-on: sidestep a punch (LB alone still steps the weapon back)
+            f.dodgeDown = !inCar && (k.xDown || (padAiming && p.lbDown));
 
             f.radioNextDown = k.equalsDown || k.periodDown || k.mouseScroll > 0.02f || (g && inCar && p.rbDown);
             f.radioPrevDown = k.minusDown || k.commaDown || k.mouseScroll < -0.02f || (g && inCar && p.lbDown);
@@ -327,6 +332,7 @@ namespace PalmCity
                 tabHeld = Input.GetKey(KeyCode.Tab),
                 qHeld = Input.GetKey(KeyCode.Q),
                 pDown = Input.GetKeyDown(KeyCode.P),
+                xDown = Input.GetKeyDown(KeyCode.X),
                 mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")),
                 mouseScroll = Input.mouseScrollDelta.y,
             };
@@ -382,7 +388,33 @@ namespace PalmCity
         public static Vector2 Move => Current.move;
         public static bool Sprint => Current.sprint;
         public static bool Handbrake => Current.handbrake;
-        public static bool JumpDown => Current.jumpDown;
+        static int s_ovJumpFrame = -1, s_ovDodgeFrame = -1;
+        /// <summary>Space or A, pressed this frame. The tests' one-shot press lasts the frame it is first read in, so every system sees it.</summary>
+        public static bool JumpDown
+        {
+            get
+            {
+                if (overrideEnabled)
+                {
+                    if (overrideJumpDown) { overrideJumpDown = false; s_ovJumpFrame = Time.frameCount; }
+                    return s_ovJumpFrame == Time.frameCount;
+                }
+                return Current.jumpDown;
+            }
+        }
+        /// <summary>X or the left bumper: a dodge.</summary>
+        public static bool DodgeDown
+        {
+            get
+            {
+                if (overrideEnabled)
+                {
+                    if (overrideDodgeDown) { overrideDodgeDown = false; s_ovDodgeFrame = Time.frameCount; }
+                    return s_ovDodgeFrame == Time.frameCount;
+                }
+                return Current.dodgeDown;
+            }
+        }
         public static bool Horn => Current.horn;
         public static bool EnterExitDown => Current.enterExitDown;
         /// <summary>G or d-pad up: get in by the passenger's door.</summary>
