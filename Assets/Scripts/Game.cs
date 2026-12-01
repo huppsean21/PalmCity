@@ -147,6 +147,7 @@ namespace PalmCity
             Rig = new GameObject("Camera").AddComponent<CameraRig>();
             Rig.player = Player;
             Rig.gameObject.AddComponent<PostFX>();
+            Rig.gameObject.AddComponent<BloodEdges>();   // after the post effects, so the blood sits on top
 
             Hud = gameObject.AddComponent<Hud>();
             gameObject.AddComponent<CheatCodes>();
@@ -358,10 +359,12 @@ if (parts.Length >= 12
             }
 
             // fell in the water or off the map
-            if (Player != null && Player.transform.position.y < -1.6f)
+            // (the sea is swimmable: only falling under the sea bed or into a hole counts)
+            if (Player != null && (Water.Surface(Player.transform.position).HasValue
+                    ? Player.transform.position.y < Water.Bed(Player.transform.position) - 1f : Player.transform.position.y < -1.6f))
             {
                 Sfx.Play(Sfx.Splash, 0.7f);
-                Respawn("You can't swim yet");
+                Respawn("Fell off the world");
             }
 
             if (Player != null && Player.health <= 0f)
@@ -486,6 +489,23 @@ if (parts.Length >= 12
 
         Camera m_camera;
         float m_distance = 6f;
+
+        // GTA V feel: the lens widens a touch at a flat-out sprint and a lot in a long fall, with a subtle shake
+        // that grows with the speed (Perlin, so it wanders rather than jitters)
+        public const float BaseFov = 65f, SprintFov = 71f, FallFovMax = 80f;
+        float m_fov = BaseFov, m_shake;
+        /// <summary>The lens's field of view and shake (degrees) this frame (tests).</summary>
+        public float Fov => m_fov;
+        public float Shake => m_shake;
+        float m_jolt;
+        /// <summary>A sudden knock to the camera (crashes), degrees; dies away in about half a second.</summary>
+        public void Jolt(float degrees) { m_jolt = Mathf.Max(m_jolt, degrees); m_shake = Mathf.Max(m_shake, degrees); }
+
+        // aiming a gun pulls the lens in, GTA V style; the mouse wheel (or the test) steps it further in and back out
+        public const float AimFov = 50f;
+        public static readonly float[] ZoomSteps = { 1f, 0.72f, 0.5f };
+        public int zoomStep;
+        public float AimFovNow => AimFov * ZoomSteps[Mathf.Clamp(zoomStep, 0, ZoomSteps.Length - 1)];
         /// <summary>Development close-ups: a fixed camera distance and aim height (0 = normal camera).</summary>
         public float fixedDistance, fixedHeight;
 
@@ -553,6 +573,49 @@ if (parts.Length >= 12
             if (Physics.SphereCast(target, 0.3f, back, out RaycastHit hit, m_distance, ~0, QueryTriggerInteraction.Ignore)
                 && hit.rigidbody == null)
                 distance = Mathf.Max(1.2f, hit.distance);
+
+            // field of view and shake: sprint and fall (on foot, out of the water)
+            float wantFov = BaseFov, wantShake = 0f;
+            Swimmer sw = car == null ? player.GetComponent<Swimmer>() : null;
+            if (car == null && (sw == null || !sw.Swimming))
+            {
+                if (player.Sprinting)
+                {
+                    float run = Mathf.Clamp01(player.GroundSpeed / Mathf.Max(1f, player.sprintSpeed));
+                    wantFov = Mathf.Lerp(BaseFov, SprintFov, run);
+                    wantShake = 0.22f * run;
+                }
+                float drop = -player.VerticalSpeed;
+                if (!player.IsGrounded && drop > 6f)
+                {
+                    float fall = Mathf.Clamp01((drop - 6f) / 14f);
+                    wantFov = Mathf.Max(wantFov, Mathf.Lerp(BaseFov + 4f, FallFovMax, fall));
+                    wantShake = Mathf.Max(wantShake, Mathf.Lerp(0.25f, 0.9f, fall));
+                }
+            }
+            Weapons arms = Game.Instance != null ? Game.Instance.Arms : null;
+            if (car == null && arms != null && arms.Aiming)
+            {
+                if (!paused && !GameInput.overrideEnabled)
+                {
+                    float wheel = Input.mouseScrollDelta.y;
+                    if (wheel > 0.1f) zoomStep = Mathf.Min(zoomStep + 1, ZoomSteps.Length - 1);
+                    else if (wheel < -0.1f) zoomStep = Mathf.Max(zoomStep - 1, 0);
+                }
+                wantFov = AimFovNow;
+                wantShake *= 0.3f;
+            }
+            float dtc = Time.unscaledDeltaTime;
+            m_fov = Mathf.Lerp(m_fov, wantFov, 1f - Mathf.Exp(-(wantFov < BaseFov - 1f ? 9f : wantFov > m_fov ? 3.5f : 2.5f) * dtc));
+            m_jolt = Mathf.MoveTowards(m_jolt, 0f, 6f * dtc);
+            m_shake = Mathf.Max(Mathf.Lerp(m_shake, wantShake, 1f - Mathf.Exp(-4f * dtc)), m_jolt);
+            m_camera.fieldOfView = m_fov;
+            if (m_shake > 0.005f && !paused)
+            {
+                float tn = Time.time * 7f;
+                rotation *= Quaternion.Euler((Mathf.PerlinNoise(tn, 0.3f) - 0.5f) * 2f * m_shake,
+                    (Mathf.PerlinNoise(0.7f, tn) - 0.5f) * 2f * m_shake, (Mathf.PerlinNoise(tn, 5.1f) - 0.5f) * 1.2f * m_shake);
+            }
 
             transform.SetPositionAndRotation(target + back * distance, rotation);
         }

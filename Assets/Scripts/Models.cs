@@ -232,6 +232,49 @@ namespace PalmCity
             m_punchUntil = Time.time + 0.45f;
             if (Anim != null) Anim.SetTrigger(CharacterKit.PunchId);
         }
+        /// <summary>A fighting move on the body's own layer ("Jab", "Cross", "Hook", "Kick", "Stomp").</summary>
+        public void PlayMove(string state)
+        {
+            m_punchUntil = Time.time + 0.5f;
+            if (Anim != null) Anim.CrossFadeInFixedTime(state, 0.06f, 0);
+        }
+
+        string m_swim;
+        float m_swimPitch;
+        /// <summary>The swim state playing ("Swim", "SwimCrawl", "SwimIdle", "ClimbOut"), or null on foot.</summary>
+        public string SwimState => m_swim;
+        /// <summary>In the water: plays a swim state and tips the body (degrees, + = head down); null goes back to the feet.</summary>
+        public void SetSwim(string state, float pitch)
+        {
+            m_swimPitch = state == null ? 0f : pitch;
+            if (state == m_swim || Anim == null) { m_swim = state; return; }
+            m_swim = state;
+            Anim.speed = 1f;
+            Anim.CrossFadeInFixedTime(state ?? "Locomotion", state == "ClimbOut" ? 0.12f : 0.3f, 0);
+        }
+
+        string m_crouch;
+        /// <summary>The crouch state playing ("CrouchIdle", "CrouchWalk") behind low cover, or null.</summary>
+        public string CrouchState => m_crouch;
+        /// <summary>Behind low cover: plays a crouch state; null stands back up.</summary>
+        public void SetCrouch(string state)
+        {
+            if (state == m_crouch || Anim == null) { m_crouch = state; return; }
+            m_crouch = state;
+            Anim.CrossFadeInFixedTime(state ?? "Locomotion", 0.2f, 0);
+        }
+
+        bool m_block;
+        float m_blockWeight;
+        /// <summary>Fists up in a guard (arms layer).</summary>
+        public void SetBlock(bool on)
+        {
+            if (on == m_block || Anim == null) { m_block = on; return; }
+            m_block = on;
+            if (Anim.layerCount > 1) Anim.CrossFadeInFixedTime(on ? "Block" : "Aim", 0.08f, 1);
+        }
+        public bool Blocking => m_block;
+
         /// <summary>Recoil from firing a gun.</summary>
         public void PlayShoot()
         {
@@ -470,7 +513,14 @@ namespace PalmCity
             bool airborne = m_airTime > 0.2f && m_seatTarget < 0.5f;
             Anim.SetBool(CharacterKit.GroundedId, !airborne);
             Anim.SetBool(CharacterKit.SeatedId, m_seatTarget > 0.5f);
-            Anim.SetLayerWeight(1, m_aim * (1f - m_lift));
+            m_blockWeight = Mathf.MoveTowards(m_blockWeight, m_block ? 1f : 0f, dt * 10f);
+            transform.localRotation = Quaternion.Slerp(transform.localRotation, Quaternion.Euler(m_swimPitch, 0f, 0f), dt * 4f);
+            float lift = m_swim != null ? Swimmer.BodyLift(m_swim) : 0f;
+            Vector3 lp = transform.localPosition;
+            if (m_swim != null || Mathf.Abs(lp.y) > 0.0001f)
+                transform.localPosition = new Vector3(lp.x, Mathf.MoveTowards(lp.y, lift, dt * (m_swim != null ? 0.8f : 3f)), lp.z);
+            if (m_swim != null) { Anim.SetLayerWeight(1, 0f); Anim.speed = 1f; return; }
+            Anim.SetLayerWeight(1, Mathf.Max(m_aim, m_blockWeight) * (1f - m_lift));
             // the blend tree thresholds are the clips' own ground speeds, so between walk and sprint the blend
             // already matches; only past a full sprint does the clip need to play faster
             float clipSpeed = m_speed > CharacterKit.SprintClipSpeed ? m_speed / CharacterKit.SprintClipSpeed : 1f;

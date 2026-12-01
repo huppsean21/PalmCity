@@ -241,7 +241,7 @@ namespace PalmCity
                 m_player.health = m_player.maxHealth;
 
             m_player.sprintSpeed = 9.5f * (1f + 0.15f * s - 0.25f * f);
-            m_player.walkSpeed = 5f * (1f - 0.12f * f);
+            m_player.walkSpeed = CharacterKit.RunClipSpeed * (1f - 0.12f * f);
             m_player.jumpSpeed = 6.5f * (1f + 0.10f * m - 0.20f * f);
         }
 

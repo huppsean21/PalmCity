@@ -76,7 +76,11 @@ namespace PalmCity
 
             // contact shadows at half size, softened, then multiplied into the picture
             RenderTexture ao = null;
-            AoRunning = ambientOcclusion && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.Depth);
+            // not under water: there the depth-based shading read the water's underside, seen almost edge-on just above
+            // the lens, as a corner and drew a dark band across the top of the picture (and the fog hides contact shadows anyway)
+            float? sea = Water.Surface(transform.position);
+            bool underwater = sea.HasValue && transform.position.y < sea.Value - 0.03f;
+            AoRunning = ambientOcclusion && !underwater && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.Depth);
             if (AoRunning)
             {
                 Matrix4x4 p = m_camera.projectionMatrix;

@@ -84,6 +84,23 @@ namespace PalmCity
             Shader waterShader = Resources.Load<Shader>("Shaders/Water");
             if (waterShader != null && waterShader.isSupported)
                 sea.GetComponent<Renderer>().sharedMaterial = new Material(waterShader) { name = "Sea", color = Water };
+            // what a swimmer sees looking up: a rippling teal mirror with Snell's window of sky above him
+            // (the sea block's own faces are not drawn from inside or below)
+            Shader underShader = Resources.Load<Shader>("Shaders/WaterUnder");
+            if (underShader != null && underShader.isSupported)
+            {
+                GameObject under = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                under.name = "Water Underside";
+                if (Application.isPlaying) Object.Destroy(under.GetComponent<Collider>()); else Object.DestroyImmediate(under.GetComponent<Collider>());
+                under.transform.SetParent(sea.transform.parent, false);
+                under.transform.position = new Vector3(0f, PalmCity.Water.SeaLevel - 0.005f, 0f);
+                under.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);
+                under.transform.localScale = new Vector3(4000f, 4000f, 1f);
+                var ur = under.GetComponent<MeshRenderer>();
+                ur.sharedMaterial = new Material(underShader) { name = "Sea Underside" };
+                ur.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                ur.receiveShadows = false;
+            }
             Prims.Box("Beach", root, new Vector3(0f, -1.05f, 0f), new Vector3(island, 2f, island), Sand, true, Surface.Sand, island / 6f, island / 6f);
             Prims.Box("Asphalt", root, new Vector3(0f, -0.5f, 0f), new Vector3(size, 1f, size), Asphalt, true, Surface.Asphalt, size / 5f, size / 5f);
 

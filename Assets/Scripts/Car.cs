@@ -297,6 +297,11 @@ namespace PalmCity
 
         float m_lastDamage;
 
+        public const float DriverHurtFrom = 12f, DriverHurtMax = 45f;
+        float m_lastDriverHurt = -10f;
+        /// <summary>Health the driver lost in the last hard crash (tests).</summary>
+        public float LastDriverHurt { get; private set; }
+
         void OnCollisionEnter(Collision collision)
         {
             float impact = collision.relativeVelocity.magnitude;
@@ -305,6 +310,16 @@ namespace PalmCity
             {
                 m_lastDamage = Time.time;
                 Damage(Mathf.Min(220f, (impact - 14f) * 6f));
+            }
+            // GTA V: a hard crash hurts the player at the wheel too (belted in: well short of deadly in one hit)
+            // and jolts the camera
+            if (Driver != null && impact > DriverHurtFrom && Time.time - m_lastDriverHurt > 0.4f
+                && (collision.contactCount == 0 || collision.GetContact(0).normal.y < 0.5f))
+            {
+                m_lastDriverHurt = Time.time;
+                LastDriverHurt = Mathf.Min(DriverHurtMax, (impact - DriverHurtFrom) * 1.6f);
+                Driver.health = Mathf.Max(1f, Driver.health - LastDriverHurt);
+                if (Game.Instance != null && Game.Instance.Rig != null) Game.Instance.Rig.Jolt(Mathf.Clamp(impact / 12f, 0.5f, 3f));
             }
             if (impact < 5f || Time.time - m_lastCrashTime < 0.25f || !Sfx.Ready)
                 return;
