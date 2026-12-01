@@ -426,7 +426,7 @@ namespace PalmCity
                     if (w == null) break;
                     walker = w; watched.Add(w); tries++;
                     yield return StartCoroutine(WatchWalk(walker, 3f, r));
-                    if (r[5] == 0f || tries >= 4) break;   // a full 3 s of walking watched (a walker who starts to flee is swapped for another)
+                    if ((r[5] == 0f && r[2] >= 30) || tries >= 4) break;   // also swap one who mostly stood still (too few moving frames to judge)   // a full 3 s of walking watched (a walker who starts to flee is swapped for another)
                 }
                 float h = walker != null ? walker.transform.lossyScale.y : 1f;
                 string who = female ? "women" : "men";
