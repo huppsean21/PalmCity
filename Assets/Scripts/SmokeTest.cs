@@ -1006,30 +1006,34 @@ namespace PalmCity
             bool wasFrozen = people.frozen;
             people.frozen = false;
             yield return new WaitForSeconds(2.5f);
-            Pedestrian walker = null;
-            float best = 999f;
+            // the three nearest walkers (different builds and heights), measured together
+            var walkers = new System.Collections.Generic.List<Pedestrian>();
             foreach (Pedestrian p in people.All)
+                if (p != null && !p.Dead && p.state == Pedestrian.State.Walk && !p.Jogger) walkers.Add(p);
+            walkers.Sort((x, y) => Vector3.Distance(x.transform.position, player.transform.position).CompareTo(Vector3.Distance(y.transform.position, player.transform.position)));
+            if (walkers.Count > 3) walkers.RemoveRange(3, walkers.Count - 3);
+            var meters = new System.Collections.Generic.List<GaitMeter>();
+            foreach (Pedestrian w in walkers)
             {
-                if (p == null || p.Dead || p.state != Pedestrian.State.Walk || p.Jogger) continue;
-                float d = Vector3.Distance(p.transform.position, player.transform.position);
-                if (d < best) { best = d; walker = p; }
+                GaitMeter m = w.gameObject.AddComponent<GaitMeter>();
+                m.Anim = w.GetComponentInChildren<Animator>(); m.Body = w.transform;
+                meters.Add(m);
+                w.FullDetail = true;   // full animation, always posed (no camera draws in a headless run)
+                w.HoldPace = true;
             }
-            float pedSlide = -1f; string pedDetail = "no walker";
-            if (walker != null)
+            yield return new WaitForSeconds(2.5f);
+            float pedWorst = walkers.Count > 0 ? 0f : -1f;
+            string pedSlides = "";
+            for (int i = 0; i < walkers.Count; i++)
             {
-                Animator pa = walker.GetComponentInChildren<Animator>();
-                GaitMeter m = walker.gameObject.AddComponent<GaitMeter>();
-                m.Anim = pa; m.Body = walker.transform;
-                walker.FullDetail = true;   // full animation, always posed (no camera draws in a headless run)
-                walker.HoldPace = true;
-                yield return new WaitForSeconds(2.5f);
-                pedSlide = m.Measure(out pedDetail, out _, out _);
-                walker.HoldPace = false;
-                walker.FullDetail = false;
-                Destroy(m);
+                Pedestrian w = walkers[i];
+                float slide = w != null ? meters[i].Measure(out string pedDetail, out _, out _) : -1f;
+                Debug.Log($"SMOKE INFO: gait pedestrian walk ({(w != null ? w.Variant : "gone")}): slide={slide:F2} | {(w != null ? pedDetail : "")}");
+                pedWorst = slide < 0f ? 9f : Mathf.Max(pedWorst, slide);
+                pedSlides += $"{(w != null ? w.Variant : "gone")}={slide:F2} ";
+                if (w != null) { w.HoldPace = false; w.FullDetail = false; Destroy(meters[i]); }
             }
-            Debug.Log($"SMOKE INFO: gait pedestrian walk: slide={pedSlide:F2} | {pedDetail}");
-            Check("pedestrian steps match their walking speed (planted foot slide under 10%)", pedSlide >= 0f && pedSlide < 0.10f, $"slide={pedSlide:F2}");
+            Check("pedestrians' steps match their walking speed, tall or short (planted foot slide under 10%)", pedWorst >= 0f && pedWorst < 0.10f, pedSlides);
             people.frozen = wasFrozen;
             if (wasFrozen) people.Clear();
         }

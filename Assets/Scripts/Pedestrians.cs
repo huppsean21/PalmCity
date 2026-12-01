@@ -342,7 +342,27 @@ namespace PalmCity
             // with standing still shortens the steps far more than the pace drops, so the feet would skate)
             float gait = speed < 0.05f ? 0f : speed < 2.6f ? CharacterKit.WalkClipSpeed : speed < 7f ? CharacterKit.RunClipSpeed : CharacterKit.SprintClipSpeed;
             m_anim.SetFloat(CharacterKit.SpeedId, gait);
-            Play(m_locomotion, gait > 0f ? Mathf.Clamp(speed / gait, 0.6f, 1.6f) : 1f);
+            // a taller person takes longer steps: the gait rates are set for the player's build, so scale by size
+            Play(m_locomotion, gait > 0f ? Mathf.Clamp(speed / (gait * Stride()), 0.6f, 1.6f) : 1f);
+        }
+
+        static float s_refStride;
+        float m_stride;
+
+        /// <summary>This body's step length against the player's (the humanoid's size times its scale).</summary>
+        float Stride()
+        {
+            if (m_stride > 0f)
+                return m_stride;
+            if (s_refStride <= 0f && Game.Instance != null && Game.Instance.Player != null)
+            {
+                Animator pa = Game.Instance.Player.GetComponentInChildren<Animator>();
+                if (pa != null && pa.isHuman) s_refStride = pa.humanScale * pa.transform.lossyScale.y;
+            }
+            if (s_refStride <= 0f || m_anim == null || !m_anim.isHuman)
+                return 1f;
+            m_stride = Mathf.Clamp(m_anim.humanScale * m_anim.transform.lossyScale.y / s_refStride, 0.7f, 1.4f);
+            return m_stride;
         }
 
         void Play(string clip, float speed)
