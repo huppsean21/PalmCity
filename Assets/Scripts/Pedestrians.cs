@@ -408,6 +408,22 @@ namespace PalmCity
             if (state == State.Dead)
                 return;
 
+            if (Embracing)
+            {
+                Face(m_partner.position, dt);
+                Play(m_idle, 1f);
+                return;
+            }
+
+            // women notice an appealing player walking or cruising slowly by
+            if (female && state == State.Walk && toPlayer < 6f && Time.time >= m_nextReact && Time.time >= s_nextChatter
+                && (player.CurrentCar == null || Mathf.Abs(player.CurrentCar.Speed) < 6f) && game.Life != null)
+            {
+                m_nextReact = Time.time + 25f;
+                if (NoticePlayer(player, game.Life.Appeal, Random.value) >= Interest.Compliment)
+                    s_nextChatter = Time.time + Random.Range(7f, 15f);
+            }
+
             // a sprinting player barging into someone
             if (state == State.Walk && player.CurrentCar == null && toPlayer < 0.75f && GameInput.Sprint)
             {
@@ -580,6 +596,132 @@ namespace PalmCity
         }
 
         /// <summary>How this person takes being pushed or hit by the player.</summary>
+        // ---------- sex appeal: how women on the street take to the player ----------
+
+        public enum Interest { None, Glance, Compliment, Diss }
+        public Interest LastReaction { get; private set; }
+        public static int Glances { get; private set; }
+        public static int Compliments { get; private set; }
+        public static int Disses { get; private set; }
+        float m_nextReact, m_glanceUntil, m_embraceUntil;
+        Transform m_partner;
+        /// <summary>In someone's arms right now (a hug or a kiss).</summary>
+        public bool Embracing => Time.time < m_embraceUntil && m_partner != null;
+
+        /// <summary>
+        /// What a woman does as an appealing (or not) player passes: high appeal turns heads and draws compliments,
+        /// low appeal draws put-downs. roll is 0..1 (random in play, fixed in tests).
+        /// </summary>
+        public static Interest ReactionFor(float appeal, float roll)
+        {
+            if (appeal >= 60f) return roll < Mathf.Lerp(0.35f, 0.9f, (appeal - 60f) / 40f) ? Interest.Compliment : Interest.Glance;
+            if (appeal < 30f) return roll < Mathf.Lerp(0.6f, 0.15f, appeal / 30f) ? Interest.Diss : Interest.None;
+            return roll < (appeal - 30f) / 30f * 0.6f ? Interest.Glance : Interest.None;
+        }
+
+        /// <summary>How likely she is to say yes to the player's advances, 0..1, from appeal and her temperament.</summary>
+        public float Willingness(float appeal)
+        {
+            float t = Mathf.Clamp01((appeal - 35f) / 45f);
+            return t * (mood == Mood.Calm ? 1f : mood == Mood.Nervous ? 0.75f : 0.55f);
+        }
+
+        /// <summary>Reacts to the player passing by (women only). Returns the reaction.</summary>
+        public Interest NoticePlayer(PlayerController player, float appeal, float roll)
+        {
+            if (!female || Dead || state != State.Walk)
+                return Interest.None;
+            Interest r = ReactionFor(appeal, roll);
+            LastReaction = r;
+            switch (r)
+            {
+                case Interest.Glance: Glances++; m_glanceUntil = Time.time + 2.5f; m_partner = player.transform; break;
+                case Interest.Compliment:
+                    Compliments++; m_glanceUntil = Time.time + 3f; m_partner = player.transform;
+                    LinesSpoken++; LastLine = "Voice/ComplimentF";
+                    Sfx.PlayAt("Voice/ComplimentF", transform.position + Vector3.up * 1.6f, 0.85f);
+                    break;
+                case Interest.Diss:
+                    Disses++; m_glanceUntil = Time.time + 1.5f; m_partner = player.transform;
+                    LinesSpoken++; LastLine = "Voice/DissF";
+                    Sfx.PlayAt("Voice/DissF", transform.position + Vector3.up * 1.6f, 0.85f);
+                    break;
+            }
+            return r;
+        }
+
+        /// <summary>Holds her still in the player's arms for a while: she faces them, arms round them, head tilted in.</summary>
+        public void Embrace(Transform partner, float seconds)
+        {
+            m_partner = partner;
+            m_embraceUntil = Time.time + seconds;
+            m_pause = 0f;
+            Play(m_idle, 1f);
+        }
+
+        public void EndEmbrace() { m_embraceUntil = 0f; }
+
+        /// <summary>A line in her voice from one of the reaction banks (Voice/AcceptF, Voice/RefuseF, ...).</summary>
+        public void SayLine(string id)
+        {
+            LinesSpoken++;
+            LastLine = id;
+            Sfx.PlayAt(id, transform.position + Vector3.up * 1.6f, 0.9f);
+        }
+
+        Transform m_head, m_armL, m_armR, m_foreL, m_foreR, m_handL, m_handR;
+
+        void LateUpdate()
+        {
+            if (Dead || m_partner == null || (!Embracing && Time.time >= m_glanceUntil))
+                return;
+            if (m_head == null)
+            {
+                m_head = Bone("Head"); m_armL = Bone("LeftArm"); m_armR = Bone("RightArm");
+                m_foreL = Bone("LeftForeArm"); m_foreR = Bone("RightForeArm"); m_handL = Bone("LeftHand"); m_handR = Bone("RightHand");
+            }
+            Vector3 partnerHead = m_partner.position + Vector3.up * 1.6f;
+            if (m_head != null)
+            {
+                // turn the head toward them (no more than 70 degrees off the body's facing)
+                Vector3 look = partnerHead - m_head.position;
+                Vector3 flat = Vector3.ProjectOnPlane(look, Vector3.up);
+                if (Vector3.Angle(transform.forward, flat) < 70f || Embracing)
+                {
+                    Vector3 headUp = m_head.up;
+                    Quaternion turn = Quaternion.FromToRotation(Vector3.ProjectOnPlane(transform.forward, Vector3.up), flat);
+                    m_head.rotation = Quaternion.Slerp(m_head.rotation, turn * m_head.rotation, Embracing ? 1f : 0.8f);
+                }
+            }
+            if (!Embracing)
+                return;
+            // arms up round the partner's shoulders: aim each upper arm at their shoulder blade, forearm across their back
+            Vector3 back = m_partner.position + Vector3.up * 1.35f - m_partner.forward * 0.12f;
+            Aim(m_armL, m_foreL, back + m_partner.right * 0.18f);
+            Aim(m_armR, m_foreR, back - m_partner.right * 0.18f);
+            Aim(m_foreL, m_handL, back - m_partner.right * 0.05f);
+            Aim(m_foreR, m_handR, back + m_partner.right * 0.05f);
+        }
+
+        static void Aim(Transform bone, Transform child, Vector3 target)
+        {
+            if (bone == null || child == null) return;
+            Vector3 now = child.position - bone.position, want = target - bone.position;
+            if (now.sqrMagnitude < 1e-6f || want.sqrMagnitude < 1e-6f) return;
+            bone.rotation = Quaternion.FromToRotation(now, want) * bone.rotation;
+        }
+
+        /// <summary>Hand to the partner's back, in metres (for tests: the hug really reaches round them).</summary>
+        public float HugReach
+        {
+            get
+            {
+                if (m_handL == null || m_partner == null) return 99f;
+                Vector3 back = m_partner.position + Vector3.up * 1.35f;
+                return Mathf.Min(Vector3.Distance(m_handL.position, back), Vector3.Distance(m_handR.position, back));
+            }
+        }
+
         void React(Vector3 from, bool hurt)
         {
             m_pause = 0f;
