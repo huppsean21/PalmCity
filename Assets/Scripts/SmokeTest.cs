@@ -925,6 +925,28 @@ namespace PalmCity
 
         // ---------- pictures of the characters (saved to DevLog/shots for a person to look at) ----------
 
+        /// <summary>Share of near-white (blown-out) pixels in the last Snapshot.</summary>
+        float m_lastWhite = -1f;
+
+        /// <summary>What near a point draws see-through or glowing (to find what lights up under water).</summary>
+        static string Glowing(Vector3 at, float radius)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (ParticleSystem ps in FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None))
+                if (ps.particleCount > 0 && Vector3.Distance(ps.transform.position, at) < radius * 4f)
+                    sb.Append($"particles {ps.transform.root.name}/{ps.name}={ps.particleCount}; ");
+            foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy || r is ParticleSystemRenderer) continue;
+                if (!r.bounds.Intersects(new Bounds(at, Vector3.one * radius * 2f))) continue;
+                Material m = r.sharedMaterial;
+                if (m == null) continue;
+                bool see = m.renderQueue >= 2450 || m.IsKeywordEnabled("_EMISSION");
+                if (see) sb.Append($"{r.transform.root.name}/{r.name} [{m.shader.name} q{m.renderQueue}]; ");
+            }
+            return sb.Length > 0 ? sb.ToString() : "nothing";
+        }
+
         /// <summary>Renders the main camera from a given spot into DevLog/shots/name.png. Editor test runs only.</summary>
         void Snapshot(string name, Vector3 from, Vector3 at, int W = 1280, int H = 720)
         {
@@ -946,6 +968,12 @@ namespace PalmCity
                 var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
                 tex.Apply();
+                {
+                    Color32[] px = tex.GetPixels32();
+                    int white = 0;
+                    foreach (Color32 c in px) if (c.r > 242 && c.g > 242 && c.b > 242) white++;
+                    m_lastWhite = white / (float)Mathf.Max(1, px.Length);
+                }
                 string dir = Path.Combine(Application.dataPath, "..", "DevLog", "shots");
                 Directory.CreateDirectory(dir);
                 File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
@@ -1967,8 +1995,14 @@ namespace PalmCity
             bool under = swim.Current == Swimmer.Mode.Under && swim.DepthUnder > 1.5f;
             float depth = swim.DepthUnder, lungsAt2 = swim.Lungs;
             p = player.transform.position;
+            m_lastWhite = -1f;
             Snapshot("swim_under", p + new Vector3(3.2f, 0.6f, -1.5f), p);
             {
+                Debug.Log("SMOKE INFO: see-through or glowing near the diver: " + Glowing(p, 6f));
+#if UNITY_EDITOR
+                Check("under water nothing glows blown-out white round the swimmer (San Andreas murk has no white blobs): near-white under 3% of the picture",
+                    m_lastWhite >= 0f && m_lastWhite < 0.03f, $"near-white {m_lastWhite * 100f:F1}% of swim_under");
+#endif
                 UnderwaterView uv = Camera.main != null ? Camera.main.GetComponent<UnderwaterView>() : null;
                 bool wasUnder = uv != null && uv.Under;
                 bool restored = RenderSettings.fogColor != UnderwaterView.Tint || !RenderSettings.fog;
