@@ -206,6 +206,7 @@ namespace PalmCity
             RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01) * (1f - 0.28f * Dusk01);
 
             StreetLights.SetOn(LampsOn);
+            StreetLights.SetFarLevel(Mathf.Clamp01(Night01 * 1.6f));
 
             if (m_clouds != null)
             {
@@ -274,7 +275,61 @@ namespace PalmCity
             s_bulbs.Clear();
             s_pool = null;
             s_bulbMaterial = null;
+            s_farGo = null; s_farMat = null;
             On = false;
+        }
+
+        // ---- far lamps: every lamp drawn as a glowing point between 90 and 450 m, so avenues stay readable at night ----
+        static GameObject s_farGo;
+        static Material s_farMat;
+        /// <summary>How many lamps the far-light layer draws (0 until the first night).</summary>
+        public static int FarLamps => s_farGo != null && s_farGo.activeSelf ? s_bulbs.Count : 0;
+        /// <summary>For pictures and checks: the far-light object (null before the first night).</summary>
+        public static GameObject FarLampObject => s_farGo;
+
+        static void BuildFarLamps()
+        {
+            Shader sh = Shader.Find("PalmCity/FarLamps");
+            if (sh == null || s_bulbs.Count == 0)
+                return;
+            int n = s_bulbs.Count;
+            var verts = new Vector3[n * 4];
+            var uvs = new Vector2[n * 4];
+            var tris = new int[n * 6];
+            for (int i = 0; i < n; i++)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    verts[i * 4 + k] = s_bulbs[i];
+                    uvs[i * 4 + k] = new Vector2(k & 1, k >> 1);
+                }
+                int v = i * 4, t = i * 6;
+                tris[t] = v; tris[t + 1] = v + 2; tris[t + 2] = v + 1;
+                tris[t + 3] = v + 1; tris[t + 4] = v + 2; tris[t + 5] = v + 3;
+            }
+            var mesh = new Mesh { name = "Far Lamps", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.vertices = verts; mesh.uv = uvs; mesh.triangles = tris;
+            mesh.bounds = new Bounds(Vector3.zero, new Vector3(20000f, 2000f, 20000f));
+            s_farMat = new Material(sh) { name = "Far Lamps" };
+            s_farMat.SetColor("_Color", LampColor);
+            s_farGo = new GameObject("Far Lamps");
+            s_farGo.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = s_farGo.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = s_farMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+
+        /// <summary>Fades the far-light layer with the dark (0 day, 1 night).</summary>
+        public static void SetFarLevel(float level)
+        {
+            if (s_farGo == null && level > 0.01f)
+                BuildFarLamps();
+            if (s_farGo == null)
+                return;
+            s_farGo.SetActive(level > 0.01f);
+            if (s_farMat != null)
+                s_farMat.SetFloat("_Level", level);
         }
 
         /// <summary>Builds one lamp post at a spot on the pavement, with its arm reaching toward the road.</summary>
