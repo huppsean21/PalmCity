@@ -2013,25 +2013,25 @@ namespace PalmCity
                 {
                     // a zero or NaN normal lights as NaN (blown-out white that the bloom floods): none in any mesh
                     // the game builds at run time (the sea weed had them from two-sided blades sharing vertices)
-                    int meshes = 0, bad = 0; var worst = new System.Text.StringBuilder();
-                    var seen = new System.Collections.Generic.HashSet<Mesh>();
-                    foreach (MeshFilter mf in FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+                    int nmMeshes = 0, badMeshes = 0; var nmWorst = new System.Text.StringBuilder();
+                    var nmSeen = new System.Collections.Generic.HashSet<Mesh>();
+                    foreach (MeshFilter nmMf in FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
                     {
-                        Mesh m = mf.sharedMesh;
-                        if (m == null || !m.isReadable || !seen.Add(m)) continue;
+                        Mesh nmMesh = nmMf.sharedMesh;
+                        if (nmMesh == null || !nmMesh.isReadable || !nmSeen.Add(nmMesh)) continue;
 #if UNITY_EDITOR
-                        if (UnityEditor.AssetDatabase.Contains(m)) continue;   // imported models are checked by their importer
+                        if (UnityEditor.AssetDatabase.Contains(nmMesh)) continue;   // imported models are checked by their importer
 #endif
-                        meshes++;
-                        var ns = new System.Collections.Generic.List<Vector3>();
-                        m.GetNormals(ns);
-                        int zero = 0;
-                        foreach (Vector3 n in ns)
-                            if (float.IsNaN(n.x) || float.IsNaN(n.y) || float.IsNaN(n.z) || n.sqrMagnitude < 0.25f) zero++;
-                        if (zero > 0) { bad++; if (worst.Length < 300) worst.Append($"{mf.transform.root.name}/{mf.name} '{m.name}' {zero} of {ns.Count}; "); }
+                        nmMeshes++;
+                        var nmNs = new System.Collections.Generic.List<Vector3>();
+                        nmMesh.GetNormals(nmNs);
+                        int nmZero = 0;
+                        foreach (Vector3 nmN in nmNs)
+                            if (float.IsNaN(nmN.x) || float.IsNaN(nmN.y) || float.IsNaN(nmN.z) || nmN.sqrMagnitude < 0.25f) nmZero++;
+                        if (nmZero > 0) { badMeshes++; if (nmWorst.Length < 300) nmWorst.Append($"{nmMf.transform.root.name}/{nmMf.name} '{nmMesh.name}' {nmZero} of {nmNs.Count}; "); }
                     }
-                    Check("procedural meshes have no zero or NaN normals (they light as blown-out white)", meshes > 0 && bad == 0,
-                        $"{meshes} meshes, {bad} with bad normals {worst}");
+                    Check("procedural meshes have no zero or NaN normals (they light as blown-out white)", nmMeshes > 0 && badMeshes == 0,
+                        $"{nmMeshes} meshes, {badMeshes} with bad normals {nmWorst}");
                 }
                 {
                     // the same picture without the finishing effects (bloom etc), to tell a bloom flood from real geometry
