@@ -24,7 +24,8 @@ Shader "PalmCity/Water"
         static const float2 dirs[8] = { float2(0.80, 0.60), float2(-0.47, 0.88), float2(0.29, -0.96), float2(-0.93, -0.37),
                                         float2(0.62, -0.78), float2(-0.13, 0.99), float2(0.97, 0.24), float2(-0.71, -0.70) };
         static const float freqs[8] = { 0.21, 0.37, 0.61, 0.97, 1.53, 2.41, 3.83, 6.07 };
-        static const float amps[8]  = { 0.10, 0.08, 0.06, 0.05, 0.035, 0.025, 0.018, 0.012 };
+        // slope weights: long swells are gentle (steep long waves read as bands across the whole sea at a grazing view)
+        static const float amps[8]  = { 0.018, 0.024, 0.03, 0.034, 0.034, 0.03, 0.024, 0.018 };
 
         struct Input
         {
@@ -63,19 +64,22 @@ Shader "PalmCity/Water"
 
             // swell: eight wave trains, directions and lengths chosen not to line up (no regular cross-hatch)
             float2 slope = 0;
+            // domain warp: bends every crest line by up to ~20 m so no wave train stays straight across the view
+            float2 warp = float2(gnoise(p * 0.017 + 11.3).z, gnoise(p * 0.017 - 4.7).z) * 22.0;
+            float2 pw = p + warp;
             [unroll] for (int k = 0; k < 8; k++)
             {
                 float f = freqs[k];
                 float w = amps[k] * keep(f / 6.2832, footprint);
-                slope += dirs[k] * cos(dot(p, dirs[k]) * f + t * sqrt(9.8 * f) * 0.55 + k * 1.7) * w;
+                slope += dirs[k] * cos(dot(pw, dirs[k]) * f + t * sqrt(9.8 * f) * 0.55 + k * 1.7) * w;
             }
             // choppy detail: two scales of drifting noise, also faded by footprint
             float3 n1 = gnoise(p * 0.18 + float2(t * 0.03, t * 0.02));
             float3 n2 = gnoise(p * 0.73 - float2(t * 0.05, -t * 0.04));
             float3 n3 = gnoise(p * 2.9 + float2(t * 0.11, t * 0.07));
-            slope += n1.xy * 0.18 * 0.10 * keep(0.18, footprint);
-            slope += n2.xy * 0.73 * 0.035 * keep(0.73, footprint);
-            slope += n3.xy * 2.9 * 0.008 * keep(2.9, footprint);
+            slope += n1.xy * 0.18 * 0.24 * keep(0.18, footprint);
+            slope += n2.xy * 0.73 * 0.08 * keep(0.73, footprint);
+            slope += n3.xy * 2.9 * 0.018 * keep(2.9, footprint);
 
             o.Normal = normalize(float3(-slope.x, -slope.y, 1.0));
 

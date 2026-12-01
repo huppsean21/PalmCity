@@ -85,7 +85,7 @@ namespace PalmCity
                 Vector3 back = Quaternion.AngleAxis(-swing, Vector3.up) * along;
                 Vector3 eye = carPos - back * 7f + Vector3.up * 2.6f;
                 Vector3 look = carPos + along * 6f + Vector3.up * 1.2f - facing * (swing * 0.12f);
-                yield return new WaitForEndOfFrame();
+                yield return null;   // WaitForEndOfFrame never fires in -batchmode; we render by hand anyway
                 Grab(cam, eye, look, rt, tex, frame++);
             }
             Object.Destroy(carT.gameObject);
@@ -115,7 +115,7 @@ namespace PalmCity
                 Vector3 dir = Vector3.Slerp(sunFlat, cityFlat, t);
                 Vector3 eye = sunEye + cityFlat * (t * 40f);
                 float lift = Mathf.Lerp(-8f, 22f, t);   // the sea and sun first, the towers last
-                yield return new WaitForEndOfFrame();
+                yield return null;   // WaitForEndOfFrame never fires in -batchmode; we render by hand anyway
                 Grab(cam, eye, eye + dir * 100f + Vector3.up * lift, rt, tex, frame++);
                 if (PostFX.Instance != null) maxFlare = Mathf.Max(maxFlare, PostFX.Instance.LastSunFlare);
             }
@@ -150,7 +150,7 @@ namespace PalmCity
                         Vector3 fwd = Vector3.Slerp(-toStreet, toStreet + Vector3.down * 0.25f, u);
                         look = eye + fwd * 10f;
                     }
-                    yield return new WaitForEndOfFrame();
+                    yield return null;   // WaitForEndOfFrame never fires in -batchmode; we render by hand anyway
                     Grab(cam, eye, look, rt, tex, frame++);
                 }
             }
