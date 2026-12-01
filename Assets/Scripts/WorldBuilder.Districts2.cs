@@ -180,7 +180,10 @@ namespace PalmCity
                     int hh = H(bz, (int)z, 1212);
                     float w = Mathf.Min(inner.yMax - z, 38f + hh % 30), d = Mathf.Min(inner.width, 26f + (hh >> 5) % 14);
                     float h = (hh >> 9) % 3 == 0 ? 14f + (hh >> 11) % 12 : 22f + (hh >> 11) % 30;
-                    Hotel(new Vector3(inner.xMax - d * 0.5f, y, z + w * 0.5f), d, w, h, Pastels[hh % Pastels.Length], hotels[hk++ % hotels.Length], hh);
+                    if ((hh >> 9) % 4 == 1 && inner.width >= 34f)
+                        Motel(inner, y, z, w, Pastels[hh % Pastels.Length], hotels[hk++ % hotels.Length], hh);
+                    else
+                        Hotel(new Vector3(inner.xMax - d * 0.5f, y, z + w * 0.5f), d, w, h, Pastels[hh % Pastels.Length], hotels[hk++ % hotels.Length], hh);
                     if (z + w + 10f < inner.yMax)
                         Foliage.CreatePalm(R, new Vector3(r.xMax - 2f, y, z + w + 4f), s_rng);
                     z += w + 8f + (hh >> 14) % 10;
@@ -188,7 +191,7 @@ namespace PalmCity
 
                 // the beach side: cafes and clubs facing the strip, car parks, palms
                 Rect e = g.BlockRect(1, bz);
-                Yard(e, g.curb, 7f, ScrubC, Surface.Grass);
+                Pavement(e, g.curb, WalkC, Surface.Concrete);
                 KerbPalms(e, g.curb, H(bz, 7, 4343), 14f, 1);
                 KerbClutter(e, g.curb, H(bz, 1, 5454), false, true);
                 BlockLamps(e, g.curb, false);
@@ -205,6 +208,15 @@ namespace PalmCity
                 Box("Car Park", new Vector3(ei.center.x + 14f, y + 0.012f, ei.center.y), new Vector3(ei.width - 28f, 0.02f, ei.height - 20f), AsphaltC, false, Surface.Asphalt, 6f, 20f);
                 for (float pz = ei.yMin + 6f; pz < ei.yMax - 4f; pz += 22f)
                     Foliage.CreatePalm(R, new Vector3(e.xMin + 2f, y, pz), s_rng);
+                // a palm-lined plaza with planters between the shops and the car park, and palms along the beach road
+                for (float pz = ei.yMin + 4f; pz < ei.yMax - 2f; pz += 11f)
+                {
+                    if (Mathf.Abs(pz - (ei.center.y - 30f)) < 10f || Mathf.Abs(pz - (ei.center.y + 34f)) < 9f) continue;
+                    Box("Planter", new Vector3(ei.xMin + 21f, y + 0.3f, pz), new Vector3(2.2f, 0.6f, 2.2f), new Color(0.75f, 0.72f, 0.66f), true, Surface.Concrete);
+                    Foliage.CreatePalm(R, new Vector3(ei.xMin + 21f, y + 0.6f, pz), s_rng);
+                }
+                for (float pz = e.yMin + 5f; pz < e.yMax - 3f; pz += 16f)
+                    Foliage.CreatePalm(R, new Vector3(e.xMax - 1.3f, y, pz), s_rng);
             }
             Beach();
         }
@@ -221,6 +233,20 @@ namespace PalmCity
             Box("Deco Fin", front + new Vector3(0.6f, h * 0.5f + 3f, 0f), new Vector3(1.2f, h + 6f, 3.2f), band, false, Surface.Concrete);
             Box("Canopy", front + new Vector3(2.2f, 3.4f, 0f), new Vector3(4.4f, 0.3f, 9f), Pastels[(hash >> 3) % Pastels.Length], false, Surface.Paint);
             Grit.StoreSign(R, sign, front + new Vector3(0.25f, 4.6f, w * 0.25f + 2f), 8f, Vector3.right);
+            // no two alike: a stepped crown, a rounded deco corner, or a neon stripe up the fin
+            switch (hash % 3)
+            {
+                case 0:
+                    Box("Setback", basePos + Vector3.up * (h + 2.5f), new Vector3(d * 0.6f, 5f, w * 0.45f), col, true, Surface.Stucco);
+                    Box("Setback Band", basePos + Vector3.up * (h + 5.1f), new Vector3(d * 0.6f + 0.4f, 0.3f, w * 0.45f + 0.4f), band, false, Surface.Concrete);
+                    break;
+                case 1:
+                    Cyl("Deco Corner", basePos + new Vector3(d * 0.5f, h * 0.5f, w * 0.5f), new Vector3(5f, h * 0.5f, 5f), col, true, Surface.Stucco);
+                    break;
+                default:
+                    Grit.NeonFrame(R, front + new Vector3(1.25f, h * 0.5f + 3f, 0f), 2.6f, h + 4f, Vector3.right, hash >> 2);
+                    break;
+            }
             float topW = Mathf.Min(w * 0.5f - 4f, 16f);
             Vector3 top = front + new Vector3(0.25f, h - 2.4f, -w * 0.25f);
             Grit.StoreSign(R, sign, top, topW, Vector3.right);
@@ -228,8 +254,41 @@ namespace PalmCity
             WorldMap.Brands.Add(sign);
         }
 
+        /// <summary>A two-storey motel set back behind its car park: an open walkway with a rail along the upper
+        /// floor, a row of doors and windows on both floors, an ice-machine alcove, and a pole sign in neon by the road.</summary>
+        static void Motel(Rect inner, float y, float z, float w, Color col, string sign, int hash)
+        {
+            float d = 12f, h = 6.6f;
+            Vector3 b = new Vector3(inner.xMin + 3f + d * 0.5f, y, z + w * 0.5f);
+            Building(District.Strip, b, d, w, h, col, Surface.Stucco, null, hash);
+            float fx = b.x + d * 0.5f;
+            Color trim = new Color(0.95f, 0.95f, 0.92f);
+            Box("Motel Walkway", new Vector3(fx + 1f, y + 3.3f, b.z), new Vector3(2f, 0.2f, w), trim, false, Surface.Concrete);
+            Box("Motel Rail", new Vector3(fx + 1.95f, y + 4.3f, b.z), new Vector3(0.06f, 0.06f, w), MetalC, false, Surface.Paint);
+            for (float pz = b.z - w * 0.5f + 1f; pz <= b.z + w * 0.5f - 1f; pz += 4f)
+                Box("Motel Post", new Vector3(fx + 1.95f, y + 2.2f, pz), new Vector3(0.12f, 4.4f, 0.12f), trim, false, Surface.Paint);
+            Color door = Pastels[(hash >> 4) % Pastels.Length] * 0.7f; door.a = 1f;
+            for (int f = 0; f < 2; f++)
+                for (float pz = b.z - w * 0.5f + 2.5f; pz < b.z + w * 0.5f - 2f; pz += 4f)
+                {
+                    Box("Motel Door", new Vector3(fx + 0.04f, y + 1.05f + f * 3.4f, pz), new Vector3(0.06f, 2.1f, 1f), door, false, Surface.Paint);
+                    Box("Motel Window", new Vector3(fx + 0.04f, y + 1.5f + f * 3.4f, pz + 1.6f), new Vector3(0.06f, 1f, 1.4f), GlassC, false, Surface.Glass);
+                }
+            Box("Motel Lot", new Vector3((fx + inner.xMax) * 0.5f, y + 0.012f, b.z), new Vector3(inner.xMax - fx, 0.02f, w), AsphaltC, false, Surface.Asphalt, 4f, w / 5f);
+            for (float pz = b.z - w * 0.5f + 3f; pz < b.z + w * 0.5f; pz += 3f)
+                Box("Bay Line", new Vector3(fx + 8f, y + 0.03f, pz), new Vector3(5f, 0.01f, 0.12f), Color.white, false);
+            // the pole sign: a solid panel on a pole, the sign and a neon frame on its road face
+            Vector3 pole = new Vector3(inner.xMax - 1.5f, y, b.z - w * 0.5f + 4f);
+            Cyl("Sign Pole", pole + Vector3.up * 4f, new Vector3(0.4f, 4f, 0.4f), MetalC, true, Surface.Paint);
+            Box("Motel Sign Panel", pole + new Vector3(0f, 8.6f, 0f), new Vector3(0.5f, 2.4f, 8f), new Color(0.15f, 0.15f, 0.17f), true, Surface.Paint);
+            Grit.StoreSign(R, sign, pole + new Vector3(0.33f, 8.6f, 0f), 7f, Vector3.right);
+            Grit.NeonFrame(R, pole + new Vector3(0.33f, 8.6f, 0f), 7.4f, 2f, Vector3.right, hash);
+            WorldMap.Brands.Add(sign);
+        }
+
         static void Beach()
         {
+            Boardwalk(700.5f, 706.5f, -985f, 985f);
             // palms, umbrellas with towels, lifeguard towers and volleyball nets on the sand
             for (int i = 0; i < 90; i++)
                 Foliage.CreatePalm(R, new Vector3(F(704f, 748f), 0f, F(-980f, 980f)), s_rng);

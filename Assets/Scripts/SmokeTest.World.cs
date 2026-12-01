@@ -25,6 +25,15 @@ namespace PalmCity
             return PavementIn(g, g.BlocksX / 2, g.BlocksZ / 2);
         }
 
+        /// <summary>The start of a hood alley (a two-row house block), for a look down it.</summary>
+        static Vector3 AlleySpot()
+        {
+            StreetGrid g = RoadNet.For(District.Hood);
+            foreach (Vector3 a in WorldBuilder.Alleys)
+                if (a.x > g.Bounds.xMin + 100f) return a;
+            return DistrictSpot(District.Hood);
+        }
+
         static bool Ignorable(Collider c) => c.isTrigger || c is CharacterController || c.GetComponentInParent<Car>() != null
             || c.GetComponentInParent<TrafficCar>() != null || c.GetComponentInParent<Pedestrian>() != null;
 
@@ -79,6 +88,8 @@ namespace PalmCity
 
             Check("the outer districts carry street furniture, power lines and back-lot mess", WorldBuilder.ClutterPlaced >= 1500,
                 $"pieces={WorldBuilder.ClutterPlaced}");
+            Check("the hood and docks carry graffiti, alleys and yard junk; suburbs mailboxes", WorldBuilder.GraffitiPlaced >= 150 && WorldBuilder.JunkPlaced >= 150,
+                $"tags={WorldBuilder.GraffitiPlaced} junk={WorldBuilder.JunkPlaced}");
 
             // ---- brands: parody chains as shells, signs on the facade, never floating
             string[] needed = { "Food", "Burger", "Pizza", "Gym", "Barber", "Clothes", "Guns", "Spray", "Safehouse", "Police" };
@@ -249,6 +260,30 @@ namespace PalmCity
                 Vector3 from = new Vector3(r.xMin - 3.5f, g.curb + 1.7f, r.yMin + 4f);
                 Snapshot("world_close_" + d.ToString().ToLower(), from, new Vector3(r.center.x, g.curb + 3.5f, r.center.y + 4f));
             }
+            // a parked car at the kerb in each outer district, framed from the road with the buildings behind
+            foreach (District d in new[] { District.Hood, District.Suburbs, District.Docks, District.Strip })
+            {
+                StreetGrid g = RoadNet.For(d);
+                Rect gb = g.Bounds;
+                Car best = null;
+                float bestD = 1e9f;
+                Vector3 mid = new Vector3(gb.center.x, 0f, gb.center.y);
+                foreach (Car c in Object.FindObjectsByType<Car>(FindObjectsSortMode.None))
+                {
+                    Vector3 p = c.transform.position;
+                    if (!gb.Contains(new Vector2(p.x, p.z)) || c.GetComponentInChildren<PlayerController>() != null) continue;
+                    float dist = (new Vector3(p.x, 0f, p.z) - mid).sqrMagnitude;
+                    if (dist < bestD) { bestD = dist; best = c; }
+                }
+                if (best == null) { Debug.Log($"SMOKE INFO: no parked car found in {d}"); continue; }
+                Vector3 cp = best.transform.position;
+                float line = g.xs[0];
+                foreach (float x in g.xs) if (Mathf.Abs(x - cp.x) < Mathf.Abs(line - cp.x)) line = x;
+                float side = Mathf.Sign(cp.x - line);
+                Snapshot("world_parked_" + d.ToString().ToLower(), new Vector3(line - side * 1.5f, g.curb + 1.8f, cp.z - 11f), new Vector3(cp.x + side * 7f, g.curb + 2f, cp.z + 8f));
+            }
+            Snapshot("world_close_alley", AlleySpot() + new Vector3(0f, 1.7f, 0f), AlleySpot() + new Vector3(20f, 1.2f, 0f));
+            Snapshot("world_close_boardwalk", new Vector3(703.5f, 1.8f, -120f), new Vector3(706f, 1.5f, -60f));
             Snapshot("world_close_airport", new Vector3(-70f, 2f, -1462f), new Vector3(60f, 9f, -1492f));
             Snapshot("world_close_apron", new Vector3(110f, 9f, -1580f), new Vector3(150f, 4f, -1530f));
             Snapshot("world_district_downtown", new Vector3(37f, 2.2f, -200f), new Vector3(37f, 40f, 0f));

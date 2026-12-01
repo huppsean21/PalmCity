@@ -62,6 +62,8 @@ namespace PalmCity
             s_roofs.Clear();
             s_segs.Clear();
             MergedFrom = MergedInto = 0;
+            GraffitiPlaced = JunkPlaced = 0;
+            Alleys.Clear();
 
             Districts();
             Lands();

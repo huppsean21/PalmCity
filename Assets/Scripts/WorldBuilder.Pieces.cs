@@ -18,6 +18,8 @@ namespace PalmCity
                 Box("Parapet", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 0.3f, 0.4f, dd + 0.3f), ParapetC, false, Surface.Concrete, w / 4f, dd / 4f);
             if (parapet && h > 4f && w > 6f && dd > 6f)
                 Rooftop(basePos + Vector3.up * h, w, dd, h, hash & 0x7fffffff);
+            if ((d == District.Hood || d == District.Docks) && ((hash & 0x7fffffff) >> 2) % 3 != 0 && w > 5f && dd > 5f)
+                TagWalls(basePos, w, dd, (hash & 0x7fffffff) >> 4);
             WorldMap.Count(d);
             return go;
         }
@@ -181,7 +183,10 @@ namespace PalmCity
             var paint = HouseStyle.Walls[wallIndex % HouseStyle.Walls.Length];
             bool brick = paint.kind == HouseStyle.WallKind.Brick;
             Surface skin = brick ? Surface.FacadeBrick : Surface.Stucco;
-            GameObject body = Box("House", basePos + Vector3.up * (h * 0.5f), new Vector3(w, h, d), paint.color, true, skin,
+            Color wallC = paint.color;
+            if (dist == District.Suburbs && !brick)
+                wallC = Color.Lerp(paint.color, Pastels[(hash >> 3) % Pastels.Length], 0.55f);
+            GameObject body = Box("House", basePos + Vector3.up * (h * 0.5f), new Vector3(w, h, d), wallC, true, skin,
                 brick ? Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 3.4f)) / Prims.FacadeWindows : (w + d) / 8f,
                 brick ? Mathf.Max(1f, Mathf.Round(h / 3.2f)) / Prims.FacadeWindows : h / 4f);
             if (brick)
@@ -195,9 +200,19 @@ namespace PalmCity
                         foreach (float side in new[] { -1f, 1f })
                         {
                             Vector3 wp = basePos + new Vector3(s * w * 0.28f, 1.6f + f * 2.9f, side * (d * 0.5f + 0.03f));
-                            Box("Window", wp, new Vector3(1.4f, 1.2f, 0.06f), GlassC, false, Surface.Glass);
+                            Box("Window Frame", wp - new Vector3(0f, 0f, side * 0.01f), new Vector3(1.62f, 1.42f, 0.05f), trim, false, Surface.Paint);
+                            Box("Window", wp + new Vector3(0f, 0f, side * 0.01f), new Vector3(1.4f, 1.2f, 0.06f), GlassC, false, Surface.Glass);
+                            Box("Window Bar", wp + new Vector3(0f, 0f, side * 0.04f), new Vector3(0.06f, 1.2f, 0.02f), trim, false, Surface.Paint);
                             Box("Window Trim", wp + new Vector3(0f, -0.66f, side * 0.02f), new Vector3(1.7f, 0.12f, 0.1f), trim, false, Surface.Paint);
                         }
+                // a window in each end wall too
+                for (int f = 0; f < floors; f++)
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        Vector3 wp = basePos + new Vector3(s * (w * 0.5f + 0.03f), 1.6f + f * 2.9f, 0f);
+                        Box("Window Frame", wp - new Vector3(s * 0.01f, 0f, 0f), new Vector3(0.05f, 1.42f, 1.42f), trim, false, Surface.Paint);
+                        Box("Window", wp + new Vector3(s * 0.01f, 0f, 0f), new Vector3(0.06f, 1.2f, 1.2f), GlassC, false, Surface.Glass);
+                    }
             }
             Box("Door", basePos + new Vector3(0f, 1.1f, doorSide * (d * 0.5f + 0.05f)), new Vector3(1.1f, 2.2f, 0.12f), DoorC, false);
             Box("Step", basePos + new Vector3(0f, 0.08f, doorSide * (d * 0.5f + 0.7f)), new Vector3(2.2f, 0.16f, 1.2f), ConcreteC, false, Surface.Concrete);
@@ -215,8 +230,14 @@ namespace PalmCity
                     Box("Porch Chair", basePos + new Vector3(-pw * 0.3f, 0.75f, pz), new Vector3(0.6f, 0.7f, 0.6f), new Color(0.75f, 0.75f, 0.72f), false, Surface.Paint);
             }
             Color roofCol = HouseStyle.Roofs[(hash >> 4) % HouseStyle.Roofs.Length];
+            if (dist == District.Hood && hash % 4 == 1)
+                TagWalls(basePos, w, d, hash >> 5);
             if (hip)
             {
+                // the soffit under the overhang, so from the street the roof sits on the walls instead of
+                // floating (the slopes are one-sided and vanish when seen from below the eave line)
+                Box("Eaves", basePos + Vector3.up * (h + 0.06f), new Vector3(w + 1.2f, 0.14f, d + 1.2f), trim, false, Surface.Paint);
+                Box("Fascia Board", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 1.25f, 0.16f, d + 1.25f), Color.Lerp(trim, Color.white, 0.4f), false, Surface.Paint);
                 bool turned = d > w;
                 float rise = 0.42f * Mathf.Min(w, d) * 0.5f + 0.6f;
                 GameObject roof = MeshBuilder.Part("Roof", R, Roof(turned ? d : w, turned ? w : d, rise), Prims.Mat(roofCol, Surface.RoofTile), basePos + Vector3.up * h);

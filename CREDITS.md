@@ -73,3 +73,7 @@ come from the same script and fonts.
 
 Everything else (city layout, generated textures, sounds, shaders, weather, colour grade) is made by this project's own
 code and Blender scripts.
+
+## Graffiti tags (`Assets/Resources/Textures/Graffiti.png`)
+Made for this game by `Tools/graffiti.py` (seed 1986): four invented tags (ZUMA, REKS 86, VYBE, KASPER), no real crews or gangs.
+Lettering uses Google Fonts under the SIL Open Font License 1.1: Sedgwick Ave (Kevin Burke), Knewave (Tyler Finck), Rubik Spray Paint (NaN), Permanent Marker (Font Diner). The rendered image is ours, CC0.

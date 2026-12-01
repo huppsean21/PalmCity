@@ -97,12 +97,16 @@ namespace PalmCity
                     float cz = doorSide < 0f ? inner.yMin + 3f + dd * 0.5f : inner.yMax - 3f - dd * 0.5f;
                     House(District.Hood, new Vector3(cx, y, cz), w, dd, h, doorSide, wall, lh, (lh >> 12) % 100 < 55);
                     float fz = doorSide < 0f ? inner.yMin - 1f : inner.yMax + 1f;
+                    if (lot - w > 3.4f && (lh >> 18) % 3 != 0)
+                        YardJunk(new Vector3(cx + w * 0.5f + (lot - w) * 0.25f, y, cz + doorSide * 1.5f), lh >> 3);
                     if ((lh >> 14) % 3 != 0)
                         Chain(new Vector3(cx - lot * 0.5f + 0.3f, y, fz), new Vector3(cx - 1.2f, y, fz));
                     if ((lh >> 16) % 5 == 0)
                         Foliage.CreatePalm(R, new Vector3(cx + lot * 0.35f, y, fz + (doorSide < 0f ? 1.5f : -1.5f)), s_rng);
                 }
             }
+            if (backRow && inner.height >= 28f)
+                Alley(inner, y, hash >> 2);
         }
 
         /// <summary>Brick walk-ups with fire escapes zigzagging down the front.</summary>
@@ -213,7 +217,7 @@ namespace PalmCity
                 float cz = doorSide < 0f ? inner.yMin + 6f + d * 0.5f : inner.yMax - 6f - d * 0.5f;
                 House(District.Suburbs, new Vector3(cx, y, cz), w, d, h, doorSide, wall, lh, true);
                 float gx = cx + w * 0.5f + 2.6f;
-                if ((lh >> 13) % 10 < 5)
+                if ((lh >> 13) % 10 < 8)
                 {
                     Box("Garage", new Vector3(gx, y + 1.5f, cz), new Vector3(5f, 3f, 6.5f), HouseStyle.Walls[wall].color, true, Surface.Stucco, 1.2f, 0.8f);
                     Box("Garage Door", new Vector3(gx, y + 1.2f, cz + doorSide * 3.27f), new Vector3(4f, 2.3f, 0.06f), new Color(0.86f, 0.85f, 0.8f), false, Surface.Paint);
@@ -222,6 +226,8 @@ namespace PalmCity
                 float edge = doorSide < 0f ? inner.yMin - 6.5f : inner.yMax + 6.5f;
                 float near = cz + doorSide * 3.3f;
                 Box("Driveway", new Vector3(gx, y + 0.012f, (near + edge) * 0.5f), new Vector3(3.6f, 0.02f, Mathf.Abs(edge - near)), ConcreteC, false, Surface.Concrete, 1f, Mathf.Abs(edge - near) / 4f);
+                Mailbox(new Vector3(gx + 2.3f, y, edge - doorSide * 1.5f), new[] { new Color(0.15f, 0.15f, 0.16f), Color.white, new Color(0.2f, 0.3f, 0.55f), new Color(0.5f, 0.15f, 0.1f) }[(lh >> 21) % 4]);
+                JunkPlaced++;
                 Vector3 yard = new Vector3(cx - w * 0.5f - 1.5f, y, cz + doorSide * (d * 0.5f + 2.5f));
                 if ((lh >> 15) % 10 < 6) Foliage.CreateTree(R, yard, s_rng, 0.9f);
                 else if ((lh >> 15) % 10 < 8) Foliage.CreatePalm(R, yard, s_rng);

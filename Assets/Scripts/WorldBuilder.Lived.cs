@@ -1,0 +1,195 @@
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>The lived-in layer: spray-paint tags on hood and dock walls, plank fences and alleys behind the
+    /// houses, yard junk (old couches, tyres, kettle grills, cars up on blocks), mailboxes, and the beach strip's
+    /// boardwalk with food stands.</summary>
+    public static partial class WorldBuilder
+    {
+        public static int GraffitiPlaced { get; private set; }
+        public static int JunkPlaced { get; private set; }
+        static Material s_graffiti;
+        /// <summary>Where each alley starts (west end, centre line), for the smoke test's look down one.</summary>
+        public static readonly System.Collections.Generic.List<Vector3> Alleys = new System.Collections.Generic.List<Vector3>();
+
+        /// <summary>Four invented tags in one see-through atlas (Resources/Textures/Graffiti.png, made for the game
+        /// from OFL fonts; no real crews or gangs).</summary>
+        static Material GraffitiMaterial
+        {
+            get
+            {
+                if (s_graffiti != null) return s_graffiti;
+                Texture2D tex = Resources.Load<Texture2D>("Textures/Graffiti");
+                s_graffiti = new Material(Shader.Find("Standard")) { name = "Graffiti", color = Color.white };
+                if (tex != null)
+                {
+                    s_graffiti.mainTexture = tex;
+                    s_graffiti.SetFloat("_Mode", 1f);
+                    s_graffiti.SetFloat("_Cutoff", 0.4f);
+                    s_graffiti.SetOverrideTag("RenderType", "TransparentCutout");
+                    s_graffiti.EnableKeyword("_ALPHATEST_ON");
+                    s_graffiti.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                }
+                s_graffiti.SetFloat("_Glossiness", 0.15f);
+                return s_graffiti;
+            }
+        }
+
+        /// <summary>A tag sprayed on a wall face: centre on the wall surface, outward the face's normal.</summary>
+        static void Tag(Vector3 onWall, Vector3 outward, float width, int hash)
+        {
+            hash &= 0x7fffffff;
+            width = Mathf.Clamp(width, 1.5f, 7f);
+            Grit.Picture(R, "Graffiti", GraffitiMaterial, onWall + outward * 0.03f, width, width * 0.25f, outward, hash % 4, 1, 4);
+            GraffitiPlaced++;
+        }
+
+        /// <summary>Tags on the lower walls of a box building (front, sides and back by turns).</summary>
+        static void TagWalls(Vector3 basePos, float w, float d, int hash)
+        {
+            hash &= 0x7fffffff;
+            Vector3[] faces = { Vector3.back, Vector3.right, Vector3.left, Vector3.forward };
+            int n = 1 + hash % 2;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 o = faces[(hash >> (i * 2 + 3)) % 4];
+                float half = Mathf.Abs(o.x) > 0.5f ? w * 0.5f : d * 0.5f, span = Mathf.Abs(o.x) > 0.5f ? d : w;
+                float along = (((hash >> (i * 4 + 6)) % 9) / 8f - 0.5f) * (span * 0.5f);
+                Vector3 side = Mathf.Abs(o.x) > 0.5f ? Vector3.forward : Vector3.right;
+                Tag(basePos + o * half + side * along + Vector3.up * (1.3f + 0.2f * ((hash >> 9) % 3)), o, Mathf.Min(span * 0.6f, 5.5f), hash >> (i + 1));
+            }
+        }
+
+        /// <summary>A tall plank privacy fence between two points (boards, posts, a top rail).</summary>
+        static void PlankFence(Vector3 a, Vector3 b, Color wood)
+        {
+            float len = Vector3.Distance(a, b);
+            if (len < 1f) return;
+            bool alongX = Mathf.Abs(b.x - a.x) > Mathf.Abs(b.z - a.z);
+            Vector3 mid = (a + b) * 0.5f;
+            Box("Plank Fence", mid + Vector3.up * 0.9f, alongX ? new Vector3(len, 1.8f, 0.05f) : new Vector3(0.05f, 1.8f, len), wood, true, Surface.Paint, len / 0.6f, 1f);
+            Color dark = wood * 0.72f; dark.a = 1f;
+            int posts = Mathf.Max(1, Mathf.RoundToInt(len / 2.4f));
+            for (int i = 0; i <= posts; i++)
+                Box("Fence Post", Vector3.Lerp(a, b, i / (float)posts) + Vector3.up * 0.95f, new Vector3(0.11f, 1.9f, 0.11f), dark, false, Surface.Paint);
+            Box("Fence Cap", mid + Vector3.up * 1.82f, alongX ? new Vector3(len, 0.06f, 0.1f) : new Vector3(0.1f, 0.06f, len), dark, false, Surface.Paint);
+        }
+
+        /// <summary>A gravel alley down the middle of a block, x-wise, with plank and chain-link fences either
+        /// side (some boards missing), and now and then a car up on blocks or a dumpster in it.</summary>
+        static void Alley(Rect inner, float y, int hash)
+        {
+            hash &= 0x7fffffff;
+            float zc = inner.center.y, half = 1.8f;
+            Alleys.Add(new Vector3(inner.xMin - 5f, y, zc));
+            Box("Alley", new Vector3(inner.center.x, y + 0.014f, zc), new Vector3(inner.width + 14f, 0.02f, half * 2f), new Color(0.33f, 0.31f, 0.28f), false, Surface.Asphalt, inner.width / 5f, 1f);
+            Color[] woods = { new Color(0.50f, 0.40f, 0.30f), new Color(0.42f, 0.36f, 0.30f), new Color(0.58f, 0.50f, 0.40f) };
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float z = zc + s * (half + 0.1f);
+                float x = inner.xMin + 1f;
+                int k = 0;
+                while (x < inner.xMax - 2f)
+                {
+                    float run = Mathf.Min(inner.xMax - 1f - x, 6f + ((hash >> (k % 12)) % 6));
+                    if (((hash >> (k + s + 2)) & 3) == 0) Chain(new Vector3(x, y, z), new Vector3(x + run, y, z));
+                    else if (((hash >> (k + s + 4)) & 7) != 0) PlankFence(new Vector3(x, y, z), new Vector3(x + run, y, z), woods[(hash + k) % woods.Length]);
+                    if (((hash >> (k + 1)) % 5) == 0) Tag(new Vector3(x + run * 0.5f, y + 0.9f, z - s * 0.03f), new Vector3(0f, 0f, -s), Mathf.Min(run * 0.7f, 4f), hash + k * 7);
+                    x += run + 1.4f;   // a gap: a gate or a missing panel
+                    k++;
+                }
+            }
+            if (hash % 3 == 0) CarOnBlocks(new Vector3(inner.xMin + inner.width * 0.3f, y, zc + 0.3f), hash);
+            if (hash % 4 == 1) Dumpster(new Vector3(inner.xMax - 6f, y, zc), hash);
+        }
+
+        static readonly Color[] RustC = { new Color(0.45f, 0.24f, 0.14f), new Color(0.30f, 0.34f, 0.40f), new Color(0.55f, 0.50f, 0.36f), new Color(0.22f, 0.30f, 0.24f) };
+
+        /// <summary>An old sedan body up on cinder blocks, a wheel off and lying flat beside it.</summary>
+        static void CarOnBlocks(Vector3 at, int hash)
+        {
+            Color body = RustC[hash % RustC.Length];
+            Box("Junk Car", at + Vector3.up * 0.95f, new Vector3(4.4f, 0.75f, 1.8f), body, true, Surface.Paint);
+            Box("Junk Car Cabin", at + new Vector3(-0.2f, 1.62f, 0f), new Vector3(2.3f, 0.6f, 1.62f), body * 0.9f, false, Surface.Paint);
+            Box("Junk Car Glass", at + new Vector3(-0.2f, 1.62f, 0f), new Vector3(2.1f, 0.5f, 1.66f), new Color(0.12f, 0.14f, 0.15f), false, Surface.Glass);
+            for (int c = 0; c < 4; c++)
+                Box("Cinder Block", at + new Vector3((c % 2 - 0.5f) * 2.8f, 0.28f, (c / 2 - 0.5f) * 1.4f), new Vector3(0.4f, 0.56f, 0.2f), new Color(0.55f, 0.55f, 0.52f), false, Surface.Concrete);
+            Prims.Make(PrimitiveType.Cylinder, "Old Tyre", R, at + new Vector3(2.9f, 0.12f, 0.6f), new Vector3(0.68f, 0.12f, 0.68f), new Color(0.06f, 0.06f, 0.06f), false, Surface.Rubber);
+            JunkPlaced++;
+        }
+
+        /// <summary>Side-yard junk by a hood house: a sagging couch, a stack of tyres, a kettle grill, or a shopping cart.</summary>
+        static void YardJunk(Vector3 at, int hash)
+        {
+            hash &= 0x7fffffff;
+            switch (hash % 4)
+            {
+                case 0:
+                    Color c = new[] { new Color(0.45f, 0.30f, 0.22f), new Color(0.30f, 0.38f, 0.30f), new Color(0.55f, 0.48f, 0.38f) }[(hash >> 2) % 3];
+                    Box("Old Couch Seat", at + Vector3.up * 0.25f, new Vector3(0.85f, 0.45f, 1.9f), c, false, Surface.Paint);
+                    Box("Old Couch Back", at + new Vector3(0.36f, 0.6f, 0f), new Vector3(0.22f, 0.8f, 1.9f), c * 0.9f, false, Surface.Paint);
+                    for (int s = -1; s <= 1; s += 2)
+                        Box("Old Couch Arm", at + new Vector3(0f, 0.45f, s * 0.95f), new Vector3(0.85f, 0.5f, 0.2f), c * 0.85f, false, Surface.Paint);
+                    break;
+                case 1:
+                    int n = 2 + (hash >> 2) % 3;
+                    for (int i = 0; i < n; i++)
+                        Prims.Make(PrimitiveType.Cylinder, "Old Tyre", R, at + new Vector3(0.05f * (i % 2), 0.12f + i * 0.24f, 0f), new Vector3(0.68f, 0.12f, 0.68f), new Color(0.06f, 0.06f, 0.06f), false, Surface.Rubber);
+                    break;
+                case 2:
+                    Prims.Make(PrimitiveType.Sphere, "Grill", R, at + Vector3.up * 0.8f, new Vector3(0.6f, 0.45f, 0.6f), new Color(0.08f, 0.08f, 0.08f), false, Surface.Paint);
+                    for (int l = 0; l < 3; l++)
+                    {
+                        float a = l * 2.094f;
+                        Box("Grill Leg", at + new Vector3(Mathf.Cos(a) * 0.2f, 0.32f, Mathf.Sin(a) * 0.2f), new Vector3(0.04f, 0.65f, 0.04f), MetalC, false, Surface.Paint);
+                    }
+                    Box("Lawn Chair", at + new Vector3(0.9f, 0.4f, 0.4f), new Vector3(0.55f, 0.08f, 0.55f), new Color(0.85f, 0.85f, 0.8f), false, Surface.Paint);
+                    break;
+                default:
+                    Box("Shopping Cart", at + Vector3.up * 0.7f, new Vector3(0.55f, 0.45f, 0.9f), MetalC, false, Surface.Paint);
+                    Box("Cart Base", at + Vector3.up * 0.2f, new Vector3(0.45f, 0.05f, 0.8f), MetalC, false, Surface.Paint);
+                    break;
+            }
+            JunkPlaced++;
+        }
+
+        /// <summary>A kerbside mailbox on a post at the end of a drive.</summary>
+        static void Mailbox(Vector3 at, Color c)
+        {
+            Box("Mailbox Post", at + Vector3.up * 0.55f, new Vector3(0.1f, 1.1f, 0.1f), new Color(0.35f, 0.28f, 0.2f), false, Surface.Paint);
+            Box("Mailbox", at + Vector3.up * 1.17f, new Vector3(0.26f, 0.24f, 0.5f), c, false, Surface.Paint);
+            Box("Mailbox Flag", at + new Vector3(0.14f, 1.27f, 0.1f), new Vector3(0.02f, 0.16f, 0.06f), new Color(0.8f, 0.1f, 0.08f), false, Surface.Paint);
+        }
+
+        /// <summary>The beach boardwalk along the top of the sand: planks, rails on the sand side, food stands
+        /// with striped awnings every so often.</summary>
+        static void Boardwalk(float x0, float x1, float z0, float z1)
+        {
+            Color plank = new Color(0.56f, 0.44f, 0.32f);
+            float xc = (x0 + x1) * 0.5f, w = x1 - x0;
+            for (float z = z0; z < z1; z += 100f)
+            {
+                float len = Mathf.Min(100f, z1 - z);
+                Box("Boardwalk", new Vector3(xc, 0.06f, z + len * 0.5f), new Vector3(w, 0.12f, len), plank, false, Surface.Paint, w / 0.9f, len / 3f);
+                for (float p = z; p < z + len; p += 4f)
+                    Box("Boardwalk Post", new Vector3(x1 - 0.1f, 0.55f, p), new Vector3(0.12f, 1f, 0.12f), plank * 0.8f, false, Surface.Paint);
+                Box("Boardwalk Rail", new Vector3(x1 - 0.1f, 1.02f, z + len * 0.5f), new Vector3(0.1f, 0.08f, len), plank * 0.8f, false, Surface.Paint);
+            }
+            Color[] stripes = { new Color(0.9f, 0.2f, 0.2f), new Color(0.2f, 0.5f, 0.9f), new Color(0.95f, 0.75f, 0.15f), new Color(0.2f, 0.65f, 0.45f) };
+            int k = 0;
+            for (float z = z0 + 60f; z < z1 - 20f; z += 140f, k++)
+            {
+                Vector3 at = new Vector3(x0 + 1.8f, 0.12f, z);
+                Box("Food Stand", at + Vector3.up * 1.2f, new Vector3(2.4f, 2.4f, 3.4f), new Color(0.93f, 0.92f, 0.88f), true, Surface.Paint);
+                Box("Food Stand Counter", at + new Vector3(1.3f, 1.05f, 0f), new Vector3(0.3f, 0.08f, 3.2f), new Color(0.6f, 0.5f, 0.4f), false, Surface.Paint);
+                Box("Food Stand Window", at + new Vector3(1.21f, 1.6f, 0f), new Vector3(0.02f, 0.9f, 2.6f), new Color(0.1f, 0.1f, 0.1f), false);
+                for (int s = 0; s < 4; s++)
+                    Box("Food Stand Awning", at + new Vector3(1.8f, 2.55f, -1.275f + s * 0.85f), new Vector3(1.4f, 0.06f, 0.85f), s % 2 == 0 ? stripes[k % stripes.Length] : Color.white, false, Surface.Paint);
+                Prims.Make(PrimitiveType.Cylinder, "Stand Umbrella Pole", R, at + new Vector3(3.6f, 1.1f, 2.4f), new Vector3(0.06f, 1.1f, 0.06f), Color.white, false);
+                Box("Picnic Table", at + new Vector3(3.6f, 0.75f, 2.4f), new Vector3(1.4f, 0.06f, 0.8f), new Color(0.55f, 0.45f, 0.35f), false, Surface.Paint);
+                JunkPlaced++;
+            }
+        }
+    }
+}
