@@ -351,7 +351,7 @@ namespace PalmCity
         /// </summary>
         public void BeginEnter(Car car, int side)
         {
-            if (!Busy && CurrentCar == null && car != null && car.Driver == null)
+            if (!Busy && CurrentCar == null && car != null && car.Driver == null && !car.Flooded && (Swim == null || !Swim.Swimming))
                 StartCoroutine(EnterRoutine(car, side));
         }
 

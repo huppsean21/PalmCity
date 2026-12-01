@@ -811,6 +811,8 @@ namespace PalmCity
                 yield return StartCoroutine(HudVehicleChecks(game, player));
             if (SmokeWant(only, "audit"))
                 yield return StartCoroutine(AuditChecks(game, player));
+            if (SmokeWant(only, "integration"))
+                yield return StartCoroutine(IntegrationChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

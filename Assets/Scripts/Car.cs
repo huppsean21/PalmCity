@@ -832,6 +832,8 @@ namespace PalmCity
             Exploded = true;
             EngineDead = true;
             if (!Wrecked) Wreck();
+            // whoever is inside does not survive a blast (one death, through the player's state machine)
+            if (Driver != null) Driver.Hurt(Driver.health + Driver.armour + 1f, false);
             Sfx.PlayAt("Vehicles/CrashHeavy", transform.position, 1f);
             var flash = new GameObject("Blast");
             flash.transform.position = transform.position + Vector3.up * 0.8f;
@@ -1018,6 +1020,40 @@ namespace PalmCity
             return WheelsOnGround;
         }
 
+        /// <summary>Water above the car's middle: the cabin is flooded (stays true; a flooded car is a write-off).</summary>
+        public bool Flooded { get; private set; }
+        /// <summary>How deep the car's middle is under the water surface (0 when dry).</summary>
+        public float WaterDepth { get; private set; }
+        public const float FloodDepth = 0.45f;
+
+        void UpdateFlooding(ref Vector2 move)
+        {
+            if (Body == null) return;
+            Vector3 mid = Body.worldCenterOfMass;
+            float? surface = Water.Surface(mid);
+            WaterDepth = surface.HasValue ? Mathf.Max(0f, surface.Value - mid.y) : 0f;
+            if (!Flooded && WaterDepth > FloodDepth && Water.Depth(mid) > 1.2f)
+            {
+                Flooded = true;
+                if (Sfx.Ready) Sfx.PlayAt("Water/SplashBig", transform.position, 0.8f);
+            }
+            if (WaterDepth > 0f)
+            {
+                // water drag on the body: the car's own physics, not a second writer
+                Vector3 v = Body.linearVelocity;
+                Body.AddForce(-new Vector3(v.x, 0f, v.z) * Body.mass * 0.9f, ForceMode.Force);
+            }
+            if (!Flooded) return;
+            move = Vector2.zero;
+            if (Driver != null)
+            {
+                PlayerController p = Driver;
+                if (!p.Busy) p.ExitCar();
+            }
+            if (NpcDriver != null && NpcDriver.Seated && !NpcDriver.Busy)
+                NpcDriver.GetOut();
+        }
+
         void FixedUpdate()
         {
             Vector2 move = Vector2.zero;
@@ -1033,6 +1069,10 @@ namespace PalmCity
                 handbrake = cmd.handbrake;
             }
             else LastCommand = default;
+
+            // deep water (movement's swimmable sea meets the vehicles): a car that drives into the sea floods, its
+            // engine stops answering, and whoever is at the wheel gets out and swims (INT-A1); nobody can get back in
+            UpdateFlooding(ref move);
 
             if (Wrecked)
             {

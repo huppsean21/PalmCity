@@ -72,15 +72,26 @@ namespace PalmCity
         {
             if (player == null)
                 return -1;
+            // one terminal outcome per life: a player already Wasted in this life cannot also be Busted (INT-C3/C5)
+            PlayerFlow flow = player.Controller != null ? PlayerFlow.Of(player.Controller) : null;
+            if (flow != null && !flow.CanTerminal)
+            {
+                player.CancelArrest();
+                return -1;
+            }
             int fine = player.Bust();
             if (fine < 0)
                 return -1;
+            if (flow != null) flow.TryTerminal(PlayerMode.Busted, "police");
             Dismiss(player);
             Game game = Game.Instance;
             if (game != null && player.Controller != null && player.Controller == game.Player)
                 game.Respawn("Busted! The police fined you $" + fine);
             else if (game != null && player.Controller != null)
+            {
                 player.Controller.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                if (flow != null) flow.Respawned();
+            }
             player.FinishBooking();
             return fine;
         }
@@ -658,11 +669,22 @@ namespace PalmCity
                 handbrake = false;
             }
 
+            // never follow a suspect into the sea: stop at the shore (INT-B4)
+            Vector3 ahead = pos + transform.forward * (4f + Mathf.Abs(Car.Speed) * 0.6f);
+            AtShore = throttle > 0f && Water.Depth(ahead) > 0.6f;
+            if (AtShore)
+            {
+                throttle = 0f;
+                handbrake = true;
+            }
             // the officer drives through the same IVehicleInput command and car physics as the player
             Car.AiInput.Set(steer, Mathf.Max(0f, throttle), Mathf.Max(0f, -throttle), handbrake);
         }
 
         /// <summary>Two stars and up: officers open fire when they have a clear shot.</summary>
+        /// <summary>Stopped at the water's edge rather than drive in after the suspect.</summary>
+        public bool AtShore { get; private set; }
+
         void Shoot(PlayerState suspect, Vector3 pos, Vector3 target, bool clearShot)
         {
             Wanted wanted = Wanted.Instance;

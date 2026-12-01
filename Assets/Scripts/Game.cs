@@ -417,11 +417,15 @@ if (parts.Length >= 12
             if (Player != null && (Water.Surface(Player.transform.position).HasValue
                     ? Player.transform.position.y < Water.Bed(Player.transform.position) - 1f : Player.transform.position.y < -1.6f))
             {
-                Sfx.Play("Water/SplashBig", 0.8f);
-                Respawn("Fell off the world");
+                if (PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "fell off the world"))
+                {
+                    Sfx.Play("Water/SplashBig", 0.8f);
+                    Respawn("Fell off the world");
+                }
             }
 
-            if (Player != null && Player.health <= 0f)
+            // one terminal outcome per life, through the player's state machine (INT-A4, INT-C3, INT-C5)
+            if (Player != null && Player.health <= 0f && PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "health"))
                 Respawn("Wasted");
         }
 
@@ -458,7 +462,12 @@ if (parts.Length >= 12
             Player.health = Player.maxHealth;
             Player.armour = 0f;
             Hud.Toast(message);
+            Respawns++;
+            PlayerFlow.Of(Player).Respawned();
         }
+
+        /// <summary>Respawns so far (tests: exactly one per terminal outcome).</summary>
+        public int Respawns { get; private set; }
 
         // ---------- saving ----------
 
