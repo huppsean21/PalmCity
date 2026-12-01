@@ -861,6 +861,26 @@ namespace PalmCity
             {
                 // lean in a little from the hips, head tipped toward her (the arms are aimed after this, so they still land)
                 m_hips.localRotation = m_hips.localRotation * Quaternion.Euler(5f * m_hug, 0f, 0f);
+                // a much shorter partner: bend the knees (hips down, feet planted) so his shoulder comes within an upper arm's
+                // reach of hers; the elbow can only hang about 0.29 m under his shoulder, and a 1.55 m woman's shoulder sits
+                // 0.28 m under his (body24, body25 landed 3 cm under hers, 4 needed). Equal thigh and shin: knee bend of twice
+                // the thigh angle keeps the feet where they were.
+                if (m_hugPartner != null)
+                {
+                    float gap = m_armL.position.y - HugTorso(m_hugPartner, 1f).y;
+                    float dd = Mathf.Clamp(gap - 0.20f, 0f, 0.18f) * m_hug;
+                    if (dd > 0.001f)
+                    {
+                        float ca = Mathf.Clamp(1f - dd / HipHeight, 0.5f, 1f), ang = Mathf.Acos(ca) * Mathf.Rad2Deg;
+                        m_hips.localPosition -= new Vector3(0f, dd, 0f);
+                        m_thighL.localRotation = m_thighL.localRotation * Quaternion.Euler(-ang, 0f, 0f);
+                        m_thighR.localRotation = m_thighR.localRotation * Quaternion.Euler(-ang, 0f, 0f);
+                        m_shinL.localRotation = m_shinL.localRotation * Quaternion.Euler(2f * ang, 0f, 0f);
+                        m_shinR.localRotation = m_shinR.localRotation * Quaternion.Euler(2f * ang, 0f, 0f);
+                        m_footL.localRotation = m_footL.localRotation * Quaternion.Euler(-ang, 0f, 0f);
+                        m_footR.localRotation = m_footR.localRotation * Quaternion.Euler(-ang, 0f, 0f);
+                    }
+                }
                 // a shorter partner: lean further down to her (up to 12 degrees more), so the elbows can go under her arms
                 float drop = m_hugPartner != null ? Mathf.Clamp01((m_armL.position.y - HugTorso(m_hugPartner, 1f).y - 0.08f) / 0.25f) : 0f;
                 m_chest.localRotation = m_chest.localRotation * Quaternion.Euler((6f + 16f * drop) * m_hug, 0f, 0f);
@@ -893,7 +913,7 @@ namespace PalmCity
                         Vector3 elbowAt = sh + flat.normalized * Mathf.Sqrt(upper * upper - dy * dy) + Vector3.up * dy;
                         AimJoint(arm, fore.position, elbowAt);
                         AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
-                        if (i == 0) HugDebug = $"shoulder y={sh.y:F2} upper={upper:F2} aim dy={dy:F2} want elbow y={elbowAt.y:F2} got {fore.position.y:F2} her shoulder y={herShoulderY:F2} chest lean={(6f + 16f * drop):F0}";
+                        if (i == 0) HugDebug = $"shoulder y={sh.y:F2} upper={upper:F2} aim dy={dy:F2} want elbow y={elbowAt.y:F2} got {fore.position.y:F2} her shoulder y={herShoulderY:F2} chest lean={(6f + 16f * drop):F0} knees bent, hips down={(m_hips.localPosition.y - HipHeight):F2}";
                     }
                 }
             }

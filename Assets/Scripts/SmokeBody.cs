@@ -792,6 +792,37 @@ namespace PalmCity
                         Object.Destroy(t);
                     }
                     {
+                        // the same hug with the shortest adult woman (1.50 m, shorter than any spawned) so the knee-bend and the
+                        // elbow reach are measured every run, not only when a short woman happens to be picked: measured on her
+                        // own bones as above, then she goes back to her own height
+                        Vector3 scale0 = her.transform.localScale;
+                        float hNow = Pedestrians.MeshHeight(her.gameObject);
+                        her.transform.localScale = scale0 * (1.50f / Mathf.Max(0.5f, hNow));
+                        yield return new WaitForSeconds(1.0f);
+                        Transform hb = her.Bone("Hips"), sl = her.Bone("LeftArm"), sr = her.Bone("RightArm");
+                        float shoulderY = (sl.position.y + sr.position.y) * 0.5f, hipY = hb.position.y;
+                        Vector3 spine = (hb.position + (sl.position + sr.position) * 0.5f) * 0.5f;
+                        bool ok = true; string why = "";
+                        foreach (var (name, palm, elbow) in new[] { ("L", player.Body.PalmL, player.Body.ElbowL), ("R", player.Body.PalmR, player.Body.ElbowR) })
+                        {
+                            Vector3 d = palm - spine;
+                            float behind = -Vector3.Dot(d, her.transform.forward), across = Mathf.Abs(Vector3.Dot(d, her.transform.right));
+                            float level = (palm.y - hipY) / Mathf.Max(0.05f, shoulderY - hipY);
+                            ok &= behind > 0.06f && across < 0.22f && level > 0.15f && level < 0.9f && elbow.y < shoulderY - 0.04f;
+                            why += $"{name}: behind={behind:F2} across={across:F2} level={level:F2} elbowBelow={(shoulderY - elbow.y):F2} ";
+                        }
+                        Check("the hug also works with a very short woman (1.50 m): hands on her back, elbows under her arms, he bends his knees to reach her",
+                            ok && player.Body.HugHandsReach < 0.16f, $"her height={Pedestrians.MeshHeight(her.gameObject):F2} " + why + $"reach={player.Body.HugHandsReach:F2} [{player.Body.HugDebug}]");
+                        {
+                            Texture2D t = RenderView(cam, (player.transform.position + her.transform.position) * 0.5f + player.transform.right * 3.0f + Vector3.up * 1.0f,
+                                (player.transform.position + her.transform.position) * 0.5f + Vector3.up * 1.0f, 40f, 960, 720);
+                            SaveBodyShot(t, "hug_short_partner.png");
+                            Object.Destroy(t);
+                        }
+                        her.transform.localScale = scale0;
+                        yield return new WaitForSeconds(0.6f);
+                    }
+                    {
                         // passers-by walk round the couple, not through them (body14's hug shot had a man walk through her)
                         float closest = 99f; int near = 0; var seen = new HashSet<Pedestrian>();
                         for (float tw = 0f; tw < 1.5f && her.Embracing; tw += Time.deltaTime)
