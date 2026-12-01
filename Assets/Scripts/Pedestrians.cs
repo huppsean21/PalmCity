@@ -431,6 +431,7 @@ namespace PalmCity
         public void Revive()
         {
             Scripted = false;
+            Stationed = false;
             Ragdoll.Clear(m_anim);
             m_playing = null;
             m_pause = 0f;
@@ -584,7 +585,8 @@ namespace PalmCity
                 return;
             }
 
-            if (m_owner.frozen)
+            // a frozen crowd stands still; people held at a station (the gym) carry on with what they are doing
+            if (m_owner.frozen && !Stationed)
             {
                 Move(0f);
                 return;
@@ -743,6 +745,8 @@ namespace PalmCity
 
         /// <summary>Moved by someone else (BeachLife) instead of walking a block.</summary>
         public bool Scripted;
+        /// <summary>Scripted and kept at a station (the gym's people): they keep working out while the street crowd is frozen.</summary>
+        public bool Stationed;
 
         /// <summary>Scripted: walks toward a goal at a pace, standing at height y. Returns true on arrival.</summary>
         public bool ScriptedStep(Vector3 goal, float speed, float y, float dt)
@@ -773,10 +777,22 @@ namespace PalmCity
             Move(0f);
         }
 
+        /// <summary>Scripted: runs on the spot at a pace (a treadmill: the belt carries the ground, the body stays put).</summary>
+        public void ScriptedRunInPlace(Vector3 at, Quaternion rot, float speed)
+        {
+            transform.SetPositionAndRotation(at, rot);
+            Move(speed);
+        }
+
+        /// <summary>The locomotion pace the animator is playing now (0 = standing), for tests.</summary>
+        public float AnimatedGait => m_anim != null ? m_anim.GetFloat(CharacterKit.SpeedId) : 0f;
+        /// <summary>Punches (gestures) thrown while scripted, for tests.</summary>
+        public int Gestures { get; private set; }
+
         /// <summary>Scripted: an arm swing (hitting a ball, throwing a frisbee).</summary>
         public void Gesture()
         {
-            if (m_anim != null && Detail == 0) m_anim.SetTrigger(CharacterKit.PunchId);
+            if (m_anim != null && Detail == 0) { m_anim.SetTrigger(CharacterKit.PunchId); Gestures++; }
         }
 
         void Face(Vector3 point, float dt)

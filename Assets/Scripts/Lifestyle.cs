@@ -700,7 +700,51 @@ namespace PalmCity
             // capture it again now the room is furnished
             ReflectionProbe rp = m_gymT.GetComponentInChildren<ReflectionProbe>();
             if (rp != null) { rp.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting; rp.RenderProbe(); }
-            // (the gym-goers who work out here come with the crowd port)
+            // people working out, like SA's gym: bodies out of the crowd's pool (not on the pavements), each held at a station
+            Pedestrians people = Pedestrians.Instance;
+            float yaw = m_gymT.rotation.eulerAngles.y;
+            void Add(GymRole role, Vector3 local, float turn)
+            {
+                Pedestrian p = people.Borrow();
+                if (p == null) return;
+                p.name = "Gym-goer " + role;
+                p.FullDetail = true;
+                p.Stationed = true;
+                GymGoers.Add(new GymGoer { body = p, role = role, at = m_gymT.TransformPoint(local), rot = Quaternion.Euler(0f, yaw + turn, 0f),
+                    nextPunch = Time.time + Random.Range(0.3f, 0.9f) });
+            }
+            Add(GymRole.Runner, new Vector3(-1.4f, 0.22f, 2.75f), 0f);      // on the far treadmill
+            Add(GymRole.Boxer, new Vector3(1.8f, 0f, -2.95f), 180f);       // working the heavy bag, clear of its weighted base
+            Add(GymRole.Rest, new Vector3(-1.9f, 0f, 4.2f), 230f);         // getting his breath back by the power rack
+            Add(GymRole.Rest, new Vector3(4.0f, 0f, 2.2f), 90f);           // at the water cooler
+        }
+
+        public enum GymRole { Runner, Boxer, Rest }
+        public class GymGoer { public Pedestrian body; public GymRole role; public Vector3 at; public Quaternion rot; public float nextPunch; }
+        /// <summary>The people working out in the gym (borrowed from the crowd's pool, never in its street list).</summary>
+        public readonly List<GymGoer> GymGoers = new List<GymGoer>();
+        public const float GymRunPace = 3.4f;
+
+        void UpdateGymGoers(float dt)
+        {
+            foreach (GymGoer g in GymGoers)
+            {
+                Pedestrian p = g.body;
+                if (p == null || p.Dead || !p.gameObject.activeInHierarchy) continue;
+                switch (g.role)
+                {
+                    case GymRole.Runner:
+                        p.ScriptedRunInPlace(g.at, g.rot, GymRunPace);
+                        break;
+                    case GymRole.Boxer:
+                        p.ScriptedHold(g.at, g.at + g.rot * Vector3.forward, dt);
+                        if (Time.time >= g.nextPunch) { p.Gesture(); g.nextPunch = Time.time + Random.Range(0.55f, 1.1f); }
+                        break;
+                    default:
+                        p.ScriptedHold(g.at, g.at + g.rot * Vector3.forward, dt);
+                        break;
+                }
+            }
         }
 
         void DressGym(Transform gym)
@@ -1048,6 +1092,7 @@ namespace PalmCity
             if (game == null || m_player == null || game.Paused)
                 return;
             if (!m_gymGoers && m_gymT != null && Pedestrians.Instance != null && Pedestrians.Instance.Ready) MakeGymGoers();
+            UpdateGymGoers(Time.deltaTime);
 
             // a new day resets the workout limit; going hungry slowly burns fat, then muscle
             float hour = game.Clock.hour;
