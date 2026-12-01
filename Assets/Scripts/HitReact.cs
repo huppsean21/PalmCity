@@ -28,7 +28,7 @@ namespace PalmCity
             m_power = move == Melee.Move.Hook ? 1.3f : move == Melee.Move.Cross ? 1.1f : 0.9f;
             m_at = Time.time;
             // Euphoria-style give: the blow knocks the body back a stumbling step or so, more for heavier moves
-            m_shoveTotal = move == Melee.Move.Hook ? 0.42f : move == Melee.Move.Cross ? 0.28f : move == Melee.Move.Kick ? 0.5f : 0.16f;
+            m_shoveTotal = move == Melee.Move.Hook ? 0.5f : move == Melee.Move.Cross ? 0.36f : move == Melee.Move.Kick ? 0.55f : 0.24f;
             m_shoveDone = 0f;
             Shoved = 0f;
             Reactions++;
@@ -45,9 +45,10 @@ namespace PalmCity
             // fast in, springy out: t*e^(1-t/k)/k peaks at 1 when t = k
             float k = 0.09f, env = (t / k) * Mathf.Exp(1f - t / k);
             Vector3 axis = Vector3.Cross(Vector3.up, m_away);
-            Bend(HumanBodyBones.Spine, axis, 9f * env * m_power);
-            Bend(HumanBodyBones.Chest, axis, 9f * env * m_power);
-            Bend(HumanBodyBones.Neck, axis, 10f * env * m_power);
+            Bend(HumanBodyBones.Spine, axis, 12f * env * m_power);
+            Bend(HumanBodyBones.Chest, axis, 12f * env * m_power);
+            Bend(HumanBodyBones.Neck, axis, 16f * env * m_power);   // the head snaps with every blow
+            Bend(HumanBodyBones.Head, axis, 10f * env * m_power);
             float after = Vector3.Dot(head.position - hips.position, m_away);
             AwayShiftPeak = Mathf.Max(AwayShiftPeak, after - before);
             // the stumble back: fast at first, done by 0.3 s, and the arms come out a little for balance

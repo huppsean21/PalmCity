@@ -356,7 +356,9 @@ namespace PalmCity
             if (Dead)
                 return;
             m_playing = null;
-            if (hit.knockdown || hit.move == Melee.Move.Stomp)
+            // the blow that finishes someone off puts him flat on his back
+            bool finishing = health - hit.damage <= 20f && health - hit.damage > 0f;
+            if (hit.knockdown || hit.move == Melee.Move.Stomp || finishing)
             {
                 if (!Down)
                 {

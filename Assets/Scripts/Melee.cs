@@ -83,6 +83,8 @@ namespace PalmCity
             public Move move;
             public string state;
             public float duration, hitAt, damage, reach;
+            /// <summary>The chamber: the fist is drawn back and the trunk coils for this long before the blow travels (MEL-02).</summary>
+            public float windUp;
             public bool knockdown;
         }
 
@@ -90,11 +92,11 @@ namespace PalmCity
         public static readonly Spec[] Specs =
         {
             new Spec { move = Move.None },
-            new Spec { move = Move.Jab,   state = "Jab",   duration = 0.43f, hitAt = 0.17f, damage = 9f,    reach = 1.6f },
-            new Spec { move = Move.Cross, state = "Cross", duration = 0.77f, hitAt = 0.30f, damage = 13.5f, reach = 1.65f },
-            new Spec { move = Move.Hook,  state = "Hook",  duration = 0.87f, hitAt = 0.40f, damage = 22.5f, reach = 1.75f, knockdown = true },
-            new Spec { move = Move.Kick,  state = "Kick",  duration = 0.77f, hitAt = 0.32f, damage = 30f,   reach = 1.95f, knockdown = true },
-            new Spec { move = Move.Stomp, state = "Stomp", duration = 0.93f, hitAt = 0.45f, damage = 37.5f, reach = 1.7f },
+            new Spec { move = Move.Jab,   state = "Jab",   duration = 0.43f, hitAt = 0.17f, windUp = 0.11f, damage = 9f,    reach = 1.6f },
+            new Spec { move = Move.Cross, state = "Cross", duration = 0.77f, hitAt = 0.30f, windUp = 0.15f, damage = 13.5f, reach = 1.65f },
+            new Spec { move = Move.Hook,  state = "Hook",  duration = 0.87f, hitAt = 0.40f, windUp = 0.24f, damage = 22.5f, reach = 1.75f, knockdown = true },
+            new Spec { move = Move.Kick,  state = "Kick",  duration = 0.77f, hitAt = 0.32f, windUp = 0.18f, damage = 30f,   reach = 1.95f, knockdown = true },
+            new Spec { move = Move.Stomp, state = "Stomp", duration = 0.93f, hitAt = 0.45f, windUp = 0.20f, damage = 37.5f, reach = 1.7f },
         };
 
         /// <summary>The next attack counts from this share of a combo move and up to ChainGrace after it ends.</summary>
@@ -123,6 +125,8 @@ namespace PalmCity
         public Move LastMove { get; private set; }
         public float BlockedDamage { get; private set; }
 
+        public const float AlarmRadius = 15f;
+        float m_nextAlarm;
         PlayerController m_player;
         float m_moveStarted, m_moveEnds;
         bool m_hitDone, m_queued, m_sprintWas, m_fists;
@@ -144,6 +148,7 @@ namespace PalmCity
                 return;
             }
 
+            UpdateDodge();
             UpdateLock();
             bool jumpHeld = GameInput.Handbrake;
             Blocking = LockedOn && jumpHeld && !Attacking;
@@ -185,6 +190,60 @@ namespace PalmCity
             {
                 m_fists = fists;
                 CharacterKit.SetGrip(Body.Anim, CharacterKit.Hand.Both, fists ? 1f : 0f);
+            }
+        }
+
+
+        // ---------- dodge (MEL-06): a sidestep or a duck, brief invulnerability to melee, then a cooldown ----------
+        public const float DodgeSeconds = 0.32f, DodgeInvulnerable = 0.4f, DodgeCooldown = 0.6f, DodgeDistance = 1.7f;
+        float m_dodgeStart = -10f, m_invulUntil, m_nextDodge;
+        Vector3 m_dodgeDir;
+        float m_dodgeMoved;
+        /// <summary>Melee blows pass through the player right now.</summary>
+        public bool Invulnerable => Time.time < m_invulUntil;
+        public bool Dodging => Time.time < m_dodgeStart + DodgeSeconds;
+        public int Dodges { get; private set; }
+        /// <summary>Blows that were turned aside by a dodge.</summary>
+        public int Dodged { get; private set; }
+
+        /// <summary>Sidesteps (toward the stick, else away from a locked-on opponent's line, else back) and ducks.</summary>
+        public bool Dodge()
+        {
+            if (!CanFight || Attacking || Time.time < m_nextDodge) return false;
+            Vector2 stick = GameInput.Move;
+            Vector3 dir;
+            if (stick.sqrMagnitude > 0.1f)
+                dir = (Quaternion.Euler(0f, m_player.lookYaw, 0f) * new Vector3(stick.x, 0f, stick.y)).normalized;
+            else if (Target != null && Target.Root != null)
+            {
+                Vector3 to = Target.Root.position - transform.position; to.y = 0f;
+                dir = Vector3.Cross(Vector3.up, to.normalized);   // out of the line of the fist
+            }
+            else dir = -transform.forward;
+            m_dodgeDir = dir;
+            m_dodgeStart = Time.time;
+            m_dodgeMoved = 0f;
+            m_invulUntil = Time.time + DodgeInvulnerable;
+            m_nextDodge = Time.time + DodgeCooldown;
+            Dodges++;
+            Blocking = false;
+            Body?.PlayLanding(true);            // ducks low as he slips the blow
+            Body?.SetMotion(0f, true);
+            return true;
+        }
+
+        void UpdateDodge()
+        {
+            if (GameInput.DodgeDown) Dodge();
+            if (!Dodging) return;
+            float u = Mathf.Clamp01((Time.time - m_dodgeStart) / DodgeSeconds);
+            float want = DodgeDistance * (1f - (1f - u) * (1f - u));
+            float step = want - m_dodgeMoved;
+            if (step > 0f)
+            {
+                var cc = GetComponent<CharacterController>();
+                if (cc != null && cc.enabled) cc.Move(m_dodgeDir * step); else transform.position += m_dodgeDir * step;
+                m_dodgeMoved = want;
             }
         }
 
@@ -315,6 +374,7 @@ namespace PalmCity
                 if (to.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(to);
             }
             Body?.PlayMove(spec.state);
+            Body?.PlayChamber(spec.windUp, move == Move.Cross ? 1 : -1, move == Move.Hook ? 1.3f : 1f);
             return true;
         }
 
@@ -342,6 +402,8 @@ namespace PalmCity
                 move = spec.move,
             };
             t.TakeHit(hit);
+            // a fight is trouble: people within earshot panic, flee or join in (MEL-10)
+            if (Pedestrians.Instance != null && Time.time >= m_nextAlarm) { m_nextAlarm = Time.time + 0.6f; Pedestrians.Instance.Alarm(transform.position, AlarmRadius); }
             HitsLanded++;
             LastDamage = hit.damage;
             LastHit = t;
@@ -353,6 +415,7 @@ namespace PalmCity
         {
             if (player == null) return;
             Melee m = player.Fists;
+            if (m != null && m.Invulnerable) { m.Dodged++; return; }
             if (m != null && m.Blocking)
             {
                 m.BlockedDamage += amount * (1f - BlockLetsThrough);
