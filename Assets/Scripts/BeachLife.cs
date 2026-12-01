@@ -157,7 +157,7 @@ namespace PalmCity
             if (water)
             {
                 b.role = Random.value < 0.55f ? Role.Wade : Role.Swim;
-                float x = b.role == Role.Wade ? Random.Range(Sea.Waterline + 4f, Sea.WadeLimit - 8f) : Random.Range(Sea.WadeLimit + 6f, Sea.ShelfBottom - 6f);
+                float x = b.role == Role.Wade ? Random.Range(Sea.Waterline + 10f, Sea.WadeLimit - 8f) : Random.Range(Sea.WadeLimit + 6f, Sea.ShelfBottom - 6f);
                 b.home = new Vector3(x, 0f, z);
                 b.speed = b.role == Role.Wade ? Random.Range(0.6f, 1.0f) : Random.Range(0.5f, 0.9f);
             }
@@ -252,7 +252,7 @@ namespace PalmCity
                     // up and down the beach (or the shallows), now and then a different line
                     if (p.ScriptedStep(b.goal, b.speed, HeightFor(b.role, pos), dt))
                     {
-                        float x = b.role == Role.Wade ? Random.Range(Sea.Waterline + 4f, Sea.WadeLimit - 8f) : Random.Range(712f, 822f);
+                        float x = b.role == Role.Wade ? Random.Range(Sea.Waterline + 10f, Sea.WadeLimit - 8f) : Random.Range(712f, 822f);
                         b.goal = new Vector3(x, 0f, Mathf.Clamp(b.home.z + Random.Range(-40f, 40f), Sea.BeachZMin + 10f, Sea.BeachZMax - 10f));
                     }
                     break;
