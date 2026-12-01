@@ -361,7 +361,7 @@ namespace PalmCity
             sideways = fv.x;
             // how fast the clip carries a planted foot backwards (in the body's frame), per unit of playback speed
             float clip = Mathf.Sqrt((bv.z - fv.z) * (bv.z - fv.z) + fv.x * fv.x) / Mathf.Max(0.05f, Anim != null ? Anim.speed : 1f);
-            detail = $"clip ground speed={clip:F2} m/s per 1x, planted foot forward={fv.z:F2} sideways={fv.x:F2} m/s, body={bv.z:F2} m/s, planted {planted / Mathf.Max(total, 1e-4f) * 100f:F0}% (band {band * 100f:F0} cm), hips turned {hipYaw:F0} deg, animSpeed={(Anim != null ? Anim.speed : 0f):F2}";
+            detail = $"clip ground speed={clip:F2} m/s per 1x, planted foot forward={fv.z:F2} sideways={fv.x:F2} m/s, body={bv.z:F2} m/s (sideways {bv.x:F2}), planted {planted / Mathf.Max(total, 1e-4f) * 100f:F0}% (band {band * 100f:F0} cm), hips turned {hipYaw:F0} deg, animSpeed={(Anim != null ? Anim.speed : 0f):F2}";
             return Mathf.Abs(fv.z) / bv.z;
         }
 
