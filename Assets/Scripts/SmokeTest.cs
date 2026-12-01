@@ -704,7 +704,21 @@ namespace PalmCity
                 $"people={pBusy} (target {people.TargetNow}) cars={cBusy} (target {roads.TargetNow})");
             int near = people.AtDetail(0), mid = people.AtDetail(1), far = people.AtDetail(2);
             Check("people close by animate fully and distant ones cheaply", near > 0 && mid + far > 0 && near < pBusy, $"full={near} reduced={mid} distant={far}");
+            yield return new WaitForSeconds(0.5f);
+            int posed = 0, judged = 0;
+            foreach (Pedestrian p in people.All)
+            {
+                if (p == null || p.Dead || p.Detail == 0) continue;
+                Animator a = p.GetComponentInChildren<Animator>();
+                Transform shoulder = a != null ? a.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null, hand = a != null ? a.GetBoneTransform(HumanBodyBones.LeftHand) : null;
+                if (shoulder == null || hand == null) continue;
+                judged++;
+                if (shoulder.position.y - hand.position.y > 0.3f) posed++;   // arms down at the sides, not out in a T
+            }
+            Check("distant people are posed by their cheap animation (arms down, no T-poses)", judged > 0 && posed >= judged * 0.9f, $"{posed} of {judged} posed");
             yield return new WaitForSeconds(12f);   // let people walk in close before the pictures
+            Pedestrian.AllFullDetail = true;   // as a drawing camera would see them
+            yield return null; yield return null; yield return null;
             // the busiest bit of pavement nearby, framed from across the road
             Vector3 crowd = downtown;
             int most = -1;
@@ -720,6 +734,7 @@ namespace PalmCity
             Snapshot("density_busy_pavement", eye, crowd + Vector3.up);
             Snapshot("density_busy_street", downtown + new Vector3(-6f, 7f, -14f), downtown + new Vector3(10f, 0f, 40f));
             Snapshot("density_busy_junction", Traffic.Node(3, 3) + new Vector3(-30f, 22f, -30f), Traffic.Node(3, 3) + new Vector3(20f, 0f, 20f));
+            Pedestrian.AllFullDetail = false;
 
             // night thins the streets
             if (game.Clock != null) game.Clock.hour = 2f;
@@ -781,10 +796,13 @@ namespace PalmCity
                     // let them close in for the picture
                     float wait = Time.time + 8f;
                     while (Time.time < wait) { if (me.Stars != stars) me.SetStars(stars); yield return null; }
+                    Pedestrian.AllFullDetail = true;
+                    yield return null; yield return null; yield return null;
                     Snapshot("density_police_4_stars", downtown + new Vector3(-12f, 16f, -22f), downtown + new Vector3(4f, 0f, 10f));
                     PoliceCar block = police.Cops.Find(c => c != null && c.Roadblock);
                     if (block != null)
                         Snapshot("density_roadblock", block.transform.position + new Vector3(0f, 9f, 0f) - (downtown - block.transform.position).normalized * 16f, block.transform.position);
+                    Pedestrian.AllFullDetail = false;
                 }
                 if (stars == Wanted.SwatStars) swatAt5 = swat;
             }
@@ -966,13 +984,12 @@ namespace PalmCity
                 Animator pa = walker.GetComponentInChildren<Animator>();
                 GaitMeter m = walker.gameObject.AddComponent<GaitMeter>();
                 m.Anim = pa; m.Body = walker.transform;
-                AnimatorCullingMode oldCull = pa.cullingMode;
-                pa.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // no camera draws in a headless run
+                walker.FullDetail = true;   // full animation, always posed (no camera draws in a headless run)
                 walker.HoldPace = true;
                 yield return new WaitForSeconds(2.5f);
                 pedSlide = m.Measure(out pedDetail, out _, out _);
                 walker.HoldPace = false;
-                pa.cullingMode = oldCull;
+                walker.FullDetail = false;
                 Destroy(m);
             }
             Debug.Log($"SMOKE INFO: gait pedestrian walk: slide={pedSlide:F2} | {pedDetail}");

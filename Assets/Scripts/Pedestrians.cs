@@ -261,6 +261,10 @@ namespace PalmCity
         /// out (no shadows, two bones per vertex), very few far away.</summary>
         public const float NearDetail = 40f, MidDetail = 100f;
         public int Detail { get; private set; } = -1;
+        /// <summary>Tests and pictures: animate fully whatever the distance.</summary>
+        public bool FullDetail;
+        /// <summary>Everyone at full detail (for pictures: a headless run has no camera drawing to wake them).</summary>
+        public static bool AllFullDetail;
         public float DeadFor => Dead ? Time.time - m_deadAt : 0f;
         SkinnedMeshRenderer[] m_skins = new SkinnedMeshRenderer[0];
         float m_lodTime;
@@ -272,6 +276,12 @@ namespace PalmCity
             m_anim = anim;
             Variant = variant;
             m_skins = GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            if (m_anim != null)
+            {
+                // a disabled animator (the cheap levels) keeps its last pose and state instead of snapping to a T-pose
+                m_anim.writeDefaultValuesOnDisable = false;
+                m_anim.keepAnimatorStateOnDisable = true;
+            }
             m_lodSlot = Random.Range(0, 24);
             Revive();
         }
@@ -282,6 +292,7 @@ namespace PalmCity
             m_playing = null;
             m_pause = 0f;
             HoldPace = false;
+            FullDetail = false;
             Detail = -1;
 
             float roll = Random.value;
@@ -428,7 +439,7 @@ namespace PalmCity
         {
             if (m_anim == null)
                 return;
-            int tier = distance < NearDetail || m_anim.cullingMode == AnimatorCullingMode.AlwaysAnimate ? 0 : distance < MidDetail ? 1 : 2;
+            int tier = distance < NearDetail || FullDetail || AllFullDetail ? 0 : distance < MidDetail ? 1 : 2;
             if (tier != Detail)
             {
                 Detail = tier;
@@ -441,6 +452,11 @@ namespace PalmCity
                     r.quality = tier == 0 ? SkinQuality.Bone4 : tier == 1 ? SkinQuality.Bone2 : SkinQuality.Bone1;
                 }
             }
+            // close up: the animator runs itself and skips work off screen; further out it is updated by hand
+            // a few times a second, which must pose the bones whether or not a camera sees them
+            AnimatorCullingMode cull = tier == 0 && !(FullDetail || AllFullDetail) ? AnimatorCullingMode.CullUpdateTransforms : AnimatorCullingMode.AlwaysAnimate;
+            if (m_anim.cullingMode != cull)
+                m_anim.cullingMode = cull;
             if (tier == 0)
                 return;
 
