@@ -24,6 +24,8 @@ namespace PalmCity
         public float sharpen = 0.3f;
         public float grain = 0.012f;
         public bool AoRunning { get; private set; }
+        /// <summary>How many frames have had contact shadows drawn into them (proof the effect really ran).</summary>
+        public int AoFrames { get; private set; }
         /// <summary>Development view: draw only the contact shadows.</summary>
         public bool showOnlyAo;
 
@@ -91,6 +93,7 @@ namespace PalmCity
                 Graphics.Blit(soft, ao, m_material, 1);
                 RenderTexture.ReleaseTemporary(soft);
                 m_material.SetTexture("_AoTex", ao);
+                AoFrames++;
             }
             m_material.SetFloat("_AoOn", AoRunning ? (showOnlyAo ? 2f : 1f) : 0f);
 

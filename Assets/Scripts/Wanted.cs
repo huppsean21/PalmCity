@@ -357,10 +357,14 @@ namespace PalmCity
                 }
             }
 
+            float maxThrottle = 1f;
+            if (!(direct && distance < 12f))
+                destination = PassTraffic(pos, destination, suspect, !direct, ref maxThrottle);
+
             Vector3 local = transform.InverseTransformPoint(new Vector3(destination.x, pos.y, destination.z));
             float angle = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
             float steer = Mathf.Clamp(angle / 35f, -1f, 1f);
-            float throttle = Mathf.Abs(angle) > 60f ? 0.55f : 1f;
+            float throttle = Mathf.Min(Mathf.Abs(angle) > 60f ? 0.55f : 1f, maxThrottle);
             bool handbrake = false;
 
             if (direct && distance < 9f)
@@ -411,6 +415,137 @@ namespace PalmCity
             // an officer standing in the street is not part of the car, so goes with it here
             if (Officer != null)
                 Destroy(Officer.gameObject);
+        }
+
+        /// <summary>
+        /// Police cars drive down the middle of the road, but traffic keeps to lanes only 1.8 m either
+        /// side of it and a car is 2 m wide, so a car on the centre line clipped every car it met. Each
+        /// knock turned a traffic car into a loose physics car in the way, and a chase could stall
+        /// (one covered 22 m in 4 s). Now the car picks a line along the road that clears every car
+        /// ahead, follows it smoothly, and brakes when both lanes are blocked side by side.
+        /// Returns the point to steer at; sets the most throttle allowed.
+        /// </summary>
+        Vector3 PassTraffic(Vector3 pos, Vector3 destination, PlayerState suspect, bool alongRoad, ref float throttle)
+        {
+            Vector3 ahead = destination - pos;
+            ahead.y = 0f;
+            float toGo = ahead.magnitude;
+            if (toGo < 12f)
+            {
+                m_passOffset = 0f;   // turning at a junction or pulling up: no passing
+                return destination;
+            }
+            // on a road the line is the road's own centre line, so the offset stays put as we move
+            Vector3 axis = ahead / toGo;
+            if (alongRoad)
+                axis = Mathf.Abs(axis.x) >= Mathf.Abs(axis.z) ? new Vector3(Mathf.Sign(axis.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(axis.z));
+            Vector3 right = new Vector3(axis.z, 0f, -axis.x);
+            float speed = Mathf.Abs(Car.Speed);
+            // on a road, look past the next junction too: the road usually runs on, and a car just
+            // beyond the junction otherwise shows up too late to pass at speed
+            float look = alongRoad ? 10f + speed * 1.4f : Mathf.Min(toGo, 10f + speed * 1.4f);
+            float myLat = Vector3.Dot(pos - destination, right);
+
+            Car suspectCar = suspect != null && suspect.Controller != null ? suspect.Controller.CurrentCar : null;
+            s_blockers.Clear();
+            foreach (Car other in Car.All)
+            {
+                if (other != null && other != Car && other != suspectCar && other.isActiveAndEnabled)
+                    AddBlocker(other.transform, pos, destination, axis, right, look);
+            }
+            if (Traffic.Instance != null)
+            {
+                foreach (TrafficCar other in Traffic.Instance.Cars)
+                {
+                    if (other != null && other.isActiveAndEnabled)
+                        AddBlocker(other.transform, pos, destination, axis, right, look);
+                }
+            }
+
+            // the nearest car ahead and any beside it are what count now; cars further on get their
+            // turn once these are passed. The line nearest where we are that clears them wins;
+            // parked cars sit 3.2 m out, so the line stays within 1.9 m of the middle.
+            float first = float.MaxValue;
+            foreach (Vector4 bl in s_blockers)
+                first = Mathf.Min(first, bl.x);
+            for (int i = s_blockers.Count - 1; i >= 0; i--)
+            {
+                if (s_blockers[i].x > first + 12f)
+                    s_blockers.RemoveAt(i);
+            }
+
+            float best = float.NaN;
+            foreach (float candidate in Candidates())
+            {
+                if (Mathf.Abs(candidate) > MaxPassOffset || !Clear(candidate, PassMargin))
+                    continue;
+                if (float.IsNaN(best) || Mathf.Abs(candidate - myLat) < Mathf.Abs(best - myLat) - 0.01f)
+                    best = candidate;
+            }
+            if (float.IsNaN(best))
+            {
+                // both lanes blocked side by side: keep the line and slow down until there is a gap
+                if (!Clear(m_passOffset, 0f) && first < 6f + speed * 0.8f)
+                    throttle = Mathf.Min(throttle, speed > 4f ? -0.6f : 0.2f);
+            }
+            else
+            {
+                m_passOffset = best;
+            }
+
+            // follow the chosen line: aim at a point on it a little ahead of us
+            float lead = Mathf.Max(7f, speed * 0.55f);
+            float along = Vector3.Dot(pos - destination, axis);
+            return destination + axis * Mathf.Min(0f, along + lead) + right * m_passOffset;
+        }
+
+        // each car ahead in our way: x = distance ahead, y = offset from the line, z = half its width across the line
+        static readonly List<Vector4> s_blockers = new List<Vector4>();
+        static readonly List<float> s_candidates = new List<float>();
+        float m_passOffset;
+        /// <summary>How far from the middle of the road the car is lining up to pass traffic (metres, + is right).</summary>
+        public float PassOffset => m_passOffset;
+
+        static void AddBlocker(Transform other, Vector3 pos, Vector3 destination, Vector3 axis, Vector3 right, float look)
+        {
+            Vector3 p = other.position;
+            float along = Vector3.Dot(p - pos, axis);
+            float halfLength = Mathf.Abs(Vector3.Dot(other.forward, axis)) * 2.25f + Mathf.Abs(Vector3.Dot(other.right, axis)) * 1.05f;
+            if (along + halfLength < -1f || along - halfLength > look)
+                return;
+            float halfWidth = Mathf.Abs(Vector3.Dot(other.right, right)) * 1.05f + Mathf.Abs(Vector3.Dot(other.forward, right)) * 2.25f;
+            float lat = Vector3.Dot(p - destination, right);
+            // only cars on our own road count (parallel roads and buildings' car parks are far to the side)
+            if (Mathf.Abs(lat) - halfWidth > MaxPassOffset + HalfWidth + 1f)
+                return;
+            s_blockers.Add(new Vector4(Mathf.Max(0f, along - halfLength), lat, halfWidth, 0f));
+        }
+
+        /// <summary>Half the width of a police car, how far its line may stray from the middle, and the room it leaves when passing.</summary>
+        // (the body is 2 m wide, but the corner spheres that carry it over kerbs reach 1.25 m out)
+        const float HalfWidth = 1.25f, MaxPassOffset = 1.9f, PassMargin = 0.3f;
+
+        static List<float> Candidates()
+        {
+            s_candidates.Clear();
+            s_candidates.Add(0f);
+            foreach (Vector4 b in s_blockers)
+            {
+                // just outside each car, with a little more room than the minimum
+                s_candidates.Add(b.y - b.z - HalfWidth - PassMargin - 0.2f);
+                s_candidates.Add(b.y + b.z + HalfWidth + PassMargin + 0.2f);
+            }
+            return s_candidates;
+        }
+
+        static bool Clear(float offset, float margin)
+        {
+            foreach (Vector4 b in s_blockers)
+            {
+                if (Mathf.Abs(b.y - offset) < b.z + HalfWidth + margin)
+                    return false;
+            }
+            return true;
         }
 
         void OnCollisionEnter(Collision collision)

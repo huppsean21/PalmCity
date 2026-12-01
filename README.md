@@ -41,9 +41,11 @@ Cheat codes are typed during play (no text box): HESOYAM, AIWPRTON, VROCKPOKEY, 
 
 1. Create an empty file `DevLog/smoke.request` in the project folder (make the `DevLog` folder if it is missing).
 2. Press Play and wait about two minutes.
-3. In the Console, every line should read `SMOKE PASS`; the last is `SMOKE DONE pass=140 fail=0` (or higher as checks are added). 28 of those check keyboard and gamepad input, using a virtual gamepad added through the Input System, and 18 check each player's money and wanted level.
+3. In the Console, every line should read `SMOKE PASS`; the last is `SMOKE DONE pass=145 fail=0` (or higher as checks are added). 28 of those check keyboard and gamepad input, using a virtual gamepad added through the Input System, 18 check each player's money and wanted level, and 5 check that every police car model reaches chase speed and passes traffic without hitting it.
 
-The check `contact shadows running` needs a visible Game view, so it fails in a headless (`-batchmode`) run; that one failure is expected there and only there.
+The test runs headless too: `Unity -batchmode -projectPath <project>` (no `-quit`, no `-nographics`) with `DevLog/smoke.request` present and the number of seconds to play written into `DevLog/play.request`; the results go to `DevLog/play.txt`. The `contact shadows running` check draws the camera into a texture itself, so it passes with or without a visible Game view, and it also checks that the contact-shadow layer really has shaded and unshaded parts. A headless run should log no errors at all.
+
+`DevTools/Editor/DevBridge.cs` waits for Unity's own start-up jobs before it enters play mode. Entering play mode before them made Unity's search indexer throw an `ArgumentOutOfRangeException` (`SearchDatabase.EnumerateAll`) on every headless run, because it would not create its index (`UserSettings/Search.index`) while play mode was starting. If an old error like that ever comes back, quit Unity and delete `UserSettings/Search.index` and `Library/Search`; Unity rebuilds them.
 
 The test backs up and restores your save file. It drives the game by code, so it does not replace playing it by hand.
 
