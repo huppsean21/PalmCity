@@ -64,6 +64,21 @@ namespace PalmCity
             }
             for (int v = 0; v < 3; v++)
                 Cyl("Roof Vent", b + new Vector3((v - 1) * w * 0.3f, h + 0.6f, 0f), new Vector3(1.2f, 0.6f, 1.2f), MetalC);
+            // break up the big flat sheds: a dark concrete base, a painted band and a clerestory strip of windows
+            // under the eaves, downpipes at the corners, a man door, wall lamps and a stack of pallets
+            Color band = Corrugated[(hash + 2) % Corrugated.Length] * 0.7f; band.a = 1f;
+            Box("Wall Base", b + new Vector3(0f, 0.6f, 0f), new Vector3(w + 0.12f, 1.2f, d + 0.12f), new Color(0.42f, 0.41f, 0.39f), false, Surface.Concrete, w / 4f, 0.3f);
+            Box("Wall Band", b + new Vector3(0f, h - 1.6f, 0f), new Vector3(w + 0.1f, 0.7f, d + 0.1f), band, false, Surface.Paint);
+            Box("Clerestory", b + new Vector3(0f, h - 2.8f, 0f), new Vector3(w + 0.08f, 0.9f, d + 0.08f), GlassC, false, Surface.Glass, w / 3f, 1f);
+            for (int c = 0; c < 4; c++)
+                Box("Downpipe", b + new Vector3((c % 2 - 0.5f) * (w + 0.2f), h * 0.5f, (c / 2 - 0.5f) * (d + 0.2f)), new Vector3(0.18f, h, 0.18f), MetalC, false, Surface.Paint);
+            Box("Man Door", new Vector3(inner.xMin + 2f + w - 3f, y + 1.1f, b.z - d * 0.5f - 0.06f), new Vector3(1.1f, 2.2f, 0.1f), DoorC, false);
+            for (int i = 0; i <= doors; i++)
+                Box("Wall Lamp", new Vector3(inner.xMin + 2f + i * w / doors, y + 5.2f, b.z - d * 0.5f - 0.2f), new Vector3(0.5f, 0.25f, 0.35f), new Color(0.15f, 0.15f, 0.15f), false, Surface.Paint);
+            Vector3 pal = new Vector3(inner.xMin + 3.5f, y, b.z - d * 0.5f - 1.0f);
+            int pallets = 2 + hash % 5;
+            for (int i = 0; i < pallets; i++)
+                Box("Pallet", pal + new Vector3(0f, 0.08f + i * 0.16f, 0f), new Vector3(1.2f, 0.14f, 1.0f), new Color(0.58f, 0.46f, 0.32f), false, Surface.Paint);
             if (sign != null)
             {
                 Grit.StoreSign(R, sign, new Vector3(b.x, y + h - 2f, b.z - d * 0.5f - 0.15f), 12f, Vector3.back);
