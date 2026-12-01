@@ -113,6 +113,11 @@ namespace PalmCity
                 && CityBuilder.ConcreteTowers >= CityBuilder.CoreTowers / 4,
                 $"landmarks={CityBuilder.Landmarks} tallest={CityBuilder.TallestTower:F0}m slim(h/w>7 or top>7.5)={CityBuilder.SlimTowers} "
                 + $"concrete={CityBuilder.ConcreteTowers}/{CityBuilder.CoreTowers}");
+            Check("downtown tower faces have depth: floor-group ledges or spandrel bands on every tall tower, and window reveals in parallax",
+                CityBuilder.TowerBands >= CityBuilder.CoreTowers * 2 && Prims.ParallaxMaterials >= 1,
+                $"bands={CityBuilder.TowerBands} towers={CityBuilder.CoreTowers} parallax materials={Prims.ParallaxMaterials}");
+            Check("downtown and midtown streets have modelled shopfronts (glass, a lit stocked interior, painted parody signs)",
+                StorefrontKit.Loaded >= 2 && StorefrontKit.Placed >= 40, $"models={StorefrontKit.Loaded} placed={StorefrontKit.Placed}");
             Check("hood and dock buildings are weathered: dirty bases, rain streaks and stained patches on every face",
                 WorldBuilder.StreakShaderOk && WorldBuilder.WallsGrimed >= 200 && WorldBuilder.WallGrimeQuads == WorldBuilder.WallsGrimed * 8,
                 $"shader ok={WorldBuilder.StreakShaderOk} buildings={WorldBuilder.WallsGrimed} quads={WorldBuilder.WallGrimeQuads}");
@@ -374,6 +379,13 @@ namespace PalmCity
             Snapshot("world_close_airport", new Vector3(-70f, 2f, -1462f), new Vector3(60f, 9f, -1492f));
             Snapshot("world_close_apron", new Vector3(110f, 9f, -1580f), new Vector3(150f, 4f, -1530f));
             Snapshot("world_skyline_far", new Vector3(60f, 30f, -700f), new Vector3(0f, 80f, 0f));
+#if UNITY_EDITOR
+            {
+                // the open sea in the same view must not show a repeating stripe pattern (tiling or moire)
+                float stripes = SeaStripeScore(new Vector3(60f, 30f, -700f), new Vector3(0f, 80f, 0f), out string seaWhy);
+                Check("the sea seen from the bridge has no repeating stripes or moire", stripes >= 0f && stripes < 0.07f, seaWhy);
+            }
+#endif
             Snapshot("world_skyline_street", new Vector3(37f, 1.8f, -300f), new Vector3(37f, 60f, 0f));
             if (CityBuilder.PlazaSpots.Count > 0)
             {
@@ -384,6 +396,72 @@ namespace PalmCity
                 Snapshot("world_downtown_garage", CityBuilder.GarageSpots[0], CityBuilder.GarageSpots[1]);
             Snapshot("world_district_downtown", new Vector3(37f, 2.2f, -200f), new Vector3(37f, 40f, 0f));
         }
+
+#if UNITY_EDITOR
+        /// <summary>Renders the view and measures how much of the open water's detail (bottom-left 128 px block, left of the
+        /// bridge) sits in one spatial frequency: the strongest peak of the windowed 2D power spectrum over the total.
+        /// Repeating stripes or moire make one sharp peak (the old sea scored 0.13-0.16); natural water spreads it out.</summary>
+        float SeaStripeScore(Vector3 from, Vector3 at, out string why)
+        {
+            why = "no camera";
+            Camera cam = Camera.main;
+            if (cam == null) return -1f;
+            const int W = 1280, H = 720, N = 128;
+            var rt = new RenderTexture(W, H, 24);
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                Color[] px = tex.GetPixels(0, 0, N, N);
+                Destroy(tex);
+                float mean = 0f; foreach (Color c in px) mean += c.grayscale / (N * N);
+                // Hann-windowed, mean-removed brightness, then a separable DFT (rows, then columns)
+                var re = new float[N, N]; var im = new float[N, N];
+                for (int y = 0; y < N; y++)
+                    for (int x = 0; x < N; x++)
+                    {
+                        float wv = (0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * y / (N - 1))) * (0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * x / (N - 1)));
+                        re[y, x] = (px[y * N + x].grayscale - mean) * wv;
+                    }
+                var cosT = new float[N]; var sinT = new float[N];
+                for (int k = 0; k < N; k++) { cosT[k] = Mathf.Cos(2f * Mathf.PI * k / N); sinT[k] = Mathf.Sin(2f * Mathf.PI * k / N); }
+                var r1 = new float[N, N]; var i1 = new float[N, N];
+                for (int y = 0; y < N; y++)
+                    for (int u = 0; u < N; u++)
+                    {
+                        float sr = 0f, si = 0f;
+                        for (int x = 0; x < N; x++) { int t = (u * x) % N; sr += re[y, x] * cosT[t]; si -= re[y, x] * sinT[t]; }
+                        r1[y, u] = sr; i1[y, u] = si;
+                    }
+                float total = 0f, peak = 0f;
+                for (int u = 0; u < N; u++)
+                    for (int v = 0; v < N; v++)
+                    {
+                        float sr = 0f, si = 0f;
+                        for (int y = 0; y < N; y++)
+                        {
+                            int t = (v * y) % N;
+                            sr += r1[y, u] * cosT[t] + i1[y, u] * sinT[t];
+                            si += i1[y, u] * cosT[t] - r1[y, u] * sinT[t];
+                        }
+                        int fu = u <= N / 2 ? u : u - N, fv = v <= N / 2 ? v : v - N;
+                        if (fu * fu + fv * fv < 9) continue;   // skip the slow gradients (haze, horizon)
+                        float pw = sr * sr + si * si;
+                        total += pw; peak = Mathf.Max(peak, pw);
+                    }
+                float score = total > 0f ? peak / total * 2f : 0f;   // x2: every real peak has a mirror twin
+                why = $"spectral peak share={score:F3} (limit 0.07; the old striped sea was 0.13-0.16)";
+                return score;
+            }
+            catch (System.Exception e) { why = "render failed: " + e.Message; return -1f; }
+            finally { cam.targetTexture = oldTarget; RenderTexture.active = null; cam.transform.SetPositionAndRotation(oldPos, oldRot); rt.Release(); }
+        }
+#endif
 
         IEnumerator BeachChecks(Game game, PlayerController player)
         {

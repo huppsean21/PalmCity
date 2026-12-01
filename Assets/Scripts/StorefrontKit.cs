@@ -1,0 +1,143 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Shopfronts modelled in Blender (Tools/blender/storefront.py: CC0 textures, parody signs, a lit interior with
+    /// stocked shelves behind real glass), loaded from Resources/Shopfronts. Each model is split once into one readable
+    /// mesh per material, so the city's per-cell merge batches them like any other part; glass and lights get the game's
+    /// own materials. Placed flush on a street face with its interior facing into the building.
+    /// </summary>
+    public static class StorefrontKit
+    {
+        public const string Folder = "Shopfronts";
+        public const float ModuleWidth = 10f, ModuleHeight = 4.6f, InteriorDepth = 6.6f;
+
+        class Kit { public List<(Mesh mesh, Material mat, string name)> parts = new List<(Mesh, Material, string)>(); public bool interiorPlusZ; }
+
+        static List<Kit> s_kits;
+        public static int Loaded => Kits.Count;
+        public static int Placed { get; private set; }
+
+        static List<Kit> Kits
+        {
+            get
+            {
+                if (s_kits != null) return s_kits;
+                s_kits = new List<Kit>();
+                foreach (GameObject model in Resources.LoadAll<GameObject>(Folder))
+                {
+                    var kit = new Kit();
+                    Matrix4x4 toRoot = model.transform.worldToLocalMatrix;
+                    var bounds = new Bounds(); bool first = true;
+                    foreach (MeshFilter mf in model.GetComponentsInChildren<MeshFilter>())
+                    {
+                        Mesh src = mf.sharedMesh;
+                        var mr = mf.GetComponent<MeshRenderer>();
+                        if (src == null || mr == null || !src.isReadable) continue;
+                        Matrix4x4 m = toRoot * mf.transform.localToWorldMatrix;
+                        Vector3[] v = src.vertices; Vector3[] n = src.normals; Vector2[] uv = src.uv;
+                        for (int s = 0; s < src.subMeshCount && s < mr.sharedMaterials.Length; s++)
+                        {
+                            int[] tri = src.GetTriangles(s);
+                            var map = new Dictionary<int, int>();
+                            var nv = new List<Vector3>(); var nn = new List<Vector3>(); var nuv = new List<Vector2>(); var nt = new int[tri.Length];
+                            for (int i = 0; i < tri.Length; i++)
+                            {
+                                if (!map.TryGetValue(tri[i], out int j))
+                                {
+                                    j = nv.Count; map[tri[i]] = j;
+                                    Vector3 p = m.MultiplyPoint3x4(v[tri[i]]);
+                                    nv.Add(p); nn.Add(n.Length > 0 ? m.MultiplyVector(n[tri[i]]).normalized : Vector3.up);
+                                    nuv.Add(uv.Length > 0 ? uv[tri[i]] : Vector2.zero);
+                                    if (first) { bounds = new Bounds(p, Vector3.zero); first = false; } else bounds.Encapsulate(p);
+                                }
+                                nt[i] = j;
+                            }
+                            var part = new Mesh { name = "Shopfront " + mr.sharedMaterials[s].name };
+                            part.SetVertices(nv); part.SetNormals(nn); part.SetUVs(0, nuv); part.SetTriangles(nt, 0);
+                            part.RecalculateBounds();
+                            kit.parts.Add((part, Remap(mr.sharedMaterials[s]), mr.sharedMaterials[s].name));
+                        }
+                    }
+                    if (kit.parts.Count == 0) continue;
+                    // the interior (6.4 m deep) is the long side of the bounds; the awning only reaches 1.7 m the other way
+                    kit.interiorPlusZ = bounds.center.z > 0f;
+                    s_kits.Add(kit);
+                }
+                return s_kits;
+            }
+        }
+
+        static readonly Dictionary<string, Material> s_mats = new Dictionary<string, Material>();
+
+        static Material Remap(Material imported)
+        {
+            string n = imported.name.Replace(" (Instance)", "");
+            if (s_mats.TryGetValue(n, out Material m)) return m;
+            Color tint = imported.HasProperty("_Color") ? imported.color : Color.white;
+            tint.a = 1f;
+            if (n.Contains("Glass")) m = Prims.Mat(new Color(0.55f, 0.62f, 0.66f), Surface.Glass);
+            // masonry gets the game's own weathered surfaces (the Blender previews' mixed textures do not survive FBX)
+            else if (n.StartsWith("Wall_")) m = Prims.Mat(tint, n.Contains("brick") ? Surface.FacadeBrick : n.Contains("concrete") ? Surface.Concrete : Surface.Stucco);
+            else if (n.StartsWith("BaseTile")) m = Prims.Mat(new Color(0.75f, 0.6f, 0.55f), Surface.FacadeBrick);
+            else if (n.StartsWith("Trim") || n.StartsWith("ShopWall")) m = Prims.Mat(tint, Surface.Concrete);
+            else if (n.StartsWith("ShopFloor")) m = Prims.Mat(new Color(0.8f, 0.72f, 0.6f), Surface.Wood);
+            else if (n.StartsWith("Awning")) m = Prims.Mat(tint, Surface.Awning);
+            else if (n.StartsWith("Light"))
+            {
+                m = new Material(imported) { name = "Shopfront Light" };
+                m.color = Color.white;
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", new Color(1.0f, 0.95f, 0.85f) * 1.6f);
+            }
+            else
+            {
+                m = new Material(imported) { name = "Shopfront " + n };
+                m.enableInstancing = true;
+            }
+            s_mats[n] = m;
+            return m;
+        }
+
+        /// <summary>Lays shopfronts along a street face: centre of the face at faceCentre (ground level), outward
+        /// normal facing (unit, horizontal), width of the face; picks models by hash. Returns how many were placed.</summary>
+        public static int Place(Transform parent, Vector3 faceCentre, Vector3 facing, float width, float height, int hash)
+        {
+            List<Kit> kits = Kits;
+            if (kits.Count == 0 || width < 7f) return 0;
+            int count = Mathf.Max(1, Mathf.RoundToInt(width / ModuleWidth));
+            float each = width / count;
+            Vector3 along = Vector3.Cross(Vector3.up, facing).normalized;
+            hash &= 0x7fffffff;
+            for (int k = 0; k < count; k++)
+            {
+                Kit kit = kits[(hash / 3 + k * 7) % kits.Count];
+                var go = new GameObject("Shopfront");
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = faceCentre + along * ((k + 0.5f) * each - width * 0.5f);
+                // the model's street side faces local -z when its interior is +z: turn it so the street side faces out
+                Vector3 street = kit.interiorPlusZ ? Vector3.back : Vector3.forward;
+                go.transform.localRotation = Quaternion.Euler(0f, Vector3.SignedAngle(street, facing, Vector3.up), 0f);
+                go.transform.localScale = new Vector3(each / ModuleWidth, height / ModuleHeight, 1f);
+                foreach (var part in kit.parts)
+                {
+                    var child = new GameObject(part.name.StartsWith("Light") ? "Shop Ceiling Strip" : "Shopfront Part");
+                    child.transform.SetParent(go.transform, false);
+                    child.AddComponent<MeshFilter>().sharedMesh = part.mesh;
+                    child.AddComponent<MeshRenderer>().sharedMaterial = part.mat;
+                    child.isStatic = true;
+                }
+                // you cannot walk through the glass
+                var col = go.AddComponent<BoxCollider>();
+                col.center = new Vector3(0f, ModuleHeight * 0.5f, kit.interiorPlusZ ? 0.3f : -0.3f);
+                col.size = new Vector3(ModuleWidth, ModuleHeight, 0.4f);
+                Placed++;
+            }
+            return count;
+        }
+
+        public static void ResetCounts() { Placed = 0; }
+    }
+}

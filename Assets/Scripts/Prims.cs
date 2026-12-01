@@ -16,6 +16,9 @@ namespace PalmCity
         static readonly Dictionary<Surface, Texture2D> s_textures = new Dictionary<Surface, Texture2D>();
         static readonly int s_mainTexSt = Shader.PropertyToID("_MainTex_ST");
         static Texture2D s_facadeGloss, s_facadeGlow;
+        static readonly System.Collections.Generic.Dictionary<Surface, Texture2D> s_parallax = new System.Collections.Generic.Dictionary<Surface, Texture2D>();
+        /// <summary>Materials that got a parallax height map (window reveals with depth).</summary>
+        public static int ParallaxMaterials { get; private set; }
 
         /// <summary>Every building material, so the time of day can make their windows glow.</summary>
         public static readonly List<Material> FacadeMaterials = new List<Material>();
@@ -370,6 +373,10 @@ namespace PalmCity
             }
 
             s_normal[Surface.Facade] = MakeNormal(relief, size, 2.5f, "Generated Facade Normal");
+            // the same relief as a height map: the glass sits visibly back in its reveal when seen at an angle (parallax)
+            var height = new Color[size * size];
+            for (int i = 0; i < height.Length; i++) { float hv = Mathf.Clamp01(relief[i]); height[i] = new Color(hv, hv, hv); }
+            s_parallax[Surface.Facade] = Finish(new Texture2D(size, size, TextureFormat.RGB24, true, true), height, "Generated Facade Height");
             s_textures[Surface.Facade] = Finish(new Texture2D(size, size, TextureFormat.RGB24, true), albedo, "Generated Facade");
             s_facadeGloss = Finish(new Texture2D(size, size, TextureFormat.RGBA32, true, true), gloss, "Generated Facade Gloss");
             s_facadeGlow = Finish(new Texture2D(size, size, TextureFormat.RGB24, true), glow, "Generated Facade Glow");
@@ -589,6 +596,14 @@ namespace PalmCity
                 mat.SetTexture("_BumpMap", normalMap);
                 mat.SetFloat("_BumpScale", 1f);
                 mat.EnableKeyword("_NORMALMAP");
+            }
+
+            if (s_parallax.TryGetValue(surface, out Texture2D heightMap) && heightMap != null && mat.HasProperty("_ParallaxMap"))
+            {
+                mat.SetTexture("_ParallaxMap", heightMap);
+                mat.SetFloat("_Parallax", 0.016f);   // ~0.2 m deep reveals at the usual 13 m tile
+                mat.EnableKeyword("_PARALLAXMAP");
+                ParallaxMaterials++;
             }
 
             mat.enableInstancing = true;

@@ -87,7 +87,8 @@ namespace PalmCity
             NightLights.Reset();
             StreetLife.Reset();
             StyledFacades = 0;
-            CoreTowers = TallTowers = Plazas = Garages = Landmarks = SlimTowers = ConcreteTowers = GarageCars = 0;
+            CoreTowers = TallTowers = Plazas = Garages = Landmarks = SlimTowers = ConcreteTowers = GarageCars = TowerBands = 0;
+            StorefrontKit.ResetCounts();
             PlazaSpots.Clear(); GarageSpots.Clear();
             TallestTower = 0f;
             Foliage.Reset();
@@ -505,8 +506,22 @@ namespace PalmCity
                     float TileY(float height) => glassTower ? Mathf.Max(1f, Mathf.Round(height / 3.4f)) / 4f
                         : Mathf.Max(1f, Mathf.Round(height / 3.2f)) / Prims.FacadeWindows;
 
-                    GameObject body = Prims.Box("Building", block, new Vector3(cx, baseY + lowerH * 0.5f, cz), new Vector3(w, lowerH, d),
-                        color, true, skin, TileX((w + d) * 0.5f), TileY(lowerH));
+                    // Blender shopfronts with a real interior on the street side of downtown and midtown lots: the tower body
+                    // starts above the shop storey and a solid core fills the ground floor behind the shops
+                    float streetSide = iz == 0 ? -1f : 1f;
+                    bool shopLot = dist <= 2 && w >= 9f && d >= 12f && lowerH > 8f && StorefrontKit.Loaded > 0;
+                    const float shopH = 4.2f;
+                    GameObject body = shopLot
+                        ? Prims.Box("Building", block, new Vector3(cx, baseY + shopH + (lowerH - shopH) * 0.5f, cz), new Vector3(w, lowerH - shopH, d),
+                            color, true, skin, TileX((w + d) * 0.5f), TileY(lowerH - shopH))
+                        : Prims.Box("Building", block, new Vector3(cx, baseY + lowerH * 0.5f, cz), new Vector3(w, lowerH, d),
+                            color, true, skin, TileX((w + d) * 0.5f), TileY(lowerH));
+                    if (shopLot)
+                    {
+                        float coreD = d - StorefrontKit.InteriorDepth;
+                        Prims.Box("Ground Core", block, new Vector3(cx, baseY + shopH * 0.5f, cz - streetSide * StorefrontKit.InteriorDepth * 0.5f),
+                            new Vector3(w, shopH, coreD), Shade(color, 0.9f), true, Surface.Concrete, 2f, 1f);
+                    }
                     body.isStatic = true;
                     int lightHash = (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 4242) & 0x7fffffff);   // well mixed, unlike lotHash
                     StyleFacade(body, lightHash, glassTower ? GlassGlow : OfficeGlow);
@@ -534,6 +549,37 @@ namespace PalmCity
                         top = baseY + h + 0.6f;
                     }
 
+                    // downtown towers: floor-group bands up the whole height, so the faces are not one flat window grid
+                    // (concrete and brick get projecting ledges, glass gets dark spandrel bands and slim fins)
+                    if (dist <= 1 && h > 40f)
+                    {
+                        float every = 12.8f + 3.2f * (HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 5353) % 2u);
+                        for (float by = every; by < h - 4f; by += every)
+                        {
+                            bool upperPart = stepped && by > lowerH;
+                            float bw = upperPart ? topW : w, bd = upperPart ? topD : d;
+                            if (glassTower)
+                                Prims.Box("Spandrel", block, new Vector3(cx, baseY + by, cz), new Vector3(bw + 0.12f, 1.1f, bd + 0.12f),
+                                    new Color(0.14f, 0.16f, 0.19f), false, Surface.Glass);
+                            else
+                                Prims.Box("Floor Ledge", block, new Vector3(cx, baseY + by, cz), new Vector3(bw + 0.5f, 0.35f, bd + 0.5f),
+                                    Shade(color, 0.78f), false, Surface.Concrete, 4f, 0.5f);
+                            TowerBands++;
+                        }
+                        if (glassTower)
+                        {
+                            // vertical fins at the corners and mid-faces catch the light and give the glass some relief
+                            float fh2 = stepped ? lowerH : h;
+                            for (int fx = -1; fx <= 1; fx++)
+                                for (int fz = -1; fz <= 1; fz += 2)
+                                {
+                                    Prims.Box("Fin", block, new Vector3(cx + fx * w * 0.5f, baseY + fh2 * 0.5f, cz + fz * (d * 0.5f + 0.15f)), new Vector3(0.35f, fh2, 0.3f),
+                                        new Color(0.55f, 0.58f, 0.62f), false, Surface.Paint);
+                                    Prims.Box("Fin", block, new Vector3(cx + fz * (w * 0.5f + 0.15f), baseY + fh2 * 0.5f, cz + fx * d * 0.5f), new Vector3(0.3f, fh2, 0.35f),
+                                        new Color(0.55f, 0.58f, 0.62f), false, Surface.Paint);
+                                }
+                        }
+                    }
                     if (dist <= 1 && h > 60f)
                         top = Crown(block, cx, top, cz, topW, topD, h, color, skin, (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 6161) & 0x7fffffff));
                     if (dist <= 1)
@@ -551,8 +597,13 @@ namespace PalmCity
 
                     // street level: shop fronts with awnings
                     float bays = Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 4.5f));
-                    GameObject shops = Prims.Box("Shops", block, new Vector3(cx, baseY + 2.1f, cz), new Vector3(w + 0.5f, 4.2f, d + 0.5f),
+                    // with Blender shopfronts the flat shop band only wraps the other three sides
+                    float cut = shopLot ? StorefrontKit.InteriorDepth + 0.25f : 0f;
+                    GameObject shops = Prims.Box("Shops", block, new Vector3(cx, baseY + 2.1f, cz - streetSide * cut * 0.5f), new Vector3(w + 0.5f, 4.2f, d + 0.5f - cut),
                         Color.white, false, Surface.Storefront, bays, 1f);
+                    if (shopLot)
+                        StorefrontKit.Place(block, new Vector3(cx, baseY, cz + streetSide * (d * 0.5f + 0.25f)), new Vector3(0f, 0f, streetSide), w + 0.5f, shopH,
+                            (int)HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 7171));
                     int shopLight = StyleFacade(shops, lightHash >> 9, ShopGlow, false);
                     if (shopLight != ShopGlow.Length - 1)   // the last one is a closed-up shop: no light on the pavement
                     {
@@ -589,11 +640,13 @@ namespace PalmCity
                         float signX = cx + (float)(rng.NextDouble() - 0.5) * w * 0.3f;
                         int pick = rng.Next(Awnings.Length);
                         float signW = Mathf.Min(w * 0.42f, 5.2f);
+                        if (shopLot && side == streetSide) continue;   // the Blender shopfront carries its own painted sign
                         Grit.ShopSign(block, new Vector3(signX, baseY + 3.85f, cz + side * (d * 0.5f + 0.31f)), signW, new Vector3(0f, 0f, side),
                             (pick + lotHash + (side > 0 ? 3 : 0)) % Grit.ShopSignCount);
                     }
                     for (int side = -1; side <= 1; side += 2)
                     {
+                        if (shopLot && side == streetSide) continue;   // and its own awning
                         GameObject shade = Prims.Box("Awning", block, new Vector3(cx, baseY + 3.15f, cz + side * (d * 0.5f + 0.95f)),
                             new Vector3(w * 0.86f, 0.1f, 1.6f), awning, false, Surface.Awning, Mathf.Round(w * 0.86f / 1.2f), 1f);
                         shade.transform.localRotation = Quaternion.Euler(side * -14f, 0f, 0f);
@@ -614,6 +667,7 @@ namespace PalmCity
         public static int SlimTowers { get; private set; }
         public static int ConcreteTowers { get; private set; }
         public static int GarageCars { get; private set; }
+        public static int TowerBands { get; private set; }
         public static int Garages { get; private set; }
 
         public static readonly List<Vector3> PlazaSpots = new List<Vector3>(), GarageSpots = new List<Vector3>();

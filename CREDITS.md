@@ -92,3 +92,6 @@ Made for this game by `Tools/grime_and_wood.py`: rain streaks from the roofline 
 
 ## Clapboard siding (`Assets/Resources/Textures/Siding*.jpg`)
 From ambientCG (https://ambientcg.com), CC0 1.0: WoodSiding008. Desaturated, levelled and given lap shadows by a small script so the game can paint it.
+
+## Modelled shopfronts (`Assets/Resources/Shopfronts/*.fbx`)
+Built for this game by `Tools/blender/storefront.py` (headless Blender) with painted parody signs and product packaging made by `Tools/blender/signs.py` (our own brands; lettering in the OFL Google fonts Anton, Archivo Black, Bebas Neue, Alfa Slab One and Oswald, which the OFL allows in images). The Blender preview renders use Poly Haven CC0 textures (painted_plaster_wall, concrete_floor_worn_001, red_brick_03, metal_plate, laminate_floor_02); in the game the walls use the game's own surfaces. CC0. Preview-and-grade loop inspired by the MIT-licensed gta-scout; no Rockstar or GTA files are used.
