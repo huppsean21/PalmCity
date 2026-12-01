@@ -31,14 +31,17 @@ namespace PalmCity
                 foreach (GameObject model in Resources.LoadAll<GameObject>(Folder))
                 {
                     var kit = new Kit();
-                    Matrix4x4 toRoot = model.transform.worldToLocalMatrix;
+                    // the FBX keeps Blender's Z-up axes (bakeAxisConversion is off) and puts a -90 X rotation on the
+                    // root. Baking through world (not root-local) applies that rotation so the mesh is Y-up, interiors
+                    // along Z, and a Y-only Place() rotation faces them at the street.
                     var bounds = new Bounds(); bool first = true;
+                    Matrix4x4 toWorld = Matrix4x4.Translate(-model.transform.position);
                     foreach (MeshFilter mf in model.GetComponentsInChildren<MeshFilter>())
                     {
                         Mesh src = mf.sharedMesh;
                         var mr = mf.GetComponent<MeshRenderer>();
                         if (src == null || mr == null || !src.isReadable) continue;
-                        Matrix4x4 m = toRoot * mf.transform.localToWorldMatrix;
+                        Matrix4x4 m = toWorld * mf.transform.localToWorldMatrix;
                         Vector3[] v = src.vertices; Vector3[] n = src.normals; Vector2[] uv = src.uv;
                         for (int s = 0; s < src.subMeshCount && s < mr.sharedMaterials.Length; s++)
                         {
@@ -65,18 +68,16 @@ namespace PalmCity
                     }
                     if (kit.parts.Count == 0) continue;
                     // the interior (6.4 m deep) is the long side of the bounds; the awning only reaches 1.7 m the other way
-                    kit.interiorPlusZ = bounds.center.z > 0f;
-                    // more reliable: the shop floor lies behind the glass, on the interior side (the overall bounds can be
-                    // pulled the wrong way by the awning, sign and base; a reversed kit stands its interior out on the
-                    // pavement, which is the tan wall and flicker seen in city_drive)
+                    // the shop floor sits behind the glass on the interior side
                     float floorZ = float.NaN, glassZ = float.NaN;
                     foreach (var part in kit.parts)
                     {
-                        if (part.name.StartsWith("ShopFloor")) floorZ = part.mesh.bounds.center.z;
+                        if (part.name.StartsWith("ShopFloor") || part.name.StartsWith("Shop Floor")) floorZ = part.mesh.bounds.center.z;
                         else if (part.name == "Glass" || part.name.StartsWith("Glass")) glassZ = part.mesh.bounds.center.z;
                     }
                     if (!float.IsNaN(floorZ) && !float.IsNaN(glassZ)) kit.interiorPlusZ = floorZ > glassZ;
-                    Debug.Log($"STOREFRONT {model.name} interiorPlusZ={kit.interiorPlusZ} bounds z={bounds.center.z:F2} floor z={floorZ:F2} glass z={glassZ:F2} size={bounds.size}");
+                    else kit.interiorPlusZ = bounds.center.z > 0f;
+                    Debug.Log($"STOREFRONT {model.name} interiorPlusZ={kit.interiorPlusZ} bounds={bounds.center} size={bounds.size} floor z={floorZ:F2} glass z={glassZ:F2}");
                     s_kits.Add(kit);
                 }
                 return s_kits;
@@ -162,7 +163,8 @@ namespace PalmCity
                 // the model's street side faces local -z when its interior is +z: turn it so the street side faces out
                 Vector3 street = kit.interiorPlusZ ? Vector3.back : Vector3.forward;
                 go.transform.localRotation = Quaternion.Euler(0f, Vector3.SignedAngle(street, facing, Vector3.up), 0f);
-                go.transform.localScale = new Vector3(each / ModuleWidth, height / ModuleHeight, 1f);
+                // a 1 cm inset so neighbouring modules' side walls don't share a plane (they z-fought on the drive street)
+                go.transform.localScale = new Vector3(each / ModuleWidth * 0.99f, height / ModuleHeight, 1f);
                 foreach (var part in kit.parts)
                 {
                     var child = new GameObject(part.name.StartsWith("Light") ? "Shop Ceiling Strip" : "Shopfront Part");

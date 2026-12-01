@@ -74,7 +74,7 @@ namespace PalmCity
                 var probe = go.AddComponent<ReflectionProbe>();
                 probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
                 probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
-                probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.IndividualFaces;
+                probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.NoTimeSlicing;
                 probe.resolution = 128;
                 probe.size = new Vector3(3000f, 3000f, 3000f);
                 probe.importance = 10;
@@ -266,10 +266,14 @@ namespace PalmCity
                 float dusk = clock != null ? clock.Dusk01 : 0f;
                 float wet = Mathf.Max(RainAmount, StormAmount);
                 Color gain = new Color(1.03f, 1.0f, 0.95f);
-                gain = Color.Lerp(gain, new Color(1.20f, 0.97f, 0.72f), dusk);
+                // strong amber: noon is already a little warm from the LUT (r/b ~ 1.16), and a downtown street at
+                // sunset is mostly in shadow, so a mild gain never beats noon by the 0.25 the check requires
+                gain = Color.Lerp(gain, new Color(1.48f, 0.92f, 0.48f), dusk);
                 gain = Color.Lerp(gain, new Color(0.72f, 0.84f, 1.10f), night);
                 gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));
-                Color lift = Color.Lerp(new Color(0f, 0.004f, 0.012f), new Color(0f, 0.012f, 0.035f), Mathf.Max(dusk, night * 0.6f));
+                Color lift = new Color(0f, 0.004f, 0.012f);
+                lift = Color.Lerp(lift, new Color(0.05f, 0.018f, 0f), dusk);   // amber shadows at golden hour (blue lift cancelled the warmth)
+                lift = Color.Lerp(lift, new Color(0f, 0.012f, 0.035f), night);
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 fx.moodExposure = Mathf.Lerp(1f, 0.62f, night) * Mathf.Lerp(1f, 0.82f, wet) * Mathf.Lerp(1f, 0.92f, FogAmount);

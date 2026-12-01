@@ -456,7 +456,7 @@ namespace PalmCity
                 Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
                 // shop windows: the same straight-on view with the real glass and with that glass made opaque (how it used
                 // to look). If the interior does not show through, the two pictures are the same and this fails.
-                Vector3 gEye = fc + ff * 6.5f + Vector3.up * 1.6f, gAt = fc - ff * 2f + Vector3.up * 1.5f;
+                Vector3 gEye = fc + ff * 12f + Vector3.up * 1.6f, gAt = fc - ff * 1.5f + Vector3.up * 1.5f;
                 Material glass = StorefrontKit.Glass;
                 Color glassCol = glass.color;
                 Color[] seeThrough = RenderPixels(gEye, gAt, 320, 180);
@@ -495,10 +495,26 @@ namespace PalmCity
                 var facadeParts = new List<Renderer>();
                 foreach (Renderer fr in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
                     if (fr.enabled && FacadeKit.Materials.Contains(fr.sharedMaterial)) facadeParts.Add(fr);
+                Vector3 hoodEye = DistrictSpot(District.Hood) + new Vector3(0f, 1.8f, 0f), hoodAt = hoodEye + new Vector3(30f, 8f, 40f);
+                float bestH = 0f;
+                foreach (Renderer fr in facadeParts)
+                {
+                    float dy = fr.bounds.size.y;
+                    if (dy < 8f || (fr.bounds.center - hoodEye).sqrMagnitude > 160f * 160f) continue;
+                    if (dy > bestH)
+                    {
+                        bestH = dy;
+                        Vector3 c = fr.bounds.center;
+                        Vector3 away = c - hoodEye; away.y = 0f;
+                        if (away.sqrMagnitude < 1f) away = Vector3.forward;
+                        hoodEye = new Vector3(c.x, 1.8f, c.z) - away.normalized * 22f;
+                        hoodAt = new Vector3(c.x, Mathf.Min(c.y, 12f), c.z);
+                    }
+                }
                 var fViews = new (Vector3 eye, Vector3 at, string name)[]
                 {
                     (new Vector3(37f, 2.2f, -200f), new Vector3(37f, 16f, 0f), "world_facades_downtown"),
-                    (DistrictSpot(District.Hood) + new Vector3(0f, 1.8f, 0f), DistrictSpot(District.Hood) + new Vector3(30f, 8f, 40f), "world_facades_hood"),
+                    (hoodEye, hoodAt, "world_facades_hood"),
                 };
                 float worst = 1f; string fWhy = "";
                 foreach (var v in fViews)

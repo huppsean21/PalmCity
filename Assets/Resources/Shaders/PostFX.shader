@@ -208,8 +208,8 @@ Shader "Hidden/PalmCity/PostFX"
             t *= 1.13; t += 0.15;
         }
         float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(-V, N)), 5.0);
-        float k2 = saturate(_WetSSR.x) * hit * saturate(0.35 + fres * 1.6);
-        src.rgb = lerp(src.rgb, hitCol * 0.9, k2);
+        float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6);
+        src.rgb = lerp(src.rgb, hitCol, k2);
         return src;
     }
 

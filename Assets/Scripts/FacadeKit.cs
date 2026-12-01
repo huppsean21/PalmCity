@@ -54,7 +54,7 @@ namespace PalmCity
         public static void Dress(Transform parent, Vector3 basePos, float w, float d, float bodyH, Color col, Surface skin, int hash,
             Vector3 streetFace, bool plinth = true, float firstFloor = 0f)
         {
-            if (bodyH < 6f || w < 5f || d < 5f) return;
+            if (bodyH < 3.5f || w < 5f || d < 5f) return;
             hash &= 0x7fffffff;
             bool glass = skin == Surface.FacadeGlass;
             Dressed++;
