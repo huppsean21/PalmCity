@@ -47,4 +47,4 @@ print('BONES',len(arm.data.bones),[b.name for b in arm.data.bones])
 print('ACTIONS',sorted(a.name for a in bpy.data.actions))
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.export_scene.fbx(filepath='/workspace/qt/out/HumanAnims.fbx', use_selection=True, add_leaf_bones=False, bake_anim=True, bake_anim_use_all_actions=True,
-  bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True, bake_anim_simplify_factor=3.0, object_types={'ARMATURE'}, apply_scale_options='FBX_SCALE_UNITS')
+  bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True, bake_anim_simplify_factor=0.0, object_types={'ARMATURE'}, apply_scale_options='FBX_SCALE_UNITS')
