@@ -349,6 +349,25 @@ namespace PalmCity
         static float s_refStride;
         float m_stride;
 
+        public float StrideFactor => Stride();
+        static float s_refLeg;
+        /// <summary>Leg length (hip to knee to ankle, world metres) of an animator.</summary>
+        public static float LegLength(Animator a)
+        {
+            if (a == null || !a.isHuman) return 0f;
+            Transform h = a.GetBoneTransform(HumanBodyBones.LeftUpperLeg), k = a.GetBoneTransform(HumanBodyBones.LeftLowerLeg), f = a.GetBoneTransform(HumanBodyBones.LeftFoot);
+            return h != null && k != null && f != null ? Vector3.Distance(h.position, k.position) + Vector3.Distance(k.position, f.position) : 0f;
+        }
+        public float LegRatio
+        {
+            get
+            {
+                if (s_refLeg <= 0f && Game.Instance != null && Game.Instance.Player != null)
+                    s_refLeg = LegLength(Game.Instance.Player.GetComponentInChildren<Animator>());
+                return s_refLeg > 0f ? LegLength(m_anim) / s_refLeg : 0f;
+            }
+        }
+
         /// <summary>This body's step length against the player's (the humanoid's size times its scale).</summary>
         float Stride()
         {
