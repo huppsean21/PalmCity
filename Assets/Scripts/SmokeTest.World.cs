@@ -443,6 +443,17 @@ namespace PalmCity
                 float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
                 Check("storms look grey and wet: less colour and darker than a clear noon", stormSat < clearSat * 0.75f && L(storm) < L(clear) * 0.9f,
                     $"saturation clear={clearSat:F3} storm={stormSat:F3}, brightness clear={L(clear):F3} storm={L(storm):F3}");
+                // wet night: the roads mirror the lamps, windows and signs through the live probe
+                game.Clock.SetHour(21.5f); Weather.Instance.Set(WeatherKind.Rain, true); yield return null; yield return null; yield return null;
+                Vector3 wetEye = new Vector3(37f, 1.7f, -200f), wetLook = new Vector3(37f, 0f, -150f);
+                Camera.main.transform.SetPositionAndRotation(wetEye, Quaternion.LookRotation(wetLook - wetEye));
+                for (int i = 0; i < 8; i++) yield return null;
+                Snapshot("world_wet_night", wetEye, wetLook);
+                ReflectionProbe wp = Weather.Instance.WetProbe;
+                Check("wet roads mirror the street: a live reflection probe follows the camera in the rain",
+                    wp != null && wp.enabled && wp.texture != null && Weather.Instance.WetProbeRenders > 0 && RenderSettings.reflectionIntensity > 1f,
+                    $"probe={(wp != null)} renders={Weather.Instance.WetProbeRenders} reflections={RenderSettings.reflectionIntensity:F2}");
+                Weather.Instance.Set(WeatherKind.Clear, true); yield return null;
                 Check("midnight is dark and blue (lamps and windows glow), not warm daylight", L(night) < L(clear) * 0.45f && night.b >= night.r,
                     $"brightness noon={L(clear):F3} midnight={L(night):F3}, midnight rgb={night.r:F3},{night.g:F3},{night.b:F3}");
                 Weather.Instance.Set(wasKind, true); game.Clock.SetHour(wasHour); yield return null;

@@ -40,6 +40,10 @@ namespace PalmCity
         public float MoodExposure { get; private set; } = 1f;
         public float MoodSaturation { get; private set; } = 1f;
         public float Flash { get; private set; }
+        /// <summary>The live reflection probe that makes wet roads and cars mirror the street (null until it first rains).</summary>
+        public ReflectionProbe WetProbe { get; private set; }
+        public int WetProbeRenders { get; private set; }
+        float m_nextProbe;
         /// <summary>Sun intensity after this frame's weather (read in LateUpdate order).</summary>
         public float SunAfterWeather { get; private set; }
         float m_skyExposure = -1f;
@@ -54,6 +58,48 @@ namespace PalmCity
         AudioClip m_thunder;
         float m_nextChange, m_nextStrike, m_thunderAt = -1f, m_flashStart = -10f;
         System.Random m_rng = new System.Random(1986);
+
+        /// <summary>
+        /// Wet streets mirror the city like the benchmark: while the roads are wet a low-res realtime reflection
+        /// probe follows the camera and re-renders a face at a time, so glossy wet asphalt and car paint pick up the
+        /// buildings, lit windows, signs and sky around them instead of only the static skybox.
+        /// </summary>
+        void UpdateWetReflections()
+        {
+            bool want = Wetness > 0.05f;
+            if (want && WetProbe == null)
+            {
+                var go = new GameObject("WetReflections");
+                go.transform.SetParent(transform, false);
+                var probe = go.AddComponent<ReflectionProbe>();
+                probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+                probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
+                probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.IndividualFaces;
+                probe.resolution = 128;
+                probe.size = new Vector3(3000f, 3000f, 3000f);
+                probe.importance = 10;
+                probe.farClipPlane = 700f;
+                probe.shadowDistance = 0f;
+                probe.hdr = true;
+                probe.boxProjection = false;
+                WetProbe = probe;
+            }
+            if (WetProbe == null) return;
+            WetProbe.enabled = want;
+            // wet roads reflect more, even at night (dry nights keep the dimmer reflections the clock set)
+            RenderSettings.reflectionIntensity = Mathf.Lerp(RenderSettings.reflectionIntensity, 1.15f, Wetness);
+            if (!want) return;
+            Camera cam = Camera.main;
+            if (cam != null)
+                WetProbe.transform.position = cam.transform.position + Vector3.up * 0.5f;
+            WetProbe.intensity = Mathf.Lerp(0.6f, 1.25f, Wetness);
+            if (Time.unscaledTime >= m_nextProbe)
+            {
+                m_nextProbe = Time.unscaledTime + 0.2f;
+                WetProbe.RenderProbe();
+                WetProbeRenders++;
+            }
+        }
 
         void Awake()
         {
@@ -191,6 +237,8 @@ namespace PalmCity
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, 0.9f, Wetness));
                 mat.color = color * Mathf.Lerp(1f, 0.62f, Wetness);
             }
+
+            UpdateWetReflections();
 
             // rain beads on car paint and glass: they build up while it rains, slide slowly down, and dry off after
             float beads = Mathf.Clamp01(Wetness * 1.2f) * Mathf.Lerp(0.55f, 1f, RainAmount);
