@@ -106,10 +106,12 @@
   ]
  },
  "Furrow": {
-  "slug": "farm-tractor"
+  "slug": "farm-tractor",
+  "doors": false
  },
  "Reaper": {
-  "slug": "combine-harvester"
+  "slug": "combine-harvester",
+  "doors": false
  },
  "Spoke": {
   "slug": "road-bicycle",
@@ -182,7 +184,8 @@
   ]
  },
  "Liftmaster": {
-  "slug": "forklift"
+  "slug": "forklift",
+  "doors": false
  },
  "Zipper": {
   "slug": "motor-scooter",

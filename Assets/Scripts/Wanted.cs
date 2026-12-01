@@ -237,6 +237,7 @@ namespace PalmCity
             Car car = Car.Spawn(VehicleClass.Police, position, rotation, 2, model ?? Models[Random.Range(0, Models.Length)]);
             car.name = "Police Car";
             car.ai = true;
+            car.Locked = false;   // an officer is at the wheel: the door opens (and the car can be jacked)
             car.maxSpeed = 38f;
             car.acceleration = 17f;
 

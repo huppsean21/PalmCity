@@ -3,7 +3,7 @@
 # separate wheel objects ("wheel front left" ...) with their origin at the hub. Real size: the game
 # shrinks vehicle models by 0.87, so they are exported 1/0.87 larger to arrive at true scale.
 # Run: VEH_WORK=<folder with plain/<slug>.glb> blender -b -P Blender/tevy_convert.py
-import bpy, os, json
+import bpy, bmesh, os, json
 from mathutils import Vector, Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,6 +52,80 @@ def verts_of(names):
         o = bpy.data.objects.get(n)
         if o and o.type == 'MESH': out += [o.matrix_world @ v.co for v in o.data.vertices]
     return out
+
+def cut_doors(spec, groups, hubs, parts, part_origin):
+    """Separates each front door (outer skin and side window) from the baked body into its own mesh."""
+    claimed = {m.name for ms in list(groups.values()) + list(parts.values()) for m in ms}
+    shell = [o for o in bpy.data.objects if o.type == 'MESH' and o.name not in claimed]
+    mn, mx = bounds(shell)
+    hw = max(abs(mn.x), abs(mx.x))
+    fl = hubs.get('wheel front left'); wm = groups.get('wheel front left')
+    if fl is None or not wm: return
+    r = (bounds(wm)[1].z - bounds(wm)[0].z) * 0.5
+    cut = spec.get('door_cut') or {}
+    # the door starts just ahead of the side window (the A-pillar foot) and never inside the wheel arch
+    sg = [o.matrix_world @ v.co for o in shell if o.name.lower().startswith('glass_side') for v in o.data.vertices]
+    auto0 = fl.y + r * 1.08
+    if sg: auto0 = max(auto0, min(v.y for v in sg) - 0.06)
+    y0 = cut.get('y', [auto0, 0])[0]
+    y1 = cut.get('y', [0, y0 + cut.get('len', 0.92)])[1]
+    z0 = cut.get('z', [fl.z - r * 0.05, 0])[0]
+    if 'z' in cut:
+        z1 = cut['z'][1]
+    else:
+        # the top of the side windows over the door, else most of the way up the body
+        gl = [o.matrix_world @ v.co for o in shell if 'glass' in o.name.lower() or any(m and 'glass' in m.name.lower() for m in o.data.materials)
+              for v in o.data.vertices]
+        gl = [v for v in gl if y0 <= v.y <= y1 and abs(v.x) > hw * 0.6]
+        z1 = max((v.z for v in gl), default=mn.z + (mx.z - mn.z) * 0.85)
+    xin = cut.get('x_in', 0.62)
+    for side, key in ((1, 'door left'), (-1, 'door right')):
+        pieces = []
+        for o in shell:
+            if any(k in o.name.lower() for k in ('interior', 'seat', 'steering', 'dash', 'caliper', 'headliner', 'belt')): continue
+            me = o.data
+            bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+            # clean door lines: slice the outer skin along the door's edges first
+            for co, no in (((0, y0, 0), (0, 1, 0)), ((0, y1, 0), (0, 1, 0)), ((0, 0, z0), (0, 0, 1)), ((0, 0, z1), (0, 0, 1))):
+                outer = [f for f in bm.faces if f.calc_center_median().x * side > hw * xin * 0.85]
+                if not outer: break
+                geom = list({v for f in outer for v in f.verts}) + list({e for f in outer for e in f.edges}) + outer
+                bmesh.ops.bisect_plane(bm, geom=geom, plane_co=co, plane_no=no)
+                bm.faces.ensure_lookup_table()
+            bm.faces.ensure_lookup_table()
+            sel = [f for f in bm.faces if y0 <= f.calc_center_median().y <= y1 and z0 <= f.calc_center_median().z <= z1
+                   and f.calc_center_median().x * side > hw * xin and abs(f.normal.x) > 0.2]
+            if not sel:
+                bm.free(); continue
+            keep = set(sel)
+            # the sliced mesh first, so face numbers in the copy match
+            bm.faces.index_update()
+            bm.to_mesh(me); me.update()
+            bm.faces.ensure_lookup_table()
+            # the door: a copy of the object with everything else removed
+            d = o.copy(); d.data = me.copy(); d.name = '%s %s' % (key, o.name)
+            bpy.context.collection.objects.link(d)
+            bd = bmesh.new(); bd.from_mesh(d.data); bd.faces.ensure_lookup_table()
+            idx = {f.index for f in keep}
+            bmesh.ops.delete(bd, geom=[f for f in bd.faces if f.index not in idx], context='FACES')
+            # a dark inner skin, so the open door is not see-through from inside
+            inner = bmesh.ops.duplicate(bd, geom=list(bd.faces))['geom']
+            inner_faces = [g for g in inner if isinstance(g, bmesh.types.BMFace)]
+            bmesh.ops.reverse_faces(bd, faces=inner_faces)
+            for v in {v for f in inner_faces for v in f.verts}: v.co.x -= side * 0.012
+            trim = next((i for i, m in enumerate(d.data.materials) if m and 'trim_matte' in m.name.lower()), None)
+            if trim is None:
+                tm = bpy.data.materials.get('trim_matte_door') or bpy.data.materials.new('trim_matte_door')
+                tm.diffuse_color = (0.05, 0.05, 0.05, 1); d.data.materials.append(tm); trim = len(d.data.materials) - 1
+            for f in inner_faces: f.material_index = trim
+            bd.to_mesh(d.data); bd.free()
+            bmesh.ops.delete(bm, geom=sel, context='FACES')
+            bm.to_mesh(me); bm.free(); me.update()
+            pieces.append(d)
+        if pieces:
+            hinge = Vector((side * hw, y0, (z0 + z1) * 0.5))
+            parts[key] = pieces; part_origin[key] = hinge
+    print('DOORCUT', 'y', round(y0, 2), round(y1, 2), 'z', round(z0, 2), round(z1, 2), 'hw', round(hw, 2), {k: len(parts.get(k, [])) for k in ('door left', 'door right')})
 
 def rider_anchors(spec, s, hubs, part_origin, parts, bars_names, skip):
     # export space: front is -Y, the vehicle's left is +X, Z up, s units per metre
@@ -157,6 +231,18 @@ for name, spec in SPECS.items():
         claimed = {m.name for ms in list(groups.values()) + list(parts.values()) for m in ms}
         part_origin[key] = o.matrix_world.translation.copy()
         parts[key] = [m for m in [o] + descendants(o) if m.type == 'MESH' and m.name not in claimed]
+    # front doors on their own hinge: models that have door nodes keep them ("door left" is the car's left, +X)
+    for nodes, key in ((('door_FL', 'door_L'), 'door left'), (('door_FR', 'door_R'), 'door right')):
+        if spec.get('door_cut') is not None: break
+        o = next((bpy.data.objects.get(n) for n in nodes if bpy.data.objects.get(n)), None)
+        if o is None: continue
+        claimed = {m.name for ms in list(groups.values()) + list(parts.values()) for m in ms}
+        ms = [m for m in [o] + descendants(o) if m.type == 'MESH' and m.name not in claimed]
+        if not ms: continue
+        xs = [abs((m.matrix_world @ Vector(c)).x) for m in ms for c in m.bound_box]
+        hinge = o.matrix_world.translation.copy()
+        hinge.x = max(xs) * (1 if hinge.x >= 0 else -1)
+        parts[key] = ms; part_origin[key] = hinge
     # the bars the rider holds (their meshes stay in the body; only their shape is used, for the grips)
     bars_node = bpy.data.objects.get(spec.get('bars', 'handlebar')) or bpy.data.objects.get('fork') or bpy.data.objects.get('steering_wheel')
     claimed = {m.name for ms in groups.values() for m in ms}
@@ -175,6 +261,10 @@ for name, spec in SPECS.items():
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     for o in [o for o in bpy.data.objects if o.type != 'MESH']:
         bpy.data.objects.remove(o, do_unlink=True)
+
+    # models without door parts: cut the front doors out of the body shell along the door lines
+    if spec.get('door_cut') is not None or (spec.get('doors', True) and not spec.get('rider') and 'door left' not in parts and len(groups) >= 4):
+        cut_doors(spec, groups, hubs, parts, part_origin)
 
     in_wheel = {m.name for ms in list(groups.values()) + list(parts.values()) for m in ms}
     body_parts = [o for o in bpy.data.objects if o.type == 'MESH' and o.name not in in_wheel]
@@ -231,8 +321,7 @@ for name, spec in SPECS.items():
         wheels.append(w)
 
     # material names the game reads: body paint, glass, tyre, lights, chrome ...
-    for m in body.data.materials:
-        if m is None: continue
+    for m in {mm for o in bpy.data.objects if o.type == 'MESH' for mm in o.data.materials if mm is not None}:
         n = m.name.lower()
         for pre, rgb in spec.get('recolor', {}).items():
             if n.startswith(pre) and m.node_tree:
@@ -249,7 +338,7 @@ for name, spec in SPECS.items():
     # pictures (liveries, decals, printed tyres) are saved as PNGs for Resources/Vehicles/Textures, and
     # the material is renamed "tex <file>" so the game can find its picture (Unity does not reliably
     # read textures embedded in a Blender FBX). Paint keeps its name: the game paints it.
-    for m in list(body.data.materials) + [mm for w in wheels for mm in w.data.materials]:
+    for m in {mm for o in bpy.data.objects if o.type == 'MESH' for mm in o.data.materials if mm is not None}:
         if m is None or not m.node_tree or m.name.startswith(('body paint', 'tex ')):
             continue
         for nd in m.node_tree.nodes:
