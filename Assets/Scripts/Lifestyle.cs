@@ -847,6 +847,16 @@ namespace PalmCity
                 Spray();
             if (GameInput.StatsDown)
                 StatsOpen = !StatsOpen;
+            if (PrivateOffered && GameInput.UseDown)
+            {
+                StartCoroutine(Private(Partner, m_privateCar));
+                return;
+            }
+            if (!InDate && Active == null && Near == null && GameInput.UseDown && m_player.CurrentCar == null)
+            {
+                Pedestrian her = FlirtTarget();
+                if (her != null) { Flirt(her, Random.value); return; }
+            }
             if (Active == null)
             {
                 // E / X, or F / Y (when no car is in reach to get into) start using the place underfoot
@@ -931,6 +941,115 @@ namespace PalmCity
             }
         }
 
+        // ---------- romance: flirting, a hug and a kiss, and the fade to black ----------
+
+        public int Flirts { get; private set; }
+        public int Dates { get; private set; }
+        public bool InDate { get; private set; }
+        /// <summary>0 = clear, 1 = the screen is black (the fade-to-black scene).</summary>
+        public float FadeAlpha { get; private set; }
+        public Pedestrian Partner { get; private set; }
+        public IntimateScene LastScene { get; private set; }
+        float m_privateUntil;
+        Car m_privateCar;
+
+        /// <summary>The woman right in front of the player, close enough to talk to.</summary>
+        public Pedestrian FlirtTarget()
+        {
+            Pedestrians people = Pedestrians.Instance;
+            if (people == null || m_player == null) return null;
+            Pedestrian best = people.InFront(m_player.transform.position, m_player.transform.forward, 2.4f);
+            return best != null && best.female && !best.Dead && best.state == Pedestrian.State.Walk ? best : null;
+        }
+
+        /// <summary>
+        /// Chats her up. She says yes or no depending on sex appeal (roll 0..1: random in play, fixed in tests).
+        /// Yes: a hug and a kiss on screen, and if she likes you enough and your car is near, an offer of somewhere private.
+        /// </summary>
+        public bool Flirt(Pedestrian p, float roll)
+        {
+            if (p == null || InDate || !p.female) return false;
+            Flirts++;
+            bool yes = roll < p.Willingness(Appeal);
+            if (!yes)
+            {
+                p.SayLine("Voice/RefuseF");
+                return false;
+            }
+            StartCoroutine(Embrace(p));
+            return true;
+        }
+
+        System.Collections.IEnumerator Embrace(Pedestrian p)
+        {
+            InDate = true;
+            Partner = p;
+            m_player.Frozen = true;
+            // face each other, close enough to hold
+            Vector3 to = p.transform.position - m_player.transform.position; to.y = 0f;
+            if (to.sqrMagnitude < 0.01f) to = m_player.transform.forward;
+            Vector3 spot = p.transform.position - to.normalized * 0.42f;
+            spot.y = m_player.transform.position.y;
+            m_player.Teleport(spot, Quaternion.LookRotation(to.normalized));
+            p.transform.rotation = Quaternion.LookRotation(-to.normalized);
+            p.Embrace(m_player.transform, 5.5f);
+            if (m_player.Body != null) m_player.Body.SetHug(1f);
+            p.SayLine("Voice/AcceptF");
+            yield return new WaitForSeconds(1.4f);
+            for (int i = 0; i < 2; i++)
+            {
+                Sfx.PlayAt("Intimate/Kiss", (p.transform.position + m_player.transform.position) * 0.5f + Vector3.up * 1.6f, 0.7f);
+                yield return new WaitForSeconds(1.1f);
+            }
+            Car car = m_player.CurrentCar != null ? m_player.CurrentCar : LastCar;
+            bool carNear = car != null && Vector3.Distance(car.transform.position, m_player.transform.position) < 30f;
+            if (Appeal >= 60f && carNear)
+            {
+                p.SayLine("Voice/PrivateF");
+                m_privateCar = car;
+                m_privateUntil = Time.time + 6f;
+            }
+            yield return new WaitForSeconds(1.2f);
+            if (m_player.Body != null) m_player.Body.SetHug(0f);
+            p.EndEmbrace();
+            m_player.Frozen = false;
+            if (Time.time >= m_privateUntil) { InDate = false; Partner = null; }
+        }
+
+        /// <summary>True for a few seconds after she suggests somewhere private (E / X to accept).</summary>
+        public bool PrivateOffered => Time.time < m_privateUntil && Partner != null && m_privateCar != null;
+
+        /// <summary>
+        /// The fade to black, San Andreas style: the screen goes black at the car and you only hear it (rocking,
+        /// creaks, muffled voices, kisses, playful lines; never a pain sound). Afterwards: full health.
+        /// </summary>
+        public System.Collections.IEnumerator Private(Pedestrian p, Car car, float speed = 1f)
+        {
+            InDate = true;
+            Partner = p;
+            m_privateUntil = 0f;
+            m_player.Frozen = true;
+            for (float t = 0f; t < 1f; t += Time.deltaTime * speed * 1.5f) { FadeAlpha = t; yield return null; }
+            FadeAlpha = 1f;
+            if (p != null) p.gameObject.SetActive(false);
+            LastScene = IntimateScene.Play(car.transform.position, true, 12f, speed);
+            while (LastScene != null && !LastScene.Finished) yield return null;
+            m_player.health = m_player.maxHealth;
+            Dates++;
+            if (p != null)
+            {
+                p.gameObject.SetActive(true);
+                p.EndEmbrace();
+                if (Pedestrians.Instance != null) Pedestrians.Instance.Place(p, m_player.transform.position);
+            }
+            for (float t = 1f; t > 0f; t -= Time.deltaTime * speed * 1.5f) { FadeAlpha = t; yield return null; }
+            FadeAlpha = 0f;
+            m_player.Frozen = false;
+            InDate = false;
+            Partner = null;
+            Game.Instance.Hud.Toast("Feeling good. Health restored.");
+        }
+
         // ---------- on screen ----------
 
         /// <summary>The full body stats screen (Tab / R3), San Andreas style.</summary>
@@ -1008,6 +1127,13 @@ namespace PalmCity
 
             if (StatsOpen)
                 StatsScreen();
+            if (FadeAlpha > 0f)
+            {
+                GUI.depth = -100;
+                GUI.color = new Color(0f, 0f, 0f, FadeAlpha);
+                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+            }
 
             if (game.Paused)
                 return;
@@ -1022,6 +1148,10 @@ namespace PalmCity
                     Centre(h - 120, "Press " + (pad ? "X" : "E") + " to respray and repair   $" + SprayPrice, m_big, gold);
                 else if (Near != null)
                     Centre(h - 120, "Press " + use + " to " + Near.prompt, m_big, gold);
+                else if (PrivateOffered)
+                    Centre(h - 120, "Press " + (pad ? "X" : "E") + " to go somewhere private", m_big, gold);
+                else if (!InDate && m_player.CurrentCar == null && FlirtTarget() != null)
+                    Centre(h - 120, "Press " + (pad ? "X" : "E") + " to chat her up", m_big, gold);
                 return;
             }
 

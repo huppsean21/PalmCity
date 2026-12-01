@@ -477,6 +477,10 @@ namespace PalmCity
         public Transform RightHand => m_foreR;
         /// <summary>1 = right arm raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
+        float m_hug, m_hugTarget;
+        /// <summary>Arms round someone in front (a hug or a kiss): upper arms forward and in, forearms wrapped.</summary>
+        public void SetHug(float amount) { m_hugTarget = Mathf.Clamp01(amount); }
+        public float Hugging => m_hug;
 
         /// <summary>Holding a barbell: amount 0..1 raises the arms, rep 0..1 curls them.</summary>
         public void SetLift(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); m_press = false; }
@@ -763,6 +767,16 @@ namespace PalmCity
                 m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, upper * Quaternion.Euler(0f, 0f, 6f), m_lift);
                 m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, lower, m_lift);
                 m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, lower, m_lift);
+            }
+
+            // a hug: both arms forward and round the other person's back
+            m_hug = Mathf.MoveTowards(m_hug, m_hugTarget, dt * 3f);
+            if (m_hug > 0.001f)
+            {
+                m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, Quaternion.Euler(-72f, 0f, 28f), m_hug);
+                m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-72f, 0f, -28f), m_hug);
+                m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, Quaternion.Euler(-30f, 0f, 55f), m_hug);
+                m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, Quaternion.Euler(-30f, 0f, -55f), m_hug);
             }
 
             // aiming a gun: right arm straight out in front
