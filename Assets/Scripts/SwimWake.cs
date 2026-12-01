@@ -17,6 +17,7 @@ namespace PalmCity
         Swimmer m_swimmer;
 
         ParticleSystem m_ps;
+        Transform m_plane;
         Vector3 m_last, m_lastL, m_lastR;
         float m_speed, m_trail;
         static Material s_mat;
@@ -46,6 +47,12 @@ namespace PalmCity
                 new[] { new GradientAlphaKey(0.85f, 0f), new GradientAlphaKey(0f, 1f) });
             col.color = g;
             var size = m_ps.sizeOverLifetime; size.enabled = true; size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 1.6f));
+            // spray falls back and dies where it meets the water (left alone it sank metres under the surface and
+            // hung round divers as white blobs): an infinite collision plane kept at the surface under this swimmer
+            m_plane = new GameObject("Wake Surface").transform;
+            m_plane.SetParent(go.transform, false);
+            var coll = m_ps.collision; coll.enabled = true; coll.type = ParticleSystemCollisionType.Planes;
+            coll.SetPlane(0, m_plane); coll.lifetimeLoss = 1f; coll.bounce = 0f; coll.dampen = 1f; coll.radiusScale = 0.1f;
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.sharedMaterial = Mat();
             r.renderMode = ParticleSystemRenderMode.Billboard;
@@ -77,6 +84,7 @@ namespace PalmCity
             Vector3 d = p - m_last; d.y = 0f; m_last = p;
             m_speed = Mathf.Lerp(m_speed, d.magnitude / dt, 1f - Mathf.Exp(-dt * 6f));
             float? s = Water.Surface(p);
+            if (s.HasValue && m_plane != null) m_plane.SetPositionAndRotation(new Vector3(p.x, s.Value - 0.02f, p.z), Quaternion.identity);
             Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
             // only at the surface with the head out (not diving or under, where white water would hang in the murk)
             bool surfaceSwim = m_swimmer == null || m_swimmer.Current == Swimmer.Mode.Surface;
