@@ -366,9 +366,11 @@ namespace PalmCity
             Prims.Box("Bench", gym, new Vector3(-1.9f, 0.45f, -2.4f), new Vector3(0.5f, 0.1f, 1.5f), red);
             Prims.Box("Bench Leg", gym, new Vector3(-1.9f, 0.2f, -1.8f), new Vector3(0.4f, 0.4f, 0.08f), steel, false);
             Prims.Box("Bench Leg", gym, new Vector3(-1.9f, 0.2f, -3.0f), new Vector3(0.4f, 0.4f, 0.08f), steel, false);
-            Prims.Box("Rack", gym, new Vector3(-2.45f, 0.55f, -3.0f), new Vector3(0.07f, 1.1f, 0.07f), steel);
-            Prims.Box("Rack", gym, new Vector3(-1.35f, 0.55f, -3.0f), new Vector3(0.07f, 1.1f, 0.07f), steel);
-            Barbell(gym, new Vector3(-1.9f, 1.12f, -3.0f), steel, black, 0.26f);
+            Prims.Box("Rack", gym, new Vector3(-2.45f, 0.52f, -2.62f), new Vector3(0.07f, 1.04f, 0.07f), steel);
+            Prims.Box("Rack", gym, new Vector3(-1.35f, 0.52f, -2.62f), new Vector3(0.07f, 1.04f, 0.07f), steel);
+            m_benchBar = Barbell(gym, new Vector3(-1.9f, 1.06f, -2.62f), steel, black, 0.22f);
+            m_benchBar.name = "Bench Barbell";
+            m_benchBarRest = m_benchBar.localPosition;
 
             // dumbbell rack
             Prims.Box("Dumbbell Rack", gym, new Vector3(-2.9f, 0.45f, 1.2f), new Vector3(0.5f, 0.9f, 2.6f), black);
@@ -447,7 +449,7 @@ namespace PalmCity
             m_bike = bike;
             AddPlace(root, Kind.Bike, "ride the exercise bike", gym.TransformPoint(new Vector3(2.3f, 0f, 1.45f)) - root.position, 0f);
 
-            // the bench: seated dumbbell press
+            // spare dumbbells beside the bench (set dressing); the press itself is a lying barbell bench press
             m_benchBells = new Transform[2];
             for (int i = 0; i < 2; i++)
             {
@@ -653,8 +655,7 @@ namespace PalmCity
             }
             if (place.kind == Kind.Bench && m_player.Body != null)
             {
-                m_player.Body.SetSeated(1f);
-                m_player.Body.SetPress(1f, 0f);
+                m_player.Body.SetLie(1f, 0f);
             }
             // the mirror view: camera swings round to the front while choosing a look
             CameraRig rig = Game.Instance.Rig;
@@ -687,10 +688,12 @@ namespace PalmCity
                     m_player.Teleport(Active.position + Vector3.up * 0.05f + m_bike.right * 0.6f, Quaternion.Euler(0f, Active.facing, 0f));
                 }
                 if (Active.kind == Kind.Bench)
-                    m_player.Body.SetSeated(0f);
+                    m_player.Body.SetLie(0f, 0f);
             }
             if (m_benchBells != null)
                 for (int i = 0; i < 2; i++) m_benchBells[i].SetLocalPositionAndRotation(m_benchRest[i], Quaternion.identity);
+            if (m_benchBar != null)
+                m_benchBar.SetLocalPositionAndRotation(m_benchBarRest, Quaternion.identity);
             m_player.TreadmillSpeed = 0f;
             if (m_belt != null) { Destroy(m_belt); m_belt = null; }
             m_player.Frozen = false;
@@ -723,6 +726,10 @@ namespace PalmCity
         Transform m_bike, m_crank, m_bikeSeat;
         Transform[] m_bikePedals, m_bikeGrips, m_benchBells;
         Vector3[] m_benchRest;
+        Transform m_benchBar;
+        Vector3 m_benchBarRest;
+        /// <summary>The bench press bar (on its rack, or in the player's hands while pressing).</summary>
+        public Transform BenchBar => m_benchBar;
         float m_crankAngle;
         /// <summary>Exercise bike crank angle in degrees (turns while pedalling).</summary>
         public float CrankAngle => m_crankAngle;
@@ -911,10 +918,10 @@ namespace PalmCity
 
             if (Active.kind == Kind.Bench)
             {
-                // seated press: the dumbbells ride in the palms from the shoulders to straight up
-                m_player.Body.SetPress(1f, rep);
-                m_benchBells[0].SetPositionAndRotation(m_player.Body.PalmL, m_player.transform.rotation * Quaternion.Euler(0f, 90f, 0f));
-                m_benchBells[1].SetPositionAndRotation(m_player.Body.PalmR, m_player.transform.rotation * Quaternion.Euler(0f, 90f, 0f));
+                // lying bench press: the bar sits across both palms, from the chest to arms' length
+                m_player.Body.SetLie(1f, rep);
+                if (m_player.Body.Lying > 0.98f)
+                    m_benchBar.SetPositionAndRotation((m_player.Body.PalmL + m_player.Body.PalmR) * 0.5f, m_player.transform.rotation);
             }
             else if (Active.kind == Kind.Bike)
             {

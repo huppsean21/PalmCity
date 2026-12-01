@@ -185,8 +185,20 @@ namespace PalmCity
             life.SetBody(0f, 0f, 0f, 0f, 20f, false);
             float meleeWeak = life.MeleeFactor;
             bool onBench = life.Begin(life.Find(Lifestyle.Kind.Bench));
-            yield return new WaitForSeconds(0.6f);
-            Check("get on the bench into the press pose", onBench && player.Body.Pressing && player.Frozen);
+            yield return new WaitForSeconds(0.8f);
+            {
+                Transform hipsB = player.Body.Hips, headB = player.Body.HeadJoint;
+                float barLow = life.BenchBar.position.y;
+                float flat = headB != null ? Mathf.Abs(headB.position.y - hipsB.position.y) : 9f;
+                life.Rep();
+                float barHigh = barLow;
+                for (float t = 0f; t < 1f; t += Time.deltaTime) { barHigh = Mathf.Max(barHigh, life.BenchBar.position.y); yield return null; }
+                Vector3 between = (player.Body.PalmL + player.Body.PalmR) * 0.5f;
+                Check("lying bench press: flat on the back on the bench, the bar in both hands, pressed from the chest to arms' length",
+                    onBench && player.Frozen && player.Body.Lying > 0.98f && hipsB.position.y > player.transform.position.y + 0.5f && flat < 0.25f
+                    && barHigh - barLow > 0.3f && Vector3.Distance(life.BenchBar.position, between) < 0.08f,
+                    $"lying={player.Body.Lying:F2} hips={hipsB.position.y - player.transform.position.y:F2} head-hip rise={flat:F2} bar {barLow:F2}->{barHigh:F2}");
+            }
             yield return StartCoroutine(Workout(life, 6));
             Check("the bench builds muscle and strength", life.Muscle > 4f && life.Strength > life.Muscle, $"muscle={life.Muscle:F1} strength={life.Strength:F1}");
             life.End();

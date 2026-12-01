@@ -167,6 +167,7 @@ namespace PalmCity
         public float HandErrorL { get; private set; }
         public float HandErrorR { get; private set; }
         public Transform Hips => m_hips;
+        public Transform HeadJoint => m_head;
         public Transform FootL => m_footL;
         public Transform FootR => m_footR;
         public Vector3 PalmL => m_foreL.TransformPoint(0f, -PalmDrop, 0f);
@@ -481,6 +482,20 @@ namespace PalmCity
         /// <summary>Arms round someone in front (a hug or a kiss): upper arms forward and in, forearms wrapped.</summary>
         public void SetHug(float amount) { m_hugTarget = Mathf.Clamp01(amount); }
         public float Hugging => m_hug;
+        float m_lie, m_lieTarget, m_lieRep;
+        /// <summary>Lying on a bench on the back, knees bent, feet on the floor; rep 0 = bar at the chest, 1 = arms locked out.</summary>
+        public void SetLie(float amount, float rep) { m_lieTarget = Mathf.Clamp01(amount); m_lieRep = Mathf.Clamp01(rep); }
+        public float Lying => m_lie;
+        /// <summary>Hip height above the feet while lying on the bench (the bench top is about half a metre).</summary>
+        public const float BenchHipHeight = 0.62f;
+
+        /// <summary>Turns a joint so its child (or a point it carries) lines up with a target.</summary>
+        static void AimJoint(Transform joint, Vector3 childPoint, Vector3 target)
+        {
+            Vector3 now = childPoint - joint.position, want = target - joint.position;
+            if (now.sqrMagnitude < 1e-6f || want.sqrMagnitude < 1e-6f) return;
+            joint.rotation = Quaternion.FromToRotation(now, want) * joint.rotation;
+        }
 
         /// <summary>Holding a barbell: amount 0..1 raises the arms, rep 0..1 curls them.</summary>
         public void SetLift(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); m_press = false; }
@@ -794,6 +809,39 @@ namespace PalmCity
             m_hips.localRotation = Quaternion.Euler(Mathf.Lerp(3f, 11f, run) * m_blend + m_rideLean * m_ride, -s * 5f * m_blend, 0f);
             m_chest.localRotation = Quaternion.Euler(breathe * 0.8f, s * 10f * m_blend, 0f);
             m_head.localRotation = Quaternion.Euler(-Mathf.Lerp(2f, 8f, run) * m_blend, -s * 5f * m_blend, 0f);
+
+            // lying bench press: flat on the back (head toward the rack), thighs along the bench, shins down to the floor,
+            // and the arms driven by aiming: elbows flared low beside the chest, then the bar pressed straight up
+            m_lie = Mathf.MoveTowards(m_lie, m_lieTarget, dt * 3f);
+            if (m_lie > 0.001f)
+            {
+                float L = m_lie;
+                m_hips.localPosition = Vector3.Lerp(m_hips.localPosition, new Vector3(0f, BenchHipHeight, 0f), L);
+                m_hips.localRotation = Quaternion.Slerp(m_hips.localRotation, Quaternion.Euler(-90f, 0f, 0f), L);
+                m_chest.localRotation = Quaternion.Slerp(m_chest.localRotation, Quaternion.Euler(breathe * 0.6f, 0f, 0f), L);
+                m_head.localRotation = Quaternion.Slerp(m_head.localRotation, Quaternion.Euler(-8f, 0f, 0f), L);
+                m_thighL.localRotation = Quaternion.Slerp(m_thighL.localRotation, Quaternion.Euler(-4f, 0f, -14f), L);
+                m_thighR.localRotation = Quaternion.Slerp(m_thighR.localRotation, Quaternion.Euler(-4f, 0f, 14f), L);
+                m_shinL.localRotation = Quaternion.Slerp(m_shinL.localRotation, Quaternion.Euler(92f, 0f, 0f), L);
+                m_shinR.localRotation = Quaternion.Slerp(m_shinR.localRotation, Quaternion.Euler(92f, 0f, 0f), L);
+                m_footL.localRotation = Quaternion.Slerp(m_footL.localRotation, Quaternion.identity, L);
+                m_footR.localRotation = Quaternion.Slerp(m_footR.localRotation, Quaternion.identity, L);
+                if (L > 0.98f)
+                {
+                    Vector3 up = Vector3.up, right = transform.right;
+                    Vector3 mid = (m_armL.position + m_armR.position) * 0.5f;
+                    float r = m_lieRep;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float side = i == 0 ? -1f : 1f;
+                        Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
+                        Vector3 elbowAt = arm.position + right * side * Mathf.Lerp(0.27f, 0.05f, r) + up * Mathf.Lerp(-0.04f, 0.27f, r);
+                        Vector3 hand = mid + right * side * 0.32f + up * Mathf.Lerp(0.14f, 0.56f, r);
+                        AimJoint(arm, fore.position, elbowAt);
+                        AimJoint(fore, i == 0 ? PalmL : PalmR, hand);
+                    }
+                }
+            }
         }
     }
 
