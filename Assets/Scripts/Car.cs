@@ -1027,12 +1027,12 @@ namespace PalmCity
                 Explode();
             m_wasAirborne = !grounded;
 
-            // curb hops: only clip a pop while sitting on almost-flat ground.
+            // curb hops: only clip a pop while the wheels are on almost-flat ground (a kerb top is flat).
             // on a ramp (or in the air) the upward speed is left alone.
-            if (grounded && m_groundNormal.y > 0.98f && Body.linearVelocity.y > 6f)
+            if (grounded && m_groundNormal.y > 0.98f && Body.linearVelocity.y > 2f)
             {
                 Vector3 current = Body.linearVelocity;
-                current.y = 6f;
+                current.y = 2f;
                 Body.linearVelocity = current;
             }
 
