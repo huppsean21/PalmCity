@@ -113,6 +113,8 @@ namespace PalmCity
                 && CityBuilder.ConcreteTowers >= CityBuilder.CoreTowers / 4,
                 $"landmarks={CityBuilder.Landmarks} tallest={CityBuilder.TallestTower:F0}m slim(h/w>7 or top>7.5)={CityBuilder.SlimTowers} "
                 + $"concrete={CityBuilder.ConcreteTowers}/{CityBuilder.CoreTowers}");
+            Check("downtown silhouettes vary: wedding-cake, diamond-top and octagonal towers among the setbacks",
+                CityBuilder.TowerFormsUsed.Count >= 3, "forms=" + string.Join(",", CityBuilder.TowerFormsUsed));
             Check("downtown tower faces have depth: floor-group ledges or spandrel bands on every tall tower, and window reveals in parallax",
                 CityBuilder.TowerBands >= CityBuilder.CoreTowers * 2 && Prims.ParallaxMaterials >= 1,
                 $"bands={CityBuilder.TowerBands} towers={CityBuilder.CoreTowers} parallax materials={Prims.ParallaxMaterials}");

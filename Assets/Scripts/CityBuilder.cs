@@ -27,6 +27,8 @@ namespace PalmCity
         public readonly List<SpawnPoint> CarSpawns = new List<SpawnPoint>();
         public readonly List<Vector3> HouseDoors = new List<Vector3>();
         public static int TreeCount { get; private set; }
+        /// <summary>Which downtown tower silhouettes were built (1 wedding cake, 2 diamond top, 3 octagon).</summary>
+        public static readonly HashSet<int> TowerFormsUsed = new HashSet<int>();
         int m_seed;
 
         static readonly Color Leaf = new Color(0.20f, 0.44f, 0.16f);
@@ -83,6 +85,7 @@ namespace PalmCity
             var rng = new System.Random(seed);
             Transform root = new GameObject("City").transform;
             TreeCount = 0;
+            TowerFormsUsed.Clear();
             StreetLights.Reset();
             NightLights.Reset();
             StreetLife.Reset();
@@ -537,7 +540,15 @@ namespace PalmCity
                     float top = baseY + lowerH + 0.6f;
                     float topW = w, topD = d;
 
-                    if (stepped)
+                    // downtown skyline variety (from the lot, no shared random numbers): plain setback, a wedding-cake of
+                    // three tiers, a diamond top turned 45 degrees, or an eight-sided upper tower
+                    int form = dist <= 1 && stepped && h > 60f && !isLandmark ? (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 8383) % 4u) : 0;
+                    // the narrowest part each form would leave; no form may make a needle (same rule as the plain towers)
+                    float formMin = form == 1 ? Mathf.Min(w, d) * 0.74f : form == 2 ? Mathf.Min(w, d) * 0.7f : form == 3 ? Mathf.Min(w, d) * 0.8f : Mathf.Min(w, d);
+                    if (form != 0 && h / formMin > 7.2f) form = 0;
+                    float slimMin = form == 0 ? -1f : formMin;
+                    float ccx = cx, ccz = cz;
+                    if (stepped && form == 0)
                     {
                         // downtown towers step in less, so the upper floors stay chunky from afar (no pencil tops)
                         float inset = dist <= 1 ? 0.84f : 0.72f;
@@ -549,6 +560,54 @@ namespace PalmCity
                         Prims.Box("Parapet", block, new Vector3(cx, baseY + h + 0.3f, cz), new Vector3(topW + 0.8f, 0.6f, topD + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
                         top = baseY + h + 0.6f;
                     }
+                    else if (stepped)
+                    {
+                        TowerFormsUsed.Add(form);
+                        float upperH = h - lowerH;
+                        if (form == 1)
+                        {
+                            // wedding cake: two more setbacks, each tier a little narrower and in a paler shade
+                            float midH = upperH * 0.55f;
+                            float w1 = w * 0.86f, d1 = d * 0.86f, w2 = w * 0.74f, d2 = d * 0.74f;
+                            GameObject t1 = Prims.Box("Upper Floors", block, new Vector3(cx, baseY + lowerH + midH * 0.5f, cz), new Vector3(w1, midH, d1),
+                                color, true, skin, TileX((w1 + d1) * 0.5f), TileY(midH));
+                            StyleFacade(t1, lightHash >> 4, glassTower ? GlassGlow : OfficeGlow);
+                            Prims.Box("Parapet", block, new Vector3(cx, baseY + lowerH + midH + 0.3f, cz), new Vector3(w1 + 0.8f, 0.6f, d1 + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
+                            float topH = upperH - midH;
+                            GameObject t2 = Prims.Box("Top Floors", block, new Vector3(cx, baseY + lowerH + midH + topH * 0.5f, cz), new Vector3(w2, topH, d2),
+                                Shade(color, 1.07f), true, skin, TileX((w2 + d2) * 0.5f), TileY(topH));
+                            StyleFacade(t2, lightHash >> 8, glassTower ? GlassGlow : OfficeGlow);
+                            topW = w2; topD = d2;
+                        }
+                        else if (form == 2)
+                        {
+                            // diamond top: the upper floors turned 45 degrees on the square base
+                            float side = Mathf.Min(w, d) * 0.7f;
+                            GameObject up = Prims.Box("Upper Floors", block, new Vector3(cx, baseY + lowerH + upperH * 0.5f, cz), new Vector3(side, upperH, side),
+                                color, true, skin, TileX(side), TileY(upperH));
+                            up.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+                            StyleFacade(up, lightHash >> 4, glassTower ? GlassGlow : OfficeGlow);
+                            GameObject par = Prims.Box("Parapet", block, new Vector3(cx, baseY + h + 0.3f, cz), new Vector3(side + 0.8f, 0.6f, side + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
+                            par.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+                            topW = topD = side * 0.7f;   // what fits inside the turned square, for the crown and roof clutter
+                        }
+                        else
+                        {
+                            // octagon: a square and the same square turned 45 degrees, giving an eight-sided upper tower
+                            float side = Mathf.Min(w, d) * 0.8f;
+                            for (int k = 0; k < 2; k++)
+                            {
+                                GameObject oct = Prims.Box("Upper Floors", block, new Vector3(cx, baseY + lowerH + upperH * 0.5f, cz), new Vector3(side, upperH, side),
+                                    color, true, skin, TileX(side * 0.6f), TileY(upperH));
+                                oct.transform.localRotation = Quaternion.Euler(0f, k * 45f, 0f);
+                                StyleFacade(oct, lightHash >> (4 + k), glassTower ? GlassGlow : OfficeGlow);
+                                GameObject par = Prims.Box("Parapet", block, new Vector3(cx, baseY + h + 0.3f, cz), new Vector3(side + 0.6f, 0.6f, side + 0.6f), RoofColor, false, Surface.Asphalt, 4f, 4f);
+                                par.transform.localRotation = Quaternion.Euler(0f, k * 45f, 0f);
+                            }
+                            topW = topD = side;
+                        }
+                        top = baseY + h + 0.6f;
+                    }
 
                     // downtown towers: floor-group bands up the whole height, so the faces are not one flat window grid
                     // (concrete and brick get projecting ledges, glass gets dark spandrel bands and slim fins)
@@ -557,6 +616,7 @@ namespace PalmCity
                         float every = 12.8f + 3.2f * (HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 5353) % 2u);
                         for (float by = every; by < h - 4f; by += every)
                         {
+                            if (form != 0 && by > lowerH - 2f) break;   // the shaped tops carry their own lines
                             bool upperPart = stepped && by > lowerH;
                             float bw = upperPart ? topW : w, bd = upperPart ? topD : d;
                             if (glassTower)
@@ -582,16 +642,16 @@ namespace PalmCity
                         }
                     }
                     if (dist <= 1 && h > 60f)
-                        top = Crown(block, cx, top, cz, topW, topD, h, color, skin, (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 6161) & 0x7fffffff));
+                        top = Crown(block, ccx, top, ccz, topW, topD, h, color, skin, (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 6161) & 0x7fffffff));
                     if (dist <= 1)
                     {
                         CoreTowers++;
                         if (top - baseY > 100f) TallTowers++;
                         TallestTower = Mathf.Max(TallestTower, top - baseY);
                         // slim = a needle at the base, or a pencil top above the setback
-                        if (h / Mathf.Min(w, d) > 7f || h / Mathf.Min(topW, topD) > 7.5f) SlimTowers++;
+                        if (h / Mathf.Min(w, d) > 7f || h / (slimMin > 0f ? slimMin : Mathf.Min(topW, topD)) > 7.5f) SlimTowers++;
                     }
-                    RoofClutter(block, rng, cx, top, cz, topW, topD, h);
+                    RoofClutter(block, rng, ccx, top, ccz, topW, topD, h);
                     if (!glassTower)
                         Grit.WallUnits(block, new Vector3(cx, baseY, cz), w, d, lowerH, lotHash);
                     Grit.BackAlley(block, new Vector3(cx, baseY, cz), w, d, ix == 0 ? -1 : 1, lotHash);
