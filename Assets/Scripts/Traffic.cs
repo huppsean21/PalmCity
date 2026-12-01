@@ -102,20 +102,31 @@ namespace PalmCity
             Cars.Clear();
         }
 
+        readonly List<StreetGrid> m_grids = new List<StreetGrid>();
+
         void TrySpawn(Vector3 centre)
         {
-            float step = CityBuilder.BlockSize + CityBuilder.RoadWidth;
-            int ci = Mathf.RoundToInt((centre.x - CityBuilder.RoadCentre(0)) / step), cj = Mathf.RoundToInt((centre.z - CityBuilder.RoadCentre(0)) / step);
             float near = Mathf.Max(minSpawnDistance, Density.CarsSpawnMin);
+            RoadNet.Within(centre, Density.CarsSpawnMax, m_grids);
+            if (m_grids.Count == 0)
+                return;
+            StreetGrid home = RoadNet.Nearest(centre);
 
             for (int attempt = 0; attempt < 16; attempt++)
             {
-                int i = Mathf.Clamp(ci + Random.Range(-3, 4), 0, CityBuilder.Blocks), j = Mathf.Clamp(cj + Random.Range(-3, 4), 0, CityBuilder.Blocks), dir = Random.Range(0, 4);
+                // mostly the streets of the district the player is in, some on the roads and bridges nearby
+                StreetGrid g = Random.value < 0.7f && home != null && m_grids.Contains(home) ? home : m_grids[Random.Range(0, m_grids.Count)];
+                int ci = g.NearestI(centre.x), cj = g.NearestJ(centre.z);
+                int i = Mathf.Clamp(ci + Random.Range(-3, 4), 0, g.Nx - 1), j = Mathf.Clamp(cj + Random.Range(-3, 4), 0, g.Nz - 1), dir = Random.Range(0, 4);
                 int ni = NextI(i, dir), nj = NextJ(j, dir);
-                if (!Valid(ni, nj))
+                if (!g.Valid(ni, nj))
                     continue;
 
-                Vector3 pos = Vector3.Lerp(Node(i, j), Node(ni, nj), Random.Range(0.25f, 0.75f)) + Right(dir) * LaneOffset;
+                // anywhere along the road between the two junctions (long country and highway roads too)
+                Vector3 a = g.Node(i, j), b = g.Node(ni, nj);
+                float len = Vector3.Distance(a, b);
+                float lo = Mathf.Min(0.45f, 12f / Mathf.Max(1f, len)), t = Random.Range(lo, 1f - lo);
+                Vector3 pos = Vector3.Lerp(a, b, t) + Right(dir) * LaneOffset;
                 float d = Density.Nearest(m_centres, pos);
                 if (d < near || d > Density.CarsSpawnMax)
                     continue;
@@ -127,19 +138,26 @@ namespace PalmCity
                 // downtown sees more cabs and fast cars, the outskirts more pickups, vans and lowriders (feature/vehicles);
                 // a parked-away car of the same class comes back out of the pool before a new one is built (feature/density)
                 VehicleSpec spec = Vehicles.PickForStreet(pos);
+                // world map (feature/world): farmland is mostly pickups and farm trucks, the docks lorries
+                float trucks = g.farm ? 0.75f : g.district == District.Docks ? 0.5f : 0f;
+                if (Random.value < trucks)
+                    spec = Vehicles.Get(g.farm ? (Random.value < 0.5f ? VehicleClass.FarmTruck : VehicleClass.Pickup) : VehicleClass.BoxTruck);
+                CarType type = spec.body;
                 TrafficCar car = null;
                 for (int k = m_pool.Count - 1; k >= 0; k--)
                 {
                     if (m_pool[k] == null) { m_pool.RemoveAt(k); continue; }
+                    // only a car of the same class comes back (feature/world found that handing back any spare turned
+                    // farm trucks into downtown sedans; with per-class models it would also swap models)
                     if (m_pool[k].Spec == spec) { car = m_pool[k]; m_pool.RemoveAt(k); break; }
                 }
                 if (car != null)
                 {
-                    car.Reuse(pos, dir, ni, nj);
+                    car.Reuse(g, pos, dir, ni, nj);
                 }
                 else
                 {
-                    car = TrafficCar.Create(this, spec, Vehicles.PickPaint(spec), pos, dir, ni, nj);
+                    car = TrafficCar.Create(this, g, spec, Vehicles.PickPaint(spec), pos, dir, ni, nj);
                     Created++;
                 }
                 Cars.Add(car);
@@ -181,6 +199,9 @@ namespace PalmCity
         public bool Waiting { get; private set; }
 
         Traffic m_traffic;
+        StreetGrid m_grid;
+        /// <summary>The streets this car is driving on.</summary>
+        public StreetGrid Grid => m_grid;
         Rigidbody m_body;
         Transform[] m_spin;
         Renderer[] m_renderers;
@@ -201,22 +222,29 @@ namespace PalmCity
         public Cabin Cabin => m_cabin;
 
         public static TrafficCar Create(Traffic traffic, CarType type, int paintIndex, Vector3 position, int dir, int ni, int nj)
-            => Create(traffic, Vehicles.ForType(type), paintIndex, position, dir, ni, nj);
+            => Create(traffic, null, Vehicles.ForType(type), paintIndex, position, dir, ni, nj);
 
         public static TrafficCar Create(Traffic traffic, VehicleSpec spec, int paintIndex, Vector3 position, int dir, int ni, int nj, string model = null)
+            => Create(traffic, null, spec, paintIndex, position, dir, ni, nj, model);
+
+        public static TrafficCar Create(Traffic traffic, StreetGrid grid, CarType type, int paintIndex, Vector3 position, int dir, int ni, int nj)
+            => Create(traffic, grid, Vehicles.ForType(type), paintIndex, position, dir, ni, nj);
+
+        public static TrafficCar Create(Traffic traffic, StreetGrid grid, VehicleSpec spec, int paintIndex, Vector3 position, int dir, int ni, int nj, string model = null)
         {
             CarType type = spec.body;
             var go = new GameObject("Traffic " + spec.name);
             go.transform.SetPositionAndRotation(new Vector3(position.x, 0.03f, position.z), Quaternion.LookRotation(Traffic.Forward(dir)));
             var car = go.AddComponent<TrafficCar>();
             car.m_traffic = traffic;
+            car.m_grid = grid ?? RoadNet.Core;
             car.type = type;
             car.Spec = spec;
             car.paintIndex = paintIndex;
             car.m_dir = dir; car.m_ni = ni; car.m_nj = nj;
             car.m_yaw = go.transform.eulerAngles.y;
-            // heavy vehicles keep to a gentler pace, quick ones a little brisker
-            car.m_cruise = Random.Range(9f, 13f) * Mathf.Clamp(spec.maxSpeed / 38f, 0.8f, 1.12f);
+            // heavy vehicles keep to a gentler pace, quick ones a little brisker; highways run fast (feature/world)
+            car.m_cruise = (car.m_grid.highway ? Random.Range(17f, 24f) : Random.Range(9f, 13f)) * Mathf.Clamp(spec.maxSpeed / 38f, 0.8f, 1.12f);
 
             Vector3 size = spec.size;
             car.m_halfLength = size.z * 0.5f;
@@ -249,14 +277,15 @@ namespace PalmCity
         }
 
         /// <summary>Back out of the pool: a new place on the road, ready to drive.</summary>
-        public void Reuse(Vector3 position, int dir, int ni, int nj)
+        public void Reuse(StreetGrid grid, Vector3 position, int dir, int ni, int nj)
         {
+            m_grid = grid ?? RoadNet.Core;
             Vector3 at = new Vector3(position.x, 0.03f, position.z);
             Quaternion rotation = Quaternion.LookRotation(Traffic.Forward(dir));
             transform.SetPositionAndRotation(at, rotation);
             m_dir = dir; m_ni = ni; m_nj = nj;
             m_yaw = rotation.eulerAngles.y;
-            m_cruise = Random.Range(9f, 13f) * (Spec != null ? Mathf.Clamp(Spec.maxSpeed / 38f, 0.8f, 1.12f) : 1f);
+            m_cruise = (m_grid.highway ? Random.Range(17f, 24f) : Random.Range(9f, 13f)) * (Spec != null ? Mathf.Clamp(Spec.maxSpeed / 38f, 0.8f, 1.12f) : 1f);
             Speed = 0f;
             m_turning = false;
             m_gone = false;
@@ -272,7 +301,7 @@ namespace PalmCity
             }
         }
 
-        Vector3 ExitPoint() => Traffic.Node(m_ni, m_nj) - Traffic.Forward(m_dir) * 10f + Traffic.Right(m_dir) * Traffic.LaneOffset;
+        Vector3 ExitPoint() => m_grid.Node(m_ni, m_nj) - Traffic.Forward(m_dir) * 10f + Traffic.Right(m_dir) * Traffic.LaneOffset;
 
         public void SetDetail(float distance)
         {
@@ -327,7 +356,7 @@ namespace PalmCity
             for (int attempt = 0; attempt < 20; attempt++)
             {
                 int d = options[Random.Range(0, options.Length)];
-                if (Traffic.Valid(Traffic.NextI(m_ni, d), Traffic.NextJ(m_nj, d))) { m_nextDir = d; return; }
+                if (m_grid.Valid(Traffic.NextI(m_ni, d), Traffic.NextJ(m_nj, d))) { m_nextDir = d; return; }
             }
             m_nextDir = (m_dir + 2) % 4;
         }
@@ -351,7 +380,7 @@ namespace PalmCity
                 {
                     PickNextDirection();
                     m_turning = true;
-                    m_goal = Traffic.Node(m_ni, m_nj) + Traffic.Forward(m_nextDir) * 10f + Traffic.Right(m_nextDir) * Traffic.LaneOffset;
+                    m_goal = m_grid.Node(m_ni, m_nj) + Traffic.Forward(m_nextDir) * 10f + Traffic.Right(m_nextDir) * Traffic.LaneOffset;
                 }
                 else
                 {
@@ -370,7 +399,7 @@ namespace PalmCity
             Waiting = false;
 
             // red or amber light at the junction ahead
-            if (!m_turning && goalDistance < 7f && TrafficSignals.State[m_dir % 2] != 2)
+            if (m_grid.signals && !m_turning && goalDistance < 7f && TrafficSignals.State[m_dir % 2] != 2)
             {
                 want = 0f;
                 Waiting = true;

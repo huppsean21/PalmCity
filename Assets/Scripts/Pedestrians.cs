@@ -160,24 +160,59 @@ namespace PalmCity
         /// <summary>Puts a person on a pavement somewhere around the player, not too close.</summary>
         public void Place(Pedestrian p, Vector3 centre)
         {
-            float step = CityBuilder.BlockSize + CityBuilder.RoadWidth;
-            int cbx = Mathf.Clamp(Mathf.FloorToInt((centre.x - CityBuilder.BlockOrigin(0, 0).x + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
-            int cbz = Mathf.Clamp(Mathf.FloorToInt((centre.z - CityBuilder.BlockOrigin(0, 0).z + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
+            // the pavements of the district the player is in (or the nearest one with blocks)
+            StreetGrid g = RoadNet.Nearest(centre, true) ?? RoadNet.Core;
+            int cbx = g.BlockX(centre.x), cbz = g.BlockZ(centre.z);
+            // big country blocks: one block either way is already far
+            float pitch = Mathf.Max(1f, (g.Bounds.width / Mathf.Max(1, g.BlocksX) + g.Bounds.height / Mathf.Max(1, g.BlocksZ)) * 0.5f);
+            int wide = pitch > 110f ? 1 : 2;
 
             for (int attempt = 0; attempt < 24; attempt++)
             {
                 // mostly the blocks next to the player, so the streets close by look busy
-                int reach = attempt < 14 && Random.value < 0.75f ? 1 : 2;
-                int bx = Mathf.Clamp(cbx + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
-                int bz = Mathf.Clamp(cbz + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
+                int reach = attempt < 14 && Random.value < 0.75f ? 1 : wide;
+                int bx = Mathf.Clamp(cbx + Random.Range(-reach, reach + 1), 0, g.BlocksX - 1);
+                int bz = Mathf.Clamp(cbz + Random.Range(-reach, reach + 1), 0, g.BlocksZ - 1);
                 int from = Random.Range(0, 4), dir = Random.value < 0.5f ? 1 : -1;
-                p.SetRoute(bx, bz, from, dir, Random.value);
+                p.SetRoute(g, bx, bz, from, dir, Random.value);
                 float d = Vector3.Distance(p.transform.position, centre);
                 // in the ring, and out of sight unless far off (people don't pop up in front of you)
                 bool hidden = d > 80f || !Density.InView(p.transform.position);
                 if (d > Density.PeopleSpawnMin && d < Density.PeopleSpawnMax && (hidden || attempt > 16))
-                    return;
+                    break;
             }
+            // the hood: some of the people on its corners are gang members
+            p.SetGang(g.gang && Random.value < 0.4f);
+        }
+
+        /// <summary>How many gang members are about.</summary>
+        public int GangCount()
+        {
+            int n = 0;
+            foreach (Pedestrian p in All) if (p != null && p.Gang) n++;
+            return n;
+        }
+
+        /// <summary>A body out of the pool for someone else to move (the beach): not on the pavements, not in All.</summary>
+        public Pedestrian Borrow()
+        {
+            if (!Ready) return null;
+            Pedestrian p = m_pool.Count > 0 ? m_pool.Pop() : Build();
+            p.gameObject.SetActive(true);
+            p.Revive();
+            p.Scripted = true;
+            return p;
+        }
+
+        /// <summary>A borrowed body goes back in the pool.</summary>
+        public void Return(Pedestrian p)
+        {
+            if (p == null) return;
+            p.Scripted = false;
+            p.transform.rotation = Quaternion.identity;
+            p.gameObject.SetActive(false);
+            m_pool.Push(p);
+            Recycled++;
         }
 
         /// <summary>Something frightening happened here: gunfire, a crash.</summary>
@@ -247,6 +282,11 @@ namespace PalmCity
         /// <summary>Which body model this person wears.</summary>
         public string Variant { get; private set; }
         int m_bx, m_bz, m_from, m_to, m_dir;
+        StreetGrid m_grid;
+        /// <summary>The district streets this person walks.</summary>
+        public StreetGrid Grid => m_grid;
+        /// <summary>A gang member: hangs about the hood and fights back.</summary>
+        public bool Gang { get; private set; }
         float m_lane, m_speed, m_stateUntil, m_nextPunch, m_pause, m_deadAt;
         bool m_jogger;
         /// <summary>True for people who jog instead of walking.</summary>
@@ -289,6 +329,7 @@ namespace PalmCity
         /// <summary>Fresh out of the pool: a new temperament and pace.</summary>
         public void Revive()
         {
+            Scripted = false;
             m_playing = null;
             m_pause = 0f;
             HoldPace = false;
@@ -309,18 +350,30 @@ namespace PalmCity
 
         Vector3 Corner(int bx, int bz, int k)
         {
-            Vector3 c = CityBuilder.BlockOrigin(bx, bz) + new Vector3(CityBuilder.BlockSize * 0.5f, 0f, CityBuilder.BlockSize * 0.5f);
-            bool park = bx == CityBuilder.Blocks / 2 && bz == CityBuilder.Blocks / 2;
-            float e = park ? 28.6f : m_lane;
-            return new Vector3(c.x + Sx[k] * e, CityBuilder.CurbHeight, c.z + Sz[k] * e);
+            StreetGrid g = m_grid ?? RoadNet.Core;
+            Vector3 c = g.BlockCentre(bx, bz);
+            Vector2 half = g.BlockHalf(bx, bz);
+            bool park = bx == g.parkBx && bz == g.parkBz;
+            float inset = park ? 1.4f : g.walkInset - m_lane;
+            return new Vector3(c.x + Sx[k] * (half.x - inset), g.curb, c.z + Sz[k] * (half.y - inset));
         }
 
-        public void SetRoute(int bx, int bz, int from, int dir, float along)
+        public void SetRoute(int bx, int bz, int from, int dir, float along) => SetRoute(RoadNet.Core, bx, bz, from, dir, along);
+
+        public void SetGang(bool gang)
         {
+            Gang = gang;
+            if (gang && mood != Mood.Aggressive)
+                mood = Random.value < 0.7f ? Mood.Aggressive : Mood.Nervous;
+        }
+
+        public void SetRoute(StreetGrid grid, int bx, int bz, int from, int dir, float along)
+        {
+            m_grid = grid ?? RoadNet.Core;
             m_bx = bx; m_bz = bz; m_dir = dir;
             m_from = from;
             m_to = ((from + dir) % 4 + 4) % 4;
-            m_lane = 25.5f + Random.Range(-0.4f, 0.6f);
+            m_lane = Random.Range(-0.4f, 0.6f);
             Vector3 a = Corner(bx, bz, m_from), b = Corner(bx, bz, m_to);
             transform.position = Vector3.Lerp(a, b, along);
             transform.rotation = Quaternion.LookRotation((b - a).normalized);
@@ -424,7 +477,7 @@ namespace PalmCity
             }
 
             StruckByCars(player);
-            if (state == State.Dead)
+            if (state == State.Dead || Scripted)
                 return;
 
             // a sprinting player barging into someone
@@ -521,7 +574,8 @@ namespace PalmCity
         {
             int travelX = Sx[m_to] - Sx[m_from], travelZ = Sz[m_to] - Sz[m_from];
             int nbx = m_bx + (travelX != 0 ? (int)Mathf.Sign(travelX) : 0), nbz = m_bz + (travelZ != 0 ? (int)Mathf.Sign(travelZ) : 0);
-            bool canCross = nbx >= 0 && nbz >= 0 && nbx < CityBuilder.Blocks && nbz < CityBuilder.Blocks;
+            StreetGrid grid = m_grid ?? RoadNet.Core;
+            bool canCross = nbx >= 0 && nbz >= 0 && nbx < grid.BlocksX && nbz < grid.BlocksZ;
 
             if (canCross && Random.value < 0.3f)
             {
@@ -553,13 +607,49 @@ namespace PalmCity
             Walked += step;
 
             // up on the pavement inside a block, down on the road between blocks
-            float span = CityBuilder.BlockSize + CityBuilder.RoadWidth;
-            Vector3 origin = CityBuilder.BlockOrigin(0, 0);
-            bool onBlock = Mathf.Repeat(pos.x - origin.x, span) < CityBuilder.BlockSize && Mathf.Repeat(pos.z - origin.z, span) < CityBuilder.BlockSize;
-            pos.y = Mathf.MoveTowards(pos.y, onBlock ? CityBuilder.CurbHeight : 0.02f, dt * 2f);
+            StreetGrid g = m_grid ?? RoadNet.Core;
+            pos.y = Mathf.MoveTowards(pos.y, g.OnBlock(pos) ? g.curb : 0.02f, dt * 2f);
             transform.position = pos;
             Face(goal, dt);
             return false;
+        }
+
+        /// <summary>Moved by someone else (BeachLife) instead of walking a block.</summary>
+        public bool Scripted;
+
+        /// <summary>Scripted: walks toward a goal at a pace, standing at height y. Returns true on arrival.</summary>
+        public bool ScriptedStep(Vector3 goal, float speed, float y, float dt)
+        {
+            Vector3 pos = transform.position;
+            Vector3 flat = goal - pos;
+            flat.y = 0f;
+            float d = flat.magnitude;
+            bool arrived = d < 0.35f;
+            if (!arrived)
+            {
+                float step = Mathf.Min(d, speed * dt);
+                pos += flat / d * step;
+                Walked += step;
+                Face(goal, dt);
+            }
+            pos.y = y;
+            transform.position = pos;
+            Move(arrived ? 0f : speed);
+            return arrived;
+        }
+
+        /// <summary>Scripted: stands still (idle) at a spot, turned toward a point.</summary>
+        public void ScriptedHold(Vector3 at, Vector3 lookAt, float dt)
+        {
+            transform.position = at;
+            Face(lookAt, dt);
+            Move(0f);
+        }
+
+        /// <summary>Scripted: an arm swing (hitting a ball, throwing a frisbee).</summary>
+        public void Gesture()
+        {
+            if (m_anim != null && Detail == 0) m_anim.SetTrigger(CharacterKit.PunchId);
         }
 
         void Face(Vector3 point, float dt)

@@ -99,6 +99,9 @@ HDRIs from **Poly Haven** (https://polyhaven.com, CC0 1.0), 1K `.hdr`, by Greg Z
 Original artwork made by `Tools/build_signs.py`. All shop names are parodies invented for Palm City (no real or
 Rockstar brands). Lettering uses Google Fonts under the SIL Open Font License 1.1 (Bungee, Alfa Slab One, Archivo Black,
 Black Ops One, Anton, Bebas Neue, Carter One, Oswald); the OFL allows fonts to be used in images like these.
+The wider map's signs (Bun Slinger, Slice Palace, Cluck Shack, Hotel Palmera, Seabreeze Motel, The Coral Club,
+Starlite Inn, Port of Palm City, Bayside Freight, Palm City Intl, Valley Feed & Seed, the safehouse and police signs)
+come from the same script and fonts.
 
 Everything else (city layout, generated textures, sounds, shaders, weather, colour grade) is made by this project's own
 Car doors: where a model has its own door parts (the `door_*` nodes), they are hinged as they are; where it has none, `Blender/vehicles/tevy_convert.py` cuts each front door out of the body shell along the door lines and gives it a dark inner skin, so every car's doors swing on a hinge.
@@ -106,3 +109,25 @@ Car doors: where a model has its own door parts (the `door_*` nodes), they are h
 Getting in and out, carjacking, bailing out and the people who drive (`Assets/Scripts/Occupant.cs`) are animated by this project's own code on top of the shared Humanoid animator (rider and driver poses are two-bone reaches to the seat, pedal and grip markers); no outside animation clips are used.
 
 code and Blender scripts.
+
+## Graffiti tags (`Assets/Resources/Textures/Graffiti.png`)
+Made for this game by `Tools/graffiti.py` (seed 1986): four invented tags (ZUMA, REKS 86, VYBE, KASPER), no real crews or gangs.
+Lettering uses Google Fonts under the SIL Open Font License 1.1: Sedgwick Ave (Kevin Burke), Knewave (Tyler Finck), Rubik Spray Paint (NaN), Permanent Marker (Font Diner). The rendered image is ours, CC0.
+
+## Wood planks and roof tiles (`Assets/Resources/Textures/Wood*.jpg`, `RoofTile*.jpg`)
+From ambientCG (https://ambientcg.com), CC0 1.0: Planks021 (fences, porches, boardwalk) and RoofingTiles006 (house roofs). Colour maps desaturated and levelled by `Tools/grime_and_wood.py` so the game can tint them.
+
+## Ground wear decals (`Assets/Resources/Textures/Grime.png`)
+Made for this game by `Tools/grime_and_wood.py` (seed 1986): cracks, an oil stain, litter and a puddle. CC0.
+
+## Grubby ground base (`Assets/Resources/Textures/Dirt.png`)
+Made for this game by `Tools/grime_and_wood.py`: tiling dirt noise, heavier toward kerbs and walls, laid as multiply strips by the `PalmCity/GroundGrime` shader. CC0.
+
+## Wall weathering (`Assets/Resources/Textures/Streaks.png`)
+Made for this game by `Tools/grime_and_wood.py`: rain streaks from the roofline and sills, stained patches and a damp band under the eaves, laid on hood and dock walls as multiply quads. CC0.
+
+## Clapboard siding (`Assets/Resources/Textures/Siding*.jpg`)
+From ambientCG (https://ambientcg.com), CC0 1.0: WoodSiding008. Desaturated, levelled and given lap shadows by a small script so the game can paint it.
+
+## Modelled shopfronts (`Assets/Resources/Shopfronts/*.fbx`)
+Built for this game by `Tools/blender/storefront.py` (headless Blender) with painted parody signs and product packaging made by `Tools/blender/signs.py` (our own brands; lettering in the OFL Google fonts Anton, Archivo Black, Bebas Neue, Alfa Slab One and Oswald, which the OFL allows in images). The Blender preview renders use Poly Haven CC0 textures (painted_plaster_wall, concrete_floor_worn_001, red_brick_03, metal_plate, laminate_floor_02); in the game the walls use the game's own surfaces. CC0. Preview-and-grade loop inspired by the MIT-licensed gta-scout; no Rockstar or GTA files are used.

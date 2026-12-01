@@ -222,12 +222,15 @@ namespace PalmCity
             Vector3 ahead = heading.sqrMagnitude > 0.0001f ? heading.normalized : Vector3.zero;
             for (int attempt = 0; attempt < 24; attempt++)
             {
-                int i = Random.Range(0, CityBuilder.Blocks + 1), j = Random.Range(0, CityBuilder.Blocks + 1);
+                StreetGrid g = RoadNet.Nearest(at) ?? RoadNet.Core;
+                int i = Random.Range(0, g.Nx), j = Random.Range(0, g.Nz);
                 int ni = i + (Random.value < 0.5f ? 1 : 0), nj = ni == i ? j + 1 : j;
-                if (!Traffic.Valid(ni, nj))
+                if (!g.Valid(ni, nj))
                     continue;
-                Vector3 a = Traffic.Node(i, j), b = Traffic.Node(ni, nj);
-                Vector3 centre = Vector3.Lerp(a, b, 0.5f);
+                Vector3 a = g.Node(i, j), b = g.Node(ni, nj);
+                // long country and highway roads: block them nearest the player, not half a kilometre off
+                float t = Vector3.Distance(a, b) > 160f ? Mathf.Clamp01(Vector3.Dot(at - a, (b - a).normalized) / Vector3.Distance(a, b) + Random.Range(-0.08f, 0.08f)) : 0.5f;
+                Vector3 centre = Vector3.Lerp(a, b, t);
                 float d = Vector3.Distance(centre, at);
                 if (d < 45f || d > 120f)
                     continue;
@@ -248,12 +251,29 @@ namespace PalmCity
 
         void SpawnCop(Vector3 target, PlayerState player, bool swat = false)
         {
-            for (int attempt = 0; attempt < 16; attempt++)
+            // out of the district's police station when it is in range, otherwise from a road round the corner
+            foreach (Vector3 station in WorldMap.Stations)
             {
-                int i = Random.Range(0, CityBuilder.Blocks + 1), j = Random.Range(0, CityBuilder.Blocks + 1);
-                Vector3 node = Traffic.Node(i, j);
+                float ds = Vector3.Distance(station, target);
+                if (ds > 75f && ds < 230f && Random.value < 0.35f && !Physics.CheckBox(station + Vector3.up * 1.3f, new Vector3(2.5f, 0.8f, 2.5f)))
+                {
+                    Vector3 to = target - station; to.y = 0f;
+                    Cops.Add(PoliceCar.Create(station, Quaternion.LookRotation(to.normalized), player, swat ? "PoliceSUV" : null, swat));
+                    return;
+                }
+            }
+            StreetGrid g = RoadNet.Nearest(target) ?? RoadNet.Core;
+            for (int attempt = 0; attempt < 24; attempt++)
+            {
+                // a point along any road of the grid the player is on (country roads have few junctions)
+                int i = Random.Range(0, g.Nx), j = Random.Range(0, g.Nz), dir = Random.Range(0, 4);
+                int ni = Traffic.NextI(i, dir), nj = Traffic.NextJ(j, dir);
+                if (!g.Valid(ni, nj))
+                    continue;
+                Vector3 node = Vector3.Lerp(g.Node(i, j), g.Node(ni, nj), Random.value);
                 float d = Vector3.Distance(node, target);
-                if (d < 75f || d > 190f)
+                float lo = attempt < 16 ? 75f : 40f, hi = attempt < 16 ? 190f : 260f;
+                if (d < lo || d > hi)
                     continue;
                 if (Physics.CheckBox(node + Vector3.up * 1.3f, new Vector3(2.5f, 0.8f, 2.5f)))
                     continue;
@@ -315,6 +335,7 @@ namespace PalmCity
 
         int m_ni = -1, m_nj;
         float m_stuck, m_reverseUntil, m_nextShot;
+        bool m_replan;
         Light m_lamp;
 
         public static readonly string[] ModelNames = Models;
@@ -351,11 +372,9 @@ namespace PalmCity
             return cop;
         }
 
-        static int NodeIndex(float coordinate)
-        {
-            float step = CityBuilder.BlockSize + CityBuilder.RoadWidth;
-            return Mathf.Clamp(Mathf.RoundToInt((coordinate - CityBuilder.RoadCentre(0)) / step), 0, CityBuilder.Blocks);
-        }
+        StreetGrid m_grid;
+        /// <summary>The streets this car routes along (the district it is in).</summary>
+        public StreetGrid Grid => m_grid;
 
         void FixedUpdate()
         {
@@ -442,14 +461,42 @@ namespace PalmCity
 
             if (!direct)
             {
-                int pi = NodeIndex(target.x), pj = NodeIndex(target.z);
-                if (m_ni < 0) { m_ni = NodeIndex(pos.x); m_nj = NodeIndex(pos.z); }
-                if (Vector3.Distance(pos, Traffic.Node(m_ni, m_nj)) < 10f && (m_ni != pi || m_nj != pj))
+                if (m_ni < 0)
+                {
+                    // route on the suspect's district grid once the car is on or next to it (district edges share the
+                    // highway lines), otherwise on whatever road the car is on
+                    StreetGrid home = RoadNet.Nearest(target, true);
+                    Rect hb = home != null ? home.Bounds : default;
+                    bool near = home != null && pos.x > hb.xMin - 25f && pos.x < hb.xMax + 25f && pos.z > hb.yMin - 25f && pos.z < hb.yMax + 25f;
+                    m_grid = near || (m_replan && home != null) ? home : RoadNet.Nearest(pos) ?? RoadNet.Core;
+                    m_replan = false;
+                    m_ni = m_grid.NearestI(pos.x); m_nj = m_grid.NearestJ(pos.z);
+                }
+                int pi = m_grid.NearestI(target.x), pj = m_grid.NearestJ(target.z);
+                if (Vector3.Distance(pos, m_grid.Node(m_ni, m_nj)) < 10f && (m_ni != pi || m_nj != pj))
                 {
                     int di = pi - m_ni, dj = pj - m_nj;
                     if (Mathf.Abs(di) >= Mathf.Abs(dj)) m_ni += (int)Mathf.Sign(di); else m_nj += (int)Mathf.Sign(dj);
                 }
-                destination = Traffic.Node(m_ni, m_nj);
+                destination = m_grid.Node(m_ni, m_nj);
+                if (m_ni == pi && m_nj == pj)
+                {
+                    // at the junction nearest the suspect: drive along the road to the point level with them (long
+                    // edges in the outer districts run hundreds of metres), then straight at them
+                    Vector3 node = destination;
+                    Rect gb = m_grid.Bounds;
+                    Vector3 alongZ = new Vector3(node.x, node.y, Mathf.Clamp(target.z, gb.yMin, gb.yMax));
+                    Vector3 alongX = new Vector3(Mathf.Clamp(target.x, gb.xMin, gb.xMax), node.y, node.z);
+                    Vector3 kerbside = (alongZ - target).sqrMagnitude < (alongX - target).sqrMagnitude ? alongZ : alongX;
+                    bool onLine = Mathf.Abs(kerbside.x - node.x) < 0.01f ? Mathf.Abs(pos.x - node.x) < 9f : Mathf.Abs(pos.z - node.z) < 9f;
+                    if (Vector3.Distance(pos, node) < 10f || onLine)
+                        {
+                        bool there = Vector3.Distance(new Vector3(pos.x, 0f, pos.z), new Vector3(kerbside.x, 0f, kerbside.z)) < 8f;
+                        destination = there ? target : kerbside;
+                        // level with the suspect on a highway or another district's edge, still far off: re-plan on theirs
+                        if (there && distance > 45f && m_grid != RoadNet.Nearest(target, true)) { m_ni = -1; m_replan = true; }
+                    }
+                }
             }
             else
             {

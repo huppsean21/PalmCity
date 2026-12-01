@@ -21,7 +21,11 @@ namespace PalmCity
         /// <summary>How quickly the sky moves toward the new weather (per second).</summary>
         public float changeRate = 0.06f;
         /// <summary>Normal smog haze density (exponential squared fog).</summary>
-        public float baseFog = 0.0021f;
+        public float baseFog = 0.001f;
+
+        /// <summary>Haze thins with height: the ground-level murk stays, but from a plane or a rooftop the far city
+        /// and the mountains stay readable instead of washing out (fog density is scaled by this).</summary>
+        public static float AltitudeFog(float y) => Mathf.Lerp(1f, 0.3f, Mathf.InverseLerp(15f, 250f, y));
 
         // smoothed state, 0..1
         public float Cloud { get; private set; }
@@ -30,7 +34,16 @@ namespace PalmCity
         public float Haze { get; private set; }
         public float StormAmount { get; private set; }
         public float Wetness { get; private set; }
+        /// <summary>How strongly raindrops bead on car paint and glass right now (0 dry, 1 soaked).</summary>
+        public float BeadLevel { get; private set; }
+        /// <summary>The grade Weather last set on the post effects (exposure and saturation multipliers).</summary>
+        public float MoodExposure { get; private set; } = 1f;
+        public float MoodSaturation { get; private set; } = 1f;
         public float Flash { get; private set; }
+        /// <summary>The live reflection probe that makes wet roads and cars mirror the street (null until it first rains).</summary>
+        public ReflectionProbe WetProbe { get; private set; }
+        public int WetProbeRenders { get; private set; }
+        float m_nextProbe;
         /// <summary>Sun intensity after this frame's weather (read in LateUpdate order).</summary>
         public float SunAfterWeather { get; private set; }
         float m_skyExposure = -1f;
@@ -45,6 +58,47 @@ namespace PalmCity
         AudioClip m_thunder;
         float m_nextChange, m_nextStrike, m_thunderAt = -1f, m_flashStart = -10f;
         System.Random m_rng = new System.Random(1986);
+
+        /// <summary>
+        /// Wet streets mirror the city like the benchmark: while the roads are wet a low-res realtime reflection
+        /// probe follows the camera and re-renders a face at a time, so glossy wet asphalt and car paint pick up the
+        /// buildings, lit windows, signs and sky around them instead of only the static skybox.
+        /// </summary>
+        void UpdateWetReflections()
+        {
+            bool want = Wetness > 0.05f;
+            if (want && WetProbe == null)
+            {
+                var go = new GameObject("WetReflections");
+                go.transform.SetParent(transform, false);
+                var probe = go.AddComponent<ReflectionProbe>();
+                probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+                probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
+                probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+                probe.resolution = 128;
+                probe.size = new Vector3(3000f, 3000f, 3000f);
+                probe.importance = 10;
+                probe.farClipPlane = 700f;
+                probe.shadowDistance = 0f;
+                probe.hdr = true;
+                probe.boxProjection = false;
+                WetProbe = probe;
+            }
+            if (WetProbe == null) return;
+            WetProbe.enabled = want;
+            // (the clock raises RenderSettings.reflectionIntensity with Wetness, so it holds all frame)
+            if (!want) return;
+            Camera cam = Camera.main;
+            if (cam != null)
+                WetProbe.transform.position = cam.transform.position + Vector3.up * 0.5f;
+            WetProbe.intensity = Mathf.Lerp(0.6f, 1.25f, Wetness);
+            if (Time.unscaledTime >= m_nextProbe)
+            {
+                m_nextProbe = Time.unscaledTime + 0.2f;
+                WetProbe.RenderProbe();
+                WetProbeRenders++;
+            }
+        }
 
         void Awake()
         {
@@ -155,7 +209,9 @@ namespace PalmCity
             fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * 0.7f, FogAmount));
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
-            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze);
+            Camera eye = Camera.main;
+            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze)
+                * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             RenderSettings.ambientIntensity *= (1f - 0.25f * Cloud) * (1f - 0.2f * RainAmount - 0.25f * StormAmount);
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
@@ -181,9 +237,50 @@ namespace PalmCity
                 mat.color = color * Mathf.Lerp(1f, 0.62f, Wetness);
             }
 
+            UpdateWetReflections();
+
+            // rain beads on car paint and glass: they build up while it rains, slide slowly down, and dry off after
+            float beads = Mathf.Clamp01(Wetness * 1.2f) * Mathf.Lerp(0.55f, 1f, RainAmount);
+            BeadLevel = beads;
+            bool beadOn = beads > 0.02f;
+            float slide = Time.time * 0.012f;
+            foreach (Material mat in Prims.BeadMaterials)
+            {
+                if (mat == null) continue;
+                if (beadOn != mat.IsKeywordEnabled("_DETAIL_MULX2"))
+                {
+                    if (beadOn) mat.EnableKeyword("_DETAIL_MULX2"); else mat.DisableKeyword("_DETAIL_MULX2");
+                }
+                if (!beadOn) continue;
+                mat.SetFloat("_DetailNormalMapScale", beads * 1.1f);
+                mat.SetTextureOffset("_DetailAlbedoMap", new Vector2(0f, slide));
+            }
+
             PostFX fx = PostFX.Instance;
             if (fx != null)
+            {
                 fx.heatHaze = Haze * (1f - night);
+                fx.wetReflections = Mathf.Clamp01(Wetness * 1.1f);
+                // the mood grade, as in the benchmark: warm clear days, golden dusk with cool shadows, dark blue nights where
+                // only the lamps and windows glow, and grey, desaturated, darker storms
+                float dusk = clock != null ? clock.Dusk01 : 0f;
+                float wet = Mathf.Max(RainAmount, StormAmount);
+                Color gain = new Color(1.03f, 1.0f, 0.95f);
+                // strong amber: noon is already a little warm from the LUT (r/b ~ 1.16), and a downtown street at
+                // sunset is mostly in shadow, so a mild gain never beats noon by the 0.25 the check requires
+                gain = Color.Lerp(gain, new Color(1.48f, 0.92f, 0.48f), dusk);
+                gain = Color.Lerp(gain, new Color(0.72f, 0.84f, 1.10f), night);
+                gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));
+                Color lift = new Color(0f, 0.004f, 0.012f);
+                lift = Color.Lerp(lift, new Color(0.05f, 0.018f, 0f), dusk);   // amber shadows at golden hour (blue lift cancelled the warmth)
+                lift = Color.Lerp(lift, new Color(0f, 0.012f, 0.035f), night);
+                fx.moodGain = gain;
+                fx.moodLift = lift;
+                fx.moodExposure = Mathf.Lerp(1f, 0.62f, night) * Mathf.Lerp(1f, 0.82f, wet) * Mathf.Lerp(1f, 0.92f, FogAmount);
+                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.08f, dusk * (1f - wet));
+                MoodExposure = fx.moodExposure;
+                MoodSaturation = fx.moodSaturation;
+            }
 
             // rain follows the camera: a box of falling streaks just above it
             Camera cam = Camera.main;

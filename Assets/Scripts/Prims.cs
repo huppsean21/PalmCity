@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PalmCity
 {
     /// <summary>Kinds of surface. Each has its own material settings and, for most, a generated texture.</summary>
-    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk, FacadeBrick, Awning, Stucco }
+    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk, FacadeBrick, Awning, Stucco, Wood, Siding }
 
     /// <summary>
     /// Helpers for building the world out of simple shapes. Textures are made in code, and each
@@ -16,6 +16,9 @@ namespace PalmCity
         static readonly Dictionary<Surface, Texture2D> s_textures = new Dictionary<Surface, Texture2D>();
         static readonly int s_mainTexSt = Shader.PropertyToID("_MainTex_ST");
         static Texture2D s_facadeGloss, s_facadeGlow;
+        static readonly System.Collections.Generic.Dictionary<Surface, Texture2D> s_parallax = new System.Collections.Generic.Dictionary<Surface, Texture2D>();
+        /// <summary>Materials that got a parallax height map (window reveals with depth).</summary>
+        public static int ParallaxMaterials { get; private set; }
 
         /// <summary>Every building material, so the time of day can make their windows glow.</summary>
         public static readonly List<Material> FacadeMaterials = new List<Material>();
@@ -60,6 +63,7 @@ namespace PalmCity
             s_facadeGlow = null;
             RealSurfaces.Clear();
             WetMaterials.Clear();
+            BeadMaterials.Clear();
         }
 
         /// <summary>Surfaces drawn with a real photographed texture from Assets/Resources/Textures (CC0, see CREDITS.md).</summary>
@@ -67,6 +71,43 @@ namespace PalmCity
 
         /// <summary>Ground materials that darken and turn shiny when it rains: the material, its dry smoothness and its dry colour.</summary>
         public static readonly List<(Material mat, float smooth, Color color)> WetMaterials = new List<(Material, float, Color)>();
+
+        /// <summary>Car paint and glass: rain beads up on them (a detail normal map Weather fades in and slides downward).</summary>
+        public static readonly List<Material> BeadMaterials = new List<Material>();
+        static Texture2D s_beads;
+
+        /// <summary>Tiling normal map of raindrops: round beads of many sizes, a few running trails, flat wet film between.</summary>
+        public static Texture2D RainBeads
+        {
+            get
+            {
+                if (s_beads != null) return s_beads;
+                const int size = 256;
+                var h = new float[size * size];
+                var rng = new System.Random(4242);
+                for (int b = 0; b < 520; b++)
+                {
+                    float cx = (float)rng.NextDouble() * size, cy = (float)rng.NextDouble() * size;
+                    float r = 1.2f + (float)System.Math.Pow(rng.NextDouble(), 2.2) * 6.5f;
+                    bool trail = rng.NextDouble() < 0.12;
+                    float len = trail ? 10f + (float)rng.NextDouble() * 40f : 0f;
+                    int x0 = Mathf.FloorToInt(cx - r - 1), x1 = Mathf.CeilToInt(cx + r + 1);
+                    int y0 = Mathf.FloorToInt(cy - r - 1), y1 = Mathf.CeilToInt(cy + r + len + 1);
+                    for (int y = y0; y <= y1; y++)
+                        for (int x = x0; x <= x1; x++)
+                        {
+                            float dx = x - cx, dy = y - cy;
+                            float v;
+                            if (trail && dy > 0f && dy < len) { float w = r * 0.45f * (1f - dy / len); v = w > 0.3f ? Mathf.Sqrt(Mathf.Max(0f, 1f - dx * dx / (w * w))) * 0.35f : 0f; }
+                            else { float d2 = (dx * dx + dy * dy) / (r * r); v = d2 < 1f ? Mathf.Sqrt(1f - d2) : 0f; }
+                            int i = ((y % size + size) % size) * size + ((x % size + size) % size);
+                            h[i] = Mathf.Max(h[i], v * Mathf.Min(1f, r / 4f));
+                        }
+                }
+                s_beads = MakeNormal(h, size, 3.2f, "Generated Rain Beads");
+                return s_beads;
+            }
+        }
 
         /// <summary>
         /// Loads the photographed version of a surface if the project has one: Textures/Name (colour),
@@ -87,6 +128,10 @@ namespace PalmCity
                 s_gloss[surface] = gloss;
                 s_glow[surface] = glow;
             }
+            // window reveals: a height map (walls high, glass low) drives parallax so windows sit back in the wall
+            Texture2D height = Resources.Load<Texture2D>("Textures/" + surface + "_h");
+            if (height != null)
+                s_parallax[surface] = height;
             RealSurfaces.Add(surface);
             return true;
         }
@@ -111,7 +156,7 @@ namespace PalmCity
         {
             return surface == Surface.Asphalt || surface == Surface.Concrete || surface == Surface.Grass
                 || surface == Surface.Sand || surface == Surface.Facade || surface == Surface.Bark || IsExtra(surface)
-                || surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco;
+                || surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco || surface == Surface.Wood || surface == Surface.Siding;
         }
 
         static Texture2D Finish(Texture2D tex, Color[] pixels, string name)
@@ -370,6 +415,10 @@ namespace PalmCity
             }
 
             s_normal[Surface.Facade] = MakeNormal(relief, size, 2.5f, "Generated Facade Normal");
+            // the same relief as a height map: the glass sits visibly back in its reveal when seen at an angle (parallax)
+            var height = new Color[size * size];
+            for (int i = 0; i < height.Length; i++) { float hv = Mathf.Clamp01(relief[i]); height[i] = new Color(hv, hv, hv); }
+            s_parallax[Surface.Facade] = Finish(new Texture2D(size, size, TextureFormat.RGB24, true, true), height, "Generated Facade Height");
             s_textures[Surface.Facade] = Finish(new Texture2D(size, size, TextureFormat.RGB24, true), albedo, "Generated Facade");
             s_facadeGloss = Finish(new Texture2D(size, size, TextureFormat.RGBA32, true, true), gloss, "Generated Facade Gloss");
             s_facadeGlow = Finish(new Texture2D(size, size, TextureFormat.RGB24, true), glow, "Generated Facade Glow");
@@ -560,6 +609,8 @@ namespace PalmCity
                 case Surface.RoofTile: smooth = 0.22f; break;
                 case Surface.Awning: smooth = 0.08f; break;
                 case Surface.Stucco: smooth = 0.12f; break;
+                case Surface.Wood: smooth = 0.14f; break;
+                case Surface.Siding: smooth = 0.3f; break;
             }
 
             if (mat.HasProperty("_Glossiness"))
@@ -587,6 +638,22 @@ namespace PalmCity
                 mat.SetTexture("_BumpMap", normalMap);
                 mat.SetFloat("_BumpScale", 1f);
                 mat.EnableKeyword("_NORMALMAP");
+            }
+
+            if (s_parallax.TryGetValue(surface, out Texture2D heightMap) && heightMap != null && mat.HasProperty("_ParallaxMap"))
+            {
+                mat.SetTexture("_ParallaxMap", heightMap);
+                mat.SetFloat("_Parallax", 0.016f);   // ~0.2 m deep reveals at the usual 13 m tile
+                mat.EnableKeyword("_PARALLAXMAP");
+                ParallaxMaterials++;
+            }
+
+            if ((surface == Surface.Paint || surface == Surface.Glass) && mat.HasProperty("_DetailNormalMap"))
+            {
+                mat.SetTexture("_DetailNormalMap", RainBeads);
+                mat.SetFloat("_DetailNormalMapScale", 0f);
+                mat.SetTextureScale("_DetailAlbedoMap", new Vector2(4f, 4f));
+                BeadMaterials.Add(mat);
             }
 
             mat.enableInstancing = true;

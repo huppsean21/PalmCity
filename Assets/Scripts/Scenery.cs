@@ -10,9 +10,10 @@ namespace PalmCity
     {
         public static GameObject Hills { get; private set; }
 
-        public static GameObject BuildHills(Transform parent, int seed, float inner = 620f, float outer = 1500f)
+        public static GameObject BuildHills(Transform parent, int seed, float inner = 620f, float outer = 1500f, float heightScale = 1f, bool square = false)
         {
-            const int segments = 320, rings = 28;
+            int segments = square ? 640 : 320;
+            const int rings = 28;
             var rng = new System.Random(seed + 77);
             float ox = (float)rng.NextDouble() * 100f, oy = (float)rng.NextDouble() * 100f;
             var verts = new Vector3[(segments + 1) * (rings + 1)];
@@ -27,19 +28,20 @@ namespace PalmCity
                 for (int r = 0; r <= rings; r++)
                 {
                     float t = r / (float)rings;
-                    float radius = Mathf.Lerp(inner, outer, t);
+                    // round the old island; square round the whole map, so the corners are as far off as the sides
+                    float radius = Mathf.Lerp(inner, outer, t) / (square ? Mathf.Max(Mathf.Abs(ca), Mathf.Abs(sa)) : 1f);
                     float x = ca * radius, z = sa * radius;
                     float ridge = Mathf.Sin(Mathf.PI * Mathf.Clamp01(t * 1.25f));                      // rises from the shore, falls away behind
                     float n = Mathf.PerlinNoise(ox + x * 0.004f, oy + z * 0.004f) * 0.65f
                             + Mathf.PerlinNoise(ox + x * 0.013f, oy + z * 0.013f) * 0.25f
                             + Mathf.PerlinNoise(ox + x * 0.04f, oy + z * 0.04f) * 0.10f;
-                    float h = -6f + ridge * (20f + 210f * range * n);
+                    float h = -6f + ridge * (20f + 210f * range * n) * heightScale;
                     if (r == 0) h = -6f;
                     int i = s * (rings + 1) + r;
                     verts[i] = new Vector3(x, h, z);
                     uvs[i] = new Vector2(x / 60f, z / 60f);
                     // greener in the folds low down, bleached and rocky up top
-                    float up = Mathf.Clamp01(h / 160f);
+                    float up = Mathf.Clamp01(h / (160f * heightScale));
                     colors[i] = Color.Lerp(new Color(0.62f, 0.62f, 0.46f), new Color(0.80f, 0.72f, 0.58f), up);
                 }
             }
@@ -67,6 +69,18 @@ namespace PalmCity
             var mr = Hills.AddComponent<MeshRenderer>();
             var hillMat = new Material(Prims.Mat(new Color(0.70f, 0.66f, 0.52f), Surface.Grass)) { name = "Hills" };
             AddMacro(hillMat, 0.06f);
+            // far mountains get a thinner haze of their own, so the ridgelines still show through the smog
+            Shader far = Resources.Load<Shader>("Shaders/FarHills");
+            if (square && far != null && far.isSupported)
+            {
+                Texture main = hillMat.mainTexture;
+                Vector2 tiling = hillMat.mainTextureScale;
+                hillMat = new Material(far) { name = "Far Hills", color = Color.white };
+                hillMat.mainTexture = main;
+                hillMat.mainTextureScale = tiling;
+                hillMat.SetTexture("_DetailAlbedoMap", MacroTexture);
+                hillMat.SetFloat("_HazeScale", 0.33f);
+            }
             mr.sharedMaterial = hillMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;

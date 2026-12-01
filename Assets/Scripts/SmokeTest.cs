@@ -37,11 +37,33 @@ namespace PalmCity
                 string request = File.ReadAllText(path);
                 OnlyGait = request.Contains("gait");
                 OnlyDensity = request.Contains("density");
+                // "only=world.light,world.sea": a targeted pass that runs just those sections (each one whole: no check
+                // inside a section is skipped or loosened); the full smoke is the default
+                Only = null;
+                foreach (string part in request.Split(new[] { ' ', '\n', '\r', ';' }, System.StringSplitOptions.RemoveEmptyEntries))
+                    if (part.StartsWith("only="))
+                        Only = new System.Collections.Generic.HashSet<string>(part.Substring(5).Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries));
                 File.Delete(path);
                 IsRequested = true;
             }
 #endif
             return IsRequested;
+        }
+
+        /// <summary>Sections of a targeted pass (null = the full smoke). Names: graphics, world (all of it) or world.build,
+        /// world.perf, world.streets, world.beach, world.shots, world.sea, world.rain, world.props, world.facades, world.flicker, world.light, world.draw,
+        /// world.flare, world.downtown; video records the world video too.</summary>
+        static System.Collections.Generic.HashSet<string> Only;
+
+        /// <summary>True when this section runs: always in the full smoke, else when it (or its group) was asked for.
+        /// world.flare goes with world.light (both are about the light).</summary>
+        static bool Sec(string name)
+        {
+            if (Only == null) return true;
+            if (Only.Contains(name)) return true;
+            int dot = name.IndexOf('.');
+            if (dot > 0 && Only.Contains(name.Substring(0, dot))) return true;
+            return name == "world.flare" && Only.Contains("world.light");
         }
 
         int m_pass, m_fail;
@@ -70,6 +92,21 @@ namespace PalmCity
             {
                 yield return StartCoroutine(DensityChecks(game, player));
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
+            if (Only != null)
+            {
+                float tOnly = Time.realtimeSinceStartup;
+                Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
+                if (Sec("graphics")) yield return StartCoroutine(GraphicsChecks(game, player));
+                bool anyWorld = false;
+                foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
+                if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
+                if (Only.Contains("video") && WorldVideo.ConsumeRequest())
+                    yield return StartCoroutine(WorldVideo.Record(game, player));
+                Debug.Log($"SMOKE INFO: targeted pass took {Time.realtimeSinceStartup - tOnly:F0} s of play time");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} (targeted: {string.Join(",", Only)})");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -630,6 +667,13 @@ namespace PalmCity
             // the look of the city: fixed camera spots, weather states, and pictures for before-and-after comparisons
             yield return StartCoroutine(GraphicsChecks(game, player));
 
+            // the whole map: districts, roads, bridges, brands, full streets and police everywhere, the beach
+            yield return StartCoroutine(WorldChecks(game, player));
+
+            // raw world footage for Michael (only when DevLog/world_video.request is present)
+            if (WorldVideo.ConsumeRequest())
+                yield return StartCoroutine(WorldVideo.Record(game, player));
+
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
         }
@@ -921,7 +965,10 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                float oldFog = RenderSettings.fogDensity;
+                RenderSettings.fogDensity = oldFog * Weather.AltitudeFog(from.y) / Weather.AltitudeFog(oldPos.y);
                 cam.Render();
+                RenderSettings.fogDensity = oldFog;
                 RenderTexture.active = rt;
                 var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);

@@ -1,0 +1,1017 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>The whole map: its size, every district, roads, bridges, brands, spawns, frame rate, and full
+    /// streets (people, traffic, police) in every district, plus the beach and the sea.</summary>
+    public partial class SmokeTest
+    {
+        static readonly District[] AllDistricts = (District[])System.Enum.GetValues(typeof(District));
+
+        /// <summary>A pavement spot in a district (on a block corner's walking line), and a street-level view from it.</summary>
+        static Vector3 PavementIn(StreetGrid g, int bx, int bz)
+        {
+            bx = Mathf.Clamp(bx, 0, g.BlocksX - 1); bz = Mathf.Clamp(bz, 0, g.BlocksZ - 1);
+            Rect r = g.BlockRect(bx, bz);
+            return new Vector3(r.xMin + g.walkInset, g.curb + 0.1f, r.center.y);
+        }
+
+        static Vector3 DistrictSpot(District d)
+        {
+            if (d == District.Downtown) return Traffic.Node(3, 3) + new Vector3(10f, 0.3f, 10f);
+            StreetGrid g = RoadNet.For(d);
+            return PavementIn(g, g.BlocksX / 2, g.BlocksZ / 2);
+        }
+
+        static Vector3 Nearest(System.Collections.Generic.List<Vector3> spots, Vector3 to)
+        {
+            Vector3 best = Vector3.zero;
+            float bd = float.MaxValue;
+            foreach (Vector3 p in spots)
+            {
+                float d = (new Vector3(p.x, 0f, p.z) - to).sqrMagnitude;
+                if (d < bd) { bd = d; best = p; }
+            }
+            return best;
+        }
+
+        /// <summary>The start of a hood alley (a two-row house block), for a look down it.</summary>
+        static Vector3 AlleySpot()
+        {
+            StreetGrid g = RoadNet.For(District.Hood);
+            foreach (Vector3 a in WorldBuilder.Alleys)
+                if (a.x > g.Bounds.xMin + 100f) return a;
+            return DistrictSpot(District.Hood);
+        }
+
+        static bool Ignorable(Collider c) => c.isTrigger || c is CharacterController || c.GetComponentInParent<Car>() != null
+            || c.GetComponentInParent<TrafficCar>() != null || c.GetComponentInParent<Pedestrian>() != null;
+
+        static bool Blocked(Vector3 feet, out string what)
+        {
+            what = "";
+            foreach (Collider c in Physics.OverlapBox(feet + Vector3.up * 1.05f, new Vector3(0.3f, 0.7f, 0.3f)))
+                if (!Ignorable(c)) { what = c.name; return true; }
+            return false;
+        }
+
+        IEnumerator WorldChecks(Game game, PlayerController player)
+        {
+            if (!Sec("world.build")) goto skip_world_build;
+            // ---- size and layout
+            float minX = 0f, maxX = 0f, minZ = 0f, maxZ = 0f;
+            foreach (Rect r in WorldMap.Land) { minX = Mathf.Min(minX, r.xMin); maxX = Mathf.Max(maxX, r.xMax); minZ = Mathf.Min(minZ, r.yMin); maxZ = Mathf.Max(maxZ, r.yMax); }
+            float landW = maxX - minX, landD = maxZ - minZ;
+            Debug.Log($"SMOKE INFO: map {WorldMap.Half * 2f:F0} m square with water, land spans {landW:F0} x {landD:F0} m");
+            Check("the map is Vice City sized (3.5-4 km across with water)", WorldMap.Half * 2f >= 3500f && WorldMap.Half * 2f <= 4000f && landW > 2500f && landD > 3400f,
+                $"square {WorldMap.Half * 2f:F0} m, land {landW:F0} x {landD:F0} m");
+            string counts = "";
+            bool all = true;
+            foreach (District d in AllDistricts)
+            {
+                int n = d == District.Downtown ? -1 : WorldMap.Buildings[d];
+                bool streets = d == District.Downtown ? RoadNet.Core != null : RoadNet.For(d) != null;
+                bool area = WorldMap.Districts.Exists(a => a.district == d);
+                bool ok = area && streets && (d == District.Downtown || n >= (d == District.Airport ? 5 : 12));
+                all &= ok;
+                counts += $" {d}={n}{(streets ? "" : " no streets")}";
+            }
+            Check("every district is built, with its own streets", all, counts);
+
+            int total;
+            int reachedRoads = WorldMap.Reachable(game.City.PlayerSpawn, out total, out string missed);
+            Check("every road joins up (all reachable from the spawn)", total > 100 && reachedRoads == total, $"{reachedRoads} of {total} {missed}");
+            int highways = RoadNet.Grids.FindAll(g => g.highway).Count;
+            Check("bridges join the islands and a highway loop runs round", WorldMap.Bridges >= 6 && highways >= 8, $"bridges={WorldMap.Bridges} highway roads={highways}");
+            Check("crossings at the corners for people", WorldMap.Crossings >= 100, $"crossings={WorldMap.Crossings}");
+
+            // ---- the skyline: tall downtown towers
+            float tallest = 0f;
+            for (float x = -150f; x <= 150f; x += 5f)
+                for (float z = -150f; z <= 150f; z += 5f)
+                    if (Physics.Raycast(new Vector3(x, 500f, z), Vector3.down, out RaycastHit hit, 600f, ~0, QueryTriggerInteraction.Ignore))
+                        tallest = Mathf.Max(tallest, hit.point.y);
+            Check("downtown has a real skyline (towers over 120 m)", tallest >= 120f, $"tallest={tallest:F0} m");
+            Check("far mountains ring the whole map", Scenery.Hills != null && Scenery.Hills.GetComponent<MeshFilter>().sharedMesh.bounds.extents.x > 2500f,
+                $"extent={(Scenery.Hills != null ? Scenery.Hills.GetComponent<MeshFilter>().sharedMesh.bounds.extents.x : 0f):F0}");
+            Check("the districts are merged into few draw batches", WorldBuilder.MergedFrom > 5000 && WorldBuilder.MergedInto < WorldBuilder.MergedFrom / 10,
+                $"{WorldBuilder.MergedFrom} parts into {WorldBuilder.MergedInto} meshes");
+
+            Check("the outer districts carry street furniture, power lines and back-lot mess", WorldBuilder.ClutterPlaced >= 1500,
+                $"pieces={WorldBuilder.ClutterPlaced}");
+            Check("the hood, docks and alleys carry ground wear (cracks, oil, litter, puddles)", WorldBuilder.GrimePlaced >= 1200, $"decals={WorldBuilder.GrimePlaced}");
+            Check("hood and dock pavements, gutters and alleys have a grubby base between the decals (SA-style, not clean)",
+                WorldBuilder.DirtShaderOk && WorldBuilder.DirtBlocks >= 100 && WorldBuilder.DirtStrips >= WorldBuilder.DirtBlocks * 12,
+                $"shader ok={WorldBuilder.DirtShaderOk} blocks={WorldBuilder.DirtBlocks} strips={WorldBuilder.DirtStrips}");
+            Check("downtown's high-rise core is two blocks deep with a varied skyline, plazas and car parks (SA Los Santos downtown)",
+                CityBuilder.Blocks >= 9 && CityBuilder.CoreTowers >= 40 && CityBuilder.TallTowers >= 10 && CityBuilder.TallestTower >= 150f
+                && CityBuilder.Plazas >= 2 && CityBuilder.Garages >= 2 && CityBuilder.GarageCars >= CityBuilder.Garages * 8,
+                $"blocks={CityBuilder.Blocks} towers={CityBuilder.CoreTowers} over100m={CityBuilder.TallTowers} tallest={CityBuilder.TallestTower:F0}m plazas={CityBuilder.Plazas} garages={CityBuilder.Garages} parked in garages={CityBuilder.GarageCars}");
+            Check("the skyline is a compact Los Santos cluster: chunky towers, a few wide landmarks, nothing over 260 m, no needles",
+                CityBuilder.Landmarks >= 2 && CityBuilder.TallestTower <= 260f && CityBuilder.SlimTowers == 0
+                && CityBuilder.ConcreteTowers >= CityBuilder.CoreTowers / 4,
+                $"landmarks={CityBuilder.Landmarks} tallest={CityBuilder.TallestTower:F0}m slim(h/w>7 or top>7.5)={CityBuilder.SlimTowers} "
+                + $"concrete={CityBuilder.ConcreteTowers}/{CityBuilder.CoreTowers}");
+            Check("downtown silhouettes vary: wedding-cake, diamond-top and octagonal towers among the setbacks",
+                CityBuilder.TowerFormsUsed.Count >= 3, "forms=" + string.Join(",", CityBuilder.TowerFormsUsed));
+            Check("downtown tower faces have depth: floor-group ledges or spandrel bands on every tall tower, and window reveals in parallax",
+                CityBuilder.TowerBands >= CityBuilder.CoreTowers * 2 && Prims.ParallaxMaterials >= 1,
+                $"bands={CityBuilder.TowerBands} towers={CityBuilder.CoreTowers} parallax materials={Prims.ParallaxMaterials}");
+            Check("downtown and midtown streets have modelled shopfronts (glass, a lit stocked interior, painted parody signs)",
+                StorefrontKit.Loaded >= 2 && StorefrontKit.Placed >= 40, $"models={StorefrontKit.Loaded} placed={StorefrontKit.Placed}");
+            {
+                Texture2D road = Resources.Load<Texture2D>("Textures/Road"), conc = Resources.Load<Texture2D>("Textures/Concrete"), asph = Resources.Load<Texture2D>("Textures/Asphalt");
+                Check("roads, pavements and lots use 2K photo-scanned textures (gritty up close, not smeared)",
+                    road != null && conc != null && asph != null && road.width >= 2048 && conc.width >= 2048 && asph.width >= 2048,
+                    $"road={(road != null ? road.width : 0)} concrete={(conc != null ? conc.width : 0)} asphalt={(asph != null ? asph.width : 0)}");
+            }
+            Check("shop pavements are lived in (menu boards, chairs and coolers, fruit crates, food carts, bikes, delivery crates, roadworks)",
+                UrbanLife.Props >= 250 && UrbanLife.Kinds.Count >= 6, $"props={UrbanLife.Props} kinds={UrbanLife.Kinds.Count} ({string.Join(", ", UrbanLife.Kinds)})");
+            Check("hood and dock buildings are weathered: dirty bases, rain streaks and stained patches on every face",
+                WorldBuilder.StreakShaderOk && WorldBuilder.WallsGrimed >= 200 && WorldBuilder.WallGrimeQuads == WorldBuilder.WallsGrimed * 8,
+                $"shader ok={WorldBuilder.StreakShaderOk} buildings={WorldBuilder.WallsGrimed} quads={WorldBuilder.WallGrimeQuads}");
+            // parked cars sit mid-block: none on a crossing or in a junction (14 m from any junction centre along the kerb)
+            {
+                int parked = 0, badPark = 0;
+                string badAt = "";
+                for (int i = 1; i < game.City.CarSpawns.Count; i++)
+                {
+                    Vector3 p = game.City.CarSpawns[i].position;
+                    foreach (StreetGrid g in RoadNet.Grids)
+                    {
+                        if (g == RoadNet.Core || !g.HasBlocks || !g.Bounds.Contains(new Vector2(p.x, p.z))) continue;
+                        parked++;
+                        float near = 1e9f;
+                        foreach (float x in g.xs) foreach (float z in g.zs) near = Mathf.Min(near, new Vector2(p.x - x, p.z - z).magnitude);
+                        if (near < 14f) { badPark++; if (badPark <= 4) badAt += $" [{g.name} {p:F0} {near:F0}m]"; }
+                        break;
+                    }
+                }
+                Check("parked cars stay off crossings and junctions", parked >= 60 && badPark == 0, $"parked={parked} too close={badPark}{badAt}");
+            }
+            Check("suburban yards are planted like GTA V: leafy hedges, shrubs along every house front, back-yard trees, lawns with grass blades",
+                WorldBuilder.YardPlants >= 600 && WorldBuilder.LawnAreas >= 80, $"plants={WorldBuilder.YardPlants} lawns={WorldBuilder.LawnAreas}");
+            Check("streets are lined with parked cars from the roster, with the odd kerbside repair",
+                WorldBuilder.KerbCars >= 250 && WorldBuilder.RepairScenes >= 8, $"kerbCars={WorldBuilder.KerbCars} repairs={WorldBuilder.RepairScenes}");
+            Check("roads are worn: patched asphalt and tar-sealed cracks on streets and highways", WorldBuilder.RoadPatches >= 800, "patches=" + WorldBuilder.RoadPatches);
+            Check("greenery frames the streets: tree and palm rows on the avenues, tree belts round the districts",
+                WorldBuilder.AvenueTrees >= 600 && WorldBuilder.TreeLineTrees >= 250 && WorldBuilder.BeltGrass >= 100 && WorldBuilder.BeltShrubs >= 100,
+                $"avenue={WorldBuilder.AvenueTrees} treeLines={WorldBuilder.TreeLineTrees} undergrowth grass={WorldBuilder.BeltGrass} shrubs={WorldBuilder.BeltShrubs}");
+            Check("the hood and docks carry graffiti, alleys and yard junk; suburbs mailboxes", WorldBuilder.GraffitiPlaced >= 150 && WorldBuilder.JunkPlaced >= 150,
+                $"tags={WorldBuilder.GraffitiPlaced} junk={WorldBuilder.JunkPlaced}");
+
+            // ---- brands: parody chains as shells, signs on the facade, never floating
+            string[] needed = { "Food", "Burger", "Pizza", "Gym", "Barber", "Clothes", "Guns", "Spray", "Safehouse", "Police" };
+            string missing = "";
+            foreach (string b in needed) if (!WorldMap.Brands.Contains(b)) missing += " " + b;
+            Check("the chains are in the districts (chicken, burger, pizza, gym, barber, clothes, guns, spray, safehouses, police)", missing == "", "missing:" + missing);
+            int signs = 0, floating = 0;
+            string floatName = "";
+            foreach (Renderer r in WorldBuilder.Root.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.name.StartsWith("Sign ") || r.name.StartsWith("Sign Board") || r.name.StartsWith("Sign Backing")) continue;
+                signs++;
+                Vector3 back = r.transform.forward;   // a sign picture looks out along -forward
+                if (!Physics.Raycast(r.transform.position - back * 0.05f, back, 1.2f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    floating++;
+                    if (floating <= 6) floatName += $" {r.name}@{r.transform.position}";
+                }
+            }
+            Check("every district sign is on a wall, none floating", signs >= 40 && floating == 0, $"signs={signs} floating={floating}{floatName}");
+            string stationsIn = "";
+            bool stations = true;
+            foreach (District d in AllDistricts)
+            {
+                bool has = WorldMap.StationDistricts.Contains(d);
+                stations &= has;
+                if (!has) stationsIn += " " + d;
+            }
+            Check("a police station in every district", stations, "missing:" + stationsIn);
+
+            // ---- nobody spawns inside anything
+            var spawns = new List<(string, Vector3)> { ("player", game.City.PlayerSpawn) };
+            for (int i = 0; i < game.City.CarSpawns.Count; i++) spawns.Add(("car " + i, game.City.CarSpawns[i].position));
+            foreach (Vector3 s in WorldMap.Safehouses) spawns.Add(("safehouse", s));
+            foreach (Vector3 s in WorldMap.Stations) spawns.Add(("station", s));
+            int inside = 0;
+            string insideWhat = "";
+            foreach (var (name, at) in spawns)
+                if (Blocked(at, out string what)) { inside++; if (inside <= 4) insideWhat += $" [{name} {at} in {what}]"; }
+            Check("no spawn point is inside a wall or a prop", inside == 0, $"{spawns.Count} spawns, {inside} blocked{insideWhat}");
+
+            skip_world_build: ;
+            // ---- frame rate at three viewpoints: a downtown street, over downtown, a district street
+            Pedestrians people = game.People;
+            Traffic roads = game.Roads;
+            Wanted police = game.Heat;
+            PlayerState me = game.Me;
+            if (!Sec("world.perf")) goto skip_world_perf;
+            if (game.Beach != null) { game.Beach.Clear(); game.Beach.frozen = true; }
+            people.target = -1; roads.target = -1; people.frozen = false; roads.frozen = false;
+            Density.TestStep = Density.DefaultStep;
+            if (game.Clock != null) game.Clock.SetHour(12f);
+            CameraRig rig = game.Rig;
+            Camera cam = Camera.main;
+            var views = new (string name, Vector3 stand, Vector3 eye, Vector3 at)[]
+            {
+                ("downtown street", new Vector3(-189f, CityBuilder.CurbHeight + 0.1f, -150f), Vector3.zero, Vector3.zero),
+                ("in the air over downtown", new Vector3(-189f, CityBuilder.CurbHeight + 0.1f, -150f), new Vector3(-260f, 260f, -420f), new Vector3(0f, 40f, 0f)),
+                ("a hood street", DistrictSpot(District.Hood), Vector3.zero, Vector3.zero),
+            };
+            foreach (var v in views)
+            {
+                player.Teleport(v.stand, Quaternion.LookRotation(Vector3.forward));
+                bool air = v.eye != Vector3.zero;
+                if (air && rig != null) { rig.enabled = false; cam.transform.SetPositionAndRotation(v.eye, Quaternion.LookRotation(v.at - v.eye)); }
+                people.Clear(); roads.Clear();
+                yield return null;
+                yield return StartCoroutine(FillStreets(people, roads, 18f));
+                float fps = 0f, worst = 0f;
+                yield return StartCoroutine(MeasureFps(3f, (f, w) => { fps = f; worst = w; }));
+                Debug.Log($"SMOKE INFO: frames per second {v.name}={fps:F0} worst frame={worst:F0} ({people.All.Count} people, {roads.Cars.Count} cars)");
+                Check($"frame rate holds {v.name}", fps >= FpsFloor, $"fps={fps:F0} floor={FpsFloor}");
+                if (air && rig != null) rig.enabled = true;
+            }
+
+            skip_world_perf: ;
+            if (!Sec("world.streets")) goto skip_world_streets;
+            // ---- full streets in every district at noon on Busy, and the police reach you at three stars
+            int money = me.Money, busts = me.TimesBusted;
+            foreach (District d in AllDistricts)
+            {
+                police.DismissAll();
+                me.ClearWanted();
+                Vector3 spot = DistrictSpot(d);
+                player.Teleport(spot, Quaternion.LookRotation(Vector3.forward));
+                people.Clear(); roads.Clear();
+                yield return null;
+                yield return StartCoroutine(FillStreets(people, roads, 30f));
+                int wantP = Density.PeopleNear(spot), wantC = Density.CarsNear(spot);
+                // the ring keeps recycling people who walk out of it, so the count breathes by a few: give it a moment
+                // to be back at the level (the level itself is not lowered)
+                for (float t = 0f; t < 6f && (people.All.Count < wantP - 2 || roads.Cars.Count < wantC - 2); t += Time.deltaTime)
+                    yield return null;
+                int haveP = people.All.Count, haveC = roads.Cars.Count;
+                int inGrid = 0;
+                foreach (Pedestrian p in people.All) if (p.Grid != null && p.Grid.district == d) inGrid++;
+                string extra = "";
+                bool ok = wantP > 0 && wantC > 0 && haveP >= wantP - 2 && haveC >= wantC - 2 && inGrid >= haveP * 0.8f;
+                if (d == District.Hood) { int gang = people.GangCount(); ok &= gang >= 3; extra = $" gang={gang}"; }
+                if (d == District.Countryside)
+                {
+                    // farm roads run mostly trucks (75% of spawns); highway cars passing the fields do not count
+                    int trucks = 0, onFarm = 0;
+                    foreach (TrafficCar c in roads.Cars)
+                        if (c != null && c.Grid != null && c.Grid.farm) { onFarm++; if (c.type == CarType.Truck) trucks++; }
+                    ok &= onFarm >= 3 && trucks >= onFarm * 0.4f;
+                    extra = $" farm trucks={trucks} of {onFarm} on farm roads";
+                }
+                Check($"{d}: the streets fill to the district's level at noon on Busy", ok,
+                    $"people {haveP}/{wantP} (in district {inGrid}) cars {haveC}/{wantC}{extra}");
+                Snapshot("world_streets_" + d.ToString().ToLower(), spot + new Vector3(-8f, 6f, -16f), spot + new Vector3(6f, 1f, 30f));
+
+                // three stars: police cars come after the player standing here
+                police.spawning = true;
+                me.SetStars(3);
+                float closest = 999f;
+                bool reached = false;
+                int bustedBefore = me.TimesBusted;
+                for (float t = 0f; t < 45f && !reached; t += Time.deltaTime)
+                {
+                    // this check is about the police getting to you, not surviving them: if their fire (or a passing
+                    // car) took the player down, a hospital respawn downtown would move the target off the district
+                    player.health = Mathf.Max(player.health, 60f);
+                    foreach (PoliceCar cop in police.Cops)
+                        if (cop != null && cop.Target == me) closest = Mathf.Min(closest, Vector3.Distance(cop.transform.position, me.Position));
+                    reached = closest < 25f || me.TimesBusted > bustedBefore;
+                    yield return null;
+                }
+                string copsAt = "";
+                if (!reached)
+                    foreach (PoliceCar cop in police.Cops)
+                        if (cop != null) copsAt += $" [{(cop.Grid != null ? cop.Grid.name : "-")} {cop.transform.position:F0} {Vector3.Distance(cop.transform.position, me.Position):F0}m]";
+                Check($"{d}: police reach the player at three stars", reached, $"closest={closest:F0} m busted={me.TimesBusted > bustedBefore}{copsAt}");
+                police.DismissAll();
+                me.ClearWanted();
+                me.Restore(money, 0, 0f, busts);
+            }
+
+            skip_world_streets: ;
+            if (!Sec("world.beach")) goto skip_world_beach;
+            // ---- the beach and the sea
+            yield return StartCoroutine(BeachChecks(game, player));
+
+            skip_world_beach: ;
+            if (!Sec("world.shots")) goto skip_world_shots;
+            // ---- pictures: a map from straight above, the skyline, a shot per district
+            people.Clear(); roads.Clear();
+            Density.TestStep = -1;
+            people.frozen = true; roads.frozen = true;
+            people.target = 22; roads.target = 16;
+            float oldBias = QualitySettings.lodBias;
+            bool oldFog = RenderSettings.fog;
+            QualitySettings.lodBias = 40f;
+            RenderSettings.fog = false;
+            GameObject clouds = GameObject.Find("Clouds");
+            if (clouds != null) clouds.SetActive(false);
+            yield return null;
+            Snapshot("world_map", new Vector3(0f, 3200f, -1f), Vector3.zero);
+            if (clouds != null) clouds.SetActive(true);
+            RenderSettings.fog = oldFog;
+            QualitySettings.lodBias = oldBias;
+            Snapshot("world_skyline", new Vector3(790f, 4f, 260f), new Vector3(0f, 70f, -20f));
+            Snapshot("world_skyline_air", new Vector3(-700f, 140f, -900f), new Vector3(0f, 60f, 0f));
+            Snapshot("world_district_strip", new Vector3(612f, 2.2f, -420f), new Vector3(560f, 10f, -300f));
+            Snapshot("world_district_beach", new Vector3(722f, 3f, -60f), new Vector3(860f, -1f, 40f));
+            Snapshot("world_district_hood", DistrictSpot(District.Hood) + new Vector3(-4f, 3f, -14f), DistrictSpot(District.Hood) + new Vector3(10f, 2f, 30f));
+            Snapshot("world_district_suburbs", DistrictSpot(District.Suburbs) + new Vector3(-6f, 4f, -14f), DistrictSpot(District.Suburbs) + new Vector3(20f, 1f, 30f));
+            Snapshot("world_district_docks", new Vector3(-700f, 25f, -1180f), new Vector3(-540f, 10f, -1000f));
+            Snapshot("world_district_airport", new Vector3(-200f, 30f, -1420f), new Vector3(150f, 5f, -1580f));
+            Snapshot("world_district_countryside", new Vector3(-900f, 12f, 1430f), new Vector3(-700f, 4f, 1650f));
+            // close, street-level views so the detail reads (kerb furniture, porches, rooftops, parked cars)
+            foreach (District d in new[] { District.Hood, District.Suburbs, District.Docks, District.Strip })
+            {
+                StreetGrid g = RoadNet.For(d);
+                Rect r = g.BlockRect(Mathf.Min(1, g.BlocksX - 1), g.BlocksZ / 2);
+                Vector3 from = new Vector3(r.xMin - 3.5f, g.curb + 1.7f, r.yMin + 4f);
+                Snapshot("world_close_" + d.ToString().ToLower(), from, new Vector3(r.center.x, g.curb + 3.5f, r.center.y + 4f));
+            }
+            // a parked car at the kerb in each outer district, framed from the road with the buildings behind
+            foreach (District d in new[] { District.Hood, District.Suburbs, District.Docks, District.Strip })
+            {
+                StreetGrid g = RoadNet.For(d);
+                Rect gb = g.Bounds;
+                Car best = null;
+                float bestD = 1e9f;
+                Vector3 mid = new Vector3(gb.center.x, 0f, gb.center.y);
+                foreach (Car c in Object.FindObjectsByType<Car>(FindObjectsSortMode.None))
+                {
+                    Vector3 p = c.transform.position;
+                    if (!gb.Contains(new Vector2(p.x, p.z)) || c.GetComponentInChildren<PlayerController>() != null) continue;
+                    // only cars still where they were parked (earlier tests drive some away and leave them anywhere)
+                    bool home = false;
+                    for (int i = 1; i < game.City.CarSpawns.Count && !home; i++)
+                        home = (game.City.CarSpawns[i].position - p).sqrMagnitude < 2.5f * 2.5f;
+                    if (!home) continue;
+                    float dist = (new Vector3(p.x, 0f, p.z) - mid).sqrMagnitude;
+                    if (dist < bestD) { bestD = dist; best = c; }
+                }
+                if (best == null) { Debug.Log($"SMOKE INFO: no parked car found in {d}"); continue; }
+                Vector3 cp = best.transform.position;
+                float line = g.xs[0];
+                foreach (float x in g.xs) if (Mathf.Abs(x - cp.x) < Mathf.Abs(line - cp.x)) line = x;
+                float side = Mathf.Sign(cp.x - line);
+                // parked cars hide their bodies past 320 m from the game camera: stand on the kerb by this one first
+                player.Teleport(new Vector3(cp.x + side * 4f, g.curb + 0.1f, cp.z - 6f), Quaternion.LookRotation(Vector3.forward));
+                yield return new WaitForSeconds(0.8f);
+                Snapshot("world_parked_" + d.ToString().ToLower(), new Vector3(line - side * 1.5f, g.curb + 1.8f, cp.z - 11f), new Vector3(cp.x + side * 7f, g.curb + 2f, cp.z + 8f));
+            }
+            {
+                StreetGrid hg = RoadNet.For(District.Hood);
+                Rect hr = hg.BlockRect(2, 3);
+                player.Teleport(new Vector3(hr.xMin + 4f, hg.curb + 0.1f, hr.yMin + 3f), Quaternion.LookRotation(Vector3.right));
+                yield return new WaitForSeconds(0.5f);
+                Snapshot("world_grime_above", new Vector3(hr.xMin + 12f, hg.curb + 14f, hr.yMin - 2f), new Vector3(hr.xMin + 12.5f, hg.curb, hr.yMin + 3f));
+                int near = 0;
+                foreach (MeshFilter mf in WorldBuilder.Root.GetComponentsInChildren<MeshFilter>())
+                    if (mf.name.StartsWith("Merged") && mf.GetComponent<Renderer>() != null && mf.GetComponent<Renderer>().sharedMaterial != null
+                        && mf.GetComponent<Renderer>().sharedMaterial.name.StartsWith("Grime") && mf.GetComponent<Renderer>().bounds.Intersects(new Bounds(new Vector3(hr.center.x, 0f, hr.center.y), new Vector3(80f, 10f, 80f))))
+                        near++;
+                Debug.Log($"SMOKE INFO: grime meshes near the grime shot: {near}");
+                // standing on the pavement by the kerb, looking along it: the ring, the kerb and the gutter fill the frame
+                Snapshot("world_close_grime", new Vector3(hr.xMin + 2f, hg.curb + 1.7f, hr.yMin + 1.2f), new Vector3(hr.xMin + 22f, hg.curb, hr.yMin + 3.2f));
+                Snapshot("world_close_grime_road", new Vector3(hr.xMin - 1f, hg.curb + 1.6f, hr.yMin - 4f), new Vector3(hr.xMin + 14f, hg.curb, hr.yMin + 1f));
+                // up close on real cracks and weathered walls, picked from what the builder actually laid down nearest this block
+                Vector3 hc = new Vector3(hr.center.x, 0f, hr.center.y);
+                Vector3 crack = Nearest(WorldBuilder.CrackSpots, hc), wall = Nearest(WorldBuilder.GrimedWallSpots, hc);
+                if (crack != Vector3.zero)
+                    Snapshot("world_close_crack", crack + new Vector3(-1.6f, 1.6f, -1.6f), crack);
+                if (wall != Vector3.zero)
+                    Snapshot("world_wall_grime", wall + new Vector3(2f, 1.7f, -9f), wall + new Vector3(0f, 2.6f, 0f));
+            }
+            {
+                // the suburbs: a row of house fronts from across the street, and the neighbourhood from up a slope
+                StreetGrid sg = RoadNet.For(District.Suburbs);
+                Rect sr = sg.BlockRect(1, sg.BlocksZ / 2);
+                player.Teleport(new Vector3(sr.xMin + 20f, sg.curb + 0.1f, sr.yMin + 2f), Quaternion.LookRotation(Vector3.forward));
+                yield return new WaitForSeconds(0.5f);
+                Snapshot("world_suburbs_fronts", new Vector3(sr.xMin + 8f, sg.curb + 1.7f, sr.yMin - 9f), new Vector3(sr.xMin + 30f, sg.curb + 2.5f, sr.yMin + 12f));
+                Snapshot("world_suburbs_far", new Vector3(sr.xMin - 40f, sg.curb + 16f, sr.yMin - 70f), new Vector3(sr.center.x + 20f, sg.curb, sr.center.y));
+            }
+            Snapshot("world_close_alley", AlleySpot() + new Vector3(0f, 1.7f, 0f), AlleySpot() + new Vector3(20f, 1.2f, 0f));
+            Snapshot("world_close_boardwalk", new Vector3(703.5f, 1.8f, -120f), new Vector3(706f, 1.5f, -60f));
+            Snapshot("world_close_airport", new Vector3(-70f, 2f, -1462f), new Vector3(60f, 9f, -1492f));
+            Snapshot("world_close_apron", new Vector3(110f, 9f, -1580f), new Vector3(150f, 4f, -1530f));
+            Snapshot("world_skyline_far", new Vector3(60f, 30f, -700f), new Vector3(0f, 80f, 0f));
+            skip_world_shots: ;
+            if (!Sec("world.sea")) goto skip_world_sea;
+#if UNITY_EDITOR
+            {
+                // the open sea in the same view must not show a repeating stripe pattern (tiling or moire)
+                float stripes = SeaStripeScore(new Vector3(60f, 30f, -700f), new Vector3(0f, 80f, 0f), out string seaWhy);
+                Check("the sea seen from the bridge has no repeating stripes or moire", stripes >= 0f && stripes < 0.07f, seaWhy);
+            }
+#endif
+            {
+                // shallows and surf: the shore map is baked and the sea uses the shader that reads it
+                Shader ws = Shader.Find("PalmCity/Water");
+                Check("the sea has shallows and surf along every shore (shore map baked, water shader live)",
+                    Sea.ShoreTex != null && Sea.ShoreTexels > 300 && ws != null && ws.isSupported, $"shoreTexels={Sea.ShoreTexels} shader={(ws != null && ws.isSupported)}");
+                Snapshot("world_shore_surf", new Vector3(800f, 6f, -60f), new Vector3(880f, -2f, 20f));
+                Snapshot("world_sea_mirror", new Vector3(700f, 4f, 300f), new Vector3(1400f, 10f, 300f));
+            }
+            skip_world_sea: ;
+            if (!Sec("world.rain")) goto skip_world_rain;
+            Snapshot("world_skyline_street", new Vector3(37f, 1.8f, -300f), new Vector3(37f, 60f, 0f));
+            if (Weather.Instance != null && game.Roads != null)
+            {
+                // rain beading on cars: soak the city, look closely at a parked or passing car, then dry it again
+                WeatherKind before = Weather.Instance.Current;
+                Weather.Instance.Set(WeatherKind.Rain, true);
+                yield return null; yield return null;
+                TrafficCar near = null; float best = 1e9f;
+                foreach (TrafficCar tc in game.Roads.Cars)
+                    if (tc != null) { float dd = Vector3.Distance(tc.transform.position, player.transform.position); if (dd < best) { best = dd; near = tc; } }
+                int beaded = 0;
+                foreach (Material m in Prims.BeadMaterials) if (m != null && m.IsKeywordEnabled("_DETAIL_MULX2") && m.GetFloat("_DetailNormalMapScale") > 0.4f) beaded++;
+                if (near != null)
+                {
+                    Transform ct = near.transform;
+                    Snapshot("world_rain_car", ct.position + ct.right * 3.2f + ct.forward * 2.2f + Vector3.up * 2.1f, ct.position + Vector3.up * 0.8f);
+                }
+                Check("raindrops bead on car paint and glass in the rain, and dry off after", beaded >= 4 && Weather.Instance.BeadLevel > 0.4f,
+                    $"beaded materials={beaded}/{Prims.BeadMaterials.Count} level={Weather.Instance.BeadLevel:F2}");
+                Weather.Instance.Set(before, true);
+                yield return null;
+            }
+            skip_world_rain: ;
+            if (!Sec("world.props")) goto skip_world_props;
+            if (StorefrontKit.FrontCentres.Count > 0)
+            {
+                Vector3 fc = StorefrontKit.FrontCentres[0], ff = StorefrontKit.FrontFacings[0];
+                Vector3 along = Vector3.Cross(Vector3.up, ff);
+                Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
+                // shop windows: the same straight-on view with the real glass and with that glass made opaque (how it used
+                // to look). If the interior does not show through, the two pictures are the same and this fails.
+                Vector3 gEye = fc + ff * 12f + Vector3.up * 1.6f, gAt = fc - ff * 1.5f + Vector3.up * 1.5f;
+                Material glass = StorefrontKit.Glass;
+                Color glassCol = glass.color;
+                Color[] seeThrough = RenderPixels(gEye, gAt, 320, 180);
+                glass.color = new Color(glassCol.r * 0.35f, glassCol.g * 0.35f, glassCol.b * 0.4f, 1f);
+                glass.SetFloat("_Metallic", 0.9f);
+                Color[] opaque = RenderPixels(gEye, gAt, 320, 180);
+                glass.color = glassCol; glass.SetFloat("_Metallic", 0f);
+                float gDiff = 0f; int gChanged = 0, gN = 0;
+                for (int y = 18; y < 162; y++)
+                    for (int x = 32; x < 288; x++)
+                    {
+                        Color a = seeThrough[y * 320 + x], b = opaque[y * 320 + x];
+                        float d = (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f;
+                        gDiff += d; gN++; if (d > 0.06f) gChanged++;
+                    }
+                gDiff /= Mathf.Max(1, gN);
+                float gFrac = gChanged / (float)Mathf.Max(1, gN);
+                Snapshot("world_shop_glass", gEye, gAt);
+                int glassR = 0, glassNear = 0;
+                foreach (MeshRenderer gr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                    if (gr.sharedMaterial == glass) { glassR++; if (gr.bounds.SqrDistance(gEye) < 400f) glassNear++; }
+                Debug.Log($"SMOKE INFO: shop glass renderers={glassR} within 20 m of the view={glassNear} front={fc} facing={ff} queue={glass.renderQueue} shader={glass.shader.name}");
+                Check("you can see into the shops through their windows (interior shows vs opaque glass)",
+                    StorefrontKit.Placed > 0 && gDiff >= 0.03f && gFrac >= 0.08f, $"mean diff={gDiff:F3} changed={gFrac:P0} shops={StorefrontKit.Placed}");
+            }
+            skip_world_props: ;
+            if (!Sec("world.facades")) goto skip_world_facades;
+            {
+                // facade relief on the box buildings: the same street views with the facade parts hidden and shown. If the
+                // ledges, AC units and plinths are missing or too small to read, the pictures barely differ and this fails.
+                Debug.Log($"SMOKE INFO: facades dressed={FacadeKit.Dressed} ledges={FacadeKit.Ledges} window AC={FacadeKit.AcUnits} pipes={FacadeKit.Pipes} wall ads={FacadeKit.WallAds}");
+                Check("box buildings carry facade detail (ledges, window AC units, drainpipes, painted wall ads)",
+                    FacadeKit.Dressed >= 150 && FacadeKit.Ledges >= 400 && FacadeKit.AcUnits >= 600 && FacadeKit.WallAds >= 25,
+                    $"dressed={FacadeKit.Dressed} ledges={FacadeKit.Ledges} ac={FacadeKit.AcUnits} ads={FacadeKit.WallAds}");
+                game.Clock.SetHour(13f); yield return null;
+                var facadeParts = new List<Renderer>();
+                foreach (Renderer fr in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                    if (fr.enabled && FacadeKit.Materials.Contains(fr.sharedMaterial)) facadeParts.Add(fr);
+                Vector3 hoodEye = DistrictSpot(District.Hood) + new Vector3(0f, 1.8f, 0f), hoodAt = hoodEye + new Vector3(30f, 8f, 40f);
+                float bestH = 0f;
+                foreach (Renderer fr in facadeParts)
+                {
+                    float dy = fr.bounds.size.y;
+                    if (dy < 8f || (fr.bounds.center - hoodEye).sqrMagnitude > 160f * 160f) continue;
+                    if (dy > bestH)
+                    {
+                        bestH = dy;
+                        Vector3 c = fr.bounds.center;
+                        Vector3 away = c - hoodEye; away.y = 0f;
+                        if (away.sqrMagnitude < 1f) away = Vector3.forward;
+                        hoodEye = new Vector3(c.x, 1.8f, c.z) - away.normalized * 22f;
+                        hoodAt = new Vector3(c.x, Mathf.Min(c.y, 12f), c.z);
+                    }
+                }
+                var fViews = new (Vector3 eye, Vector3 at, string name)[]
+                {
+                    (new Vector3(37f, 2.2f, -200f), new Vector3(37f, 16f, 0f), "world_facades_downtown"),
+                    (hoodEye, hoodAt, "world_facades_hood"),
+                };
+                float worst = 1f; string fWhy = "";
+                foreach (var v in fViews)
+                {
+                    Color[] with = RenderPixels(v.eye, v.at, 320, 180);
+                    foreach (Renderer fr in facadeParts) fr.enabled = false;
+                    Color[] without = RenderPixels(v.eye, v.at, 320, 180);
+                    foreach (Renderer fr in facadeParts) fr.enabled = true;
+                    int ch = 0;
+                    for (int i = 0; i < with.Length; i++)
+                    {
+                        Color a = with[i], b = without[i];
+                        if ((Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f > 0.05f) ch++;
+                    }
+                    float frac = ch / (float)with.Length;
+                    worst = Mathf.Min(worst, frac);
+                    fWhy += $"{v.name}={frac:P1} ";
+                    Snapshot(v.name, v.eye, v.at);
+                }
+                Check("facade detail reads on screen: hiding it changes at least 3% of each street view", facadeParts.Count > 0 && worst >= 0.03f,
+                    fWhy + $"({facadeParts.Count} renderers)");
+            }
+            skip_world_facades: ;
+            if (!Sec("world.flicker")) goto skip_world_flicker;
+            if (StorefrontKit.FrontCentres.Count > 0)
+            {
+                // the city_drive street: walls must not flicker as the camera moves (Michael saw building sides glitching in
+                // and out). 1) Pixel stability: render each spot of the drive with the camera 1 cm behind, on and 1 cm ahead;
+                // real motion that small is smooth (the middle picture is the average of the outer two), z-fighting is not.
+                WorldVideo.DriveStreet(out Vector3 dc, out Vector3 df, out Vector3 dAlong, out Vector3 dLane);
+                game.Clock.SetHour(16.5f); Weather.Instance?.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                float worstFlip = 0f; string flipWhy = ""; int flipSpots = 0;
+                for (int k = 1; k <= 9; k++)
+                {
+                    WorldVideo.DriveCamera(dLane, dAlong, df, k / 10f, out _, out Vector3 e, out Vector3 l);
+                    Vector3 step = dAlong * 0.01f;
+                    Color[] a = RenderPixels(e - step, l - step, 480, 270), b = RenderPixels(e, l, 480, 270), c = RenderPixels(e + step, l + step, 480, 270);
+                    int flips = 0;
+                    for (int i = 0; i < b.Length; i++)
+                    {
+                        float la = a[i].grayscale, lb = b[i].grayscale, lc = c[i].grayscale;
+                        if (Mathf.Abs(lb - (la + lc) * 0.5f) > 0.2f && Mathf.Abs(la - lc) < 0.1f) flips++;
+                    }
+                    float frac = flips / (float)b.Length;
+                    if (frac > worstFlip) { worstFlip = frac; flipWhy = $"worst at drive t={k / 10f:F1}"; }
+                    if (frac > 0.001f) { flipSpots++; Snapshot($"world_flicker_t{k}", e, l); }
+                }
+                Check("walls along the drive street do not flicker (z-fighting): under 0.1% of pixels jump with a 1 cm camera move",
+                    worstFlip < 0.001f, $"worst={worstFlip:P2} {flipWhy} spots over={flipSpots}");
+
+                // 2) Geometry: no two different surfaces share the same wall plane and overlap (the cause of that flicker)
+                int pairs = ZFightPairs(dc, 95f, out string zWhy);
+                Check("no overlapping coplanar wall faces on the drive street (nothing to z-fight)", pairs == 0, $"pairs={pairs} {zWhy}");
+            }
+            skip_world_flicker: ;
+            if (!Sec("world.light")) goto skip_world_light;
+            if (Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
+            {
+                // mood: a storm is greyer and darker than a clear noon; midnight is dark and blue, not warm daylight
+                WeatherKind wasKind = Weather.Instance.Current;
+                float wasHour = game.Clock.hour;
+                Vector3 eye = new Vector3(37f, 2.2f, -200f), look = new Vector3(37f, 12f, 0f);
+                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                Color clear = MeanColour(eye, look, out float clearSat);
+                Weather.Instance.Set(WeatherKind.Storm, true); yield return null; yield return null;
+                Color storm = MeanColour(eye, look, out float stormSat);
+                Snapshot("world_mood_storm", eye, look);
+                Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(0.5f); yield return null; yield return null;
+                Color night = MeanColour(eye, look, out float nightSat);
+                Snapshot("world_mood_night", eye, look);
+                // golden hour: the sun about 5 degrees up, shortly before sunset
+                game.Clock.SetHour(19.45f); yield return null; yield return null;
+                Color dusk = MeanColour(eye, look, out float duskSat);
+                {
+                    // does the grade reach the picture? the same view with the mood gain forced neutral
+                    Color keepGain = PostFX.Instance.moodGain;
+                    PostFX.Instance.moodGain = Color.white;
+                    Color duskNeutral = MeanColour(eye, look, out _);
+                    PostFX.Instance.moodGain = keepGain;
+                    Debug.Log($"SMOKE INFO: dusk mean rgb={dusk} with neutral gain rgb={duskNeutral} (ratio {dusk.r / Mathf.Max(0.01f, dusk.b):F2} vs {duskNeutral.r / Mathf.Max(0.01f, duskNeutral.b):F2})");
+                }
+                Debug.Log($"SMOKE INFO: dusk grade Dusk01={game.Clock.Dusk01:F2} Night01={game.Clock.Night01:F2} gain={PostFX.Instance.moodGain} sun={(game.Clock.sun != null ? game.Clock.sun.color.ToString() : "-")}");
+                Snapshot("world_mood_dusk", eye, look);
+                float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                float warmNoon = clear.r / Mathf.Max(0.01f, clear.b), warmDusk = dusk.r / Mathf.Max(0.01f, dusk.b);
+                Check("dusk is golden: the street goes warm amber near sunset (red over blue well above noon's)",
+                    warmDusk >= 1.25f && warmDusk >= warmNoon + 0.25f && L(dusk) > L(night),
+                    $"red/blue noon={warmNoon:F2} dusk={warmDusk:F2} brightness dusk={L(dusk):F3} night={L(night):F3} sun elevation={(game.Clock.sun != null ? Vector3.Angle(-game.Clock.sun.transform.forward, Vector3.ProjectOnPlane(-game.Clock.sun.transform.forward, Vector3.up)) : 0f):F1}");
+                Check("storms look grey and wet: less colour and darker than a clear noon", stormSat < clearSat * 0.75f && L(storm) < L(clear) * 0.9f,
+                    $"saturation clear={clearSat:F3} storm={stormSat:F3}, brightness clear={L(clear):F3} storm={L(storm):F3}");
+                // wet night: the roads mirror the lamps, windows and signs through the live probe
+                game.Clock.SetHour(21.5f); Weather.Instance.Set(WeatherKind.Rain, true); yield return null; yield return null; yield return null;
+                Vector3 wetEye = new Vector3(37f, 1.7f, -200f), wetLook = new Vector3(37f, 0f, -150f);
+                Camera.main.transform.SetPositionAndRotation(wetEye, Quaternion.LookRotation(wetLook - wetEye));
+                for (int i = 0; i < 8; i++) yield return null;
+                Snapshot("world_wet_night", wetEye, wetLook);
+                // the reflections must actually show: the same frame with the street mirror off must look clearly different
+                // on the road (lower part of the picture), not just have a probe that exists
+                PostFX.Instance.wetReflectionsOverride = 0f;
+                Color[] dry = RenderPixels(wetEye, wetLook, 320, 180);
+                Snapshot("world_wet_night_mirror_off", wetEye, wetLook);
+                PostFX.Instance.wetReflectionsOverride = 1f;
+                Color[] mirror = RenderPixels(wetEye, wetLook, 320, 180);
+                bool ssrRan = PostFX.Instance.WetSsrRan;
+                PostFX.Instance.wetReflectionsOverride = -1f;
+                int roadRows = 180 * 45 / 100, changed = 0; float diff = 0f;
+                for (int y = 0; y < roadRows; y++)
+                    for (int x = 0; x < 320; x++)
+                    {
+                        Color a = dry[y * 320 + x], b = mirror[y * 320 + x];
+                        float dd = (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f;
+                        diff += dd; if (dd > 0.04f) changed++;
+                    }
+                diff /= roadRows * 320f;
+                float share = changed / (roadRows * 320f);
+                Check("wet-road reflections are visible: mirrored buildings and lights change the road clearly versus the mirror off",
+                    ssrRan && diff >= 0.02f && share >= 0.06f, $"ssr={ssrRan} road change mean={diff:F3} (min 0.02) pixels changed={share:P1} (min 6%)");
+                ReflectionProbe wp = Weather.Instance.WetProbe;
+                Check("wet roads mirror the street: a live reflection probe follows the camera in the rain",
+                    wp != null && wp.enabled && (wp.texture != null || wp.realtimeTexture != null) && Weather.Instance.WetProbeRenders > 0 && RenderSettings.reflectionIntensity > 1f,
+                    $"probe={(wp != null)} renders={Weather.Instance.WetProbeRenders} reflections={RenderSettings.reflectionIntensity:F2}");
+                Weather.Instance.Set(WeatherKind.Clear, true); yield return null;
+                Check("midnight is dark and blue (lamps and windows glow), not warm daylight", L(night) < L(clear) * 0.45f && night.b >= night.r,
+                    $"brightness noon={L(clear):F3} midnight={L(night):F3}, midnight rgb={night.r:F3},{night.g:F3},{night.b:F3}");
+                Weather.Instance.Set(wasKind, true); game.Clock.SetHour(wasHour); yield return null;
+            }
+            Snapshot("world_clouds", new Vector3(37f, 2f, -300f), new Vector3(400f, 520f, 600f));
+            if (game.Clock != null && Weather.Instance != null)
+            {
+                // cloud quality, measured on a sky-only view: crisp billowed outlines and real shading (bright tops, grey
+                // bellies), not smeared white blobs. Edge = gradient across cloud outlines / cloud-sky contrast.
+                WeatherKind wk = Weather.Instance.Current; float wh = game.Clock.hour;
+                // the everyday clear-noon sky as the player sees it: from street height out at sea level beyond the
+                // beach (no towers in frame), pitched up 30 degrees
+                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(30f * Mathf.Deg2Rad), -1f) * 100f;
+                Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
+                Snapshot("world_clouds_sky", skyEye, skyAt);
+                CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);
+                Check("clouds have crisp billowed edges and shaded bellies (not smeared blobs)",
+                    cover >= 0.08f && cover <= 0.9f && edge >= 0.8f && shade >= 0.12f,
+                    $"cloud cover={cover:P0} edge sharpness={edge:F2} (min 0.8; the smeared w25 clouds were 0.34) shading p90-p10={shade:F2} (min 0.12)");
+                Weather.Instance.Set(wk, true); game.Clock.SetHour(wh); yield return null;
+            }
+            Check("the sky has volumetric clouds (ray-marched slab with self-shadowing), not a flat sheet",
+                game.Clock != null && game.Clock.VolumetricClouds, "clouds shader " + (game.Clock != null && game.Clock.VolumetricClouds ? "volumetric" : "flat or missing"));
+            skip_world_light: ;
+            if (!Sec("world.draw")) goto skip_world_draw;
+#if UNITY_EDITOR
+            {
+                // pop-in: the same long street view drawn with the game's draw distance and with everything forced on
+                float popped = PopInScore(new Vector3(37f, 1.8f, -300f), new Vector3(37f, 20f, 0f), out string popWhy);
+                float poppedDown = PopInScore(new Vector3(-37f, 2.2f, 160f), new Vector3(-37f, 6f, -200f), out string popWhy2);
+                Check("long street views draw to the horizon with no visible pop-in (under 1.5% of pixels change with everything forced on)",
+                    popped >= 0f && popped < 0.015f && poppedDown >= 0f && poppedDown < 0.015f, popWhy + " | " + popWhy2);
+                Check("shadows reach far and stay layered (340 m, four cascades)", QualitySettings.shadowDistance >= 300f && QualitySettings.shadowCascades == 4,
+                    $"distance={QualitySettings.shadowDistance} cascades={QualitySettings.shadowCascades}");
+            }
+#endif
+            skip_world_draw: ;
+            if (!Sec("world.flare")) goto skip_world_flare;
+            {
+                // looking toward the sun from an open spot: glare and lens flare when it is up and not blocked
+                Light sunLight = RenderSettings.sun;
+                if (sunLight != null && -sunLight.transform.forward.y > 0.08f && PostFX.Instance != null && PostFX.Instance.Active)
+                {
+                    Vector3 eye = new Vector3(60f, 30f, -700f);
+                    Vector3 toSun = -sunLight.transform.forward;
+                    Snapshot("world_sun_flare", eye, eye + toSun * 100f + Vector3.down * 25f);
+                    float flare = PostFX.Instance.LastSunFlare;
+                    Check("the sun throws glare and a lens flare when you look toward it", flare > 0.15f, $"flare strength={flare:F2} sun height={toSun.y:F2}");
+                }
+                else Debug.Log("SMOKE INFO: sun flare not checked (sun down or post effects off)");
+            }
+            skip_world_flare: ;
+            if (!Sec("world.downtown")) goto skip_world_downtown;
+            if (CityBuilder.PlazaSpots.Count > 0)
+            {
+                Vector3 pz = CityBuilder.PlazaSpots[0];
+                Snapshot("world_downtown_plaza", pz + new Vector3(-14f, 2f, -14f), pz + new Vector3(0f, 6f, 0f));
+            }
+            if (CityBuilder.GarageSpots.Count >= 2)
+                Snapshot("world_downtown_garage", CityBuilder.GarageSpots[0], CityBuilder.GarageSpots[1]);
+            Snapshot("world_district_downtown", new Vector3(37f, 2.2f, -200f), new Vector3(37f, 40f, 0f));
+            skip_world_downtown: ;
+        }
+
+#if UNITY_EDITOR
+        /// <summary>Renders the view and measures how much of the open water's detail (bottom-left 128 px block, left of the
+        /// bridge) sits in one spatial frequency: the strongest peak of the windowed 2D power spectrum over the total.
+        /// Repeating stripes or moire make one sharp peak (the old sea scored 0.13-0.16); natural water spreads it out.</summary>
+        /// <summary>Fraction of pixels whose brightness changes by more than 6% between the game's draw distance and
+        /// a forced lodBias of 40 (everything drawn), seen from one spot. Small means nothing pops in at that view.</summary>
+        float PopInScore(Vector3 from, Vector3 at, out string why)
+        {
+            why = "no camera";
+            Camera cam = Camera.main;
+            if (cam == null) return -1f;
+            const int W = 640, H = 360;
+            float oldBias = QualitySettings.lodBias;
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                Color[][] shots = new Color[2][];
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    QualitySettings.lodBias = pass == 0 ? oldBias : 40f;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                    shots[pass] = tex.GetPixels();
+                }
+                int changed = 0;
+                for (int i = 0; i < shots[0].Length; i++)
+                    if (Mathf.Abs(shots[0][i].grayscale - shots[1][i].grayscale) > 0.06f) changed++;
+                float frac = changed / (float)shots[0].Length;
+                why = $"from {from:F0}: {frac * 100f:F2}% of pixels pop (lodBias {oldBias})";
+                return frac;
+            }
+            finally
+            {
+                QualitySettings.lodBias = oldBias;
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
+#endif
+        /// <summary>Counts pairs of vertical triangles from different renderers or materials that lie in the same plane (to
+        /// 3 mm) and overlap by more than 0.05 m2, within radius of centre: surfaces that z-fight. Names the worst ten.</summary>
+        static int ZFightPairs(Vector3 centre, float radius, out string why)
+        {
+            var planes = new Dictionary<(int, int, int, int), List<(int owner, Vector2 min, Vector2 max, string name)>>();
+            var owners = new Dictionary<Transform, int>();
+            int owner = 0;
+            foreach (MeshRenderer mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                if (!mr.enabled || mr.sharedMaterial == null) continue;
+                if ((mr.bounds.ClosestPoint(centre) - centre).sqrMagnitude > radius * radius) continue;
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+                if (mr.sharedMaterial.renderQueue >= 2450) continue;   // cut-out leaves and transparent glass do not z-fight the same way
+                Mesh m = mf.sharedMesh;
+                Vector3[] v = m.vertices; int[] tri = m.triangles;
+                Matrix4x4 w = mr.localToWorldMatrix;
+                string name = mr.name + " [" + mr.sharedMaterial.name + "]";
+                Transform root = mr.transform;
+                while (root.parent != null && root.name != "Shopfront" && !root.name.StartsWith("Building") && root.name != "Shops" && root.name != "Ground Core")
+                    root = root.parent;
+                if (!owners.TryGetValue(root, out int thisOwner)) { thisOwner = ++owner; owners[root] = thisOwner; }
+                else { /* already unique per module */ }
+                for (int i = 0; i + 2 < tri.Length; i += 3)
+                {
+                    Vector3 p0 = w.MultiplyPoint3x4(v[tri[i]]), p1 = w.MultiplyPoint3x4(v[tri[i + 1]]), p2 = w.MultiplyPoint3x4(v[tri[i + 2]]);
+                    Vector3 cen = (p0 + p1 + p2) / 3f;
+                    if ((cen - centre).sqrMagnitude > radius * radius) continue;
+                    Vector3 n = Vector3.Cross(p1 - p0, p2 - p0);
+                    float area = n.magnitude * 0.5f;
+                    if (area < 0.02f) continue;
+                    n /= area * 2f;
+                    if (Mathf.Abs(n.y) > 0.1f) continue;   // walls only
+                    var key = (Mathf.RoundToInt(n.x * 200f), Mathf.RoundToInt(n.y * 200f), Mathf.RoundToInt(n.z * 200f), Mathf.RoundToInt(Vector3.Dot(n, p0) / 0.003f));
+                    Vector3 u = Vector3.Cross(Vector3.up, n).normalized;
+                    Vector2 q0 = new Vector2(Vector3.Dot(p0, u), p0.y), q1 = new Vector2(Vector3.Dot(p1, u), p1.y), q2 = new Vector2(Vector3.Dot(p2, u), p2.y);
+                    if (!planes.TryGetValue(key, out var list)) planes[key] = list = new List<(int, Vector2, Vector2, string)>();
+                    list.Add((thisOwner, Vector2.Min(q0, Vector2.Min(q1, q2)), Vector2.Max(q0, Vector2.Max(q1, q2)), name));
+                }
+            }
+            int pairs = 0;
+            var worst = new List<(float area, string what)>();
+            foreach (var list in planes.Values)
+            {
+                if (list.Count < 2 || list.Count > 4000) continue;
+                for (int i = 0; i < list.Count; i++)
+                    for (int j = i + 1; j < list.Count; j++)
+                    {
+                        if (list[i].owner == list[j].owner) continue;
+                        Vector2 lo = Vector2.Max(list[i].min, list[j].min), hi = Vector2.Min(list[i].max, list[j].max);
+                        float ov = Mathf.Max(0f, hi.x - lo.x) * Mathf.Max(0f, hi.y - lo.y);
+                        if (ov < 0.05f) continue;
+                        pairs++;
+                        if (worst.Count < 40) worst.Add((ov, $"{list[i].name} x {list[j].name} {ov:F1}m2 at u={lo.x:F1} y={lo.y:F1}"));
+                    }
+            }
+            worst.Sort((x, y) => y.area.CompareTo(x.area));
+            why = "";
+            for (int i = 0; i < Mathf.Min(10, worst.Count); i++) why += " | " + worst[i].what;
+            if (pairs > 0) Debug.Log("SMOKE INFO: z-fight pairs on the drive street:" + why);
+            return pairs;
+        }
+
+        /// <summary>One rendered view (post effects included) as pixels, bottom row first.</summary>
+        Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H)
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return new Color[W * H];
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                return tex.GetPixels();
+            }
+            finally
+            {
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
+        /// <summary>Cloud cover, outline sharpness and interior shading of a sky-only picture (see the cloud check).</summary>
+        static void CloudQuality(Color[] px, int W, int H, out float cover, out float edge, out float shade)
+        {
+            var lum = new float[W * H]; var cloud = new bool[W * H]; var sky = new bool[W * H];
+            var cl = new List<float>(); float skySum = 0f; int skyN = 0;
+            for (int k = 0; k < px.Length; k++)
+            {
+                Color c = px[k];
+                float l = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f, sat = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+                lum[k] = l;
+                cloud[k] = sat < 0.12f && l > 0.35f;
+                sky[k] = !cloud[k] && c.b > c.r;
+                if (cloud[k]) cl.Add(l); else if (sky[k]) { skySum += l; skyN++; }
+            }
+            cover = cl.Count / (float)px.Length;
+            edge = 0f; shade = 0f;
+            if (cl.Count < 50 || skyN < 50) return;
+            cl.Sort();
+            shade = cl[(int)(cl.Count * 0.9f)] - cl[(int)(cl.Count * 0.1f)];
+            float mean = 0f; foreach (float v in cl) mean += v; mean /= cl.Count;
+            float contrast = Mathf.Max(0.02f, mean - skySum / skyN);
+            float g = 0f; int n = 0;
+            for (int y = 1; y < H - 1; y++)
+                for (int x = 1; x < W - 1; x++)
+                {
+                    int k = y * W + x;
+                    if (!cloud[k] || (cloud[k - 1] && cloud[k + 1] && cloud[k - W] && cloud[k + W])) continue;
+                    float gx = (lum[k + 1] - lum[k - 1]) * 0.5f, gy = (lum[k + W] - lum[k - W]) * 0.5f;
+                    g += Mathf.Sqrt(gx * gx + gy * gy); n++;
+                }
+            edge = n > 0 ? g / n / contrast : 0f;
+        }
+
+        /// <summary>Average colour of one rendered view (post effects included) and its mean saturation (max-min of rgb).</summary>
+        Color MeanColour(Vector3 from, Vector3 at, out float saturation)
+        {
+            saturation = 0f;
+            Camera cam = Camera.main;
+            if (cam == null) return Color.black;
+            const int W = 320, H = 180;
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                Color sum = Color.black; float sat = 0f;
+                Color[] px = tex.GetPixels();
+                foreach (Color c in px) { sum += c; sat += Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b)); }
+                saturation = sat / px.Length;
+                return sum / px.Length;
+            }
+            finally
+            {
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
+#if UNITY_EDITOR
+        float SeaStripeScore(Vector3 from, Vector3 at, out string why)
+        {
+            why = "no camera";
+            Camera cam = Camera.main;
+            if (cam == null) return -1f;
+            const int W = 1280, H = 720, N = 128;
+            var rt = new RenderTexture(W, H, 24);
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                Color[] px = tex.GetPixels(0, 0, N, N);
+                Destroy(tex);
+                float mean = 0f; foreach (Color c in px) mean += c.grayscale / (N * N);
+                // Hann-windowed, mean-removed brightness, then a separable DFT (rows, then columns)
+                var re = new float[N, N]; var im = new float[N, N];
+                for (int y = 0; y < N; y++)
+                    for (int x = 0; x < N; x++)
+                    {
+                        float wv = (0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * y / (N - 1))) * (0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * x / (N - 1)));
+                        re[y, x] = (px[y * N + x].grayscale - mean) * wv;
+                    }
+                var cosT = new float[N]; var sinT = new float[N];
+                for (int k = 0; k < N; k++) { cosT[k] = Mathf.Cos(2f * Mathf.PI * k / N); sinT[k] = Mathf.Sin(2f * Mathf.PI * k / N); }
+                var r1 = new float[N, N]; var i1 = new float[N, N];
+                for (int y = 0; y < N; y++)
+                    for (int u = 0; u < N; u++)
+                    {
+                        float sr = 0f, si = 0f;
+                        for (int x = 0; x < N; x++) { int t = (u * x) % N; sr += re[y, x] * cosT[t]; si -= re[y, x] * sinT[t]; }
+                        r1[y, u] = sr; i1[y, u] = si;
+                    }
+                float total = 0f, peak = 0f;
+                for (int u = 0; u < N; u++)
+                    for (int v = 0; v < N; v++)
+                    {
+                        float sr = 0f, si = 0f;
+                        for (int y = 0; y < N; y++)
+                        {
+                            int t = (v * y) % N;
+                            sr += r1[y, u] * cosT[t] + i1[y, u] * sinT[t];
+                            si += i1[y, u] * cosT[t] - r1[y, u] * sinT[t];
+                        }
+                        int fu = u <= N / 2 ? u : u - N, fv = v <= N / 2 ? v : v - N;
+                        if (fu * fu + fv * fv < 9) continue;   // skip the slow gradients (haze, horizon)
+                        float pw = sr * sr + si * si;
+                        total += pw; peak = Mathf.Max(peak, pw);
+                    }
+                float score = total > 0f ? peak / total * 2f : 0f;   // x2: every real peak has a mirror twin
+                why = $"spectral peak share={score:F3} (limit 0.07; the old striped sea was 0.13-0.16)";
+                return score;
+            }
+            catch (System.Exception e) { why = "render failed: " + e.Message; return -1f; }
+            finally { cam.targetTexture = oldTarget; RenderTexture.active = null; cam.transform.SetPositionAndRotation(oldPos, oldRot); rt.Release(); }
+        }
+#endif
+
+        IEnumerator BeachChecks(Game game, PlayerController player)
+        {
+            // the sea as a volume (for swimming; the stroke itself is the movement work's)
+            Vector3 wade = new Vector3(845f, 0f, 0f), deep = new Vector3(890f, 0f, 0f), sand = new Vector3(740f, 0f, 0f);
+            float dWade = Sea.Depth(wade), dDeep = Sea.Depth(deep);
+            Check("the beach shelves into swimmable water (sand dry, shallows waist deep, deep beyond)",
+                !Sea.IsWater(sand) && Sea.CanWade(wade) && dWade > 0.3f && dWade < Sea.WadeDepth && dDeep > 1.8f && Sea.IsInWater(new Vector3(890f, -3f, 0f)),
+                $"sand water={Sea.IsWater(sand)} wade depth={dWade:F2} deep={dDeep:F2}");
+            float s0 = Sea.SurfaceHeight(deep, 0f), s1 = Sea.SurfaceHeight(deep, 1.7f);
+            Check("the sea has a gentle swell", Mathf.Abs(s0 - s1) > 0.01f && Mathf.Abs(s0 - Sea.Level) <= Sea.SwellHeight * 1.6f, $"surface {s0:F3} -> {s1:F3}");
+            Check("wading is safe, deep water is not (until swimming lands)", !Sea.TooDeep(new Vector3(845f, Sea.FloorAt(845f), 0f)) && Sea.TooDeep(new Vector3(0f, -1.8f, 366f)));
+
+            // busy noon on the beach
+            BeachLife beach = game.Beach;
+            Pedestrians people = game.People;
+            Vector3 stand = new Vector3(745f, Sea.GroundAt(new Vector3(745f, 0f, 0f)) + 0.1f, 0f);
+            player.Teleport(stand, Quaternion.LookRotation(Vector3.right));
+            if (game.Clock != null) game.Clock.SetHour(12f);
+            Density.TestStep = Density.DefaultStep;
+            people.frozen = false;
+            beach.frozen = false;
+            beach.Clear();
+            for (float t = 0f; t < 15f && (beach.Count(false) < beach.SandTarget || beach.Count(true) < beach.WaterTarget); t += Time.deltaTime)
+                yield return null;
+            yield return new WaitForSeconds(2f);
+            int onSand = beach.Count(false), inWater = beach.Count(true);
+            const int N = 20, M = 8;
+            Check($"the beach is busy at noon on Busy (at least {N} on the sand, {M} in the water)", onSand >= N && inWater >= M,
+                $"sand={onSand}/{beach.SandTarget} water={inWater}/{beach.WaterTarget}");
+            int games = beach.CountRole(BeachLife.Role.Volleyball) + beach.CountRole(BeachLife.Role.Frisbee);
+            Check("sunbathers, strollers, ball games, waders and swimmers all there",
+                beach.CountRole(BeachLife.Role.Sunbathe) > 0 && beach.CountRole(BeachLife.Role.Stroll) > 0 && games > 0
+                && beach.CountRole(BeachLife.Role.Wade) > 0 && beach.CountRole(BeachLife.Role.Swim) > 0,
+                $"sunbathe={beach.CountRole(BeachLife.Role.Sunbathe)} stroll={beach.CountRole(BeachLife.Role.Stroll)} games={games} wade={beach.CountRole(BeachLife.Role.Wade)} swim={beach.CountRole(BeachLife.Role.Swim)}");
+            int bad = beach.Misplaced(out string why);
+            Check("nobody on the beach is underwater, floating, or sunk in the sand", bad == 0 && onSand + inWater > 0, $"{bad} wrong{why}");
+            Pedestrian.AllFullDetail = true;
+            yield return null; yield return null;
+            Snapshot("world_beach_life", new Vector3(745f, 5f, -40f), new Vector3(830f, -1.5f, 10f));
+            Snapshot("world_beach_water", new Vector3(812f, 2.5f, 30f), new Vector3(870f, -2f, -10f));
+            Pedestrian.AllFullDetail = false;
+            beach.Clear();
+            beach.frozen = true;
+        }
+    }
+}

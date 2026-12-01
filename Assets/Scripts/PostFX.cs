@@ -103,6 +103,40 @@ namespace PalmCity
             return Mathf.Lerp(x, s, 0.25f);
         }
 
+        public float sunFlare = 1f;
+        /// <summary>The time-of-day and weather grade Weather sets each frame: gain tint and exposure, shadow lift and saturation.</summary>
+        public Color moodGain = Color.white;
+        /// <summary>Wet-street screen-space reflections (Weather sets this from how wet the roads are).</summary>
+        public float wetReflections;
+        /// <summary>Street height the reflections treat as the mirror plane.</summary>
+        public float StreetLevel = 0.1f;
+        /// <summary>When 0 or more, used instead of wetReflections (the smoke test compares on and off).</summary>
+        public float wetReflectionsOverride = -1f;
+        public bool WetSsrRan { get; private set; }
+        public float moodExposure = 1f;
+        public Color moodLift = Color.clear;
+        public float moodSaturation = 1f;
+        /// <summary>How much sun flare the last frame drew (0 = sun off screen, below the horizon or dim).</summary>
+        public float LastSunFlare { get; private set; }
+
+        // the sun's place on screen and how strong its glare is; the shader checks the depth buffer for occlusion
+        void SetSun()
+        {
+            Light sun = RenderSettings.sun;
+            float strength = 0f;
+            Vector3 vp = Vector3.zero;
+            if (sun != null && sun.enabled && sunFlare > 0f)
+            {
+                Vector3 toSun = -sun.transform.forward;
+                vp = m_camera.WorldToViewportPoint(m_camera.transform.position + toSun * 1000f);
+                float above = Mathf.Clamp01(toSun.y * 6f);                                     // fades as it sets
+                float onScreen = vp.z > 0f ? Mathf.Clamp01(1.3f - 2.2f * Mathf.Max(Mathf.Abs(vp.x - 0.5f), Mathf.Abs(vp.y - 0.5f))) : 0f;
+                strength = sunFlare * above * onScreen * Mathf.Clamp01(sun.intensity) * (1f - 0.8f * Mathf.Clamp01(RenderSettings.fogDensity * 300f));
+            }
+            LastSunFlare = strength;
+            m_material.SetVector("_Sun", new Vector4(vp.x, vp.y, strength, m_camera.aspect));
+        }
+
         void OnRenderImage(RenderTexture source, RenderTexture destination)
         {
             if (m_material == null)
@@ -123,6 +157,28 @@ namespace PalmCity
             m_material.SetFloat("_Grade", grade);
             m_material.SetFloat("_HeatHaze", heatHaze);
             m_material.SetFloat("_Grain", grain);
+            m_material.SetVector("_MoodGain", new Vector4(moodGain.r, moodGain.g, moodGain.b, moodExposure));
+            m_material.SetVector("_MoodLift", new Vector4(moodLift.r, moodLift.g, moodLift.b, moodSaturation));
+            SetSun();
+
+            {
+                Matrix4x4 pm = m_camera.projectionMatrix;
+                m_material.SetVector("_ProjInfo", new Vector4(1f / pm.m00, 1f / pm.m11, 0f, 0f));
+            }
+            // wet streets mirror the city: screen-space reflections on the ground, before the glow and the grade
+            RenderTexture wet = null;
+            float wetAmount = wetReflectionsOverride >= 0f ? wetReflectionsOverride : wetReflections;
+            WetSsrRan = false;
+            if (wetAmount > 0.02f)
+            {
+                Vector3 up = m_camera.worldToCameraMatrix.MultiplyVector(Vector3.up);
+                m_material.SetVector("_UpView", new Vector4(up.x, up.y, -up.z, 0f));
+                m_material.SetVector("_WetSSR", new Vector4(wetAmount, m_camera.transform.position.y - StreetLevel, Time.time, 0f));
+                wet = RenderTexture.GetTemporary(source.width, source.height, 0, source.format);
+                Graphics.Blit(source, wet, m_material, 5);
+                source = wet;
+                WetSsrRan = true;
+            }
 
             // contact shadows at half size, softened, then multiplied into the picture
             RenderTexture ao = null;
@@ -162,6 +218,8 @@ namespace PalmCity
             Graphics.Blit(source, destination, m_material, 3);
             if (ao != null)
                 RenderTexture.ReleaseTemporary(ao);
+            if (wet != null)
+                RenderTexture.ReleaseTemporary(wet);
 
             for (int i = 0; i < Levels; i++)
             {

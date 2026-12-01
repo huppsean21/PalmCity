@@ -21,62 +21,97 @@ namespace PalmCity
 
         /// <summary>0 in full daylight, 1 in full night.</summary>
         public float Night01 { get; private set; }
+        /// <summary>Golden hour: 1 with the sun on the horizon, 0 by mid-morning and at night.</summary>
+        public float Dusk01 { get; private set; }
         public bool LampsOn => Night01 > 0.45f;
 
         // smoggy, warm distance like San Andreas' Los Santos rather than clean sea air
         public static readonly Color DayHaze = new Color(0.78f, 0.75f, 0.66f);
-        static readonly Color DuskHaze = new Color(0.86f, 0.56f, 0.38f);
+        static readonly Color DuskHaze = new Color(0.95f, 0.55f, 0.28f);
         static readonly Color NightHaze = new Color(0.03f, 0.04f, 0.08f);
 
         float m_nextEnvironment, m_nextLampUpdate;
         Material m_clouds;
 
         /// <summary>A sheet of drifting cloud high over the island.</summary>
+        public int CloudNoiseSize { get; private set; }
+        public bool VolumetricClouds => m_clouds != null && m_clouds.HasProperty("_Thickness") && m_clouds.shader.isSupported;
+
         public void BuildClouds()
         {
             Shader shader = Resources.Load<Shader>("Shaders/Clouds");
             if (shader == null || !shader.isSupported)
                 return;
 
-            // soft noise for the cloud shapes
-            const int size = 128;
-            var rng = new System.Random(77);
-            var coarse = new float[17 * 17];
-            for (int i = 0; i < 16; i++)
-                for (int j = 0; j < 16; j++)
-                    coarse[i * 17 + j] = (float)rng.NextDouble();
-            for (int i = 0; i <= 16; i++)                      // wrap the edges so the texture tiles
-            {
-                coarse[i * 17 + 16] = coarse[i * 17];
-                coarse[16 * 17 + i] = coarse[i];
-            }
-            coarse[16 * 17 + 16] = coarse[0];
-
+            // cloud noise, tiling: R = four-octave value-noise fBm (the big shapes), G = inverted cellular (Worley)
+            // noise in two octaves (cauliflower billows that erode the edges crisply instead of smearing them)
+            const int size = 256;
             var px = new Color[size * size];
-            for (int y = 0; y < size; y++)
+            var rng = new System.Random(77);
+            float[][] lattice = new float[4][];
+            int[] cellsPer = { 8, 16, 32, 64 };
+            for (int o = 0; o < 4; o++)
             {
+                lattice[o] = new float[cellsPer[o] * cellsPer[o]];
+                for (int k = 0; k < lattice[o].Length; k++) lattice[o][k] = (float)rng.NextDouble();
+            }
+            int[] worleyCells = { 8, 16 };
+            var points = new Vector2[2][];
+            for (int o = 0; o < 2; o++)
+            {
+                int n = worleyCells[o];
+                points[o] = new Vector2[n * n];
+                for (int k = 0; k < points[o].Length; k++) points[o][k] = new Vector2((float)rng.NextDouble(), (float)rng.NextDouble());
+            }
+            for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
                 {
-                    float fx = x / 8f, fy = y / 8f;
-                    int x0 = (int)fx, y0 = (int)fy;
-                    float tx = Mathf.SmoothStep(0f, 1f, fx - x0), ty = Mathf.SmoothStep(0f, 1f, fy - y0);
-                    float a = Mathf.Lerp(coarse[y0 * 17 + x0], coarse[y0 * 17 + x0 + 1], tx);
-                    float b = Mathf.Lerp(coarse[(y0 + 1) * 17 + x0], coarse[(y0 + 1) * 17 + x0 + 1], tx);
-                    float v = Mathf.Lerp(a, b, ty);
-                    px[y * size + x] = new Color(v, v, v, 1f);
+                    float fbm = 0f, amp = 0.5f, norm = 0f;
+                    for (int o = 0; o < 4; o++)
+                    {
+                        int n = cellsPer[o];
+                        float fx = x * n / (float)size, fy = y * n / (float)size;
+                        int x0 = (int)fx, y0 = (int)fy;
+                        float tx = Mathf.SmoothStep(0f, 1f, fx - x0), ty = Mathf.SmoothStep(0f, 1f, fy - y0);
+                        float[] L = lattice[o];
+                        float v00 = L[(y0 % n) * n + x0 % n], v10 = L[(y0 % n) * n + (x0 + 1) % n];
+                        float v01 = L[((y0 + 1) % n) * n + x0 % n], v11 = L[((y0 + 1) % n) * n + (x0 + 1) % n];
+                        fbm += amp * Mathf.Lerp(Mathf.Lerp(v00, v10, tx), Mathf.Lerp(v01, v11, tx), ty);
+                        norm += amp; amp *= 0.5f;
+                    }
+                    fbm /= norm;
+                    float worley = 0f;
+                    for (int o = 0; o < 2; o++)
+                    {
+                        int n = worleyCells[o];
+                        float fx = x * n / (float)size, fy = y * n / (float)size;
+                        int cx = (int)fx, cy = (int)fy;
+                        float best = 9f;
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int ix = cx + dx, iy = cy + dy;
+                                Vector2 pt = points[o][((iy % n + n) % n) * n + (ix % n + n) % n];
+                                float ddx = ix + pt.x - fx, ddy = iy + pt.y - fy;
+                                best = Mathf.Min(best, ddx * ddx + ddy * ddy);
+                            }
+                        worley += (o == 0 ? 0.65f : 0.35f) * (1f - Mathf.Clamp01(Mathf.Sqrt(best) * 1.15f));
+                    }
+                    px[y * size + x] = new Color(fbm, worley, 0f, 1f);
                 }
-            }
-            var noise = new Texture2D(size, size, TextureFormat.RGB24, true, true) { name = "Cloud Noise" };
+            var noise = new Texture2D(size, size, TextureFormat.RGBA32, true, true) { name = "Cloud Noise" };
             noise.SetPixels(px);
             noise.wrapMode = TextureWrapMode.Repeat;
             noise.filterMode = FilterMode.Trilinear;
             noise.Apply(true);
+            CloudNoiseSize = size;
 
             GameObject sheet = GameObject.CreatePrimitive(PrimitiveType.Plane);
             sheet.name = "Clouds";
             Destroy(sheet.GetComponent<Collider>());
-            sheet.transform.position = new Vector3(0f, 420f, 0f);
-            sheet.transform.localScale = new Vector3(600f, 1f, 600f);
+            // the bottom of the volumetric slab (the shader marches 380-720 m from here), wide enough to reach the haze
+            sheet.transform.position = new Vector3(0f, 380f, 0f);
+            sheet.transform.localScale = new Vector3(1800f, 1f, 1800f);
 
             m_clouds = new Material(shader) { mainTexture = noise };
             var renderer = sheet.GetComponent<Renderer>();
@@ -126,8 +161,10 @@ namespace PalmCity
             bool isDay = dayFraction > 0f && dayFraction < 1f;
             float elevation = isDay ? Mathf.Sin(Mathf.PI * dayFraction) * 68f : -20f;
 
-            Night01 = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-2f, 14f, elevation));
-            float dusk = isDay ? 1f - Mathf.InverseLerp(0f, 20f, elevation) : 0f;
+            // night falls once the sun is down (not while it still lights the street), so golden hour gets its turn
+            Night01 = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-5f, 8f, elevation));
+            float dusk = isDay ? 1f - Mathf.InverseLerp(0f, 28f, elevation) : 0f;
+            Dusk01 = dusk * (1f - Night01);
 
             if (sun != null)
             {
@@ -135,7 +172,7 @@ namespace PalmCity
                 {
                     float azimuth = Mathf.Lerp(-110f, 110f, dayFraction);
                     sun.transform.rotation = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
-                    sun.color = Color.Lerp(new Color(1f, 0.50f, 0.26f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(0f, 25f, elevation));
+                    sun.color = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
                     sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
                 }
                 else
@@ -160,9 +197,12 @@ namespace PalmCity
                 sky.SetFloat("_Exposure", Mathf.Lerp(1.25f, 0.08f, Night01));
 
             Color haze = Color.Lerp(DayHaze, NightHaze, Night01);
-            RenderSettings.fogColor = Color.Lerp(haze, DuskHaze, dusk * 0.55f * (1f - Night01));
-            RenderSettings.reflectionIntensity = Mathf.Lerp(1f, 0.4f, Night01);
-            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 1.6f, Night01);
+            RenderSettings.fogColor = Color.Lerp(haze, DuskHaze, dusk * 0.8f * (1f - Night01));
+            // wet roads reflect more, even at night (dry nights keep dimmer reflections)
+            float wetRefl = Weather.Instance != null ? Weather.Instance.Wetness : 0f;
+            RenderSettings.reflectionIntensity = Mathf.Lerp(Mathf.Lerp(1f, 0.4f, Night01), 1.15f, wetRefl);
+            // nights are dark like the benchmark: the street is lit by lamps, signs and windows, not a bright ambient wash
+            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01);
 
             StreetLights.SetOn(LampsOn);
 

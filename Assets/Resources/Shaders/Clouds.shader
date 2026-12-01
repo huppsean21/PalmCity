@@ -1,4 +1,6 @@
-// A drifting cloud layer high above the city, drawn on one big sheet.
+// Volumetric cumulus over the city: each pixel of a high sheet marches a ray through a 380-720 m slab of
+// noise-built cloud, with Beer-Lambert absorption, a short march toward the sun for self-shadowing
+// (dark bellies, bright tops), a forward-scatter silver lining and powder darkening at the edges.
 Shader "PalmCity/Clouds"
 {
     Properties
@@ -6,6 +8,8 @@ Shader "PalmCity/Clouds"
         _MainTex ("Noise", 2D) = "white" {}
         _Color ("Colour", Color) = (1, 1, 1, 1)
         _Cover ("Clear sky amount", Range(0, 1)) = 0.52
+        _Thickness ("Slab thickness (m)", Float) = 340
+        _Density ("Density", Float) = 0.022
     }
     SubShader
     {
@@ -16,14 +20,17 @@ Shader "PalmCity/Clouds"
 
         Pass
         {
+            Tags { "LightMode" = "ForwardBase" }
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma target 3.0
             #include "UnityCG.cginc"
+            #include "UnityLightingCommon.cginc"
 
             sampler2D _MainTex;
             fixed4 _Color;
-            float _Cover;
+            float _Cover, _Thickness, _Density;
 
             struct v2f
             {
@@ -39,19 +46,88 @@ Shader "PalmCity/Clouds"
                 return o;
             }
 
+            static const float Base = 380.0;
+
+            // cloud density at a point: coverage from the fBm (R) with a sharp threshold, a rounded height profile,
+            // and cellular billows (G) eating into the edges so the outline is crisp cauliflower, not a smeared blob
+            float Density (float3 p)
+            {
+                float h = saturate((p.y - Base) / _Thickness);
+                float2 wind = _Time.y * float2(2.2, 0.9);
+                float2 q = (p.xz + wind) * 0.00028;
+                float shape = tex2Dlod(_MainTex, float4(q, 0, 0)).r;
+                // cumulus domes: the denser the coverage, the taller the cloud; a flat base and rounded top, so seen
+                // from below at an angle they are heaps, not vertical columns smeared toward the horizon
+                float cover = saturate((shape - _Cover * 0.9) * 3.0);
+                float d = saturate((cover - h * 1.05) * 28.0) * saturate(h * 14.0);
+                if (d <= 0.0) return 0.0;
+                float2 dq = (p.xz + wind * 1.6) * 0.0021 + p.y * 0.0013;
+                float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.65 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.35;
+                // erode most where the cloud is thin (edges, base, top): remap the coverage by the billows
+                d = saturate((d - (1.0 - billow) * (0.55 + 0.3 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.55));
+                return d;
+            }
+
             fixed4 frag (v2f i) : SV_Target
             {
-                float2 p = i.worldPos.xz * 0.00035 + _Time.y * float2(0.0012, 0.0005);
-                float n = tex2D(_MainTex, p).r * 0.55
-                        + tex2D(_MainTex, p * 2.7 + 0.3).r * 0.28
-                        + tex2D(_MainTex, p * 7.1 + 0.7).r * 0.17;
+                float3 cam = _WorldSpaceCameraPos;
+                float3 dir = normalize(i.worldPos - cam);
+                if (dir.y <= 0.01 && cam.y < Base) return 0;
 
-                float a = smoothstep(_Cover, _Cover + 0.22, n);
-                float away = length(i.worldPos.xz - _WorldSpaceCameraPos.xz);
-                a *= saturate(1.0 - away / 2600.0);
+                // the stretch of the view ray inside the slab
+                float tIn = (Base - cam.y) / dir.y, tOut = (Base + _Thickness - cam.y) / dir.y;
+                if (cam.y > Base && cam.y < Base + _Thickness) tIn = 0;
+                if (tIn > tOut) { float t = tIn; tIn = tOut; tOut = t; }
+                tIn = max(tIn, 0);
+                float away = tIn * length(dir.xz);
+                if (away > 9000.0) return 0;
+                float span = min(tOut - tIn, 1500.0);
 
-                float shade = lerp(0.80, 1.0, smoothstep(_Cover, _Cover + 0.45, n));
-                return fixed4(_Color.rgb * shade, a * _Color.a);
+                float3 sunDir = normalize(_WorldSpaceLightPos0.xyz);
+                float sunUp = saturate(sunDir.y * 4.0 + 0.15);
+                float cosA = dot(dir, sunDir);
+                // Henyey-Greenstein forward lobe plus a little back-scatter
+                float g = 0.55;
+                float hg = (1 - g * g) / pow(1 + g * g - 2 * g * cosA, 1.5) * 0.0796;
+                float phase = 0.7 + hg * 2.2;
+
+                const int STEPS = 56;
+                float stepLen = span / STEPS;
+                // interleaved gradient noise: a fine, even dither that the eye reads as smooth, not white-noise speckle
+                float jitter = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+                float trans = 1.0;
+                float3 light = 0;
+                float3 sunCol = _Color.rgb * (0.45 + 0.75 * _LightColor0.rgb);
+                float3 ambTop = lerp(unity_AmbientSky.rgb * 1.6, _Color.rgb * 0.95, 0.5);
+                float3 ambBot = (unity_AmbientGround.rgb * 0.5 + unity_FogColor.rgb * 0.3) * 0.8;
+                [loop] for (int s = 0; s < STEPS; s++)
+                {
+                    float3 p = cam + dir * (tIn + (s + jitter) * stepLen);
+                    float d = Density(p);
+                    if (d > 0.002)
+                    {
+                        // light reaching this point: a short march toward the sun
+                        float shadow = 0;
+                        [unroll] for (int k = 1; k <= 4; k++)
+                            shadow += Density(p + sunDir * (k * k * 14.0)) * (k * 1.0);
+                        float toSun = exp(-shadow * _Density * 95.0);
+                        float powder = 1.0 - exp(-d * 9.0);
+                        float h = saturate((p.y - Base) / _Thickness);
+                        float3 amb = lerp(ambBot, ambTop, h);
+                        float3 c = sunCol * toSun * phase * powder * sunUp * 1.45 + amb * lerp(0.35, 0.7, h);
+                        float ext = d * _Density * stepLen;
+                        float a = 1.0 - exp(-ext);
+                        light += trans * a * c;
+                        trans *= 1.0 - a;
+                        if (trans < 0.02) break;
+                    }
+                }
+                float alpha = (1.0 - trans) * _Color.a;
+                // melt into the haze far away
+                float fade = saturate(1.0 - away / 9000.0);
+                float3 col = light / max(1.0 - trans, 1e-3);
+                col = lerp(unity_FogColor.rgb, col, saturate(fade * 1.4));
+                return fixed4(col, alpha * fade);
             }
             ENDCG
         }

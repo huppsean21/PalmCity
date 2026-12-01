@@ -1,9 +1,7 @@
-# Run on a machine with Python 3, numpy and Pillow, after downloading the ambientCG 1K-JPG zips listed in CREDITS.md into A.
-# Output goes to O; copy the results into Assets/Resources/Textures.
 # Builds Palm City's surface textures from CC0 ambientCG scans (downloaded from ambientcg.com).
 import numpy as np, glob
 from PIL import Image, ImageFilter
-A='/workspace/pcgfx/acg/'; O='/workspace/pcgfx/tex/'
+A='/workspace/pcgfx/acg2/'; O='/workspace/pcgfx/tex2/'
 rng=np.random.default_rng(1986)
 def load(asset,kind,size):
     f=glob.glob(f'{A}{asset}/*_{kind}.jpg')[0]
@@ -37,7 +35,7 @@ def blend_normal(n1,n2):
     a=n1*2-1; b=n2*2-1; r=np.dstack([a[...,0]+b[...,0],a[...,1]+b[...,1],a[...,2]*b[...,2]])
     r/=np.linalg.norm(r,axis=2,keepdims=True); return r*0.5+0.5
 
-S=1024
+S=2048
 # ---------- Road: real asphalt, worn markings, tyre tracks, cracks and oil (u across four lanes, v along) ----------
 c=load('Asphalt031','Color',S); n=load('Asphalt031','NormalGL',S)
 g=lum(c); g=0.16+0.10*(g-g.mean())/max(1e-3,g.std())*0.5
@@ -65,7 +63,7 @@ save(road,'Road'); save(blend_normal(n,normal_from_height(h,1.5)),'Road_n',90)
 S2=512
 cc=load('Asphalt031','Color',S2); g=lum(cc); g=0.16+0.05*(g-g.mean())/g.std()
 cw=np.dstack([g,g*0.99,g*0.96]); u2=(np.arange(S2)+0.5)/S2; U2=np.tile(u2,(S2,1)); V2=1-U2.T
-w2=fbm(S2,21,4,8); m=((V2<0.55)&(w2>0.22)).astype(np.float32)*np.clip((w2-0.22)*8,0,1)
+w2=fbm(S2,21,3,32); m=((V2<0.55)&(w2>0.25)).astype(np.float32)*np.clip((w2-0.25)*10,0,1)
 cw=cw*(1-m[...,None])+np.array([0.72,0.71,0.68])*m[...,None]
 save(cw,'Crosswalk'); save(load('Asphalt031','NormalGL',S2),'Crosswalk_n',90)
 # ---------- Asphalt (car parks, roofs): darker grainy asphalt, tinted by the game ----------
@@ -93,7 +91,10 @@ save(detail(load('Ground054','Color',S),0.82,0.25),'Sand'); save(load('Ground054
 # ---------- Facades: same window grid as Prims.BuildFacade (4 x 4 windows per repeat), on real plaster or brick ----------
 def facade(asset,name,sat,mean,seed):
     S=1024; cell=S//4; f=cell/64.
-    base=detail(load(asset,'Color',S),mean,sat); bn=load(asset,'NormalGL',S)
+    rep=4 if 'Brick' in asset else 1
+    base=detail(np.tile(load(asset,'Color',S//rep),(rep,rep,1))[:S,:S] if rep>1 else load(asset,'Color',S),mean,sat)
+    bn=np.tile(load(asset,'NormalGL',S//rep),(rep,rep,1))[:S,:S] if rep>1 else load(asset,'NormalGL',S)
+    if base.shape[0]<S: base=np.asarray(Image.fromarray((np.clip(base,0,1)*255).astype(np.uint8)).resize((S,S))).astype(np.float32)/255.
     r=np.random.default_rng(seed); kind=r.choice([0,1,2],size=(4,4),p=[0.62,0.26,0.12])
     alb=base.copy(); gloss=np.zeros((S,S,4),np.float32); gloss[...,3]=0.10; glow=np.zeros((S,S,3),np.float32); rel=np.zeros((S,S),np.float32)
     yy,xx=np.mgrid[0:S,0:S]; cx=(xx%cell)/f; cy=(yy%cell)/f   # cy measured from the TOP in image space
@@ -123,14 +124,14 @@ def facade(asset,name,sat,mean,seed):
     # AC units in a few windows (box below sill)
     gloss[...,0]=np.where(glass&~blind,0.75,np.where(frame,0.4,0)); gloss[...,3]=np.where(glass&~blind,0.9,np.where(frame,0.5,np.where(blind,0.6,0.1)))
     pane=(glass&~blind)|blind
-    glow=np.where((pane&(K==2))[...,None],1.0,np.where((pane&(K==1))[...,None],0.42,0.0))*np.ones(3)
+    glow=np.where((pane&(K==2))[...,None],0.85,np.where((pane&(K==1))[...,None],0.18,0.0))*np.ones(3)
     rel=np.where(win,np.where(glass,-0.4,0.1),0)+np.where(sill,0.4,0)
     nm=blend_normal(bn,normal_from_height(np.asarray(Image.fromarray(((rel+1)*100).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32)/100.,4))
     save(alb,name); save(nm,name+'_n',90); save(gloss,name+'_g'); save(glow,name+'_e')
 facade('Plaster007','Facade',0.25,0.80,321)
-facade('Bricks101','FacadeBrick',0.9,0.62,654)
+facade('Bricks101','FacadeBrick',0.6,0.60,654)
 print('ok')
 # ---------- Stucco: plain weathered render for small shops, garages and hoardings ----------
-st=detail(load('Plaster007','Color',1024),0.80,0.25); w=fbm(1024,77,4,3); st*=(1-0.15*np.clip((w-0.55)/0.25,0,1))[...,None]
-save(st,'Stucco'); save(load('Plaster007','NormalGL',1024),'Stucco_n',90)
+st=detail(load('Plaster007','Color',2048),0.80,0.25); w=fbm(2048,77,4,3); st*=(1-0.15*np.clip((w-0.55)/0.25,0,1))[...,None]
+save(st,'Stucco'); save(load('Plaster007','NormalGL',2048),'Stucco_n',90)
 print('stucco ok')

@@ -58,8 +58,23 @@ namespace PalmCity
         /// <summary>True where people and traffic are spawned: offline always; online, only on the host.</summary>
         public static bool HostSpawns => PlayerState.Local == null || PlayerState.Local.HasAuthority;
 
-        /// <summary>Downtown (the middle of the grid) is busier than the edges of the city.</summary>
-        public static float Area(Vector3 at)
+        /// <summary>Downtown (the middle of the old city) is busier than its edges; each district has its own level
+        /// (the beach strip as busy as downtown, the hood a little less, docks and the airport thin, farmland sparse).</summary>
+        public static float Area(Vector3 at) => Zone(at, true);
+        public static float AreaCars(Vector3 at) => Zone(at, false);
+
+        static float Zone(Vector3 at, bool people)
+        {
+            StreetGrid g = RoadNet.Nearest(at);
+            if (g == null || g == RoadNet.Core)
+                return CoreArea(at);
+            float level = people ? g.people : g.cars;
+            // out on a bridge or in open country, away from any street: thinner still
+            float d = g.Distance(at);
+            return d > 60f ? level * 0.3f : level;
+        }
+
+        static float CoreArea(Vector3 at)
         {
             Vector3 centre = Traffic.Node(CityBuilder.Blocks / 2, CityBuilder.Blocks / 2)
                 + new Vector3(CityBuilder.BlockSize + CityBuilder.RoadWidth, 0f, CityBuilder.BlockSize + CityBuilder.RoadWidth) * 0.5f;
@@ -98,7 +113,7 @@ namespace PalmCity
         /// <summary>How many people one player's ring should hold right now.</summary>
         public static int PeopleNear(Vector3 at) => Mathf.RoundToInt(PeopleBase * Level * Area(at) * People(Hour));
         /// <summary>How many traffic cars one player's ring should hold right now.</summary>
-        public static int CarsNear(Vector3 at) => Mathf.RoundToInt(CarsBase * Level * Area(at) * Cars(Hour));
+        public static int CarsNear(Vector3 at) => Mathf.RoundToInt(CarsBase * Level * AreaCars(at) * Cars(Hour));
 
         /// <summary>Every player's position (rings overlap when players are close, so the total is capped).</summary>
         public static void Centres(List<Vector3> into)
