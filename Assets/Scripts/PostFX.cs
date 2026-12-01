@@ -103,7 +103,7 @@ namespace PalmCity
 
         public float sunFlare = 1f;
         /// <summary>Strength of the light shafts that fall between buildings when the sun is on screen (0 = off).</summary>
-        public float godRays = 0.16f;
+        public float godRays = 0.32f;
         /// <summary>The time-of-day and weather grade Weather sets each frame: gain tint and exposure, shadow lift and saturation.</summary>
         public Color moodGain = Color.white;
         /// <summary>Wet-street screen-space reflections (Weather sets this from how wet the roads are).</summary>

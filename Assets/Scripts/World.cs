@@ -156,32 +156,27 @@ namespace PalmCity
 
         void Apply()
         {
-            // sunrise at 6, sunset at 20
+            // sunrise at 6, sunset at 20. The sun's height carries on below the horizon (a continuous curve), so dusk, night,
+            // the lamps and the moon all ease in: the old version snapped to "night" at exactly 20:00 and the whole picture
+            // jumped by a quarter in one second (the ATM-06 check caught it)
             float dayFraction = (hour - 6f) / 14f;
-            bool isDay = dayFraction > 0f && dayFraction < 1f;
-            float elevation = isDay ? Mathf.Sin(Mathf.PI * dayFraction) * 68f : -20f;
+            float elevation = Mathf.Max(-20f, Mathf.Sin(Mathf.PI * dayFraction) * 68f);
 
-            // night falls once the sun is down (not while it still lights the street), so golden hour gets its turn
             Night01 = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-5f, 8f, elevation));
-            float dusk = isDay ? 1f - Mathf.InverseLerp(0f, 28f, elevation) : 0f;
+            float dusk = Mathf.Clamp01(1f - Mathf.InverseLerp(0f, 28f, elevation));
             Dusk01 = dusk * (1f - Night01);
 
             if (sun != null)
             {
-                if (isDay)
-                {
-                    float azimuth = Mathf.Lerp(-110f, 110f, dayFraction);
-                    sun.transform.rotation = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
-                    sun.color = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
-                    sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
-                }
-                else
-                {
-                    // moonlight: dim, blue, from a fixed direction
-                    sun.transform.rotation = Quaternion.Euler(52f, 35f, 0f);
-                    sun.color = new Color(0.55f, 0.66f, 1f);
-                    sun.intensity = 0.16f;
-                }
+                float azimuth = Mathf.Lerp(-110f, 110f, Mathf.Clamp01(dayFraction));
+                Quaternion sunRot = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
+                Color sunCol = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
+                float sunInt = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
+                // moonlight: dim, blue, from a fixed direction; the sun hands over to it as it sinks from 1.5 degrees to -5
+                float moon = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.5f, -5f, elevation));
+                sun.transform.rotation = Quaternion.Slerp(sunRot, Quaternion.Euler(52f, 35f, 0f), moon);
+                sun.color = Color.Lerp(sunCol, new Color(0.55f, 0.66f, 1f), moon);
+                sun.intensity = Mathf.Lerp(sunInt, 0.16f, moon);
             }
 
             if (sky != null && sky.HasProperty("_NightW"))

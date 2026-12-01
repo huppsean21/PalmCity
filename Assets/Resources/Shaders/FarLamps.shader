@@ -35,7 +35,7 @@ Shader "PalmCity/FarLamps"
                 float3 centre = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
                 float3 toCam = _WorldSpaceCameraPos - centre;
                 float dist = length(toCam);
-                float size = max(0.45, dist * 0.0042);
+                float size = max(0.6, dist * 0.0085);
                 float3 right = UNITY_MATRIX_V[0].xyz, up = UNITY_MATRIX_V[1].xyz;
                 float3 p = centre + (right * (v.uv.x * 2.0 - 1.0) + up * (v.uv.y * 2.0 - 1.0)) * size;
                 o.pos = UnityWorldToClipPos(float4(p, 1.0));
@@ -49,7 +49,7 @@ Shader "PalmCity/FarLamps"
                 float r2 = dot(i.uv, i.uv);
                 float g = exp(-r2 * 6.0) + 0.25 * exp(-r2 * 1.6);
                 g *= step(r2, 1.0);
-                return fixed4(_Color.rgb * g * i.a * 2.2, 1.0);
+                return fixed4(_Color.rgb * g * i.a * 4.0, 1.0);
             }
             ENDCG
         }
