@@ -190,6 +190,22 @@ Shader "Hidden/PalmCity/PostFX"
     // Ground pixels (flat, near street height) march a reflected ray through the depth buffer; where it meets
     // something on screen (a building, a lit window, a car, a lamp) that colour is mirrored onto the wet asphalt,
     // broken up a little by rain ripples, strongest at grazing angles (Fresnel) and faded toward the screen edges.
+    float4x4 _CamToWorld;
+    float Hash21 (float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+    float VNoise (float2 p)
+    {
+        float2 i = floor(p), f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return lerp(lerp(Hash21(i), Hash21(i + float2(1, 0)), f.x), lerp(Hash21(i + float2(0, 1)), Hash21(i + 1.0), f.x), f.y);
+    }
+    // puddles: where the road is wet enough to hold a mirror (1) against rougher, damp asphalt (0). Wetter weather floods more of it.
+    float PuddleMask (float2 wp, float wet)
+    {
+        float n = VNoise(wp * 0.16) * 0.55 + VNoise(wp * 0.45 + 7.3) * 0.3 + VNoise(wp * 1.7 + 3.1) * 0.15;
+        float edge = lerp(0.70, 0.46, saturate(wet));
+        return smoothstep(edge, edge + 0.07, n);
+    }
+
     half4 fragSSR (v2f i) : SV_Target
     {
         half4 src = tex2D(_MainTex, i.uv);
@@ -232,8 +248,24 @@ Shader "Hidden/PalmCity/PostFX"
             t *= 1.13; t += 0.15;
         }
         float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(-V, N)), 5.0);
-        float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6);
+        float2 wxz = mul(_CamToWorld, float4(P.x, P.y, -P.z, 1.0)).xz;
+        float pud = PuddleMask(wxz, _WetSSR.x);                  // mirror in puddles, rough damp asphalt elsewhere
+        float rough = 1.0 - pud;
+        if (hit > 0.0 && rough > 0.05)
+        {
+            // rough areas see a blurred reflection: average a few nearby screen samples
+            float2 qa = (( (P + R * t).xy / ((P + R * t).z * _ProjInfo.xy)) * 0.5 + 0.5);
+            float2 bl = rough * float2(0.010, 0.018);
+            half3 s = hitCol;
+            s += tex2Dlod(_MainTex, float4(DepthUv(saturate(qa + float2( bl.x, 0))), 0, 0)).rgb;
+            s += tex2Dlod(_MainTex, float4(DepthUv(saturate(qa + float2(-bl.x, 0))), 0, 0)).rgb;
+            s += tex2Dlod(_MainTex, float4(DepthUv(saturate(qa + float2(0,  bl.y))), 0, 0)).rgb;
+            s += tex2Dlod(_MainTex, float4(DepthUv(saturate(qa + float2(0, -bl.y))), 0, 0)).rgb;
+            hitCol = lerp(hitCol, s * 0.2, rough);
+        }
+        float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6) * lerp(0.10, 1.0, pud);
         src.rgb = lerp(src.rgb, hitCol, k2);
+        src.rgb *= lerp(0.88, 1.0, pud) ;                         // puddles sit a little darker than damp asphalt around them
         return src;
     }
 

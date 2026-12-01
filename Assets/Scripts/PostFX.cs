@@ -174,6 +174,7 @@ namespace PalmCity
             {
                 Vector3 up = m_camera.worldToCameraMatrix.MultiplyVector(Vector3.up);
                 m_material.SetVector("_UpView", new Vector4(up.x, up.y, -up.z, 0f));
+                m_material.SetMatrix("_CamToWorld", m_camera.cameraToWorldMatrix);
                 m_material.SetVector("_WetSSR", new Vector4(wetAmount, m_camera.transform.position.y - StreetLevel, Time.time, 0f));
                 wet = RenderTexture.GetTemporary(source.width, source.height, 0, source.format);
                 Graphics.Blit(source, wet, m_material, 5);
