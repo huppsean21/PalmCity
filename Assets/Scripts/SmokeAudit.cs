@@ -48,6 +48,11 @@ namespace PalmCity
             Check("Load recovers the backup when save.json is missing",
                 recovered && game.Me.Money == firstMoney, "money=" + game.Me.Money);
 
+            // with no backup to fall back on, a bad save.json must be refused and change nothing
+            string held_bak = Game.BackupPath + ".hold";
+            if (File.Exists(held_bak)) File.Delete(held_bak);
+            File.Move(Game.BackupPath, held_bak);
+            game.Me.Earn(40);
             int held = game.Me.Money;
             File.WriteAllText(Game.SavePath, "{\"version\":2}");
             bool stub = game.Load();
@@ -56,6 +61,13 @@ namespace PalmCity
 
             File.WriteAllText(Game.SavePath, "{\"version\":99,\"money\":1,\"health\":80.0}");
             Check("an unknown save version is rejected", !game.Load() && game.Me.Money == held);
+
+            // with the backup back, a corrupt save.json falls back to the last good file
+            File.Move(held_bak, Game.BackupPath);
+            File.WriteAllText(Game.SavePath, "{\"version\":2}");
+            bool fellBack = game.Load();
+            Check("a corrupt save.json falls back to the backup", fellBack && game.Me.Money == firstMoney,
+                "money=" + game.Me.Money + " want=" + firstMoney);
 
             File.WriteAllText(Path.Combine(dir, "notdir"), "x");
             Game.SavePathOverride = Path.Combine(dir, "notdir", "save.json");
@@ -181,6 +193,8 @@ namespace PalmCity
             wall.name = "Audit Sight Wall";
             wall.transform.position = stand + ahead * 3f + Vector3.up * 2f;
             wall.transform.localScale = new Vector3(10f, 4f, 0.6f);
+            // a collider made this frame is not in the physics scene until transforms sync
+            Physics.SyncTransforms();
 
             Check("line of sight is blocked by a wall",
                 !Wanted.HasLineOfSight(stand, stand + ahead * 6f, player.transform, null));
