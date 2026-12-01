@@ -872,7 +872,7 @@ namespace PalmCity
                     // wrap her: elbows past her sides, hands meeting low across her back
                     Vector3 back = HugBackPoint, right = transform.right;
                     // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
-                    Vector3 side = HugTorso(m_hugPartner, 0.28f);
+                    Vector3 side = HugTorso(m_hugPartner, 0.22f);   // a little lower: body16's elbows sat 3 cm under her shoulders, 4 needed
                     for (int i = 0; i < 2; i++)
                     {
                         float sgn = i == 0 ? -1f : 1f;

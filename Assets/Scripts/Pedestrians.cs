@@ -291,8 +291,8 @@ namespace PalmCity
                         f.Join(p, i == 0 ? 0.75f : -0.75f, i == 0 ? 0.1f : 0.35f);
                     }
                 }
-                else if (!p.Jogger && roll < 0.55f)
-                    p.Loiter(Random.Range(15f, 45f));   // window shopping or waiting at the shopfront
+                else if (!p.Jogger && roll < 0.47f)
+                    p.Loiter(Random.Range(10f, 30f));   // (12%: body16 had 11 standing and a third of the street not walking)   // window shopping or waiting at the shopfront
             }
         }
 
@@ -734,10 +734,12 @@ namespace PalmCity
                     else if (med < bestSlip - 0.004f) { s_bestTrim[female] = m_runTrim; s_bestSlip[female] = med; }
                     // next window: the best so far, or a trial either side of it (steps narrow as trials add up)
                     int n = s_trials.TryGetValue(female, out int tn) ? tn : 0; s_trials[female] = n + 1;
-                    float step = Mathf.Lerp(0.12f, 0.03f, Mathf.Clamp01(n / 60f));
+                    float step = Mathf.Lerp(0.08f, 0.02f, Mathf.Clamp01(n / 30f));
                     best = RunTrim(female);
-                    float roll = n >= 80 ? 0f : Random.value;   // after 80 windows, every runner keeps the best
-                    m_runTrim = Mathf.Clamp(roll < 0.34f ? best : best + (roll < 0.67f ? -step : step), 0.7f, 1.4f);
+                    // mostly the best so far, now and then a trial either side; after 40 windows everyone keeps the best
+                    // (body16's watched jogger was mid-trial at 0.93 and slid 0.39 while the best, 1.02, slid 0.27)
+                    float roll = n >= 40 ? 0f : Random.value;
+                    m_runTrim = Mathf.Clamp(roll < 0.6f ? best : best + (roll < 0.8f ? -step : step), 0.7f, 1.4f);
                     m_windowT = 0f; m_slip.Clear();
                 }
             }
