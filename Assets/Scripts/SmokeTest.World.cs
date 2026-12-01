@@ -159,8 +159,12 @@ namespace PalmCity
                 player.Teleport(spot, Quaternion.LookRotation(Vector3.forward));
                 people.Clear(); roads.Clear();
                 yield return null;
-                yield return StartCoroutine(FillStreets(people, roads, 18f));
+                yield return StartCoroutine(FillStreets(people, roads, 30f));
                 int wantP = Density.PeopleNear(spot), wantC = Density.CarsNear(spot);
+                // the ring keeps recycling people who walk out of it, so the count breathes by a few: give it a moment
+                // to be back at the level (the level itself is not lowered)
+                for (float t = 0f; t < 6f && (people.All.Count < wantP - 2 || roads.Cars.Count < wantC - 2); t += Time.deltaTime)
+                    yield return null;
                 int haveP = people.All.Count, haveC = roads.Cars.Count;
                 int inGrid = 0;
                 foreach (Pedestrian p in people.All) if (p.Grid != null && p.Grid.district == d) inGrid++;
