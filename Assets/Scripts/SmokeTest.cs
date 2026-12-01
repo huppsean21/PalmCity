@@ -1027,7 +1027,8 @@ namespace PalmCity
             for (int i = 0; i < walkers.Count; i++)
             {
                 Pedestrian w = walkers[i];
-                float slide = w != null ? meters[i].Measure(out string pedDetail, out _, out _) : -1f;
+                string pedDetail = "";
+                float slide = w != null ? meters[i].Measure(out pedDetail, out _, out _) : -1f;
                 Debug.Log($"SMOKE INFO: gait pedestrian walk ({(w != null ? w.Variant : "gone")}): slide={slide:F2} | {(w != null ? pedDetail : "")}");
                 pedWorst = slide < 0f ? 9f : Mathf.Max(pedWorst, slide);
                 pedSlides += $"{(w != null ? w.Variant : "gone")}={slide:F2} ";
