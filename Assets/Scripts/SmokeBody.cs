@@ -289,6 +289,7 @@ namespace PalmCity
                     SaveBodyShot(t, "gym_outside.png");
                     Object.Destroy(t);
                 }
+                yield return StartCoroutine(GymVideo(gymT, cam, life, player));
             }
 
             // ---- weights and the bench build muscle            // ---- weights and the bench build muscle and strength, and punches hit harder ----
@@ -765,6 +766,76 @@ namespace PalmCity
             player.health = player.maxHealth;
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return null;
+        }
+
+        /// <summary>
+        /// Raw in-game footage of the gym (frames at a fixed 30 fps, joined into an MP4 outside Unity): the player walks
+        /// in through the door with the camera behind him, the camera looks round the room with the gym-goers working
+        /// out, then he does bench press reps. Nothing staged beyond the camera path.
+        /// </summary>
+        IEnumerator GymVideo(Transform gymT, Camera cam, Lifestyle life, PlayerController player)
+        {
+            string dir = Path.Combine(Application.dataPath, "..", "DevLog", "video", "gym");
+            try { if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, "f*.jpg")) File.Delete(f); Directory.CreateDirectory(dir); }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: video folder: " + e.Message); yield break; }
+            int frame = 0;
+            Time.captureFramerate = 30;
+            void Grab(Vector3 from, Vector3 at, float fov)
+            {
+                Texture2D t = RenderView(cam, from, at, fov, 960, 540);
+                File.WriteAllBytes(Path.Combine(dir, $"f{frame++:D4}.jpg"), t.EncodeToJPG(88));
+                Object.Destroy(t);
+            }
+            Vector3 inward = gymT.TransformDirection(Vector3.left);
+            // 1) walk in from the pavement outside the door
+            player.Teleport(gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 5f, 0.1f, 0f)), Quaternion.LookRotation(inward));
+            CameraRig rig = Object.FindAnyObjectByType<CameraRig>();
+            if (rig != null) rig.yaw = Quaternion.LookRotation(inward).eulerAngles.y;
+            yield return null;
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            Vector3 camPos = player.transform.position - inward * 3.4f + Vector3.up * 1.9f;
+            for (float t = 0f; t < 8f; t += Time.deltaTime)
+            {
+                Vector3 lp = gymT.InverseTransformPoint(player.transform.position);
+                if (lp.x < 1.0f) GameInput.overrideMove = Vector2.zero;
+                Vector3 want = player.transform.position - inward * 3.2f + Vector3.up * 1.85f;
+                camPos = Vector3.Lerp(camPos, want, 0.12f);
+                Grab(camPos, player.transform.position + inward * 2.5f + Vector3.up * 1.2f, 60f);
+                yield return null;
+            }
+            GameInput.overrideMove = Vector2.zero;
+            // 2) look round the room: runner on the treadmill, the racks, the boxer on the bag
+            Vector3 eye = gymT.TransformPoint(new Vector3(3.9f, 1.8f, 0.6f));
+            Vector3[] marks = { new Vector3(-1.4f, 1.1f, 3.6f), new Vector3(-3.6f, 1.1f, 4.2f), new Vector3(-4.0f, 1.0f, 0.5f),
+                                new Vector3(-3.0f, 0.8f, -3.0f), new Vector3(1.8f, 1.2f, -3.4f), new Vector3(3.6f, 0.8f, -4.4f) };
+            for (float t = 0f; t < 12f; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / 12f) * (marks.Length - 1);
+                int i = Mathf.Min(marks.Length - 2, Mathf.FloorToInt(k));
+                Vector3 look = Vector3.Lerp(marks[i], marks[i + 1], k - i);
+                Grab(Vector3.Lerp(camPos, eye, Mathf.Clamp01(t / 2f)), gymT.TransformPoint(look), 58f);
+                yield return null;
+            }
+            // 3) bench press reps
+            life.SetBody(0f, 0f, 40f, 30f, 20f, false);
+            if (life.Begin(life.Find(Lifestyle.Kind.Bench)))
+            {
+                float start = Time.time;
+                IEnumerator reps = Workout(life, 4);
+                bool more = true;
+                for (float t = 0f; t < 12f; t += Time.deltaTime)
+                {
+                    if (more) more = reps.MoveNext();
+                    float a = t / 12f * 50f - 25f;
+                    Vector3 bench = gymT.TransformPoint(new Vector3(-1.9f, 0.7f, -2.4f));
+                    Vector3 from = bench + Quaternion.AngleAxis(a, Vector3.up) * gymT.TransformDirection(new Vector3(1.9f, 0.6f, 1.1f));
+                    Grab(from, bench, 50f);
+                    yield return null;
+                }
+                life.End();
+            }
+            Time.captureFramerate = 0;
+            Debug.Log($"SMOKE INFO: gym video frames={frame} at 30 fps in DevLog/video/gym");
         }
 
         static void SaveBodyShot(Texture2D tex, string name)
