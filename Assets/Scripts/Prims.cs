@@ -139,7 +139,7 @@ namespace PalmCity
         static Shader s_shader;
 
         /// <summary>Windows per side in one repeat of the facade texture.</summary>
-        public const int FacadeWindows = 8;
+        public const int FacadeWindows = 4;
 
         static Shader GetShader()
         {
@@ -333,13 +333,9 @@ namespace PalmCity
             }
         }
 
-        /// <summary>What the facade night texture holds (set when it is built): lit windows of 64, how many distinct brightness steps,
-        /// and how many TV-blue and warm rooms. The old texture had one white lit window type.</summary>
-        public static int FacadeLitWindows, FacadeLitLevels, FacadeBlueRooms, FacadeWarmRooms, FacadeStyles;
-
         static void BuildFacade()
         {
-            const int size = 512;   // eight windows a side (it was four, so the lit pattern repeated every 13 m and read as pasted squares)
+            const int size = 256;
             int cell = size / FacadeWindows;
             var rng = new System.Random(321);
             var albedo = new Color[size * size];
@@ -348,19 +344,11 @@ namespace PalmCity
             var relief = new float[size * size];
 
             // each window gets its own look: dark glass, a drawn blind, or a lit room
-            // and each lit room its own light: a ceiling lamp, a blue TV glow, a half-drawn curtain, a dim hall light, at its
-            // own brightness and a slightly warmer or cooler tint than its neighbours
             var kind = new int[FacadeWindows * FacadeWindows];
-            var roomStyle = new int[kind.Length];
-            var roomLevel = new float[kind.Length];
-            var roomTint = new float[kind.Length];
             for (int i = 0; i < kind.Length; i++)
             {
                 int r = rng.Next(100);
-                kind[i] = r < 55 ? 0 : r < 76 ? 1 : 2;
-                roomStyle[i] = rng.Next(100) < 55 ? 0 : rng.Next(100) < 45 ? 1 : rng.Next(2) == 0 ? 2 : 3;
-                roomLevel[i] = 0.38f + 0.62f * (float)rng.NextDouble();
-                roomTint[i] = (float)rng.NextDouble();
+                kind[i] = r < 62 ? 0 : r < 88 ? 1 : 2;
             }
 
             for (int y = 0; y < size; y++)
@@ -413,23 +401,9 @@ namespace PalmCity
                     }
 
                     bool pane = window && metallic > 0.6f || (window && k == 1 && cy > 26 && cx >= 16 && cx < 48);
-                    int wi = (y / cell) * FacadeWindows + (x / cell);
-                    Color room = Color.black;
-                    if (pane && k == 2)
-                    {
-                        float u = (cx - 16) / 32f, vv = (cy - 18) / 30f, lv = roomLevel[wi], tn = roomTint[wi];
-                        Color warm = new Color(1f, 0.82f + 0.16f * tn, 0.55f + 0.40f * tn);   // candle-warm to cool white
-                        switch (roomStyle[wi])
-                        {
-                            case 0: room = warm * (lv * (0.62f + 0.38f * (1f - vv)) * (1f - 0.22f * Mathf.Abs(u - 0.5f) * 2f)); break;   // ceiling lamp
-                            case 1: room = new Color(0.34f, 0.52f, 1f) * (lv * (0.45f + 0.55f * (0.5f + 0.5f * Mathf.Sin((u * 5f + vv * 3f + wi) * 1.7f)))); break;   // TV glow
-                            case 2: room = warm * (lv * (u < 0.5f ? 0.28f : 1f)); break;                                                          // curtain half drawn
-                            default: room = warm * (lv * 0.35f * (0.7f + 0.3f * (1f - vv))); break;                                              // dim hall light
-                        }
-                    }
                     glow[y * size + x] = !pane ? Color.black
-                        : k == 2 ? room
-                        : k == 1 ? new Color(0.45f, 0.42f, 0.36f) * (0.45f + 0.55f * roomLevel[wi])
+                        : k == 2 ? Color.white
+                        : k == 1 ? new Color(0.45f, 0.42f, 0.36f)
                         : Color.black;
 
                     if (window)
@@ -440,18 +414,6 @@ namespace PalmCity
                 }
             }
 
-            {
-                var levels = new HashSet<int>(); var styles = new HashSet<int>();
-                FacadeLitWindows = FacadeBlueRooms = FacadeWarmRooms = 0;
-                for (int i = 0; i < kind.Length; i++)
-                {
-                    if (kind[i] != 2) continue;
-                    FacadeLitWindows++;
-                    levels.Add(Mathf.RoundToInt(roomLevel[i] * 8f)); styles.Add(roomStyle[i]);
-                    if (roomStyle[i] == 1) FacadeBlueRooms++; else FacadeWarmRooms++;
-                }
-                FacadeLitLevels = levels.Count; FacadeStyles = styles.Count;
-            }
             s_normal[Surface.Facade] = MakeNormal(relief, size, 2.5f, "Generated Facade Normal");
             // the same relief as a height map: the glass sits visibly back in its reveal when seen at an angle (parallax)
             var height = new Color[size * size];
@@ -681,7 +643,7 @@ namespace PalmCity
             if (s_parallax.TryGetValue(surface, out Texture2D heightMap) && heightMap != null && mat.HasProperty("_ParallaxMap"))
             {
                 mat.SetTexture("_ParallaxMap", heightMap);
-                mat.SetFloat("_Parallax", 0.008f);   // ~0.2 m deep reveals at the usual 27 m tile (eight windows)
+                mat.SetFloat("_Parallax", 0.016f);   // ~0.2 m deep reveals at the usual 13 m tile
                 mat.EnableKeyword("_PARALLAXMAP");
                 ParallaxMaterials++;
             }

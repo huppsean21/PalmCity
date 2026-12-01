@@ -91,8 +91,8 @@ Shader "PalmCity/Clouds"
                 float hg = (1 - g * g) / pow(1 + g * g - 2 * g * cosA, 1.5) * 0.0796;
                 float phase = 0.7 + hg * 2.2;
 
-                const int STEPS = 72;
-                span = min(span, 1200.0);   // long grazing rays get the same step count over less distance: fewer, finer bands
+                const int STEPS = 96;
+                span = min(span, 900.0);   // long grazing rays get the same step count over less distance: fewer, finer bands
                 float stepLen = span / STEPS;
                 // per-pixel white-noise offset: the interleaved-gradient pattern lined up into a visible diagonal hatching (like a
                 // fingerprint) on the cloud faces seen at a slant; unstructured grain does not read as a pattern

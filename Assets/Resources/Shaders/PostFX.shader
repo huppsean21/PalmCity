@@ -202,7 +202,7 @@ Shader "Hidden/PalmCity/PostFX"
     float PuddleMask (float2 wp, float wet)
     {
         float n = VNoise(wp * 0.16) * 0.55 + VNoise(wp * 0.45 + 7.3) * 0.3 + VNoise(wp * 1.7 + 3.1) * 0.15;
-        float edge = lerp(0.68, 0.41, saturate(wet));
+        float edge = lerp(0.62, 0.36, saturate(wet));
         return smoothstep(edge, edge + 0.07, n);
     }
 
@@ -263,7 +263,7 @@ Shader "Hidden/PalmCity/PostFX"
             s += tex2Dlod(_MainTex, float4(DepthUv(saturate(qa + float2(0, -bl.y))), 0, 0)).rgb;
             hitCol = lerp(hitCol, s * 0.2, rough);
         }
-        float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6) * lerp(0.10, 1.0, pud);
+        float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6) * lerp(0.18, 1.0, pud);
         src.rgb = lerp(src.rgb, hitCol, k2);
         src.rgb *= lerp(1.0, 0.9, pud);                           // standing water sits a little darker than the damp asphalt around it
         return src;
@@ -291,7 +291,7 @@ Shader "Hidden/PalmCity/PostFX"
             float r = (layer == 0 ? 0.16 : 0.10) * (0.7 + 0.5 * h3);
             float2 d = (f - c) / r;
             float k = saturate(1.0 - dot(d, d));
-            off += -d * k * (layer == 0 ? 0.034 : 0.02) / float2(aspect, 1.0);
+            off += d * k * (layer == 0 ? 0.012 : 0.008) / float2(aspect, 1.0);   // a drop magnifies and flips what is behind it, gently
         }
         return off;
     }

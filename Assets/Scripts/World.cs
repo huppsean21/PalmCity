@@ -221,7 +221,7 @@ namespace PalmCity
             if (now >= m_nextEnvironment)
             {
                 // re-reads the sky so ambient light and reflections follow the time of day
-                m_nextEnvironment = now + 1.5f;
+                m_nextEnvironment = now + 0.5f;   // often enough that the evening sky's light never steps visibly
                 DynamicGI.UpdateEnvironment();
             }
 

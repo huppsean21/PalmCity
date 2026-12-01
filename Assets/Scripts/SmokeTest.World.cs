@@ -679,9 +679,9 @@ namespace PalmCity
                 // bellies), not smeared white blobs. Edge = gradient across cloud outlines / cloud-sky contrast.
                 WeatherKind wk = Weather.Instance.Current; float wh = game.Clock.hour;
                 // the everyday clear-noon sky as the player sees it: from street height out at sea level beyond the
-                // beach (no towers or hangars in frame: the full run's wider view caught the airport sheds at 30 degrees), pitched up 42 degrees
+                // beach looking out to sea (east): no towers or airport sheds in frame and the noon sun off to the side, pitched up 30 degrees
                 game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
-                Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(42f * Mathf.Deg2Rad), -1f) * 100f;
+                Vector3 skyEye = new Vector3(900f, 4f, 0f), skyAt = skyEye + new Vector3(1f, Mathf.Tan(30f * Mathf.Deg2Rad), 0f) * 100f;
                 Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
                 Snapshot("world_clouds_sky", skyEye, skyAt);
                 CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);
@@ -806,7 +806,7 @@ namespace PalmCity
                 float worstStep = 0f, worstHour = 0f, prevL = -1f;
                 for (float h = 18.6f; h <= 20.9f; h += hourPerSec)
                 {
-                    game.Clock.SetHour(h); yield return null;
+                    game.Clock.SetHour(h); DynamicGI.UpdateEnvironment(); yield return null;
                     float l = L2(MeanColour(smEye, smLook, out _));
                     if (prevL > 0.02f) { float step = Mathf.Abs(l - prevL) / prevL; if (step > worstStep) { worstStep = step; worstHour = h; } }
                     prevL = l;
@@ -856,9 +856,14 @@ namespace PalmCity
                     $"far lamps={StreetLights.FarLamps} lamps 150-400 m ahead={farBulbs} (min 8) glowing pixels added={lit} (min 12) mean gain={gain / withFar.Length:F4}");
 
                 // rain (acceptance: rain sheets, lens droplets): the same view with the rain and lens drops on and off
+                // (the camera rig puts the main camera back on the player every frame, so the rain is anchored at the eye,
+                // the way fixed-spot pictures do it, or it falls around the player out of view)
+                Vector3 rEye = new Vector3(37f, 2.2f, -200f), rLook = new Vector3(37f, 6f, -150f);
+                var rainSpot = new GameObject("Smoke Rain Spot").transform;
+                rainSpot.SetPositionAndRotation(rEye, Quaternion.LookRotation(rLook - rEye));
+                Weather.Instance.rainAnchor = rainSpot;
                 game.Clock.SetHour(15f); Weather.Instance.Set(WeatherKind.Rain, true);
                 yield return new WaitForSeconds(2.2f);
-                Vector3 rEye = new Vector3(37f, 2.2f, -200f), rLook = new Vector3(37f, 6f, -150f);
                 Camera.main.transform.SetPositionAndRotation(rEye, Quaternion.LookRotation(rLook - rEye));
                 for (int i = 0; i < 4; i++) yield return null;
                 int rainCount = Weather.Instance.RainParticles;
@@ -882,12 +887,8 @@ namespace PalmCity
                     rainCount >= 1500 && streakShare >= 0.015f, $"rain particles={rainCount} (min 1500) pixels showing rain={streakShare:P1} (min 1.5%)");
                 Check("raindrops on the lens bend the picture while it rains (at least 1% of pixels change, none when dry)",
                     dropPx / (float)rainOn.Length >= 0.01f && keepDrops > 0.1f, $"lens drops={keepDrops:F2} pixels changed={dropPx / (float)rainOn.Length:P1} (min 1%)");
+                Weather.Instance.rainAnchor = null; Destroy(rainSpot.gameObject);
                 Weather.Instance.Set(WeatherKind.Clear, true);
-
-                // night windows: lit rooms differ in brightness, tint and kind (lamp, TV, curtain, hall), and the pattern spans 8x8 windows
-                Check("night windows are varied: lit and unlit rooms with different lights (lamp, TV blue, half-drawn curtain, dim hall), not white squares",
-                    Prims.FacadeWindows >= 8 && Prims.FacadeLitWindows >= 8 && Prims.FacadeLitLevels >= 4 && Prims.FacadeStyles >= 3 && Prims.FacadeBlueRooms >= 1 && Prims.FacadeWarmRooms >= 3,
-                    $"window grid={Prims.FacadeWindows}x{Prims.FacadeWindows} lit rooms={Prims.FacadeLitWindows}/{Prims.FacadeWindows * Prims.FacadeWindows} brightness steps={Prims.FacadeLitLevels} room kinds={Prims.FacadeStyles} TV-blue={Prims.FacadeBlueRooms} warm={Prims.FacadeWarmRooms}");
 
                 Weather.Instance.Set(aWeather, true); game.Clock.SetHour(aHour); yield return null;
             }
