@@ -63,6 +63,7 @@ namespace PalmCity
             s_facadeGlow = null;
             RealSurfaces.Clear();
             WetMaterials.Clear();
+            BeadMaterials.Clear();
         }
 
         /// <summary>Surfaces drawn with a real photographed texture from Assets/Resources/Textures (CC0, see CREDITS.md).</summary>
@@ -70,6 +71,43 @@ namespace PalmCity
 
         /// <summary>Ground materials that darken and turn shiny when it rains: the material, its dry smoothness and its dry colour.</summary>
         public static readonly List<(Material mat, float smooth, Color color)> WetMaterials = new List<(Material, float, Color)>();
+
+        /// <summary>Car paint and glass: rain beads up on them (a detail normal map Weather fades in and slides downward).</summary>
+        public static readonly List<Material> BeadMaterials = new List<Material>();
+        static Texture2D s_beads;
+
+        /// <summary>Tiling normal map of raindrops: round beads of many sizes, a few running trails, flat wet film between.</summary>
+        public static Texture2D RainBeads
+        {
+            get
+            {
+                if (s_beads != null) return s_beads;
+                const int size = 256;
+                var h = new float[size * size];
+                var rng = new System.Random(4242);
+                for (int b = 0; b < 520; b++)
+                {
+                    float cx = (float)rng.NextDouble() * size, cy = (float)rng.NextDouble() * size;
+                    float r = 1.2f + (float)System.Math.Pow(rng.NextDouble(), 2.2) * 6.5f;
+                    bool trail = rng.NextDouble() < 0.12;
+                    float len = trail ? 10f + (float)rng.NextDouble() * 40f : 0f;
+                    int x0 = Mathf.FloorToInt(cx - r - 1), x1 = Mathf.CeilToInt(cx + r + 1);
+                    int y0 = Mathf.FloorToInt(cy - r - 1), y1 = Mathf.CeilToInt(cy + r + len + 1);
+                    for (int y = y0; y <= y1; y++)
+                        for (int x = x0; x <= x1; x++)
+                        {
+                            float dx = x - cx, dy = y - cy;
+                            float v;
+                            if (trail && dy > 0f && dy < len) { float w = r * 0.45f * (1f - dy / len); v = w > 0.3f ? Mathf.Sqrt(Mathf.Max(0f, 1f - dx * dx / (w * w))) * 0.35f : 0f; }
+                            else { float d2 = (dx * dx + dy * dy) / (r * r); v = d2 < 1f ? Mathf.Sqrt(1f - d2) : 0f; }
+                            int i = ((y % size + size) % size) * size + ((x % size + size) % size);
+                            h[i] = Mathf.Max(h[i], v * Mathf.Min(1f, r / 4f));
+                        }
+                }
+                s_beads = MakeNormal(h, size, 3.2f, "Generated Rain Beads");
+                return s_beads;
+            }
+        }
 
         /// <summary>
         /// Loads the photographed version of a surface if the project has one: Textures/Name (colour),
@@ -90,6 +128,10 @@ namespace PalmCity
                 s_gloss[surface] = gloss;
                 s_glow[surface] = glow;
             }
+            // window reveals: a height map (walls high, glass low) drives parallax so windows sit back in the wall
+            Texture2D height = Resources.Load<Texture2D>("Textures/" + surface + "_h");
+            if (height != null)
+                s_parallax[surface] = height;
             RealSurfaces.Add(surface);
             return true;
         }
@@ -604,6 +646,14 @@ namespace PalmCity
                 mat.SetFloat("_Parallax", 0.016f);   // ~0.2 m deep reveals at the usual 13 m tile
                 mat.EnableKeyword("_PARALLAXMAP");
                 ParallaxMaterials++;
+            }
+
+            if ((surface == Surface.Paint || surface == Surface.Glass) && mat.HasProperty("_DetailNormalMap"))
+            {
+                mat.SetTexture("_DetailNormalMap", RainBeads);
+                mat.SetFloat("_DetailNormalMapScale", 0f);
+                mat.SetTextureScale("_DetailAlbedoMap", new Vector2(4f, 4f));
+                BeadMaterials.Add(mat);
             }
 
             mat.enableInstancing = true;

@@ -46,6 +46,7 @@ namespace PalmCity
         static float F() => (float)s_rng.NextDouble();
         static float F(float a, float b) => a + (b - a) * (float)s_rng.NextDouble();
         static int I(int n) => s_rng.Next(n);
+        static float VF(System.Random r, float a, float b) => a + (b - a) * (float)r.NextDouble();
         static int H(int a, int b, int c) => (int)(HouseStyle.Hash(a, b, c) & 0x7fffffff);
 
         static GameObject Box(string n, Vector3 c, Vector3 s, Color col, bool coll = false, Surface surf = Surface.Plain, float tx = 1f, float ty = 1f)
@@ -62,6 +63,7 @@ namespace PalmCity
             s_roofs.Clear();
             s_segs.Clear();
             MergedFrom = MergedInto = 0;
+            YardPlants = LawnAreas = 0;
             GraffitiPlaced = JunkPlaced = GrimePlaced = DirtStrips = DirtBlocks = 0;
             WallsGrimed = WallGrimeQuads = 0;
             GrimedWallSpots.Clear();

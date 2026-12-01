@@ -263,13 +263,19 @@ if (parts.Length >= 12
         }
 #endif
 
+        public const float DrawLodBias = 3f;
+
         void BuildSky()
         {
             QualitySettings.antiAliasing = 4;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
-            QualitySettings.shadowDistance = 170f;
+            // long, layered shadows: towers throw shade across whole blocks, and the near cascade stays crisp
+            QualitySettings.shadowDistance = 340f;
             QualitySettings.shadowCascades = 4;
-            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowCascade4Split = new Vector3(0.035f, 0.11f, 0.33f);
+            QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+            // draw distance: small things stay drawn well past where fog takes over, so nothing pops in
+            QualitySettings.lodBias = DrawLodBias;
             QualitySettings.shadows = ShadowQuality.All;
             QualitySettings.shadowProjection = ShadowProjection.StableFit;
 

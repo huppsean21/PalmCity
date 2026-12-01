@@ -32,6 +32,8 @@ namespace PalmCity
         Material m_clouds;
 
         /// <summary>A sheet of drifting cloud high over the island.</summary>
+        public bool VolumetricClouds => m_clouds != null && m_clouds.HasProperty("_Thickness") && m_clouds.shader.isSupported;
+
         public void BuildClouds()
         {
             Shader shader = Resources.Load<Shader>("Shaders/Clouds");
@@ -75,8 +77,9 @@ namespace PalmCity
             GameObject sheet = GameObject.CreatePrimitive(PrimitiveType.Plane);
             sheet.name = "Clouds";
             Destroy(sheet.GetComponent<Collider>());
-            sheet.transform.position = new Vector3(0f, 420f, 0f);
-            sheet.transform.localScale = new Vector3(600f, 1f, 600f);
+            // the bottom of the volumetric slab (the shader marches 380-720 m from here), wide enough to reach the haze
+            sheet.transform.position = new Vector3(0f, 380f, 0f);
+            sheet.transform.localScale = new Vector3(1800f, 1f, 1800f);
 
             m_clouds = new Material(shader) { mainTexture = noise };
             var renderer = sheet.GetComponent<Renderer>();

@@ -9,6 +9,9 @@ namespace PalmCity
     {
         public static int GraffitiPlaced { get; private set; }
         public static int JunkPlaced { get; private set; }
+        /// <summary>Shrubs and trees planted in suburban yards (hedge shrubs, foundation planting, back-yard trees), and lawns given grass blades.</summary>
+        public static int YardPlants { get; private set; }
+        public static int LawnAreas { get; private set; }
         static Material s_graffiti;
         /// <summary>Where each alley starts (west end, centre line), for the smoke test's look down one.</summary>
         public static readonly System.Collections.Generic.List<Vector3> Alleys = new System.Collections.Generic.List<Vector3>();

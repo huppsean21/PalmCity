@@ -19,11 +19,11 @@ namespace PalmCity.DevTools
                 ti.mipmapEnabled = true;
                 ti.wrapMode = TextureWrapMode.Repeat;
                 ti.anisoLevel = 8;
-                ti.maxTextureSize = 1024;
+                ti.maxTextureSize = 2048;   // 2K photo scans on the ground and walls you walk past
                 ti.textureCompression = TextureImporterCompression.CompressedHQ;
                 if (name.EndsWith("_n"))
                     ti.textureType = TextureImporterType.NormalMap;
-                else if (name.EndsWith("_g"))
+                else if (name.EndsWith("_g") || name.EndsWith("_h"))
                     ti.sRGBTexture = false;
                 if (name == "Dirt" || name == "Streaks")
                     ti.wrapModeV = TextureWrapMode.Clamp;   // the grubby strip: tiles along, fades across

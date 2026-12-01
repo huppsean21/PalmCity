@@ -34,6 +34,8 @@ namespace PalmCity
         public float Haze { get; private set; }
         public float StormAmount { get; private set; }
         public float Wetness { get; private set; }
+        /// <summary>How strongly raindrops bead on car paint and glass right now (0 dry, 1 soaked).</summary>
+        public float BeadLevel { get; private set; }
         public float Flash { get; private set; }
         /// <summary>Sun intensity after this frame's weather (read in LateUpdate order).</summary>
         public float SunAfterWeather { get; private set; }
@@ -185,6 +187,23 @@ namespace PalmCity
                 if (mat == null) continue;
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, 0.9f, Wetness));
                 mat.color = color * Mathf.Lerp(1f, 0.62f, Wetness);
+            }
+
+            // rain beads on car paint and glass: they build up while it rains, slide slowly down, and dry off after
+            float beads = Mathf.Clamp01(Wetness * 1.2f) * Mathf.Lerp(0.55f, 1f, RainAmount);
+            BeadLevel = beads;
+            bool beadOn = beads > 0.02f;
+            float slide = Time.time * 0.012f;
+            foreach (Material mat in Prims.BeadMaterials)
+            {
+                if (mat == null) continue;
+                if (beadOn != mat.IsKeywordEnabled("_DETAIL_MULX2"))
+                {
+                    if (beadOn) mat.EnableKeyword("_DETAIL_MULX2"); else mat.DisableKeyword("_DETAIL_MULX2");
+                }
+                if (!beadOn) continue;
+                mat.SetFloat("_DetailNormalMapScale", beads * 1.1f);
+                mat.SetTextureOffset("_DetailAlbedoMap", new Vector2(0f, slide));
             }
 
             PostFX fx = PostFX.Instance;

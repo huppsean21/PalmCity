@@ -139,9 +139,10 @@ namespace PalmCity
                 col.size = new Vector3(ModuleWidth, ModuleHeight, 0.4f);
                 Placed++;
             }
+            UrbanLife.Dress(parent, faceCentre, facing, width, hash);
             return count;
         }
 
-        public static void ResetCounts() { Placed = 0; FrontCentres.Clear(); FrontFacings.Clear(); }
+        public static void ResetCounts() { Placed = 0; FrontCentres.Clear(); FrontFacings.Clear(); UrbanLife.ResetCounts(); }
     }
 }

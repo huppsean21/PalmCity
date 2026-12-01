@@ -118,6 +118,14 @@ namespace PalmCity
                 $"bands={CityBuilder.TowerBands} towers={CityBuilder.CoreTowers} parallax materials={Prims.ParallaxMaterials}");
             Check("downtown and midtown streets have modelled shopfronts (glass, a lit stocked interior, painted parody signs)",
                 StorefrontKit.Loaded >= 2 && StorefrontKit.Placed >= 40, $"models={StorefrontKit.Loaded} placed={StorefrontKit.Placed}");
+            {
+                Texture2D road = Resources.Load<Texture2D>("Textures/Road"), conc = Resources.Load<Texture2D>("Textures/Concrete"), asph = Resources.Load<Texture2D>("Textures/Asphalt");
+                Check("roads, pavements and lots use 2K photo-scanned textures (gritty up close, not smeared)",
+                    road != null && conc != null && asph != null && road.width >= 2048 && conc.width >= 2048 && asph.width >= 2048,
+                    $"road={(road != null ? road.width : 0)} concrete={(conc != null ? conc.width : 0)} asphalt={(asph != null ? asph.width : 0)}");
+            }
+            Check("shop pavements are lived in (menu boards, chairs and coolers, fruit crates, food carts, bikes, delivery crates, roadworks)",
+                UrbanLife.Props >= 250 && UrbanLife.Kinds.Count >= 6, $"props={UrbanLife.Props} kinds={UrbanLife.Kinds.Count} ({string.Join(", ", UrbanLife.Kinds)})");
             Check("hood and dock buildings are weathered: dirty bases, rain streaks and stained patches on every face",
                 WorldBuilder.StreakShaderOk && WorldBuilder.WallsGrimed >= 200 && WorldBuilder.WallGrimeQuads == WorldBuilder.WallsGrimed * 8,
                 $"shader ok={WorldBuilder.StreakShaderOk} buildings={WorldBuilder.WallsGrimed} quads={WorldBuilder.WallGrimeQuads}");
@@ -140,6 +148,8 @@ namespace PalmCity
                 }
                 Check("parked cars stay off crossings and junctions", parked >= 60 && badPark == 0, $"parked={parked} too close={badPark}{badAt}");
             }
+            Check("suburban yards are planted like GTA V: leafy hedges, shrubs along every house front, back-yard trees, lawns with grass blades",
+                WorldBuilder.YardPlants >= 600 && WorldBuilder.LawnAreas >= 80, $"plants={WorldBuilder.YardPlants} lawns={WorldBuilder.LawnAreas}");
             Check("the hood and docks carry graffiti, alleys and yard junk; suburbs mailboxes", WorldBuilder.GraffitiPlaced >= 150 && WorldBuilder.JunkPlaced >= 150,
                 $"tags={WorldBuilder.GraffitiPlaced} junk={WorldBuilder.JunkPlaced}");
 
@@ -387,6 +397,47 @@ namespace PalmCity
             }
 #endif
             Snapshot("world_skyline_street", new Vector3(37f, 1.8f, -300f), new Vector3(37f, 60f, 0f));
+            if (Weather.Instance != null && game.Roads != null)
+            {
+                // rain beading on cars: soak the city, look closely at a parked or passing car, then dry it again
+                WeatherKind before = Weather.Instance.Current;
+                Weather.Instance.Set(WeatherKind.Rain, true);
+                yield return null; yield return null;
+                TrafficCar near = null; float best = 1e9f;
+                foreach (TrafficCar tc in game.Roads.Cars)
+                    if (tc != null) { float dd = Vector3.Distance(tc.transform.position, player.transform.position); if (dd < best) { best = dd; near = tc; } }
+                int beaded = 0;
+                foreach (Material m in Prims.BeadMaterials) if (m != null && m.IsKeywordEnabled("_DETAIL_MULX2") && m.GetFloat("_DetailNormalMapScale") > 0.4f) beaded++;
+                if (near != null)
+                {
+                    Transform ct = near.transform;
+                    Snapshot("world_rain_car", ct.position + ct.right * 3.2f + ct.forward * 2.2f + Vector3.up * 2.1f, ct.position + Vector3.up * 0.8f);
+                }
+                Check("raindrops bead on car paint and glass in the rain, and dry off after", beaded >= 4 && Weather.Instance.BeadLevel > 0.4f,
+                    $"beaded materials={beaded}/{Prims.BeadMaterials.Count} level={Weather.Instance.BeadLevel:F2}");
+                Weather.Instance.Set(before, true);
+                yield return null;
+            }
+            if (StorefrontKit.FrontCentres.Count > 0)
+            {
+                Vector3 fc = StorefrontKit.FrontCentres[0], ff = StorefrontKit.FrontFacings[0];
+                Vector3 along = Vector3.Cross(Vector3.up, ff);
+                Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
+            }
+            Snapshot("world_clouds", new Vector3(37f, 2f, -300f), new Vector3(400f, 520f, 600f));
+            Check("the sky has volumetric clouds (ray-marched slab with self-shadowing), not a flat sheet",
+                game.Clock != null && game.Clock.VolumetricClouds, "clouds shader " + (game.Clock != null && game.Clock.VolumetricClouds ? "volumetric" : "flat or missing"));
+#if UNITY_EDITOR
+            {
+                // pop-in: the same long street view drawn with the game's draw distance and with everything forced on
+                float popped = PopInScore(new Vector3(37f, 1.8f, -300f), new Vector3(37f, 20f, 0f), out string popWhy);
+                float poppedDown = PopInScore(new Vector3(-37f, 2.2f, 160f), new Vector3(-37f, 6f, -200f), out string popWhy2);
+                Check("long street views draw to the horizon with no visible pop-in (under 1.5% of pixels change with everything forced on)",
+                    popped >= 0f && popped < 0.015f && poppedDown >= 0f && poppedDown < 0.015f, popWhy + " | " + popWhy2);
+                Check("shadows reach far and stay layered (340 m, four cascades)", QualitySettings.shadowDistance >= 300f && QualitySettings.shadowCascades == 4,
+                    $"distance={QualitySettings.shadowDistance} cascades={QualitySettings.shadowCascades}");
+            }
+#endif
             {
                 // looking toward the sun from an open spot: glare and lens flare when it is up and not blocked
                 Light sunLight = RenderSettings.sun;
@@ -414,6 +465,49 @@ namespace PalmCity
         /// <summary>Renders the view and measures how much of the open water's detail (bottom-left 128 px block, left of the
         /// bridge) sits in one spatial frequency: the strongest peak of the windowed 2D power spectrum over the total.
         /// Repeating stripes or moire make one sharp peak (the old sea scored 0.13-0.16); natural water spreads it out.</summary>
+        /// <summary>Fraction of pixels whose brightness changes by more than 6% between the game's draw distance and
+        /// a forced lodBias of 40 (everything drawn), seen from one spot. Small means nothing pops in at that view.</summary>
+        float PopInScore(Vector3 from, Vector3 at, out string why)
+        {
+            why = "no camera";
+            Camera cam = Camera.main;
+            if (cam == null) return -1f;
+            const int W = 640, H = 360;
+            float oldBias = QualitySettings.lodBias;
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                Color[][] shots = new Color[2][];
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    QualitySettings.lodBias = pass == 0 ? oldBias : 40f;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                    shots[pass] = tex.GetPixels();
+                }
+                int changed = 0;
+                for (int i = 0; i < shots[0].Length; i++)
+                    if (Mathf.Abs(shots[0][i].grayscale - shots[1][i].grayscale) > 0.06f) changed++;
+                float frac = changed / (float)shots[0].Length;
+                why = $"from {from:F0}: {frac * 100f:F2}% of pixels pop (lodBias {oldBias})";
+                return frac;
+            }
+            finally
+            {
+                QualitySettings.lodBias = oldBias;
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
         float SeaStripeScore(Vector3 from, Vector3 at, out string why)
         {
             why = "no camera";

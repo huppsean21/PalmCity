@@ -233,6 +233,8 @@ namespace PalmCity
                 float edge = doorSide < 0f ? inner.yMin - 6.5f : inner.yMax + 6.5f;
                 float near = cz + doorSide * 3.3f;
                 Box("Driveway", new Vector3(gx, y + 0.012f, (near + edge) * 0.5f), new Vector3(3.6f, 0.02f, Mathf.Abs(edge - near)), ConcreteC, false, Surface.Concrete, 1f, Mathf.Abs(edge - near) / 4f);
+                // planting has its own random stream, so it never shifts the rest of the map's layout
+                var veg = new System.Random((int)(lh & 0x7fffffff) ^ 0x5eed);
                 if ((lh >> 23) % 2 == 0)
                 {
                     // a trimmed hedge along the front of the lot, broken by the front walk and the drive
@@ -240,7 +242,17 @@ namespace PalmCity
                     Color leaf = new Color(0.22f, 0.36f, 0.16f);
                     foreach (var (h0, h1) in new[] { (cx - lot * 0.5f + 0.8f, cx - 1.2f), (cx + 1.2f, gx - 2.2f) })
                         if (h1 - h0 > 1f)
-                            Box("Hedge", new Vector3((h0 + h1) * 0.5f, y + 0.5f, hz), new Vector3(h1 - h0, 1f, 0.8f), leaf, false, Surface.Grass, (h1 - h0) / 2f, 0.5f);
+                        {
+                            // a dark woody core with leafy shrubs grown over it, so the hedge has a ragged, living top
+                            Box("Hedge", new Vector3((h0 + h1) * 0.5f, y + 0.42f, hz), new Vector3(h1 - h0, 0.84f, 0.6f), leaf * 0.7f, false, Surface.Grass, (h1 - h0) / 2f, 0.5f);
+                            for (float hx = h0 + 0.5f; hx < h1 - 0.3f; hx += 1.5f)
+                            {
+                                GameObject hb = Foliage.CreateBush(R, new Vector3(hx, y - 0.15f, hz), veg);
+                                hb.transform.localScale = Vector3.one * VF(veg, 0.85f, 1.05f);
+                                foreach (Renderer rr in hb.GetComponentsInChildren<Renderer>()) rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                                YardPlants++;
+                            }
+                        }
                 }
                 Mailbox(new Vector3(gx + 2.3f, y, edge - doorSide * 1.5f), new[] { new Color(0.15f, 0.15f, 0.16f), Color.white, new Color(0.2f, 0.3f, 0.55f), new Color(0.5f, 0.15f, 0.1f) }[(lh >> 21) % 4]);
                 JunkPlaced++;
@@ -249,6 +261,35 @@ namespace PalmCity
                 else if ((lh >> 15) % 10 < 8) Foliage.CreatePalm(R, yard, s_rng);
                 if ((lh >> 17) % 4 == 0)
                     Foliage.CreateBush(R, new Vector3(cx + 2.5f, y, cz + doorSide * (d * 0.5f + 1.2f)), s_rng);
+                // foundation planting along the front wall either side of the door, a lawn of real grass blades, and often a
+                // second tree out back: GTA V suburbs are green, not bare boxes on flat lawns
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    int nb = 1 + (int)((lh >> (25 + side + 1)) % 3u);
+                    for (int k = 0; k < nb; k++)
+                    {
+                        float bx = cx + side * (1.6f + k * 1.4f + VF(veg, 0f, 0.3f));
+                        if (Mathf.Abs(bx - cx) > w * 0.5f - 0.6f) break;
+                        GameObject fb = Foliage.CreateBush(R, new Vector3(bx, y, cz + doorSide * (d * 0.5f + 0.8f)), veg);
+                        fb.transform.localScale = Vector3.one * VF(veg, 0.7f, 1.1f);
+                        YardPlants++;
+                    }
+                }
+                {
+                    float frontZ = cz + doorSide * (d * 0.5f), lotEdge = doorSide < 0f ? inner.yMin : inner.yMax;
+                    float lawnD = Mathf.Abs(lotEdge - frontZ) - 1.6f;
+                    if (lawnD > 2f)
+                    {
+                        Vector3 lawn = new Vector3(cx - 1.5f, y + 0.02f, (frontZ + lotEdge) * 0.5f);
+                        GrassRenderer.AddArea(R.TransformPoint(lawn), w - 2f, lawnD, 0.55f, 0.3f);
+                        LawnAreas++;
+                    }
+                }
+                if ((lh >> 9) % 10 < 6)
+                {
+                    Foliage.CreateTree(R, new Vector3(cx + VF(veg, -w * 0.4f, w * 0.4f), y, cz - doorSide * (d * 0.5f + VF(veg, 3f, 6f))), veg, VF(veg, 0.9f, 1.25f));
+                    YardPlants++;
+                }
                 if ((lh >> 19) % 3 == 0)
                     WoodFence(new Vector3(cx - lot * 0.5f + 2f, y, cz - doorSide * (d * 0.5f + 1f)), new Vector3(cx - lot * 0.5f + 2f, y, doorSide < 0f ? inner.center.y - 0.5f : inner.center.y + 0.5f));
             }
