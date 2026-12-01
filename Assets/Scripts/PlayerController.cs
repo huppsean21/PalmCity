@@ -146,7 +146,8 @@ namespace PalmCity
 
                 health -= speed * 2.2f;
                 m_nextCarHit = Time.time + 1f;
-                Sfx.Play(Sfx.Crash, 0.5f);
+                Sfx.Play("Melee/HitHeavy", 0.8f);
+                Sfx.Play("Voice/Pain", 0.8f);
                 m_controller.Move(v.normalized * 1.3f + Vector3.up * 0.2f);
                 break;
             }
@@ -180,7 +181,7 @@ namespace PalmCity
             // footsteps while moving on the ground, and a thump when landing
             bool grounded = m_controller.isGrounded;
             if (grounded && !m_wasGrounded && fallSpeed < -4f)
-                Sfx.Play(Sfx.Land, 0.6f);
+                Sfx.PlayAt("Footsteps/Land", transform.position, 0.6f);
             m_wasGrounded = grounded;
 
             if (Body != null)
@@ -193,7 +194,7 @@ namespace PalmCity
                 if (m_stepTimer >= interval)
                 {
                     m_stepTimer = 0f;
-                    Sfx.PlayStep(GameInput.Sprint ? 0.4f : 0.28f);
+                    Sfx.PlayStep(GameInput.Sprint ? 0.45f : 0.32f, transform.position, true);
                 }
             }
             else
@@ -351,7 +352,7 @@ namespace PalmCity
                 Body.SetAim(0.6f);
                 for (int i = 0; i < 2; i++)
                 {
-                    Sfx.Play(Sfx.Door, 0.18f);
+                    Sfx.PlayAt("Vehicles/DoorOpen", car.HandlePosition(Car.DriverSide), 0.25f, 1.3f);   // the handle rattles
                     yield return new WaitForSeconds(0.28f);
                 }
                 Body.SetAim(0f);
@@ -383,7 +384,6 @@ namespace PalmCity
             }
 
             car.SetDoor(side, true);
-            Sfx.Play(Sfx.Door, 0.5f);
             for (float w = 0f; w < 0.5f && car.HasDoorOn(side) && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime)
                 yield return null;
             if (!car.HasDoorOn(side))
@@ -397,6 +397,7 @@ namespace PalmCity
                     // the carjack: reach in, haul the driver out and throw them down
                     Body.SetAim(1f);
                     ReportJack(car, npc);
+                    Sfx.PlayAt("Voice/Jacker", transform.position + Vector3.up * 1.6f, 0.9f);
                     npc.BeDraggedOut(this, 0.6f);
                     yield return Glide(() => car.ExitPositionOf(side) - car.transform.right * 0.35f + car.transform.forward * 0.25f, () => FacingDoor(car, side), 0.6f);
                     Body.SetAim(0f);
@@ -406,6 +407,7 @@ namespace PalmCity
                 {
                     // in by the passenger's door: the driver panics and runs out of the other side
                     ReportJack(car, npc);
+                    npc.Say("Voice/Flee", true);
                     npc.Scram(this);
                     for (float w = 0f; w < 1.6f && car.NpcDriver == npc; w += Time.deltaTime)
                         yield return null;
@@ -415,7 +417,8 @@ namespace PalmCity
             // climb in and sit down
             Body.SetSeated(1f);
             yield return Glide(() => car.SeatPositionOf(side) + car.transform.up * Occupant.SeatLift, () => car.transform.rotation, 0.42f);
-            car.SetDoor(side, false);
+            if (npc != null) car.SlamDoor(side);   // a getaway: the door is slammed
+            else car.SetDoor(side, false);
             EnteredSide = side;
             if (side != Car.DriverSide)
             {
@@ -461,7 +464,6 @@ namespace PalmCity
             // appear in the seat, then climb out and stand up
             CurrentCar = null;
             car.SetDriver(null);
-            Sfx.Play(Sfx.Door, 0.7f);
             m_controller.enabled = false;
             transform.SetPositionAndRotation(car.SeatPosition, car.transform.rotation);
             m_visual.gameObject.SetActive(true);
@@ -492,7 +494,6 @@ namespace PalmCity
             CurrentCar = null;
             car.SetDriver(null);
             car.CoastUntil = Time.time + 6f;   // nobody at the wheel: it rolls on
-            Sfx.Play(Sfx.Door, 0.7f);
             m_controller.enabled = false;
             m_visual.gameObject.SetActive(true);
             Body.SetSeated(0f);
@@ -503,7 +504,8 @@ namespace PalmCity
             Quaternion facing = flat.sqrMagnitude > 0.01f ? Quaternion.LookRotation(flat) : transform.rotation;
             transform.SetPositionAndRotation(Occupant.Grounded(car.ExitPosition), facing);
             BailedAt = Time.time;
-            Sfx.Play(Sfx.Land, 0.9f);
+            Sfx.PlayAt("Melee/BodyFall", transform.position, 0.9f);
+            Sfx.Play("Voice/Grunt", 0.7f);
 
             // tumble: roll forward over and over along the road while the speed bleeds away
             Vector3 v = flat * 0.75f + outward * 2.5f;
@@ -556,7 +558,7 @@ namespace PalmCity
                 car.NpcDriver.Throw(this, -car.transform.right);   // dropped straight in: whoever sat there is out
             CurrentCar = car;
             car.SetDriver(this);
-            Sfx.Play(Sfx.Door, 0.7f);
+            if (car.HasDoor && car.DoorAngle < 1f) Sfx.PlayAt("Vehicles/DoorClose", car.HandlePosition(Car.DriverSide), 0.7f);
             m_controller.enabled = false;
             bool astride = car.Spec != null && car.Spec.riderVisible;
             m_visual.gameObject.SetActive(astride || car.HasCabin);
@@ -592,7 +594,9 @@ namespace PalmCity
             Body.SetSeated(0f);
             m_visual.gameObject.SetActive(true);
             health -= Mathf.Min(60f, impact * 2f);
-            Sfx.Play(Sfx.Crash, 0.6f);
+            Sfx.Play("Vehicles/CrashLight", 0.7f);
+            Sfx.Play("Melee/BodyFall", 0.8f);
+            Sfx.Play("Voice/Pain", 0.8f);
             Vector3 side = -car.transform.right * (car.Spec != null ? car.Spec.size.x * 0.5f + 0.9f : 1.5f);
             Teleport(car.transform.position + side + Vector3.up * 0.6f, Quaternion.LookRotation(Vector3.ProjectOnPlane(car.transform.forward, Vector3.up)));
             m_verticalSpeed = 2f;
@@ -610,7 +614,7 @@ namespace PalmCity
             Car car = CurrentCar;
             CurrentCar = null;
             car.SetDriver(null);
-            Sfx.Play(Sfx.Door, 0.7f);
+            if (car.HasDoor && car.DoorAngle < 1f) Sfx.PlayAt("Vehicles/DoorClose", car.HandlePosition(Car.DriverSide), 0.7f);
             Body.SetSeated(0f);
             Body.SetRide(0f);
             Body.SetRideTargets(null, null, null, null, null);

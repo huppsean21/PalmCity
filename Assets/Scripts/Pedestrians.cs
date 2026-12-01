@@ -271,6 +271,26 @@ namespace PalmCity
 
         public Mood mood;
         public State state { get; private set; }
+        /// <summary>Speaks with a woman's voice (the "F" voice banks). The current body model is a man's.</summary>
+        public bool female;
+        public string LastLine { get; private set; }
+        float m_nextLine;
+        static float s_nextScream, s_nextChatter;
+        /// <summary>Lines spoken by people on the street (chatter, insults, screams), for tests.</summary>
+        public static int LinesSpoken { get; private set; }
+
+        /// <summary>Says a line from a voice bank in this person's voice, from their head.</summary>
+        public bool Say(string bank, bool force = false)
+        {
+            if (!Sfx.Ready || (!force && Time.time < m_nextLine))
+                return false;
+            m_nextLine = Time.time + 2f;
+            string id = female && bank != "Voice/Grunt" && bank != "Voice/Panic" ? bank + "F" : bank;
+            LastLine = id;
+            LinesSpoken++;
+            Sfx.PlayAt(id, transform.position + Vector3.up * 1.6f, 0.85f);
+            return true;
+        }
         public float health = 100f;
         public bool Dead => state == State.Dead;
         public float Walked { get; private set; }
@@ -482,7 +502,19 @@ namespace PalmCity
 
             // a sprinting player barging into someone
             if (state == State.Walk && player.CurrentCar == null && toPlayer < 0.75f && GameInput.Sprint)
+            {
+                Say(mood == Mood.Aggressive ? "Voice/Insult" : "Voice/Hey");
                 React(player.transform.position, false);
+            }
+
+            // street life: someone mutters as you pass, or yells at a car that nearly hits them
+            if (state == State.Walk && toPlayer < 7f && Time.time >= s_nextChatter && player.CurrentCar == null)
+            {
+                s_nextChatter = Time.time + Random.Range(7f, 15f);
+                Say("Voice/Chatter");
+            }
+            if (state == State.Walk && player.CurrentCar != null && toPlayer < 5f && Mathf.Abs(player.CurrentCar.Speed) > 9f)
+                Say(Random.value < 0.6f ? "Voice/Insult" : "Voice/Hey");
 
             if (state != State.Walk && Time.time > m_stateUntil)
                 state = State.Walk;
@@ -507,7 +539,9 @@ namespace PalmCity
                     {
                         m_nextPunch = Time.time + 0.9f;
                         player.health -= 6f;
-                        Sfx.Play(Sfx.Land, 0.5f);
+                        Sfx.PlayAt("Melee/Whoosh", transform.position + Vector3.up * 1.3f, 0.5f);
+                        Sfx.PlayAt("Melee/Hit", player.transform.position + Vector3.up * 1.3f, 0.8f);
+                        if (Random.value < 0.3f) Say("Voice/Insult");
                     }
                     return;
                 }
@@ -695,7 +729,12 @@ namespace PalmCity
                 return;
             }
 
-            // run along the pavement, away from the trouble
+            // run along the pavement, away from the trouble, screaming (not everyone at once)
+            if (state != State.Flee && Time.time >= s_nextScream && Vector3.Distance(Game.Instance.Player.transform.position, transform.position) < 40f)
+            {
+                s_nextScream = Time.time + Random.Range(0.6f, 1.4f);
+                Say(Random.value < 0.6f ? "Voice/Scream" : "Voice/Flee");
+            }
             state = State.Flee;
             m_stateUntil = Time.time + Random.Range(7f, 11f);
             Vector3 ahead = Corner(m_bx, m_bz, m_to), behind = Corner(m_bx, m_bz, m_from);
@@ -712,6 +751,7 @@ namespace PalmCity
             m_pause = 0f;
             if (mood == Mood.Aggressive || (mood == Mood.Calm && hurt && health > 60f && Random.value < 0.35f))
             {
+                Say("Voice/Insult");
                 state = State.Attack;
                 m_stateUntil = Time.time + 12f;
             }
@@ -738,6 +778,7 @@ namespace PalmCity
             {
                 if (by != null)
                     by.AddHeat("Assault", 1, 25f);
+                Say("Voice/Pain", true);
                 React(Game.Instance.Player.transform.position, true);
             }
         }
@@ -746,6 +787,8 @@ namespace PalmCity
         {
             state = State.Dead;
             m_deadAt = Time.time;
+            Say("Voice/Pain", true);
+            Sfx.PlayAt("Melee/BodyFall", transform.position, 0.8f);
             health = 0f;
             GetComponent<Collider>().enabled = false;
             if (m_anim != null) m_anim.enabled = true;

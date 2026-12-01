@@ -31,6 +31,23 @@ namespace PalmCity
         public CharacterAnimator Body { get; private set; }
         /// <summary>True once the player has dragged (or knocked) them out of their seat.</summary>
         public bool Jacked { get; private set; }
+        /// <summary>Speaks with a woman's voice (the "F" voice banks).</summary>
+        public bool female;
+        /// <summary>Lines spoken (victim shouts, insults, screams), for tests.</summary>
+        public int LinesSpoken { get; private set; }
+        public string LastLine { get; private set; }
+        float m_nextLine;
+
+        /// <summary>Shouts a line from a voice bank ("Voice/Victim" and so on) in this person's voice, from their head.</summary>
+        public void Say(string bank, bool force = false)
+        {
+            if (!Sfx.Ready || (!force && Time.time < m_nextLine)) return;
+            m_nextLine = Time.time + 1.2f;
+            string id = female && bank.StartsWith("Voice/") && bank != "Voice/Grunt" && bank != "Voice/Jacker" && bank != "Voice/Panic" ? bank + "F" : bank;
+            LinesSpoken++;
+            LastLine = id;
+            Sfx.PlayAt(id, transform.position + Vector3.up * 1.6f, 0.9f);
+        }
         /// <summary>When they last hit the ground (for tests and pictures).</summary>
         public float LandedAt { get; private set; } = -100f;
         /// <summary>What they did after being thrown out: "flee", "fight", "weapon", or "" before.</summary>
@@ -286,7 +303,8 @@ namespace PalmCity
             if (m_flinchAxis.sqrMagnitude < 0.01f) m_flinchAxis = Vector3.right;
             m_flinchAxis.Normalize();
             m_flinch = 1f;
-            Sfx.PlayAt(Sfx.Land, transform.position, punch ? 0.9f : 0.6f);
+            Sfx.PlayAt(punch ? (damage >= 20f ? "Melee/HitHeavy" : "Melee/Hit") : "Weapons/Impact", transform.position + Vector3.up * 1.2f, punch ? 0.9f : 0.6f);
+            Say("Voice/Pain", health <= 0f);
             PlayerController foe = by != null ? by.GetComponent<PlayerController>() : null;
             if (by != null)
             {
@@ -450,7 +468,6 @@ namespace PalmCity
             if (!m_riding)
             {
                 car.SetDoor(side, true);
-                Sfx.PlayAt(Sfx.Door, transform.position, 0.6f);
                 for (float w = 0f; w < 0.6f && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime) yield return null;
             }
             bool riding = m_riding;
@@ -464,7 +481,6 @@ namespace PalmCity
             {
                 car.SetDoor(side, false);
                 yield return new WaitForSeconds(0.25f);
-                Sfx.PlayAt(Sfx.Door, transform.position, 0.5f);
             }
             phase = Phase.OnFoot;
             then?.Invoke();
@@ -482,7 +498,6 @@ namespace PalmCity
             if (!riding)
             {
                 car.SetDoor(side, true);
-                Sfx.PlayAt(Sfx.Door, transform.position, 0.6f);
                 for (float w = 0f; w < 0.6f && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime) yield return null;
                 Body.SetSeated(1f);
                 yield return Glide(() => car.SeatPositionOf(side) + car.transform.up * SeatLift, () => car.transform.rotation, 0.45f);
@@ -497,7 +512,6 @@ namespace PalmCity
             {
                 car.SetDoor(side, false);
                 yield return new WaitForSeconds(0.25f);
-                Sfx.PlayAt(Sfx.Door, transform.position, 0.6f);
             }
             then?.Invoke();
         }
@@ -541,6 +555,10 @@ namespace PalmCity
             Vector3 outward = car != null ? car.transform.right * (side == Car.DriverSide ? -1f : 1f) : -transform.right;
             Vector3 back = car != null ? -car.transform.forward : -transform.forward;
             Vector3 door = car != null ? car.ExitPositionOf(side) : transform.position;
+            // the scuffle: grabbed clothes, a grunt, and the owner yelling about their car
+            Sfx.PlayAt("Vehicles/Struggle", transform.position + Vector3.up, 0.9f);
+            Sfx.PlayAt("Voice/Grunt", transform.position + Vector3.up * 1.5f, 0.6f);
+            Say(role == Role.Cop ? "Voice/Insult" : "Voice/Victim", true);
             // out of the seat to the door, still facing forward, as if hauled by the collar
             Vector3 from = transform.position;
             Quaternion fromRot = transform.rotation;
@@ -552,7 +570,7 @@ namespace PalmCity
                 yield return null;
             }
             // thrown to the ground: a short arc and a fall onto the back
-            Sfx.PlayAt(Sfx.Land, transform.position, 0.8f);
+            Sfx.PlayAt("Vehicles/Struggle", transform.position + Vector3.up, 0.6f);
             Vector3 start = transform.position;
             Vector3 land = Grounded(door + outward * 1.9f + back * 0.7f);
             m_lieDir = 0f;
@@ -568,7 +586,7 @@ namespace PalmCity
             m_lie = 1f;
             phase = Phase.Down;
             LandedAt = Time.time;
-            Sfx.PlayAt(Sfx.Land, land, 1f);
+            Sfx.PlayAt("Melee/BodyFall", land, 1f);
             Run(GetUpAndReact(by));
         }
 
@@ -602,7 +620,8 @@ namespace PalmCity
         /// <summary>What they do about the player once on their feet: run, fight, or (gang members, officers) shoot.</summary>
         IEnumerator React(PlayerController foe)
         {
-            if (foe == null) { ReactedWith = "flee"; yield return Flee(null, 10f); yield break; }
+            if (foe == null) { ReactedWith = "flee"; Say("Voice/Flee"); yield return Flee(null, 10f); yield break; }
+            Say(reaction == Reaction.Flee ? (Random.value < 0.5f ? "Voice/Scream" : "Voice/Flee") : "Voice/Insult", true);
             switch (reaction)
             {
                 case Reaction.Fight: ReactedWith = "fight"; yield return Fight(foe, 14f); break;
@@ -660,7 +679,9 @@ namespace PalmCity
                     {
                         nextPunch = t + 0.9f;
                         Punches++;
-                        Sfx.PlayAt(Sfx.Land, transform.position, 0.6f);
+                        Sfx.PlayAt("Melee/Whoosh", transform.position + Vector3.up * 1.3f, 0.5f);
+                        Sfx.PlayAt("Melee/Hit", foe.transform.position + Vector3.up * 1.3f, 0.8f);
+                        if (Random.value < 0.3f) Say("Voice/Insult");
                         if (foe.CurrentCar == null) foe.health -= 5f;
                         else foe.CurrentCar.Damage(8f);
                     }
@@ -697,7 +718,7 @@ namespace PalmCity
                     Vector3 muzzle = Body.RightHand != null ? Body.RightHand.position : transform.position + Vector3.up * 1.3f;
                     bool hits = Random.value < 0.4f;
                     Vector3 aim = foe.transform.position + Vector3.up * 1.1f + (hits ? Vector3.zero : Random.insideUnitSphere * 1.4f);
-                    if (Sfx.Ready) Sfx.PlayAt(Sfx.Shot, transform.position, 0.7f);
+                    if (Sfx.Ready) Sfx.PlayAt("Weapons/Pistol", muzzle, 0.8f);
                     Weapons.Tracer(muzzle, aim, new Color(1f, 0.85f, 0.6f));
                     if (hits)
                     {

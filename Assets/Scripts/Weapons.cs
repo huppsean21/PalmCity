@@ -82,7 +82,8 @@ namespace PalmCity
                 return false;
             }
             Give(kind, spec.rounds);
-            Sfx.Play(Sfx.Door, 0.5f);
+            Sfx.Play("UI/Pickup", 0.6f);
+            Sfx.Play("Weapons/Reload", 0.7f);
             game.Hud.Toast(spec.name + " bought: " + Ammo[(int)kind] + " rounds");
             return true;
         }
@@ -101,7 +102,7 @@ namespace PalmCity
                 }
             }
             RefreshGun();
-            Sfx.Play(Sfx.Blip, 0.3f);
+            Sfx.Play("Weapons/Switch", 0.5f);
         }
 
         public void Cycle()
@@ -116,7 +117,7 @@ namespace PalmCity
                 }
             }
             RefreshGun();
-            Sfx.Play(Sfx.Blip, 0.3f);
+            Sfx.Play("Weapons/Switch", 0.5f);
         }
 
         void RefreshGun()
@@ -186,6 +187,8 @@ namespace PalmCity
             m_punching = Time.time + 0.3f;
             if (m_player.Body != null)
                 m_player.Body.PlayPunch();
+            Sfx.PlayAt("Melee/Whoosh", m_player.transform.position + Vector3.up * 1.3f, 0.55f);
+            if (Random.value < 0.35f) Sfx.PlayAt("Voice/Grunt", m_player.transform.position + Vector3.up * 1.6f, 0.45f);
 
             Pedestrian target = Pedestrians.Instance != null
                 ? Pedestrians.Instance.InFront(m_player.transform.position, m_player.transform.forward, 1.7f) : null;
@@ -211,12 +214,11 @@ namespace PalmCity
                     return false;
                 person.Hurt(damage, true, PlayerState.Of(m_player), m_player.transform.position);
                 PunchesLanded++;
-                Sfx.Play(Sfx.Land, 0.7f);
                 return true;
             }
 
             target.Damage(damage, true, PlayerState.Of(m_player));
-            Sfx.Play(Sfx.Land, 0.7f);
+            Sfx.PlayAt(muscle > 0.5f ? "Melee/HitHeavy" : "Melee/Hit", target.transform.position + Vector3.up * 1.4f, 0.9f);
             return true;
         }
 
@@ -248,6 +250,7 @@ namespace PalmCity
                 return false;
             if (Ammo[(int)Current] <= 0)
             {
+                Sfx.Play("Weapons/DryFire", 0.6f);
                 Cycle();
                 return false;
             }
@@ -268,7 +271,8 @@ namespace PalmCity
             Vector3 muzzle = m_player.transform.position + Vector3.up * 1.42f + m_player.transform.forward * 0.6f;
             if (Pedestrians.Instance != null)
                 Pedestrians.Instance.Alarm(m_player.transform.position, 45f);
-            Sfx.Play(Sfx.Shot, Current == Kind.Shotgun ? 0.9f : 0.6f);
+            Sfx.PlayAt(Current == Kind.Shotgun ? "Weapons/Shotgun" : Current == Kind.Smg ? "Weapons/SMG" : "Weapons/Pistol", muzzle, 1f);
+            Sfx.Duck(0.6f, 0.4f);
             Flash(muzzle, 2.5f, new Color(1f, 0.8f, 0.4f), 0.05f);
 
             Vector3 direction = (point - muzzle).normalized;
@@ -322,6 +326,10 @@ namespace PalmCity
                 person.Damage(damage * 1.6f, true, shooter);
                 return;
             }
+            // the bullet lands: a smack on a car body, a whine off stone now and then
+            bool onCar = hit.collider.GetComponentInParent<Car>() != null || hit.collider.GetComponentInParent<TrafficCar>() != null;
+            if (onCar) Sfx.PlayAt("Weapons/Impact", hit.point, 0.7f);
+            else if (Random.value < 0.3f) Sfx.PlayAt("Weapons/Ricochet", hit.point, 0.5f);
 
             Car car = hit.collider.GetComponentInParent<Car>();
             if (car == null)

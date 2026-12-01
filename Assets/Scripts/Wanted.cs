@@ -155,6 +155,35 @@ namespace PalmCity
                 if (p != null && p.Stars > 0 && p.HasAuthority)
                     Pursue(game, p, dt);
             }
+            Scanner();
+        }
+
+        int m_scannerStars;
+        float m_nextScanner;
+        /// <summary>Police scanner lines heard (dispatch calls and radio chatter), for tests.</summary>
+        public int ScannerLines { get; private set; }
+
+        /// <summary>
+        /// The police scanner, as in San Andreas: a dispatch call when the wanted level goes up, then radio
+        /// chatter every so often while the chase is on. Heard over the radio, so it is not placed in the world.
+        /// </summary>
+        void Scanner()
+        {
+            PlayerState me = PlayerState.Local;
+            int stars = me != null ? me.Stars : 0;
+            if (stars > m_scannerStars)
+            {
+                Sfx.Play("Police/Dispatch", 0.75f);
+                ScannerLines++;
+                m_nextScanner = Time.time + Random.Range(12f, 20f);
+            }
+            else if (stars > 0 && Time.time >= m_nextScanner)
+            {
+                Sfx.Play(Random.value < 0.5f ? "Police/Dispatch" : "Police/Radio", 0.6f);
+                ScannerLines++;
+                m_nextScanner = Time.time + Random.Range(14f, 26f);
+            }
+            m_scannerStars = stars;
         }
 
         void Pursue(Game game, PlayerState p, float dt)
@@ -334,9 +363,30 @@ namespace PalmCity
         public float SetUpAt { get; private set; }
 
         int m_ni = -1, m_nj;
-        float m_stuck, m_reverseUntil, m_nextShot;
+        float m_stuck, m_reverseUntil, m_nextShot, m_nextHail;
         bool m_replan;
         Light m_lamp;
+        AudioSource m_siren;
+        /// <summary>True while the siren is wailing.</summary>
+        public bool SirenOn => m_siren != null && m_siren.isPlaying;
+        public int Hails { get; private set; }
+
+        /// <summary>How many times a police siren has started (for tests).</summary>
+        public static int SirensStarted { get; private set; }
+
+        void UpdateSiren(bool on)
+        {
+            if (on && m_siren == null && Sfx.Ready)
+            {
+                m_siren = Sfx.AddLoop(gameObject, "Police/Siren", true, 0.85f);
+                m_siren.minDistance = 12f;
+                m_siren.maxDistance = 260f;
+                m_siren.dopplerLevel = 0.6f;
+            }
+            if (m_siren == null) return;
+            if (on && !m_siren.isPlaying) { m_siren.Play(); SirensStarted++; }
+            else if (!on && m_siren.isPlaying) m_siren.Stop();
+        }
 
         public static readonly string[] ModelNames = Models;
 
@@ -385,6 +435,7 @@ namespace PalmCity
             if (Car.Wrecked)
             {
                 m_lamp.enabled = false;
+                UpdateSiren(false);
                 return;
             }
 
@@ -400,6 +451,7 @@ namespace PalmCity
                         thief.AddHeat("Stole a police car", 2);
                 }
                 m_lamp.enabled = false;
+                UpdateSiren(false);
                 return;
             }
             if (Taken)
@@ -409,6 +461,7 @@ namespace PalmCity
             bool chasing = suspect != null && suspect.Stars > 0;
             Chasing = chasing;
             m_lamp.enabled = chasing;
+            UpdateSiren(chasing);
             if (chasing)
                 m_lamp.color = Mathf.Repeat(Time.time * 3f, 1f) < 0.5f ? new Color(1f, 0.1f, 0.1f) : new Color(0.15f, 0.3f, 1f);
 
@@ -506,6 +559,14 @@ namespace PalmCity
             // two stars and up: officers open fire when they have a clear shot
             Shoot(suspect, pos, target, direct && distance < 38f);
 
+            // on the loudhailer when right behind a suspect at the wheel
+            if (direct && distance < 28f && suspect.Controller != null && suspect.Controller.CurrentCar != null && Time.time >= m_nextHail)
+            {
+                m_nextHail = Time.time + Random.Range(9f, 16f);
+                Hails++;
+                Sfx.PlayAt("Police/Megaphone", pos + Vector3.up * 1.5f, 1f);
+            }
+
             float maxThrottle = 1f;
             if (!(direct && distance < 12f))
                 destination = PassTraffic(pos, destination, suspect, !direct, ref maxThrottle);
@@ -556,7 +617,7 @@ namespace PalmCity
             bool hits = Random.value < 0.5f;
             Vector3 to = target + Vector3.up * 1.1f + (hits ? Vector3.zero : Random.insideUnitSphere * 1.5f);
             if (Sfx.Ready)
-                Sfx.PlayAt(Sfx.Shot, pos, 0.7f);
+                Sfx.PlayAt("Weapons/Pistol", from, 0.8f);   // feature/sound's pistol
             Weapons.Tracer(from, to, new Color(1f, 0.85f, 0.6f));
             if (hits && player != null)
             {
