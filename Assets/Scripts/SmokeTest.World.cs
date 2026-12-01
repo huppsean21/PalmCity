@@ -840,6 +840,11 @@ namespace PalmCity
                     farGo != null && StreetLights.FarLamps > 0 && farBulbs >= 8 && lit >= 12,
                     $"far lamps={StreetLights.FarLamps} lamps 150-400 m ahead={farBulbs} (min 8) glowing pixels added={lit} (min 12) mean gain={gain / withFar.Length:F4}");
 
+                // night windows: lit rooms differ in brightness, tint and kind (lamp, TV, curtain, hall), and the pattern spans 8x8 windows
+                Check("night windows are varied: lit and unlit rooms with different lights (lamp, TV blue, half-drawn curtain, dim hall), not white squares",
+                    Prims.FacadeWindows >= 8 && Prims.FacadeLitWindows >= 8 && Prims.FacadeLitLevels >= 4 && Prims.FacadeStyles >= 3 && Prims.FacadeBlueRooms >= 1 && Prims.FacadeWarmRooms >= 3,
+                    $"window grid={Prims.FacadeWindows}x{Prims.FacadeWindows} lit rooms={Prims.FacadeLitWindows}/{Prims.FacadeWindows * Prims.FacadeWindows} brightness steps={Prims.FacadeLitLevels} room kinds={Prims.FacadeStyles} TV-blue={Prims.FacadeBlueRooms} warm={Prims.FacadeWarmRooms}");
+
                 Weather.Instance.Set(aWeather, true); game.Clock.SetHour(aHour); yield return null;
             }
             skip_world_atmos: ;
