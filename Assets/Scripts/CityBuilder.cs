@@ -191,8 +191,9 @@ namespace PalmCity
                     float along = BlockOrigin(b, 0).x + BlockSize * (0.25f + 0.5f * (float)rng.NextDouble());
                     bool alongX = rng.Next(2) == 0;
                     CarSpawns.Add(alongX
-                        ? new SpawnPoint { position = new Vector3(along, 0.1f, c - RoadWidth * 0.3f), rotation = Quaternion.Euler(0f, 90f, 0f) }
-                        : new SpawnPoint { position = new Vector3(c + RoadWidth * 0.3f, 0.1f, along), rotation = Quaternion.identity });
+                        // tight to the kerb (0.36 of the road from its centre), so a parked car never pokes into the driving lane
+                        ? new SpawnPoint { position = new Vector3(along, 0.1f, c - RoadWidth * 0.36f), rotation = Quaternion.Euler(0f, 90f, 0f) }
+                        : new SpawnPoint { position = new Vector3(c + RoadWidth * 0.36f, 0.1f, along), rotation = Quaternion.identity });
                 }
             }
 

@@ -142,7 +142,10 @@ namespace PalmCity
                 for (int k = m_pool.Count - 1; k >= 0; k--)
                 {
                     if (m_pool[k] == null) { m_pool.RemoveAt(k); continue; }
-                    if (m_pool[k].type == type || k == 0) { car = m_pool[k]; m_pool.RemoveAt(k); break; }
+                    // on farm roads only a truck will do when a truck is asked for: handing back any old car turned the
+                    // farm trucks into downtown sedans once the pool filled with them (elsewhere any spare is fine)
+                    bool strict = g.farm && type == CarType.Truck;
+                    if (m_pool[k].type == type || (k == 0 && !strict)) { car = m_pool[k]; m_pool.RemoveAt(k); break; }
                 }
                 if (car != null)
                 {
