@@ -147,14 +147,19 @@ namespace PalmCity
                     Vector3 off = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * 0.18f;
                     Vector3 w = new Vector3(-off.z, 0f, off.x).normalized * 0.09f;
                     Vector3 lean = off * 1.2f + new Vector3((float)rng.NextDouble() - 0.5f, 0f, (float)rng.NextDouble() - 0.5f) * 0.4f;
+                    // both faces, each with its own vertices: sharing them made the two sides' normals cancel to
+                    // zero, which lit the blades as NaN (blown-out white that the bloom spread into big blobs)
+                    var blade = new[] { p + off - w, p + off + w,
+                        p + off * 0.5f + lean * 0.5f + Vector3.up * h * 0.55f - w * 0.7f, p + off * 0.5f + lean * 0.5f + Vector3.up * h * 0.55f + w * 0.7f,
+                        p + lean + Vector3.up * h };
                     int v = verts.Count;
-                    verts.Add(p + off - w); verts.Add(p + off + w);
-                    verts.Add(p + off * 0.5f + lean * 0.5f + Vector3.up * h * 0.55f - w * 0.7f); verts.Add(p + off * 0.5f + lean * 0.5f + Vector3.up * h * 0.55f + w * 0.7f);
-                    verts.Add(p + lean + Vector3.up * h);
+                    verts.AddRange(blade);
                     for (int q = 0; q < 5; q++) cols.Add(c * (q < 2 ? 0.7f : 1f));
-                    // both faces
                     tris.AddRange(new[] { v, v + 2, v + 1, v + 1, v + 2, v + 3, v + 2, v + 4, v + 3 });
-                    tris.AddRange(new[] { v, v + 1, v + 2, v + 1, v + 3, v + 2, v + 2, v + 3, v + 4 });
+                    int b = verts.Count;
+                    verts.AddRange(blade);
+                    for (int q = 0; q < 5; q++) cols.Add(c * (q < 2 ? 0.7f : 1f));
+                    tris.AddRange(new[] { b, b + 1, b + 2, b + 1, b + 3, b + 2, b + 2, b + 3, b + 4 });
                 }
                 Weed++;
             }
