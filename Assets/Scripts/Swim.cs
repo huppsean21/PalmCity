@@ -81,6 +81,8 @@ namespace PalmCity
         public int Surfaced { get; private set; }
         /// <summary>When the head last broke the surface.</summary>
         public float SurfacedAt { get; private set; } = -10f;
+        /// <summary>Biggest head-shake angle since the last surfacing, in degrees (tests).</summary>
+        public float ShakePeak { get; private set; }
 
         PlayerController m_player;
         CharacterController m_cc;
@@ -93,6 +95,21 @@ namespace PalmCity
             m_player = GetComponent<PlayerController>();
             m_cc = GetComponent<CharacterController>();
             if (GetComponent<SwimWake>() == null) gameObject.AddComponent<SwimWake>();
+        }
+
+        // just up from under water, CJ shakes the water off his head: a quick side-to-side of the head
+        // (about three swings, fading out), laid over the stroke after the gasp starts
+        void LateUpdate()
+        {
+            if (Current != Mode.Surface || m_player == null || m_player.Body == null || m_player.Body.Anim == null) return;
+            float since = Time.time - SurfacedAt - 0.25f;
+            if (since < 0f || since > 0.85f) return;
+            Transform head = m_player.Body.Anim.GetBoneTransform(HumanBodyBones.Head);
+            if (head == null) return;
+            float fade = 1f - since / 0.85f;
+            float yaw = Mathf.Sin(since * Mathf.PI * 2f * 3.5f) * 28f * fade;
+            head.rotation = Quaternion.AngleAxis(yaw, transform.up) * head.rotation;
+            ShakePeak = Mathf.Max(ShakePeak, Mathf.Abs(yaw));
         }
 
         /// <summary>Dives under (the jump button on the surface).</summary>
@@ -182,6 +199,7 @@ namespace PalmCity
                     Current = Mode.Surface;
                     Surfaced++;
                     SurfacedAt = Time.time;
+                    ShakePeak = 0f;
                     if (Sfx.Ready) Sfx.Play(Sfx.Splash, 0.35f);
                 }
             }

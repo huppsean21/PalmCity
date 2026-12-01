@@ -2126,7 +2126,13 @@ namespace PalmCity
                 SwimWake sfWake = player.GetComponent<SwimWake>();
                 Check("surfacing like San Andreas: the head ends above the water, with a splash ring round it, then back to the stroke",
                     swim.Current == Swimmer.Mode.Surface && sfHeadUp > 0.05f && swim.Surfaced > 0 && sfWake != null && sfWake.Rings > 0,
-                    $"sfHead {sfHeadUp:F2} m above the surface, surfaced {swim.Surfaced}x, rings={(sfWake != null ? sfWake.Rings : -1)}");
+                    $"head {sfHeadUp:F2} m above the surface, surfaced {swim.Surfaced}x, rings={(sfWake != null ? sfWake.Rings : -1)}");
+                Check("he shakes the water off his head after surfacing", swim.ShakePeak > 12f, $"shake peak {swim.ShakePeak:F0} deg");
+                {
+                    GameObject sfUnder = GameObject.Find("Water Underside");
+                    Check("the sea has an underside for swimmers (mirror and Snell's window)", sfUnder != null && sfUnder.GetComponent<Renderer>() != null
+                        && sfUnder.GetComponent<Renderer>().enabled && sfUnder.transform.forward.y > 0.99f, sfUnder != null ? $"front faces down: {sfUnder.transform.forward.y > 0.99f}" : "missing");
+                }
             }
             player.health = player.maxHealth;
 

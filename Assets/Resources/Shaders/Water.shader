@@ -6,6 +6,7 @@ Shader "PalmCity/Water"
     {
         _Color ("Colour", Color) = (0.04, 0.22, 0.30, 1)
         _Smooth ("Smoothness", Range(0, 1)) = 0.94
+        _ClipBelow ("Hide faces below (the block's bottom, seen by swimmers)", Float) = -2.25
     }
     SubShader
     {
@@ -17,6 +18,7 @@ Shader "PalmCity/Water"
 
         fixed4 _Color;
         half _Smooth;
+        float _ClipBelow;
 
         struct Input
         {
@@ -25,6 +27,8 @@ Shader "PalmCity/Water"
 
         void surf (Input IN, inout SurfaceOutputStandard o)
         {
+            // only the top sheet is the sea; the underside is drawn by WaterUnder
+            clip(IN.worldPos.y - _ClipBelow);
             float2 p = IN.worldPos.xz;
             float t = _Time.y;
 
