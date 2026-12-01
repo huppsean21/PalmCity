@@ -317,6 +317,15 @@ namespace PalmCity
                 yield return new WaitForSeconds(0.5f);
                 Snapshot("world_close_grime", new Vector3(hr.xMin - 1f, hg.curb + 1.6f, hr.yMin - 4f), new Vector3(hr.xMin + 14f, hg.curb, hr.yMin + 1f));
             }
+            {
+                // the suburbs: a row of house fronts from across the street, and the neighbourhood from up a slope
+                StreetGrid sg = RoadNet.For(District.Suburbs);
+                Rect sr = sg.BlockRect(1, sg.BlocksZ / 2);
+                player.Teleport(new Vector3(sr.xMin + 20f, sg.curb + 0.1f, sr.yMin + 2f), Quaternion.LookRotation(Vector3.forward));
+                yield return new WaitForSeconds(0.5f);
+                Snapshot("world_suburbs_fronts", new Vector3(sr.xMin + 8f, sg.curb + 1.7f, sr.yMin - 9f), new Vector3(sr.xMin + 30f, sg.curb + 2.5f, sr.yMin + 12f));
+                Snapshot("world_suburbs_far", new Vector3(sr.xMin - 40f, sg.curb + 16f, sr.yMin - 70f), new Vector3(sr.center.x + 20f, sg.curb, sr.center.y));
+            }
             Snapshot("world_close_alley", AlleySpot() + new Vector3(0f, 1.7f, 0f), AlleySpot() + new Vector3(20f, 1.2f, 0f));
             Snapshot("world_close_boardwalk", new Vector3(703.5f, 1.8f, -120f), new Vector3(706f, 1.5f, -60f));
             Snapshot("world_close_airport", new Vector3(-70f, 2f, -1462f), new Vector3(60f, 9f, -1492f));
