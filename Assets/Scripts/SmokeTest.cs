@@ -658,6 +658,7 @@ namespace PalmCity
         IEnumerator PoseChecks(Pedestrians people, string when)
         {
             int judged = 0, bad = 0;
+            float lowest = 1f;   // the most level "lower arm of the two" seen: a T-pose would be about 0
             var problems = new System.Text.StringBuilder();
             foreach (Pedestrian p in people.All)
             {
@@ -676,10 +677,12 @@ namespace PalmCity
                     else if (l == null || le == null || r == null || re == null) why = "no arm bones";
                     else
                     {
-                        // an arm hanging or swinging points well down; the bind pose holds it level
+                        // the bind pose holds both upper arms level (pointing down ~0); walking swings one arm forward
+                        // (down ~0.4) while the other hangs (~0.9), so a T-pose is both arms near level
                         float ld = Vector3.Dot((le.position - l.position).normalized, Vector3.down);
                         float rd = Vector3.Dot((re.position - r.position).normalized, Vector3.down);
-                        if (ld < 0.5f || rd < 0.5f) why = $"arms out (down {ld:F2}/{rd:F2})";
+                        if (ld < 0.3f && rd < 0.3f) why = $"arms out (down {ld:F2}/{rd:F2})";
+                        lowest = Mathf.Min(lowest, Mathf.Max(ld, rd));
                     }
                 }
                 if (why != null)
@@ -688,7 +691,7 @@ namespace PalmCity
                     if (bad <= 5) problems.Append($" [{p.Variant} detail {p.Detail} {p.state}: {why}]");
                 }
             }
-            Check($"every active pedestrian is animated, none in a T-pose ({when})", judged > 0 && bad == 0, $"{judged - bad} of {judged} posed{problems}");
+            Check($"every active pedestrian is animated, none in a T-pose ({when})", judged > 0 && bad == 0, $"{judged - bad} of {judged} posed, most raised hanging arm down={lowest:F2}{problems}");
             yield return null;
         }
 
