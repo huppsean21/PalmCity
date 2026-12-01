@@ -1,0 +1,127 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// The gym's people and the crowd in view (PC_ONLY=goers): four people working out in the gym (a runner on the
+    /// treadmill, a boxer on the heavy bag, two resting) on main's Humanoid crowd bodies, held at their stations, not in
+    /// the street crowd, still working out while the street crowd is frozen; and the street at the spawn point shows
+    /// an SA-like crowd in the game camera's view. Pictures and a short clip of the gym in use.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        IEnumerator GymGoerChecks(Game game, PlayerController player)
+        {
+            Lifestyle life = game.Life;
+            Pedestrians people = game.People;
+            Camera cam = Camera.main;
+            float wait = Time.time;
+            while (life.GymGoers.Count < 4 && Time.time - wait < 10f) yield return null;
+            Transform gymT = GameObject.Find("Gym").transform;
+            bool wasFrozen = people.frozen;
+            people.frozen = true;   // the street crowd stands still: the gym's people must carry on
+            var start = new Dictionary<Pedestrian, Vector3>();
+            var gest0 = new Dictionary<Pedestrian, int>();
+            foreach (var g in life.GymGoers) if (g.body != null) { start[g.body] = g.body.transform.position; gest0[g.body] = g.body.Gestures; }
+            // the camera close by, so the people animate at full detail like when the player is in the room
+            player.Teleport(gymT.TransformPoint(new Vector3(3.0f, 0.05f, 0f)), Quaternion.LookRotation(gymT.TransformDirection(Vector3.left)));
+            float maxRunnerGait = 0f, maxRestGait = 0f;
+            for (float t = 0f; t < 3f; t += Time.deltaTime)
+            {
+                foreach (var g in life.GymGoers)
+                {
+                    if (g.body == null) continue;
+                    if (g.role == Lifestyle.GymRole.Runner) maxRunnerGait = Mathf.Max(maxRunnerGait, g.body.AnimatedGait);
+                    if (g.role == Lifestyle.GymRole.Rest) maxRestGait = Mathf.Max(maxRestGait, g.body.AnimatedGait);
+                }
+                yield return null;
+            }
+            int goers = 0, inRoom = 0, held = 0, notCrowd = 0, runners = 0, boxers = 0, resting = 0;
+            string detail = "";
+            foreach (var g in life.GymGoers)
+            {
+                Pedestrian p = g.body;
+                if (p == null) continue;
+                goers++;
+                Vector3 lp = gymT.InverseTransformPoint(p.transform.position);
+                if (Mathf.Abs(lp.x) < Lifestyle.GymHalfX && Mathf.Abs(lp.z) < Lifestyle.GymHalfZ) inRoom++;
+                float moved = Vector3.Distance(start[p], p.transform.position);
+                if (moved < 0.05f) held++;
+                if (!people.All.Contains(p) && p.Scripted && p.Stationed) notCrowd++;
+                int punches = p.Gestures - gest0[p];
+                if (g.role == Lifestyle.GymRole.Runner && p.AnimatedGait >= CharacterKit.RunClipSpeed * 0.95f) runners++;
+                if (g.role == Lifestyle.GymRole.Boxer && punches >= 2) boxers++;
+                if (g.role == Lifestyle.GymRole.Rest && p.AnimatedGait == 0f) resting++;
+                detail += $"{g.role}(moved={moved:F2} gait={p.AnimatedGait:F1} punches={punches}) ";
+            }
+            Check("gym-goers work out at their stations (runner on the treadmill, boxer on the bag, two resting), not in the street crowd, even with the crowd frozen",
+                goers == 4 && inRoom == 4 && held == 4 && notCrowd == 4 && runners == 1 && boxers == 1 && resting == 2 && maxRestGait == 0f && maxRunnerGait >= CharacterKit.RunClipSpeed * 0.95f,
+                $"goers={goers} inRoom={inRoom} held={held} notCrowd={notCrowd} runner={runners} boxer={boxers} resting={resting} {detail}");
+
+            // pictures: the same angle as gym_in_use, and close on the bag
+            {
+                Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(-4.3f, 2.7f, -5.3f)), gymT.TransformPoint(new Vector3(1.2f, 0.8f, 2.4f)), 64f, 1280, 720);
+                SaveBodyShot(t, "gym_people.png");
+                Object.Destroy(t);
+                t = RenderView(cam, gymT.TransformPoint(new Vector3(3.6f, 1.6f, 0.2f)), gymT.TransformPoint(new Vector3(-0.5f, 1.0f, 1.0f)), 60f, 1280, 720);
+                SaveBodyShot(t, "gym_people_wide.png");
+                Object.Destroy(t);
+            }
+            // a short clip of the room in use (frames at a fixed 30 fps; joined into an MP4 outside Unity)
+            {
+                string dir = Path.Combine(Application.dataPath, "..", "DevLog", "video", "gym_people");
+                bool ok = true;
+                try { if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, "f*.jpg")) File.Delete(f); Directory.CreateDirectory(dir); }
+                catch (System.Exception e) { Debug.Log("SMOKE INFO: video folder: " + e.Message); ok = false; }
+                int frame = 0;
+                Time.captureFramerate = 30;
+                Vector3[] eyes = { new Vector3(4.0f, 1.7f, -0.8f), new Vector3(3.2f, 1.7f, 3.6f), new Vector3(-0.4f, 1.6f, 0.4f) };
+                Vector3[] looks = { new Vector3(1.8f, 1.1f, -3.4f), new Vector3(-1.4f, 1.1f, 3.2f), new Vector3(-1.9f, 1.0f, 4.4f) };
+                for (float t = 0f; ok && t < 12f; t += Time.deltaTime)
+                {
+                    float k = t / 12f * (eyes.Length - 1);
+                    int i = Mathf.Min(eyes.Length - 2, Mathf.FloorToInt(k));
+                    float u = Mathf.SmoothStep(0f, 1f, k - i);
+                    Texture2D tex = RenderView(cam, gymT.TransformPoint(Vector3.Lerp(eyes[i], eyes[i + 1], u)), gymT.TransformPoint(Vector3.Lerp(looks[i], looks[i + 1], u)), 58f, 960, 540);
+                    File.WriteAllBytes(Path.Combine(dir, $"f{frame++:D4}.jpg"), tex.EncodeToJPG(88));
+                    Object.Destroy(tex);
+                    yield return null;
+                }
+                Time.captureFramerate = 0;
+                Debug.Log($"SMOKE INFO: gym people video frames={frame} at 30 fps in DevLog/video/gym_people");
+            }
+            people.frozen = wasFrozen;
+
+            // ---- the street at the spawn point: an SA-like crowd in the game camera's view ----
+            {
+                int oldTarget = people.target;
+                people.target = -1;   // the game's own density, as played
+                people.frozen = false;
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                if (game.Rig != null) game.Rig.yaw = 0f;
+                yield return new WaitForSeconds(15f);
+                int seen = 0, seenW = 0, offscreen = 0, occluded = 0, tooFar = 0;
+                foreach (Pedestrian q in people.All)
+                {
+                    if (q == null || q.Dead) continue;
+                    Vector3 chest = q.transform.position + Vector3.up * 1.2f;
+                    Vector3 v = cam.WorldToViewportPoint(chest);
+                    if (v.z > 45f) { tooFar++; continue; }
+                    if (v.z < 1f || v.x < 0f || v.x > 1f || v.y < 0f || v.y > 1f) { offscreen++; continue; }
+                    if (Physics.Linecast(cam.transform.position, chest, out RaycastHit hit) && !hit.transform.IsChildOf(q.transform)
+                        && !hit.transform.IsChildOf(player.transform)) { occluded++; continue; }
+                    seen++; if (q.Variant != null && q.Variant.StartsWith("Woman")) seenW++;
+                }
+                Texture2D t = RenderView(cam, cam.transform.position, cam.transform.position + cam.transform.forward, cam.fieldOfView, 1280, 720);
+                SaveBodyShot(t, "street_crowd_in_view.png");
+                Object.Destroy(t);
+                Check("the street at the spawn point shows an SA-like crowd in view (8+ people within 45 m, men and women)", seen >= 8 && seenW > 0 && seenW < seen,
+                    $"seen={seen} women={seenW} crowd={people.All.Count} target={people.TargetNow} off-screen={offscreen} occluded={occluded} past-45m={tooFar}");
+                people.target = oldTarget;
+            }
+        }
+    }
+}
