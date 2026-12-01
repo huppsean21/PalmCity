@@ -69,6 +69,7 @@ namespace PalmCity
         }
 
         MeshRenderer[] m_renderers = new MeshRenderer[0];
+        GameObject m_nightLights;
         float m_nextDetailCheck;
         int m_detail = -1;
 
@@ -78,6 +79,12 @@ namespace PalmCity
         /// <summary>Far-off cars stop casting shadows, and very distant ones are not drawn at all.</summary>
         void UpdateDetail()
         {
+            if (m_nightLights != null)
+            {
+                bool lit = Driver != null && NightLights.Level > 0.01f;
+                if (m_nightLights.activeSelf != lit)
+                    m_nightLights.SetActive(lit);
+            }
             if (Time.time < m_nextDetailCheck)
                 return;
             m_nextDetailCheck = Time.time + 0.5f;
@@ -253,6 +260,7 @@ namespace PalmCity
             }
             if (m_bodyModel != null && Spec != null)
                 FindRiderParts();
+            m_nightLights = NightLights.AddCar(transform, m_size, false);
             m_renderers = GetComponentsInChildren<MeshRenderer>();
             m_nextDetailCheck = Random.value * 0.5f;
         }

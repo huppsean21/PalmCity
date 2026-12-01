@@ -146,6 +146,7 @@ namespace PalmCity
             car.ModelName = CarModel.LastModelName;
             if (CarModel.LastModelRoot != null)
                 CarModel.LastModelRoot.localPosition += Vector3.up * spec.rideHeight;
+            NightLights.AddCar(go.transform, size);
             car.m_renderers = go.GetComponentsInChildren<Renderer>();
 
             var box = go.AddComponent<BoxCollider>();

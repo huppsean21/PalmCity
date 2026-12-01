@@ -27,27 +27,36 @@ namespace PalmCity
         public readonly List<SpawnPoint> CarSpawns = new List<SpawnPoint>();
         public readonly List<Vector3> HouseDoors = new List<Vector3>();
         public static int TreeCount { get; private set; }
+        int m_seed;
 
         static readonly Color Leaf = new Color(0.20f, 0.44f, 0.16f);
         static readonly Color LeafLight = new Color(0.30f, 0.52f, 0.20f);
-        static readonly Color Lawn = new Color(0.34f, 0.58f, 0.22f);
+        // dry, sun-bleached grass and dusty paving: the photographed textures carry the detail, these only tint them
+        static readonly Color Lawn = new Color(0.80f, 0.80f, 0.60f);
 
         static readonly Color Asphalt = new Color(0.27f, 0.27f, 0.28f);
-        static readonly Color Sidewalk = new Color(0.74f, 0.73f, 0.70f);
-        static readonly Color Sand = new Color(0.90f, 0.82f, 0.62f);
+        static readonly Color Sidewalk = new Color(0.80f, 0.78f, 0.73f);
+        static readonly Color Sand = new Color(0.90f, 0.82f, 0.66f);
         static readonly Color Water = new Color(0.04f, 0.22f, 0.30f);
-        static readonly Color Grass = new Color(0.36f, 0.56f, 0.22f);
+        static readonly Color Grass = new Color(0.74f, 0.78f, 0.56f);
         static readonly Color Line = new Color(0.90f, 0.74f, 0.20f);
         static readonly Color Trunk = new Color(0.52f, 0.42f, 0.30f);
         static readonly Color Frond = new Color(0.16f, 0.44f, 0.14f);
         static readonly Color RoofColor = new Color(0.50f, 0.49f, 0.47f);
 
-        // coastal-city walls: whites and creams with a few clean pastels
+        // sun-faded stucco: dusty creams, tans, clay and a few washed-out pastels, the colours of early-90s Los Angeles
         static readonly Color[] Walls =
         {
-            new Color(0.95f, 0.94f, 0.91f), new Color(0.93f, 0.89f, 0.80f), new Color(0.86f, 0.87f, 0.88f),
-            new Color(0.96f, 0.80f, 0.78f), new Color(0.72f, 0.88f, 0.86f), new Color(0.97f, 0.90f, 0.66f),
-            new Color(0.80f, 0.86f, 0.95f), new Color(0.94f, 0.72f, 0.60f), new Color(0.90f, 0.90f, 0.86f),
+            new Color(0.86f, 0.82f, 0.72f), new Color(0.80f, 0.74f, 0.62f), new Color(0.74f, 0.73f, 0.70f),
+            new Color(0.84f, 0.70f, 0.60f), new Color(0.66f, 0.72f, 0.66f), new Color(0.86f, 0.78f, 0.58f),
+            new Color(0.68f, 0.70f, 0.74f), new Color(0.78f, 0.62f, 0.50f), new Color(0.82f, 0.80f, 0.74f),
+        };
+
+        /// <summary>Old brick: a few colours close to white so the brick's own red shows through.</summary>
+        static readonly Color[] BrickTints =
+        {
+            new Color(0.95f, 0.92f, 0.88f), new Color(0.82f, 0.80f, 0.78f), new Color(0.98f, 0.86f, 0.76f),
+            new Color(0.76f, 0.66f, 0.60f), new Color(0.90f, 0.80f, 0.70f), new Color(0.70f, 0.70f, 0.72f),
         };
 
         /// <summary>World position of the south-west corner of block (bx, bz).</summary>
@@ -67,11 +76,17 @@ namespace PalmCity
         public Transform Build(int seed)
         {
             CityKit.Reset();
+            Grit.Reset();
+            HouseStyle.Reset();
+            m_seed = seed;
             DetailCount = 0;
             var rng = new System.Random(seed);
             Transform root = new GameObject("City").transform;
             TreeCount = 0;
             StreetLights.Reset();
+            NightLights.Reset();
+            StreetLife.Reset();
+            StyledFacades = 0;
             Foliage.Reset();
             GrassRenderer.Reset();
             TrafficSignals.Reset();
@@ -84,8 +99,13 @@ namespace PalmCity
             Shader waterShader = Resources.Load<Shader>("Shaders/Water");
             if (waterShader != null && waterShader.isSupported)
                 sea.GetComponent<Renderer>().sharedMaterial = new Material(waterShader) { name = "Sea", color = Water };
-            Prims.Box("Beach", root, new Vector3(0f, -1.05f, 0f), new Vector3(island, 2f, island), Sand, true, Surface.Sand, island / 6f, island / 6f);
+            GameObject beach = Prims.Box("Beach", root, new Vector3(0f, -1.05f, 0f), new Vector3(island, 2f, island), Sand, true, Surface.Sand, island / 6f, island / 6f);
+            Scenery.DressBeach(root, beach, island, Sand);
+            Scenery.PlantBeach(root, size, island, seed);
             Prims.Box("Asphalt", root, new Vector3(0f, -0.5f, 0f), new Vector3(size, 1f, size), Asphalt, true, Surface.Asphalt, size / 5f, size / 5f);
+
+            // dry hills across the water fade into the smog (own random numbers)
+            Scenery.BuildHills(root, seed);
 
             BuildRoads(root);
 
@@ -113,6 +133,8 @@ namespace PalmCity
                     if (park)
                     {
                         BuildPark(block, rng);
+                        if (bx == mid && bz == mid)
+                            StreetLife.BuildParkStrips(block, CurbHeight);
                     }
                     else
                     {
@@ -131,6 +153,7 @@ namespace PalmCity
                     BuildLamps(block);
                     BuildFurniture(block, rng, park, dist);
                     BuildStreetDetail(block, bx, bz, park, dist);
+                    StreetLife.BlockClutter(block, bx, bz, park ? 99 : dist, BlockSize, bx < Blocks - 1 ? BlockSize + RoadWidth : 0f, CurbHeight);
                     // small things cast no shadows and are not drawn from far away: it keeps the game fast
                     Transform detail = block.Find("Street Detail");
                     if (detail != null)
@@ -217,18 +240,21 @@ namespace PalmCity
             }
         }
 
-        static readonly Color[] Awnings =
+        internal static readonly Color[] Awnings =
         {
-            new Color(0.70f, 0.12f, 0.12f), new Color(0.08f, 0.42f, 0.44f), new Color(0.90f, 0.70f, 0.14f),
-            new Color(0.10f, 0.18f, 0.38f), new Color(0.14f, 0.40f, 0.20f), new Color(0.88f, 0.88f, 0.84f),
+            new Color(0.56f, 0.16f, 0.14f), new Color(0.16f, 0.36f, 0.36f), new Color(0.70f, 0.56f, 0.22f),
+            new Color(0.18f, 0.22f, 0.34f), new Color(0.20f, 0.34f, 0.22f), new Color(0.78f, 0.76f, 0.70f),
         };
 
         static readonly Color[] GlassTints =
         {
             new Color(0.80f, 0.92f, 1.00f), new Color(0.78f, 1.00f, 0.92f), new Color(1.00f, 0.90f, 0.74f), new Color(0.90f, 0.92f, 0.96f),
+            new Color(0.70f, 0.78f, 0.84f), new Color(0.86f, 0.86f, 0.80f), new Color(0.62f, 0.70f, 0.70f),
         };
 
         /// <summary>A roof that slopes on all four sides, with tile coordinates in metres.</summary>
+        internal static Mesh HipRoofMesh(float w, float d, float rise, float overhang) => HipRoof(w, d, rise, overhang);
+
         static Mesh HipRoof(float w, float d, float rise, float overhang)
         {
             // built with the ridge along x; the caller turns it when the house is deeper than it is wide
@@ -315,7 +341,12 @@ namespace PalmCity
                 for (int iz = 0; iz < 2; iz++)
                 {
                     if (rng.Next(100) < 12)
-                        continue; // empty lot
+                    {
+                        // empty lot: bare dirt behind plywood hoarding covered in posters (own random numbers, so the rest of the city is unchanged)
+                        Grit.EmptyLot(block, new Vector3(-BlockSize * 0.5f + margin + lot * (ix + 0.5f), baseY, -BlockSize * 0.5f + margin + lot * (iz + 0.5f)),
+                            lot - 1f, ix == 0 ? -1 : 1, iz == 0 ? -1 : 1, bx * 101 + bz * 37 + ix * 7 + iz * 3);
+                        continue;
+                    }
 
                     bool house = dist >= 3;
                     float w = house ? 10f + 5f * (float)rng.NextDouble() : lot * (0.7f + 0.25f * (float)rng.NextDouble());
@@ -333,8 +364,28 @@ namespace PalmCity
                         // a downloaded house model if there is one for this lot, facing the nearer street
                         Color tint = rng.Next(100) < 70 ? Color.white : new Color(0.56f, 0.62f, 0.74f);
                         string kitHouse = "City/Suburban/building-type-" + (char)('a' + Mathf.Abs(bx * 7 + bz * 13 + ix * 3 + iz * 5) % 21);
-                        if (CityKit.Place(block, kitHouse, new Vector3(cx, baseY, cz), w + 3f, d + 3f, doorSide > 0f ? 0f : 180f, out Vector3 kitSize) != null)
+                        // every lot its own: a palette no neighbour has, a kit model or a built house, its own yard
+                        int gx = bx * 2 + ix, gz = bz * 2 + iz;
+                        uint style = HouseStyle.Hash(gx, gz, m_seed * 31 + 7);
+                        bool built = style % 100u < 35u;
+                        Vector3 lotCentre = new Vector3(cx, baseY, cz);
+                        HouseStyle.Lot look = HouseStyle.Choose(gx, gz, built ? "built" : kitHouse, built, m_seed, block.position + lotCentre, doorSide);
+                        if (built)
                         {
+                            Vector3 builtSize = HouseStyle.BuildHouse(block, look, lotCentre, w, d, doorSide, style);
+                            HouseStyle.DressYard(block, look, lotCentre, lot, builtSize, doorSide, style >> 3);
+                            HouseDoors.Add(block.position + new Vector3(cx, baseY, cz + doorSide * (d * 0.5f + 1.5f)));
+                            continue;
+                        }
+                        GameObject kitGo = CityKit.Place(block, kitHouse, lotCentre, w + 3f, d + 3f, doorSide > 0f ? 0f : 180f, out Vector3 kitSize);
+                        if (kitGo != null)
+                        {
+                            // taller or squatter than the stock model, repainted in this lot's palette
+                            float stretch = 0.92f + 0.12f * ((style >> 20) % 4u);
+                            Vector3 ks = kitGo.transform.localScale;
+                            kitGo.transform.localScale = new Vector3(ks.x, ks.y * stretch, ks.z);
+                            HouseStyle.PaintKit(kitGo, look);
+                            HouseStyle.DressYard(block, look, lotCentre, lot, kitSize, doorSide, style >> 3);
                             HouseDoors.Add(block.position + new Vector3(cx, baseY, cz + doorSide * (kitSize.z * 0.5f + 1.2f)));
                             continue;
                         }
@@ -366,6 +417,16 @@ namespace PalmCity
                     Surface skin = glassTower ? Surface.FacadeGlass : Surface.Facade;
                     if (glassTower)
                         color = GlassTints[rng.Next(GlassTints.Length)];
+                    // about a third of the older blocks are brick (decided from the lot, not the shared random numbers)
+                    int lotHash = Mathf.Abs(bx * 73 + bz * 151 + ix * 31 + iz * 17);
+                    if (!glassTower && lotHash % 3 == 0)
+                    {
+                        skin = Surface.FacadeBrick;
+                        color = BrickTints[lotHash % BrickTints.Length];
+                    }
+                    // never the same skin and colour as a neighbouring building
+                    color = HouseStyle.DistinctBuilding(bx * 2 + ix, bz * 2 + iz, skin, color,
+                        skin == Surface.FacadeGlass ? GlassTints : skin == Surface.FacadeBrick ? BrickTints : Walls);
 
                     // tall buildings step in part-way up
                     bool stepped = h > 34f;
@@ -379,7 +440,15 @@ namespace PalmCity
                     GameObject body = Prims.Box("Building", block, new Vector3(cx, baseY + lowerH * 0.5f, cz), new Vector3(w, lowerH, d),
                         color, true, skin, TileX((w + d) * 0.5f), TileY(lowerH));
                     body.isStatic = true;
+                    int lightHash = (int)(HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 4242) & 0x7fffffff);   // well mixed, unlike lotHash
+                    StyleFacade(body, lightHash, glassTower ? GlassGlow : OfficeGlow);
                     Prims.Box("Parapet", block, new Vector3(cx, baseY + lowerH + 0.3f, cz), new Vector3(w + 0.8f, 0.6f, d + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
+                    if (!glassTower)
+                    {
+                        // a cornice band under the parapet, in a darker or paler shade per building
+                        float shade = 0.62f + 0.12f * (lotHash % 4);
+                        Prims.Box("Cornice", block, new Vector3(cx, baseY + lowerH - 0.25f, cz), new Vector3(w + 0.5f, 0.5f, d + 0.5f), color * shade, false, Surface.Concrete, 4f, 0.5f);
+                    }
 
                     float top = baseY + lowerH + 0.6f;
                     float topW = w, topD = d;
@@ -388,18 +457,28 @@ namespace PalmCity
                     {
                         topW = w * 0.72f; topD = d * 0.72f;
                         float upperH = h - lowerH;
-                        Prims.Box("Upper Floors", block, new Vector3(cx, baseY + lowerH + upperH * 0.5f, cz), new Vector3(topW, upperH, topD),
+                        GameObject upper = Prims.Box("Upper Floors", block, new Vector3(cx, baseY + lowerH + upperH * 0.5f, cz), new Vector3(topW, upperH, topD),
                             color, true, skin, TileX((topW + topD) * 0.5f), TileY(upperH));
+                        StyleFacade(upper, lightHash >> 4, glassTower ? GlassGlow : OfficeGlow);
                         Prims.Box("Parapet", block, new Vector3(cx, baseY + h + 0.3f, cz), new Vector3(topW + 0.8f, 0.6f, topD + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
                         top = baseY + h + 0.6f;
                     }
 
                     RoofClutter(block, rng, cx, top, cz, topW, topD, h);
+                    if (!glassTower)
+                        Grit.WallUnits(block, new Vector3(cx, baseY, cz), w, d, lowerH, lotHash);
+                    Grit.BackAlley(block, new Vector3(cx, baseY, cz), w, d, ix == 0 ? -1 : 1, lotHash);
 
                     // street level: shop fronts with awnings
                     float bays = Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 4.5f));
-                    Prims.Box("Shops", block, new Vector3(cx, baseY + 2.1f, cz), new Vector3(w + 0.5f, 4.2f, d + 0.5f),
+                    GameObject shops = Prims.Box("Shops", block, new Vector3(cx, baseY + 2.1f, cz), new Vector3(w + 0.5f, 4.2f, d + 0.5f),
                         Color.white, false, Surface.Storefront, bays, 1f);
+                    int shopLight = StyleFacade(shops, lightHash >> 9, ShopGlow, false);
+                    if (shopLight != ShopGlow.Length - 1)   // the last one is a closed-up shop: no light on the pavement
+                    {
+                        float street = iz == 0 ? -1f : 1f;   // the side facing the road
+                        NightLights.AddSpill(block, new Vector3(cx, baseY, cz + street * (d * 0.5f + 2.4f)), w + 1f, 4.6f, new Vector3(0f, 0f, street), ShopGlow[shopLight]);
+                    }
                     // a ledge above the shops, and one further up to break the wall
                     Color trim = color * 0.82f;
                     trim.a = 1f;
@@ -425,12 +504,18 @@ namespace PalmCity
 
                     Color awning = Awnings[rng.Next(Awnings.Length)];
                     for (int side = -1; side <= 1; side += 2)
-                        Prims.Box("Sign", block, new Vector3(cx + (float)(rng.NextDouble() - 0.5) * w * 0.3f, baseY + 3.78f, cz + side * (d * 0.5f + 0.3f)),
-                            new Vector3(w * 0.34f, 0.62f, 0.1f), Awnings[rng.Next(Awnings.Length)], false, Surface.Paint);
+                    {
+                        // a real shop sign (parody names) instead of a coloured block; same random numbers as before
+                        float signX = cx + (float)(rng.NextDouble() - 0.5) * w * 0.3f;
+                        int pick = rng.Next(Awnings.Length);
+                        float signW = Mathf.Min(w * 0.42f, 5.2f);
+                        Grit.ShopSign(block, new Vector3(signX, baseY + 3.85f, cz + side * (d * 0.5f + 0.31f)), signW, new Vector3(0f, 0f, side),
+                            (pick + lotHash + (side > 0 ? 3 : 0)) % Grit.ShopSignCount);
+                    }
                     for (int side = -1; side <= 1; side += 2)
                     {
                         GameObject shade = Prims.Box("Awning", block, new Vector3(cx, baseY + 3.15f, cz + side * (d * 0.5f + 0.95f)),
-                            new Vector3(w * 0.86f, 0.1f, 1.6f), awning, false);
+                            new Vector3(w * 0.86f, 0.1f, 1.6f), awning, false, Surface.Awning, Mathf.Round(w * 0.86f / 1.2f), 1f);
                         shade.transform.localRotation = Quaternion.Euler(side * -14f, 0f, 0f);
                     }
                 }
@@ -451,6 +536,54 @@ namespace PalmCity
         }
 
         /// <summary>Benches, bins, hydrants and traffic lights.</summary>
+        // after-dark light per building, so a street isn't one wall of identical warm windows
+        internal static readonly Color[] OfficeGlow =
+        {
+            new Color(1.10f, 0.88f, 0.60f), new Color(0.80f, 0.94f, 1.08f), new Color(0.55f, 0.42f, 0.28f),
+            new Color(1.35f, 1.05f, 0.70f), new Color(0.85f, 1.02f, 0.88f), new Color(0.32f, 0.26f, 0.18f),
+        };
+        static readonly Color[] GlassGlow =
+        {
+            new Color(0.70f, 0.86f, 1.05f), new Color(1.0f, 0.86f, 0.62f), new Color(0.45f, 0.55f, 0.70f), new Color(0.85f, 1.0f, 0.95f),
+        };
+        internal static readonly Color[] ShopGlow =
+        {
+            new Color(1.55f, 1.22f, 0.82f), new Color(1.0f, 1.12f, 1.25f), new Color(0.80f, 0.56f, 0.32f), new Color(1.30f, 1.05f, 0.78f),
+            new Color(1.15f, 0.62f, 0.45f), new Color(0.10f, 0.08f, 0.06f),
+        };
+        static MaterialPropertyBlock s_facadeBlock;
+        static readonly int s_mainTexSt = Shader.PropertyToID("_MainTex_ST");
+        public static int StyledFacades { get; private set; }
+
+        /// <summary>
+        /// Gives one building its own night light colour and shifts its facade texture by whole windows,
+        /// so lit windows don't line up from building to building. Returns which glow it picked.
+        /// </summary>
+        internal static int StyleFacade(GameObject go, int hash, Color[] glows, bool shiftWindows = true)
+        {
+            hash &= 0x7fffffff;
+            int pick = (hash / 7) % glows.Length;
+            var r = go.GetComponent<Renderer>();
+            if (r == null || !Prims.FacadeMaterials.Contains(r.sharedMaterial))
+                return pick;
+            r.sharedMaterial = Prims.GlowVariant(r.sharedMaterial, glows[pick]);
+            if (!shiftWindows)   // shop fronts repeat one whole bay per tile: shifting would cut doors in half
+            {
+                StyledFacades++;
+                return pick;
+            }
+            if (s_facadeBlock == null) s_facadeBlock = new MaterialPropertyBlock();
+            r.GetPropertyBlock(s_facadeBlock);
+            Vector4 st = s_facadeBlock.GetVector(s_mainTexSt);
+            if (st.x == 0f && st.y == 0f) st = new Vector4(1f, 1f, 0f, 0f);
+            st.z += ((hash >> 3) % Prims.FacadeWindows) / (float)Prims.FacadeWindows;
+            st.w += ((hash >> 6) % Prims.FacadeWindows) / (float)Prims.FacadeWindows;
+            s_facadeBlock.SetVector(s_mainTexSt, st);
+            r.SetPropertyBlock(s_facadeBlock);
+            StyledFacades++;
+            return pick;
+        }
+
         void BuildFurniture(Transform block, System.Random rng, bool park, int dist)
         {
             float e = BlockSize * 0.5f;
@@ -630,6 +763,11 @@ namespace PalmCity
         {
             if (Mathf.Abs(p.x) < 3f)
                 return true;
+            for (int i = 0; i < StreetLife.StripArea.GetLength(0); i++)
+            {
+                if (p.x > StreetLife.StripArea[i, 0] && p.x < StreetLife.StripArea[i, 1] && p.z > StreetLife.StripArea[i, 2] && p.z < StreetLife.StripArea[i, 3])
+                    return true;
+            }
             for (int i = 0; i < s_reserved.GetLength(0); i++)
             {
                 if (p.x > s_reserved[i, 0] && p.x < s_reserved[i, 1] && p.z > s_reserved[i, 2] && p.z < s_reserved[i, 3])
@@ -673,6 +811,10 @@ namespace PalmCity
 
             // long grass over the whole park
             GrassRenderer.AddArea(block.position + Vector3.up * CurbHeight, BlockSize - 1.5f, BlockSize - 1.5f, 0.34f, 0.7f);
+            if (block.position.sqrMagnitude < 1f)   // the spawn park: no grass through the shop strips or their pavement
+                for (int i = 0; i < StreetLife.StripArea.GetLength(0); i++)
+                    GrassRenderer.Exclude(new Rect(block.position.x + StreetLife.StripArea[i, 0], block.position.z + StreetLife.StripArea[i, 2] - 0.4f,
+                        StreetLife.StripArea[i, 1] - StreetLife.StripArea[i, 0], StreetLife.StripArea[i, 3] - StreetLife.StripArea[i, 2] + 0.4f));
         }
 
         /// <summary>Shade trees along the pavement, more of them away from downtown.</summary>

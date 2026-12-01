@@ -287,9 +287,21 @@ if (parts.Length >= 12
             Clock = gameObject.AddComponent<DayNight>();
             Clock.sun = sun;
 
-            // a real sky: its colour lights the shadows and shows up in glass, paint and water
+            // a photographed sky (Poly Haven CC0 HDRIs) when the project has one: day, dusk, night and overcast blended
+            Material photoSky = BuildPhotoSky();
             Shader skyShader = Shader.Find("Skybox/Procedural");
-            if (skyShader != null)
+            if (photoSky != null)
+            {
+                RenderSettings.skybox = photoSky;
+                Clock.sky = photoSky;
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Skybox;
+                RenderSettings.ambientIntensity = 1.0f;
+                RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Skybox;
+                RenderSettings.defaultReflectionResolution = 256;
+                RenderSettings.reflectionIntensity = 1f;
+                HasSky = true;
+            }
+            else if (skyShader != null)
             {
                 var sky = new Material(skyShader);
                 sky.SetFloat("_SunSize", 0.035f);
@@ -315,17 +327,38 @@ if (parts.Length >= 12
                 RenderSettings.ambientGroundColor = new Color(0.36f, 0.34f, 0.30f);
             }
 
-            // light sea haze instead of thick smog
+            // smoggy distance like San Andreas; the weather thickens or thins it from here
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = HazeColor;
-            RenderSettings.fogDensity = 0.0011f;
+            RenderSettings.fogDensity = 0.0021f;
 
+            gameObject.AddComponent<Weather>();
             DynamicGI.UpdateEnvironment();
         }
 
+        /// <summary>Sun position (u across the panorama) measured in each sky picture, so the sky can be turned to match the game's sun.</summary>
+        static readonly Vector4 SkySunOffsets = new Vector4((0.5f - 0.5997f), (0.5f - 0.6044f), (0.5f - 0.6239f), (0.5f - 0.582f)) * (2f * Mathf.PI);
+
+        public static Material BuildPhotoSky()
+        {
+            Shader shader = Resources.Load<Shader>("Shaders/Sky");
+            Texture day = Resources.Load<Texture>("Sky/Day");
+            if (shader == null || !shader.isSupported || day == null)
+                return null;
+            var sky = new Material(shader) { name = "Photo Sky" };
+            sky.SetTexture("_Day", day);
+            sky.SetTexture("_Dusk", Resources.Load<Texture>("Sky/Dusk") ?? day);
+            sky.SetTexture("_Night", Resources.Load<Texture>("Sky/Night") ?? day);
+            sky.SetTexture("_Overcast", Resources.Load<Texture>("Sky/Overcast") ?? day);
+            sky.SetVector("_Offsets", SkySunOffsets);
+            sky.SetVector("_Scales", new Vector4(1.25f, 1.0f, 0.08f, 0.95f));
+            sky.SetFloat("_Exposure", 1f);
+            return sky;
+        }
+
         public static bool HasSky { get; private set; }
-        public static readonly Color HazeColor = new Color(0.74f, 0.83f, 0.92f);
+        public static readonly Color HazeColor = new Color(0.78f, 0.75f, 0.66f);
 
         void Update()
         {

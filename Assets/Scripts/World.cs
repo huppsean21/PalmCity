@@ -23,8 +23,9 @@ namespace PalmCity
         public float Night01 { get; private set; }
         public bool LampsOn => Night01 > 0.45f;
 
-        static readonly Color DayHaze = new Color(0.74f, 0.83f, 0.92f);
-        static readonly Color DuskHaze = new Color(0.92f, 0.62f, 0.45f);
+        // smoggy, warm distance like San Andreas' Los Santos rather than clean sea air
+        public static readonly Color DayHaze = new Color(0.78f, 0.75f, 0.66f);
+        static readonly Color DuskHaze = new Color(0.86f, 0.56f, 0.38f);
         static readonly Color NightHaze = new Color(0.03f, 0.04f, 0.08f);
 
         float m_nextEnvironment, m_nextLampUpdate;
@@ -134,7 +135,7 @@ namespace PalmCity
                 {
                     float azimuth = Mathf.Lerp(-110f, 110f, dayFraction);
                     sun.transform.rotation = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
-                    sun.color = Color.Lerp(new Color(1f, 0.52f, 0.28f), new Color(1f, 0.96f, 0.88f), Mathf.InverseLerp(0f, 25f, elevation));
+                    sun.color = Color.Lerp(new Color(1f, 0.50f, 0.26f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(0f, 25f, elevation));
                     sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
                 }
                 else
@@ -146,7 +147,16 @@ namespace PalmCity
                 }
             }
 
-            if (sky != null)
+            if (sky != null && sky.HasProperty("_NightW"))
+            {
+                // photographed sky: blend the panoramas and turn them so their sun matches ours
+                Vector3 toSun = sun != null ? -sun.transform.forward : Vector3.up;
+                sky.SetFloat("_SunAng", Mathf.Atan2(toSun.z, toSun.x));
+                sky.SetFloat("_DuskW", Mathf.Clamp01(dusk * 1.3f) * (1f - Night01));
+                sky.SetFloat("_NightW", Night01);
+                sky.SetColor("_HorizonHaze", RenderSettings.fogColor);
+            }
+            else if (sky != null)
                 sky.SetFloat("_Exposure", Mathf.Lerp(1.25f, 0.08f, Night01));
 
             Color haze = Color.Lerp(DayHaze, NightHaze, Night01);
@@ -164,9 +174,11 @@ namespace PalmCity
             }
 
             // lit windows glow as it gets dark
-            Color windowGlow = new Color(1f, 0.78f, 0.45f) * (1.5f * Mathf.InverseLerp(0.3f, 0.8f, Night01));
+            Color windowGlow = new Color(1f, 0.80f, 0.55f) * (1.1f * Mathf.InverseLerp(0.3f, 0.8f, Night01));
+            float glowLevel = Mathf.InverseLerp(0.3f, 0.8f, Night01);
             foreach (Material mat in Prims.FacadeMaterials)
-                mat.SetColor("_EmissionColor", windowGlow);
+                mat.SetColor("_EmissionColor", Prims.GlowColor.TryGetValue(mat, out Color tint) ? tint * glowLevel : windowGlow);
+            NightLights.SetLevel(Night01);
 
             float now = Time.unscaledTime;
             if (now >= m_nextEnvironment)
@@ -250,6 +262,7 @@ namespace PalmCity
             bulb.GetComponent<Renderer>().sharedMaterial = s_bulbMaterial;
 
             s_bulbs.Add(bulb.transform.position);
+            NightLights.AddLampPool(lamp, new Vector3(0f, height, 1.75f), 0.9f, localPos.y);
         }
 
         public static void SetOn(bool on)

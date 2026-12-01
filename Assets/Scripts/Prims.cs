@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PalmCity
 {
     /// <summary>Kinds of surface. Each has its own material settings and, for most, a generated texture.</summary>
-    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk }
+    public enum Surface { Plain, Asphalt, Concrete, Grass, Sand, Facade, Bark, Water, Paint, Glass, Rubber, FacadeGlass, Storefront, RoofTile, Road, Crosswalk, FacadeBrick, Awning, Stucco }
 
     /// <summary>
     /// Helpers for building the world out of simple shapes. Textures are made in code, and each
@@ -19,6 +19,29 @@ namespace PalmCity
 
         /// <summary>Every building material, so the time of day can make their windows glow.</summary>
         public static readonly List<Material> FacadeMaterials = new List<Material>();
+
+        /// <summary>
+        /// Night glow colour per building material, for materials that should not use the default warm window light:
+        /// cool fluorescent offices, dim flats, bright shop fronts, closed shops, saturated neon.
+        /// </summary>
+        public static readonly Dictionary<Material, Color> GlowColor = new Dictionary<Material, Color>();
+        static readonly Dictionary<(Material, Color), Material> s_glowVariants = new Dictionary<(Material, Color), Material>();
+
+        /// <summary>A copy of a glowing building material that lights up in its own colour after dark.</summary>
+        public static Material GlowVariant(Material source, Color glow)
+        {
+            if (source == null)
+                return null;
+            if (s_glowVariants.TryGetValue((source, glow), out Material m) && m != null)
+                return m;
+            m = new Material(source) { name = source.name + " glow " + s_glowVariants.Count };
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", Color.black);
+            FacadeMaterials.Add(m);
+            GlowColor[m] = glow;
+            s_glowVariants[(source, glow)] = m;
+            return m;
+        }
         static readonly Dictionary<Surface, Texture2D> s_gloss = new Dictionary<Surface, Texture2D>();
         static readonly Dictionary<Surface, Texture2D> s_glow = new Dictionary<Surface, Texture2D>();
 
@@ -28,11 +51,44 @@ namespace PalmCity
             s_materials.Clear();
             s_textures.Clear();
             FacadeMaterials.Clear();
+            GlowColor.Clear();
+            s_glowVariants.Clear();
             s_gloss.Clear();
             s_glow.Clear();
             s_normal.Clear();
             s_facadeGloss = null;
             s_facadeGlow = null;
+            RealSurfaces.Clear();
+            WetMaterials.Clear();
+        }
+
+        /// <summary>Surfaces drawn with a real photographed texture from Assets/Resources/Textures (CC0, see CREDITS.md).</summary>
+        public static readonly HashSet<Surface> RealSurfaces = new HashSet<Surface>();
+
+        /// <summary>Ground materials that darken and turn shiny when it rains: the material, its dry smoothness and its dry colour.</summary>
+        public static readonly List<(Material mat, float smooth, Color color)> WetMaterials = new List<(Material, float, Color)>();
+
+        /// <summary>
+        /// Loads the photographed version of a surface if the project has one: Textures/Name (colour),
+        /// Name_n (normal), and for buildings Name_g (metal and gloss) and Name_e (which windows light up).
+        /// </summary>
+        static bool LoadReal(Surface surface)
+        {
+            Texture2D tex = Resources.Load<Texture2D>("Textures/" + surface);
+            if (tex == null)
+                return false;
+            s_textures[surface] = tex;
+            Texture2D normal = Resources.Load<Texture2D>("Textures/" + surface + "_n");
+            if (normal != null) s_normal[surface] = normal;
+            Texture2D gloss = Resources.Load<Texture2D>("Textures/" + surface + "_g");
+            Texture2D glow = Resources.Load<Texture2D>("Textures/" + surface + "_e");
+            if (gloss != null && glow != null)
+            {
+                s_gloss[surface] = gloss;
+                s_glow[surface] = glow;
+            }
+            RealSurfaces.Add(surface);
+            return true;
         }
         static MaterialPropertyBlock s_block;
         static Shader s_shader;
@@ -54,7 +110,8 @@ namespace PalmCity
         static bool HasTexture(Surface surface)
         {
             return surface == Surface.Asphalt || surface == Surface.Concrete || surface == Surface.Grass
-                || surface == Surface.Sand || surface == Surface.Facade || surface == Surface.Bark || IsExtra(surface);
+                || surface == Surface.Sand || surface == Surface.Facade || surface == Surface.Bark || IsExtra(surface)
+                || surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco;
         }
 
         static Texture2D Finish(Texture2D tex, Color[] pixels, string name)
@@ -174,7 +231,7 @@ namespace PalmCity
                                 float up = cy / (float)cell;
                                 c = new Color(0.26f + 0.08f * r, 0.36f + 0.08f * r + 0.05f * up, 0.46f + 0.10f * r + 0.07f * up);
                                 metallic = 0.92f; smooth = 0.96f;
-                                lit = r > 0.72f ? new Color(0.9f, 0.85f, 0.7f) : r > 0.5f ? new Color(0.25f, 0.25f, 0.22f) : Color.black;
+                                lit = r > 0.80f ? new Color(0.72f, 0.66f, 0.52f) : r > 0.62f ? new Color(0.16f, 0.16f, 0.14f) : Color.black;   // most offices dark at night
                             }
                             break;
                         }
@@ -190,8 +247,10 @@ namespace PalmCity
                             }
                             else if (v > 0.77f)
                             {
-                                float g = 0.84f + 0.06f * n;
-                                c = new Color(g, g * 0.99f, g * 0.96f); smooth = 0.25f;
+                                // painted sign band, weathered: dusty off-white with rain streaks running down from the top
+                                float streak = Mathf.PerlinNoise(u * 38f, 3.1f) * Mathf.InverseLerp(0.77f, 1f, v);
+                                float g = 0.60f + 0.05f * n - 0.12f * streak;
+                                c = new Color(g, g * 0.97f, g * 0.90f); smooth = 0.2f;
                             }
                             else if (frame)
                             {
@@ -202,7 +261,9 @@ namespace PalmCity
                                 c = new Color(0.20f + 0.04f * v, 0.25f + 0.04f * v, 0.31f + 0.05f * v);
                                 metallic = 0.9f; smooth = 0.95f;
                                 float shelf = Mathf.Repeat(v * 6f, 1f) < 0.14f ? 0.45f : 1f;   // shelves inside the shop
-                                lit = new Color(1f, 0.90f, 0.70f) * (0.75f * shelf);
+                                // ceiling lights inside: bright near the top of the glass, dim toward the floor
+                                float fall = Mathf.Lerp(0.22f, 0.55f, Mathf.InverseLerp(0.12f, 0.74f, v));
+                                lit = new Color(1f, 0.86f, 0.62f) * (fall * shelf);
                             }
                             break;
                         }
@@ -322,6 +383,17 @@ namespace PalmCity
                 return null;
             if (s_textures.TryGetValue(surface, out Texture2D tex) && tex != null)
                 return tex;
+            if (LoadReal(surface))
+                return s_textures[surface];
+            if (surface == Surface.FacadeBrick || surface == Surface.Awning || surface == Surface.Stucco)
+            {
+                // no photographed version in this build: borrow the generated wall
+                Texture2D wall = GetTexture(Surface.Facade);
+                s_textures[surface] = wall;
+                if (s_normal.TryGetValue(Surface.Facade, out Texture2D n)) s_normal[surface] = n;
+                if (surface == Surface.FacadeBrick) { s_gloss[surface] = s_gloss[Surface.Facade]; s_glow[surface] = s_glow[Surface.Facade]; }
+                return wall;
+            }
 
             if (surface == Surface.Facade)
             {
@@ -486,6 +558,8 @@ namespace PalmCity
                 case Surface.Road: smooth = 0.32f; break;
                 case Surface.Crosswalk: smooth = 0.30f; break;
                 case Surface.RoofTile: smooth = 0.22f; break;
+                case Surface.Awning: smooth = 0.08f; break;
+                case Surface.Stucco: smooth = 0.12f; break;
             }
 
             if (mat.HasProperty("_Glossiness"))
@@ -516,6 +590,8 @@ namespace PalmCity
             }
 
             mat.enableInstancing = true;
+            if (surface == Surface.Asphalt || surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Concrete)
+                WetMaterials.Add((mat, smooth, mat.color));
             s_materials[(color, surface)] = mat;
             return mat;
         }
