@@ -559,6 +559,16 @@ namespace PalmCity
                 bool oldFrozen = game.Roads.frozen;
                 game.Roads.frozen = false;
                 player.Teleport(Traffic.Node(2, 2) + new Vector3(6f, 0.2f, 6f), Quaternion.identity);
+                // traffic spawns out of sight: send a few cars of different models up each road towards this junction
+                string[] models = { "Mariner", "PalmCab", "Pipsqueak", "Landstrider" };
+                for (int dir = 0; dir < 4; dir++)
+                {
+                    int si = 2 - Traffic.NextI(0, dir), sj = 2 - Traffic.NextJ(0, dir);
+                    if (!Traffic.Valid(si, sj)) continue;
+                    VehicleSpec ms = SpecWithModel(models[dir]);
+                    Vector3 from = Vector3.Lerp(Traffic.Node(si, sj), Traffic.Node(2, 2), 0.55f) + Traffic.Right(dir) * Traffic.LaneOffset;
+                    game.Roads.Cars.Add(TrafficCar.Create(game.Roads, ms, Vehicles.PickPaint(ms), from, dir, 2, 2, models[dir]));
+                }
                 int sampled = 0, near = 0, shown = 0, moving = 0, far = 0, farShown = 0;
                 float hipMax = 0f;
                 string bad = "";
@@ -776,6 +786,12 @@ namespace PalmCity
                 seat + Vector3.up * 0.7f + car.transform.forward * 0.3f, 40f, 1600, 1000);
             SaveShot(cut, "carjack_debug_cutaway.png");
             foreach (Renderer r in hidden) r.enabled = true;
+            // and the body on its own, side and front, to judge the pose (arms, legs, lean)
+            var carParts = new List<Renderer>();
+            foreach (Renderer r in car.GetComponentsInChildren<Renderer>()) if (r.enabled) { r.enabled = false; carParts.Add(r); }
+            SaveShot(RenderView(cam, seat - car.transform.right * 2.6f + Vector3.up * 0.8f, seat + Vector3.up * 0.7f, 40f, 1000, 800), "carjack_debug_body_side.png");
+            SaveShot(RenderView(cam, seat + car.transform.forward * 2.6f + Vector3.up * 0.9f, seat + Vector3.up * 0.7f, 40f, 1000, 800), "carjack_debug_body_front.png");
+            foreach (Renderer r in carParts) r.enabled = true;
             CharacterAnimator me = player.Body;
             Debug.Log($"SMOKE INFO: driving pose recline={me.ContactRecline:F0} hip={me.ContactHip:F3} hand={me.ContactHand:F3} head={me.ContactHeadClear:F3} foot={me.ContactFoot:F3} scale={car.CabinScale:F2}");
             player.ExitCar();
@@ -793,6 +809,7 @@ namespace PalmCity
                 Texture2D pic = RenderView(cam, p - tc.transform.right * 4.6f + tc.transform.forward * 3.6f + Vector3.up * 1.6f,
                     p + Vector3.up * 1.0f - tc.transform.right * 0.3f, 42f, 1600, 1000);
                 SaveShot(pic, "carjack_5_traffic_driver.png");
+                Debug.Log($"SMOKE INFO: traffic picture driver={(tc.DriverBody != null)} active={(tc.DriverBody != null && tc.DriverBody.gameObject.activeInHierarchy)} at {(tc.DriverBody != null ? tc.transform.InverseTransformPoint(tc.DriverBody.Hips.position).ToString("F2") : "-")}");
                 Destroy(tc.gameObject);
             }
             Debug.Log("SMOKE INFO: driver pictures saved");

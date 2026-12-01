@@ -975,6 +975,9 @@ namespace PalmCity
         static Material CarSurface(Material source, string n)
         {
             Color c = source.HasProperty("_Color") ? source.color : Color.grey;
+            // windows first (some models give their glass a texture): see-through, so drivers show
+            if (n.StartsWith("windows") || n == "tint" || (Has(n, "glass", "windscreen", "window") && !Has(n, "mirror")))
+                return SeeThroughGlass() ?? Prims.Mat(GlassColor, Surface.Glass);
             if (n.StartsWith("tex "))
             {
                 Material livery = Livery(source.name.Substring(4).Replace(" (Instance)", "").Trim(), n);
@@ -999,8 +1002,6 @@ namespace PalmCity
                 return copy;
             }
 
-            if (n.StartsWith("windows") || n == "tint" || (Has(n, "glass", "windscreen", "window") && !Has(n, "mirror")))
-                return SeeThroughGlass() ?? Prims.Mat(GlassColor, Surface.Glass);
             if (n.StartsWith("tires") || Has(n, "tyre", "tire", "rubber"))
                 return CarMat(new Color(0.04f, 0.04f, 0.045f), 0f, 0.32f, Color.black);
             if (Has(n, "light_rear", "lamp_red", "lens_red", "rear light", "tail", "brake") || n == "red")
