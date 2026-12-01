@@ -23,7 +23,7 @@ Shader "Hidden/PalmCity/PostFX"
     float4 _WetSSR;        // x = strength (wetness), y = camera height above the street, z = time
     float4 _UpView;        // world up in the ViewPos frame (x right, y up, z forward)   // time-of-day and weather grade: gain (rgb, w = exposure), lift (rgb, w = saturation)
     sampler2D _LutTex;
-    float _Grade, _HeatHaze;
+    float _Grade, _HeatHaze, _GodRays;
     float4 _Sun;           // xy = sun on screen (0-1), z = strength, w = aspect
     static const float ghostAt[4] = { 0.55, 1.1, 1.45, 1.9 };
     static const float ghostSize[4] = { 0.05, 0.09, 0.035, 0.14 };
@@ -59,6 +59,30 @@ Shader "Hidden/PalmCity/PostFX"
             col += ghostTint[g] * smoothstep(ghostSize[g], ghostSize[g] * 0.6, gr) * 0.05;
         }
         return col * s;
+    }
+
+    // crepuscular rays: march from this pixel toward the sun on screen and add up the open sky it passes over;
+    // towers and trees in the way (near depth) block the march, so light shafts fall between the buildings
+    half3 GodRays (float2 uv, float2 depthUv, float dither)
+    {
+        if (_Sun.z <= 0.001) return 0;
+        float2 sp = _Sun.xy;
+        float2 delta = (sp - uv) * (1.0 / 20.0);
+        float2 p = uv + delta * dither;
+        float acc = 0.0, w = 1.0;
+        [loop] for (int k = 0; k < 20; k++)
+        {
+            float2 q = p;
+            #if UNITY_UV_STARTS_AT_TOP
+            if (_MainTex_TexelSize.y < 0.0) q.y = 1.0 - q.y;
+            #endif
+            float open = step(0.999, Linear01Depth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(q, 0, 0))));
+            acc += open * w;
+            w *= 0.955;
+            p += delta;
+        }
+        float fall = saturate(1.2 - length((uv - sp) * float2(_Sun.w, 1.0)) * 1.1);   // fades with distance from the sun
+        return half3(1.0, 0.78, 0.5) * (acc / 20.0) * fall * fall * _Sun.z * _GodRays;
     }
 
     // 32 x 32 x 32 colour lookup stored as a 1024 x 32 strip: blue picks the tile, red and green the texel
@@ -144,20 +168,20 @@ Shader "Hidden/PalmCity/PostFX"
 
         float noise = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
         float2 metre = 1.0 / (2.0 * P.z * _ProjInfo.xy);   // one metre at this distance, in screen units
-        float limit = _AoRadius * _AoRadius * 4.0;
+        float limit = _AoRadius * _AoRadius * 4.0 * 10.0;
 
         float occ = 0.0;
         for (int k = 0; k < 10; k++)
         {
             float a = (k + noise) * 2.39996;
-            float r = sqrt((k + 0.5) / 10.0) * _AoRadius;
+            float r = sqrt((k + 0.5) / 10.0) * _AoRadius * ((k & 1) == 0 ? 1.0 : 3.2);   // tight contact shadow plus a wide soft one that grounds props
             float3 v = ViewPos(uv + float2(cos(a), sin(a)) * r * metre) - P;
             float vv = dot(v, v);
             occ += max(0.0, dot(v, n) - 0.012 - 0.0015 * P.z) / (vv + 0.01) * step(vv, limit);
         }
 
         float ao = 1.0 - saturate(occ * 0.14 * _AoStrength);
-        ao = max(ao, 0.25);
+        ao = max(ao, 0.2);
         ao = lerp(ao, 1.0, smoothstep(70.0, 110.0, P.z));   // fades out in the distance
         return half4(ao, ao, ao, 1.0);
     }
@@ -238,6 +262,7 @@ Shader "Hidden/PalmCity/PostFX"
         c *= lerp(1.0, tex2D(_AoTex, bloomUv).r, _AoOn);              // contact shadows
         c += tex2D(_BloomTex, bloomUv).rgb * _Intensity;
         c += SunFlare(i.uv, bloomUv);                                    // sun glare and lens flare
+        c += GodRays(i.uv, bloomUv, frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))));
         if (_AoOn > 1.5) return half4(tex2D(_AoTex, bloomUv).rrr, 1.0);   // development view: contact shadows only
         c *= _Exposure * _MoodGain.w;
         c = Filmic(c);

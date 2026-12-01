@@ -25,7 +25,7 @@ namespace PalmCity
         /// <summary>Contact shadows: how far they reach (metres) and how dark they get.</summary>
         public bool ambientOcclusion = true;
         public float aoRadius = 0.65f;
-        public float aoStrength = 1.15f;
+        public float aoStrength = 1.4f;
         public float sharpen = 0.3f;
         public float grain = 0.012f;
         public bool AoRunning { get; private set; }
@@ -102,6 +102,8 @@ namespace PalmCity
         }
 
         public float sunFlare = 1f;
+        /// <summary>Strength of the light shafts that fall between buildings when the sun is on screen (0 = off).</summary>
+        public float godRays = 0.16f;
         /// <summary>The time-of-day and weather grade Weather sets each frame: gain tint and exposure, shadow lift and saturation.</summary>
         public Color moodGain = Color.white;
         /// <summary>Wet-street screen-space reflections (Weather sets this from how wet the roads are).</summary>
@@ -155,6 +157,7 @@ namespace PalmCity
             m_material.SetFloat("_Grade", grade);
             m_material.SetFloat("_HeatHaze", heatHaze);
             m_material.SetFloat("_Grain", grain);
+            m_material.SetFloat("_GodRays", godRays);
             m_material.SetVector("_MoodGain", new Vector4(moodGain.r, moodGain.g, moodGain.b, moodExposure));
             m_material.SetVector("_MoodLift", new Vector4(moodLift.r, moodLift.g, moodLift.b, moodSaturation));
             SetSun();
