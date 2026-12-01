@@ -77,6 +77,10 @@ namespace PalmCity
         public float Speed { get; private set; }
         public float DepthUnder { get; private set; }
         public int Climbs { get; private set; }
+        /// <summary>Times the head has come back up through the surface (tests and effects).</summary>
+        public int Surfaced { get; private set; }
+        /// <summary>When the head last broke the surface.</summary>
+        public float SurfacedAt { get; private set; } = -10f;
 
         PlayerController m_player;
         CharacterController m_cc;
@@ -150,7 +154,9 @@ namespace PalmCity
                 Crawling = GameInput.Sprint && stick > 0.5f;
                 targetSpeed = stick < 0.05f ? 0f : Crawling ? CrawlSpeed : BreastSpeed * Mathf.Max(0.5f, stick);
                 Lungs = Mathf.Min(1f, Lungs + dt * 0.25f);
-                float want = surface - FloatDepth;
+                // just up: a gasp that lifts head and shoulders clear for a moment, then settles to the stroke
+                float gasp = Mathf.Clamp01(1f - (Time.time - SurfacedAt) / 0.9f);
+                float want = surface - FloatDepth + 0.16f * Mathf.Sin(gasp * Mathf.PI);
                 vy = Mathf.Clamp((want - p.y) * 4f, -3f, 3f);
                 if (GameInput.JumpDown) m_diveRequest = true;
                 if (m_diveRequest)
@@ -166,11 +172,18 @@ namespace PalmCity
                 Crawling = false;
                 targetSpeed = stick < 0.05f ? 0f : UnderSpeed * stick;
                 bool down = GameInput.Handbrake;   // hold jump to swim down, let go to float up
-                vy = down ? -1.6f : 0.9f;
+                // let go and the body rises briskly, as CJ does (faster the deeper the air is needed)
+                vy = down ? -1.6f : Lungs < 0.3f ? 1.7f : 1.3f;
                 if (p.y + vy * dt < bed + 0.4f) vy = Mathf.Max(0f, (bed + 0.4f - p.y) / dt);
                 Lungs = Mathf.Max(0f, Lungs - dt / LungSeconds);
                 if (Lungs <= 0f) m_player.health -= 10f * dt;   // drowning
-                if (!down && p.y >= surface - FloatDepth - 0.05f) Current = Mode.Surface;
+                if (!down && p.y >= surface - FloatDepth - 0.05f)
+                {
+                    Current = Mode.Surface;
+                    Surfaced++;
+                    SurfacedAt = Time.time;
+                    if (Sfx.Ready) Sfx.Play(Sfx.Splash, 0.35f);
+                }
             }
             Speed = Mathf.MoveTowards(Speed, targetSpeed, 4f * dt);
             DepthUnder = Mathf.Max(0f, surface - FloatDepth - p.y);

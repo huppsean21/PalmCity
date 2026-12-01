@@ -13,6 +13,8 @@ namespace PalmCity
     {
         public static readonly Color Tint = new Color(0.07f, 0.29f, 0.31f);
         public const float Density = 0.075f;
+        /// <summary>The colour the haze turns toward a few metres down.</summary>
+        public static readonly Color Deep = new Color(0.04f, 0.17f, 0.30f);
 
         /// <summary>The last frame rendered was under the surface (tests).</summary>
         public bool Under { get; private set; }
@@ -39,12 +41,16 @@ namespace PalmCity
             m_fog = RenderSettings.fog; m_fogColor = RenderSettings.fogColor; m_mode = RenderSettings.fogMode;
             m_density = RenderSettings.fogDensity; m_ambient = RenderSettings.ambientLight;
             m_clear = m_cam.clearFlags; m_bg = m_cam.backgroundColor;
-            float deep = Mathf.Clamp01((s.Value - transform.position.y) / 25f);   // darker the deeper you go
-            Color tint = Color.Lerp(Tint, Tint * 0.35f, deep); tint.a = 1f;
+            // bluer, darker and thicker the deeper you go, like San Andreas's sea
+            float below = s.Value - transform.position.y;
+            float deep = Mathf.Clamp01(below / 25f);
+            float blue = Mathf.Clamp01(below / 8f);
+            Color tint = Color.Lerp(Tint, Deep, blue);
+            tint = Color.Lerp(tint, tint * 0.4f, deep); tint.a = 1f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = tint;
-            RenderSettings.fogDensity = Density;
+            RenderSettings.fogDensity = Density * (1f + 0.6f * blue);
             m_cam.clearFlags = CameraClearFlags.SolidColor;
             m_cam.backgroundColor = tint;
         }

@@ -1929,12 +1929,33 @@ namespace PalmCity
                     yield return new WaitForSeconds(0.2f);
                 }
                 GameInput.overrideHandbrake = false;
-                GameInput.overrideMove = new Vector2(0f, 1f);
-                for (int i = 0; i < 8; i++)
+                GameInput.overrideMove = new Vector2(0f, 0.4f);
                 {
-                    Vector3 p = player.transform.position;
-                    StripShot("surface", i, p + Vector3.Cross(Vector3.up, player.transform.forward) * 2.6f + Vector3.up * 0.5f, p + Vector3.up * 0.2f);
-                    yield return new WaitForSeconds(0.18f);
+                    // rise until close under the surface (two frames on the way), then the head breaking through,
+                    // the gasp and splash ring, and back into the breaststroke, filmed from the water line
+                    float rise0 = Time.time;
+                    int shotN = 0;
+                    float? sy = Water.Surface(player.transform.position);
+                    while (swim.Current == Swimmer.Mode.Under && Time.time - rise0 < 8f)
+                    {
+                        Vector3 p = player.transform.position;
+                        if (shotN < 2 && sy.HasValue && p.y > sy.Value - (shotN == 0 ? 1.6f : 1.0f))
+                        {
+                            StripShot("surface", shotN, p + Vector3.Cross(Vector3.up, player.transform.forward) * 2.6f + Vector3.up * 0.4f, p + Vector3.up * 0.3f);
+                            shotN++;
+                        }
+                        yield return null;
+                    }
+                    for (; shotN < 8; shotN++)
+                    {
+                        Vector3 p = player.transform.position;
+                        float wl = sy.HasValue ? sy.Value : p.y;
+                        Vector3 side = Vector3.Cross(Vector3.up, player.transform.forward) * 2.4f;
+                        StripShot("surface", shotN, new Vector3(p.x, wl + 0.35f, p.z) + side + player.transform.forward * 0.6f, new Vector3(p.x, wl + 0.15f, p.z));
+                        if (shotN == 4) GameInput.overrideMove = new Vector2(0f, 1f);
+                        yield return new WaitForSeconds(0.16f);
+                    }
+                    Debug.Log($"SMOKE INFO: surfacing strip: rose for {Time.time - rise0:F1}s, surfaced {swim.Surfaced}x");
                 }
                 Debug.Log($"SMOKE INFO: swim strip ends mode={swim.Current} lungs={swim.Lungs:F2}");
                 GameInput.overrideMove = Vector2.zero;
@@ -2091,6 +2112,15 @@ namespace PalmCity
             yield return new WaitForSeconds(1.0f);
             Check("out of breath under water hurts; letting go floats back up and the breath comes back", drowned > 5f && swim.Current == Swimmer.Mode.Surface
                 && swim.Lungs > 0.15f, $"hurt {drowned:F1} in 1 s, surfaced after {up:F1}s, lungs={swim.Lungs:F2}");
+            {
+                Transform sfHead = player.Body != null && player.Body.Anim != null ? player.Body.Anim.GetBoneTransform(HumanBodyBones.Head) : null;
+                float? sfY = Water.Surface(player.transform.position);
+                float sfHeadUp = sfHead != null && sfY.HasValue ? sfHead.position.y - sfY.Value : -9f;
+                SwimWake sfWake = player.GetComponent<SwimWake>();
+                Check("surfacing like San Andreas: the head ends above the water, with a splash ring round it, then back to the stroke",
+                    swim.Current == Swimmer.Mode.Surface && sfHeadUp > 0.05f && swim.Surfaced > 0 && sfWake != null && sfWake.Rings > 0,
+                    $"sfHead {sfHeadUp:F2} m above the surface, surfaced {swim.Surfaced}x, rings={(sfWake != null ? sfWake.Rings : -1)}");
+            }
             player.health = player.maxHealth;
 
             // back to the beach and climb out over the edge

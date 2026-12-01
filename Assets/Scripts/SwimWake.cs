@@ -15,6 +15,10 @@ namespace PalmCity
         /// <summary>Foam particles alive now (tests: none once under).</summary>
         public int Alive => m_ps != null ? m_ps.particleCount : 0;
         Swimmer m_swimmer;
+        int m_surfaced;
+        float m_dripUntil, m_drip;
+        /// <summary>Splash rings thrown when the head came up (tests).</summary>
+        public int Rings { get; private set; }
 
         ParticleSystem m_ps;
         Transform m_plane;
@@ -87,6 +91,30 @@ namespace PalmCity
             if (s.HasValue && m_plane != null) m_plane.SetPositionAndRotation(new Vector3(p.x, s.Value - 0.02f, p.z), Quaternion.identity);
             if (s.HasValue) Sink(s.Value);
             Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
+            // the head breaking the surface: a ring of white water round it, then water running off the head and
+            // shoulders for a second
+            if (m_swimmer != null && m_swimmer.Surfaced != m_surfaced && s.HasValue && head != null)
+            {
+                m_surfaced = m_swimmer.Surfaced;
+                Rings++;
+                for (int i = 0; i < 36; i++)
+                {
+                    float a = i * Mathf.PI * 2f / 36f;
+                    Vector3 o = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                    Emit(new Vector3(head.position.x, s.Value + 0.03f, head.position.z) + o * 0.25f, o * Random.Range(1.0f, 1.8f) + Vector3.up * Random.Range(0.9f, 1.8f), 1.1f);
+                }
+                m_dripUntil = Time.time + 1.2f;
+            }
+            if (Time.time < m_dripUntil && head != null && s.HasValue && head.position.y > s.Value)
+            {
+                m_drip += dt * 40f;
+                while (m_drip >= 1f)
+                {
+                    m_drip -= 1f;
+                    Vector3 at = head.position + new Vector3(Random.Range(-0.12f, 0.12f), Random.Range(-0.15f, 0.05f), Random.Range(-0.12f, 0.12f));
+                    Emit(at, new Vector3(0f, -0.3f, 0f), 0.35f);
+                }
+            }
             // only at the surface with the head out (not diving or under, where white water would hang in the murk)
             bool surfaceSwim = m_swimmer == null || m_swimmer.Current == Swimmer.Mode.Surface;
             if (!surfaceSwim || !s.HasValue || head == null || head.position.y < s.Value - 0.05f || head.position.y > s.Value + 0.7f)
