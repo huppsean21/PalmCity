@@ -613,6 +613,9 @@ namespace PalmCity
             // the look of the city: fixed camera spots, weather states, and pictures for before-and-after comparisons
             yield return StartCoroutine(GraphicsChecks(game, player));
 
+            // the whole map: districts, roads, bridges, brands, full streets and police everywhere, the beach
+            yield return StartCoroutine(WorldChecks(game, player));
+
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
         }

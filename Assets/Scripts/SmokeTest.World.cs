@@ -1,0 +1,276 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>The whole map: its size, every district, roads, bridges, brands, spawns, frame rate, and full
+    /// streets (people, traffic, police) in every district, plus the beach and the sea.</summary>
+    public partial class SmokeTest
+    {
+        static readonly District[] AllDistricts = (District[])System.Enum.GetValues(typeof(District));
+
+        /// <summary>A pavement spot in a district (on a block corner's walking line), and a street-level view from it.</summary>
+        static Vector3 PavementIn(StreetGrid g, int bx, int bz)
+        {
+            bx = Mathf.Clamp(bx, 0, g.BlocksX - 1); bz = Mathf.Clamp(bz, 0, g.BlocksZ - 1);
+            Rect r = g.BlockRect(bx, bz);
+            return new Vector3(r.xMin + g.walkInset, g.curb + 0.1f, r.center.y);
+        }
+
+        static Vector3 DistrictSpot(District d)
+        {
+            if (d == District.Downtown) return Traffic.Node(3, 3) + new Vector3(10f, 0.3f, 10f);
+            StreetGrid g = RoadNet.For(d);
+            return PavementIn(g, g.BlocksX / 2, g.BlocksZ / 2);
+        }
+
+        static bool Ignorable(Collider c) => c.isTrigger || c is CharacterController || c.GetComponentInParent<Car>() != null
+            || c.GetComponentInParent<TrafficCar>() != null || c.GetComponentInParent<Pedestrian>() != null;
+
+        static bool Blocked(Vector3 feet, out string what)
+        {
+            what = "";
+            foreach (Collider c in Physics.OverlapBox(feet + Vector3.up * 1.05f, new Vector3(0.3f, 0.7f, 0.3f)))
+                if (!Ignorable(c)) { what = c.name; return true; }
+            return false;
+        }
+
+        IEnumerator WorldChecks(Game game, PlayerController player)
+        {
+            // ---- size and layout
+            float minX = 0f, maxX = 0f, minZ = 0f, maxZ = 0f;
+            foreach (Rect r in WorldMap.Land) { minX = Mathf.Min(minX, r.xMin); maxX = Mathf.Max(maxX, r.xMax); minZ = Mathf.Min(minZ, r.yMin); maxZ = Mathf.Max(maxZ, r.yMax); }
+            float landW = maxX - minX, landD = maxZ - minZ;
+            Debug.Log($"SMOKE INFO: map {WorldMap.Half * 2f:F0} m square with water, land spans {landW:F0} x {landD:F0} m");
+            Check("the map is Vice City sized (3.5-4 km across with water)", WorldMap.Half * 2f >= 3500f && WorldMap.Half * 2f <= 4000f && landW > 2500f && landD > 3400f,
+                $"square {WorldMap.Half * 2f:F0} m, land {landW:F0} x {landD:F0} m");
+            string counts = "";
+            bool all = true;
+            foreach (District d in AllDistricts)
+            {
+                int n = d == District.Downtown ? -1 : WorldMap.Buildings[d];
+                bool streets = d == District.Downtown ? RoadNet.Core != null : RoadNet.For(d) != null;
+                bool area = WorldMap.Districts.Exists(a => a.district == d);
+                bool ok = area && streets && (d == District.Downtown || n >= (d == District.Airport ? 5 : 12));
+                all &= ok;
+                counts += $" {d}={n}{(streets ? "" : " no streets")}";
+            }
+            Check("every district is built, with its own streets", all, counts);
+
+            int total;
+            int reachedRoads = WorldMap.Reachable(game.City.PlayerSpawn, out total, out string missed);
+            Check("every road joins up (all reachable from the spawn)", total > 100 && reachedRoads == total, $"{reachedRoads} of {total} {missed}");
+            int highways = RoadNet.Grids.FindAll(g => g.highway).Count;
+            Check("bridges join the islands and a highway loop runs round", WorldMap.Bridges >= 6 && highways >= 8, $"bridges={WorldMap.Bridges} highway roads={highways}");
+            Check("crossings at the corners for people", WorldMap.Crossings >= 100, $"crossings={WorldMap.Crossings}");
+
+            // ---- the skyline: tall downtown towers
+            float tallest = 0f;
+            for (float x = -150f; x <= 150f; x += 5f)
+                for (float z = -150f; z <= 150f; z += 5f)
+                    if (Physics.Raycast(new Vector3(x, 500f, z), Vector3.down, out RaycastHit hit, 600f, ~0, QueryTriggerInteraction.Ignore))
+                        tallest = Mathf.Max(tallest, hit.point.y);
+            Check("downtown has a real skyline (towers over 120 m)", tallest >= 120f, $"tallest={tallest:F0} m");
+            Check("far mountains ring the whole map", Scenery.Hills != null && Scenery.Hills.GetComponent<MeshFilter>().sharedMesh.bounds.extents.x > 2500f,
+                $"extent={(Scenery.Hills != null ? Scenery.Hills.GetComponent<MeshFilter>().sharedMesh.bounds.extents.x : 0f):F0}");
+            Check("the districts are merged into few draw batches", WorldBuilder.MergedFrom > 5000 && WorldBuilder.MergedInto < WorldBuilder.MergedFrom / 10,
+                $"{WorldBuilder.MergedFrom} parts into {WorldBuilder.MergedInto} meshes");
+
+            // ---- brands: parody chains as shells, signs on the facade, never floating
+            string[] needed = { "Food", "Burger", "Pizza", "Gym", "Barber", "Clothes", "Guns", "Spray", "Safehouse", "Police" };
+            string missing = "";
+            foreach (string b in needed) if (!WorldMap.Brands.Contains(b)) missing += " " + b;
+            Check("the chains are in the districts (chicken, burger, pizza, gym, barber, clothes, guns, spray, safehouses, police)", missing == "", "missing:" + missing);
+            int signs = 0, floating = 0;
+            string floatName = "";
+            foreach (Renderer r in WorldBuilder.Root.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.name.StartsWith("Sign ") || r.name.StartsWith("Sign Board") || r.name.StartsWith("Sign Backing")) continue;
+                signs++;
+                Vector3 back = r.transform.forward;   // a sign picture looks out along -forward
+                if (!Physics.Raycast(r.transform.position - back * 0.05f, back, 1.2f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    floating++;
+                    if (floating <= 6) floatName += $" {r.name}@{r.transform.position}";
+                }
+            }
+            Check("every district sign is on a wall, none floating", signs >= 40 && floating == 0, $"signs={signs} floating={floating}{floatName}");
+            string stationsIn = "";
+            bool stations = true;
+            foreach (District d in AllDistricts)
+            {
+                bool has = WorldMap.StationDistricts.Contains(d);
+                stations &= has;
+                if (!has) stationsIn += " " + d;
+            }
+            Check("a police station in every district", stations, "missing:" + stationsIn);
+
+            // ---- nobody spawns inside anything
+            var spawns = new List<(string, Vector3)> { ("player", game.City.PlayerSpawn) };
+            for (int i = 0; i < game.City.CarSpawns.Count; i++) spawns.Add(("car " + i, game.City.CarSpawns[i].position));
+            foreach (Vector3 s in WorldMap.Safehouses) spawns.Add(("safehouse", s));
+            foreach (Vector3 s in WorldMap.Stations) spawns.Add(("station", s));
+            int inside = 0;
+            string insideWhat = "";
+            foreach (var (name, at) in spawns)
+                if (Blocked(at, out string what)) { inside++; if (inside <= 4) insideWhat += $" [{name} {at} in {what}]"; }
+            Check("no spawn point is inside a wall or a prop", inside == 0, $"{spawns.Count} spawns, {inside} blocked{insideWhat}");
+
+            // ---- frame rate at three viewpoints: a downtown street, over downtown, a district street
+            Pedestrians people = game.People;
+            Traffic roads = game.Roads;
+            Wanted police = game.Heat;
+            PlayerState me = game.Me;
+            if (game.Beach != null) { game.Beach.Clear(); game.Beach.frozen = true; }
+            people.target = -1; roads.target = -1; people.frozen = false; roads.frozen = false;
+            Density.TestStep = Density.DefaultStep;
+            if (game.Clock != null) game.Clock.SetHour(12f);
+            CameraRig rig = game.Rig;
+            Camera cam = Camera.main;
+            var views = new (string name, Vector3 stand, Vector3 eye, Vector3 at)[]
+            {
+                ("downtown street", new Vector3(-189f, CityBuilder.CurbHeight + 0.1f, -150f), Vector3.zero, Vector3.zero),
+                ("in the air over downtown", new Vector3(-189f, CityBuilder.CurbHeight + 0.1f, -150f), new Vector3(-260f, 260f, -420f), new Vector3(0f, 40f, 0f)),
+                ("a hood street", DistrictSpot(District.Hood), Vector3.zero, Vector3.zero),
+            };
+            foreach (var v in views)
+            {
+                player.Teleport(v.stand, Quaternion.LookRotation(Vector3.forward));
+                bool air = v.eye != Vector3.zero;
+                if (air && rig != null) { rig.enabled = false; cam.transform.SetPositionAndRotation(v.eye, Quaternion.LookRotation(v.at - v.eye)); }
+                people.Clear(); roads.Clear();
+                yield return null;
+                yield return StartCoroutine(FillStreets(people, roads, 18f));
+                float fps = 0f, worst = 0f;
+                yield return StartCoroutine(MeasureFps(3f, (f, w) => { fps = f; worst = w; }));
+                Debug.Log($"SMOKE INFO: frames per second {v.name}={fps:F0} worst frame={worst:F0} ({people.All.Count} people, {roads.Cars.Count} cars)");
+                Check($"frame rate holds {v.name}", fps >= FpsFloor, $"fps={fps:F0} floor={FpsFloor}");
+                if (air && rig != null) rig.enabled = true;
+            }
+
+            // ---- full streets in every district at noon on Busy, and the police reach you at three stars
+            int money = me.Money, busts = me.TimesBusted;
+            foreach (District d in AllDistricts)
+            {
+                police.DismissAll();
+                me.ClearWanted();
+                Vector3 spot = DistrictSpot(d);
+                player.Teleport(spot, Quaternion.LookRotation(Vector3.forward));
+                people.Clear(); roads.Clear();
+                yield return null;
+                yield return StartCoroutine(FillStreets(people, roads, 18f));
+                int wantP = Density.PeopleNear(spot), wantC = Density.CarsNear(spot);
+                int haveP = people.All.Count, haveC = roads.Cars.Count;
+                int inGrid = 0;
+                foreach (Pedestrian p in people.All) if (p.Grid != null && p.Grid.district == d) inGrid++;
+                string extra = "";
+                bool ok = wantP > 0 && wantC > 0 && haveP >= wantP - 2 && haveC >= wantC - 2 && inGrid >= haveP * 0.8f;
+                if (d == District.Hood) { int gang = people.GangCount(); ok &= gang >= 3; extra = $" gang={gang}"; }
+                if (d == District.Countryside)
+                {
+                    int trucks = 0;
+                    foreach (TrafficCar c in roads.Cars) if (c != null && c.type == CarType.Truck) trucks++;
+                    ok &= trucks >= haveC * 0.5f;
+                    extra = $" farm trucks={trucks}";
+                }
+                Check($"{d}: the streets fill to the district's level at noon on Busy", ok,
+                    $"people {haveP}/{wantP} (in district {inGrid}) cars {haveC}/{wantC}{extra}");
+                Snapshot("world_streets_" + d.ToString().ToLower(), spot + new Vector3(-8f, 6f, -16f), spot + new Vector3(6f, 1f, 30f));
+
+                // three stars: police cars come after the player standing here
+                police.spawning = true;
+                me.SetStars(3);
+                float closest = 999f;
+                bool reached = false;
+                int bustedBefore = me.TimesBusted;
+                for (float t = 0f; t < 45f && !reached; t += Time.deltaTime)
+                {
+                    foreach (PoliceCar cop in police.Cops)
+                        if (cop != null && cop.Target == me) closest = Mathf.Min(closest, Vector3.Distance(cop.transform.position, me.Position));
+                    reached = closest < 25f || me.TimesBusted > bustedBefore;
+                    yield return null;
+                }
+                Check($"{d}: police reach the player at three stars", reached, $"closest={closest:F0} m busted={me.TimesBusted > bustedBefore}");
+                police.DismissAll();
+                me.ClearWanted();
+                me.Restore(money, 0, 0f, busts);
+            }
+
+            // ---- the beach and the sea
+            yield return StartCoroutine(BeachChecks(game, player));
+
+            // ---- pictures: a map from straight above, the skyline, a shot per district
+            people.Clear(); roads.Clear();
+            Density.TestStep = -1;
+            people.frozen = true; roads.frozen = true;
+            people.target = 22; roads.target = 16;
+            float oldBias = QualitySettings.lodBias;
+            bool oldFog = RenderSettings.fog;
+            QualitySettings.lodBias = 40f;
+            RenderSettings.fog = false;
+            GameObject clouds = GameObject.Find("Clouds");
+            if (clouds != null) clouds.SetActive(false);
+            yield return null;
+            Snapshot("world_map", new Vector3(0f, 3200f, -1f), Vector3.zero);
+            if (clouds != null) clouds.SetActive(true);
+            RenderSettings.fog = oldFog;
+            QualitySettings.lodBias = oldBias;
+            Snapshot("world_skyline", new Vector3(790f, 4f, 260f), new Vector3(0f, 70f, -20f));
+            Snapshot("world_skyline_air", new Vector3(-700f, 140f, -900f), new Vector3(0f, 60f, 0f));
+            Snapshot("world_district_strip", new Vector3(612f, 2.2f, -420f), new Vector3(560f, 10f, -300f));
+            Snapshot("world_district_beach", new Vector3(722f, 3f, -60f), new Vector3(860f, -1f, 40f));
+            Snapshot("world_district_hood", DistrictSpot(District.Hood) + new Vector3(-4f, 3f, -14f), DistrictSpot(District.Hood) + new Vector3(10f, 2f, 30f));
+            Snapshot("world_district_suburbs", DistrictSpot(District.Suburbs) + new Vector3(-6f, 4f, -14f), DistrictSpot(District.Suburbs) + new Vector3(20f, 1f, 30f));
+            Snapshot("world_district_docks", new Vector3(-700f, 25f, -1180f), new Vector3(-540f, 10f, -1000f));
+            Snapshot("world_district_airport", new Vector3(-200f, 30f, -1420f), new Vector3(150f, 5f, -1580f));
+            Snapshot("world_district_countryside", new Vector3(-900f, 12f, 1430f), new Vector3(-700f, 4f, 1650f));
+            Snapshot("world_district_downtown", new Vector3(37f, 2.2f, -200f), new Vector3(37f, 40f, 0f));
+        }
+
+        IEnumerator BeachChecks(Game game, PlayerController player)
+        {
+            // the sea as a volume (for swimming; the stroke itself is the movement work's)
+            Vector3 wade = new Vector3(845f, 0f, 0f), deep = new Vector3(890f, 0f, 0f), sand = new Vector3(740f, 0f, 0f);
+            float dWade = Sea.Depth(wade), dDeep = Sea.Depth(deep);
+            Check("the beach shelves into swimmable water (sand dry, shallows waist deep, deep beyond)",
+                !Sea.IsWater(sand) && Sea.CanWade(wade) && dWade > 0.3f && dWade < Sea.WadeDepth && dDeep > 1.8f && Sea.IsInWater(new Vector3(890f, -3f, 0f)),
+                $"sand water={Sea.IsWater(sand)} wade depth={dWade:F2} deep={dDeep:F2}");
+            float s0 = Sea.SurfaceHeight(deep, 0f), s1 = Sea.SurfaceHeight(deep, 1.7f);
+            Check("the sea has a gentle swell", Mathf.Abs(s0 - s1) > 0.01f && Mathf.Abs(s0 - Sea.Level) <= Sea.SwellHeight * 1.6f, $"surface {s0:F3} -> {s1:F3}");
+            Check("wading is safe, deep water is not (until swimming lands)", !Sea.TooDeep(new Vector3(845f, Sea.FloorAt(845f), 0f)) && Sea.TooDeep(new Vector3(0f, -1.8f, 366f)));
+
+            // busy noon on the beach
+            BeachLife beach = game.Beach;
+            Pedestrians people = game.People;
+            Vector3 stand = new Vector3(745f, Sea.GroundAt(new Vector3(745f, 0f, 0f)) + 0.1f, 0f);
+            player.Teleport(stand, Quaternion.LookRotation(Vector3.right));
+            if (game.Clock != null) game.Clock.SetHour(12f);
+            Density.TestStep = Density.DefaultStep;
+            people.frozen = false;
+            beach.frozen = false;
+            beach.Clear();
+            for (float t = 0f; t < 15f && (beach.Count(false) < beach.SandTarget || beach.Count(true) < beach.WaterTarget); t += Time.deltaTime)
+                yield return null;
+            yield return new WaitForSeconds(2f);
+            int onSand = beach.Count(false), inWater = beach.Count(true);
+            const int N = 20, M = 8;
+            Check($"the beach is busy at noon on Busy (at least {N} on the sand, {M} in the water)", onSand >= N && inWater >= M,
+                $"sand={onSand}/{beach.SandTarget} water={inWater}/{beach.WaterTarget}");
+            int games = beach.CountRole(BeachLife.Role.Volleyball) + beach.CountRole(BeachLife.Role.Frisbee);
+            Check("sunbathers, strollers, ball games, waders and swimmers all there",
+                beach.CountRole(BeachLife.Role.Sunbathe) > 0 && beach.CountRole(BeachLife.Role.Stroll) > 0 && games > 0
+                && beach.CountRole(BeachLife.Role.Wade) > 0 && beach.CountRole(BeachLife.Role.Swim) > 0,
+                $"sunbathe={beach.CountRole(BeachLife.Role.Sunbathe)} stroll={beach.CountRole(BeachLife.Role.Stroll)} games={games} wade={beach.CountRole(BeachLife.Role.Wade)} swim={beach.CountRole(BeachLife.Role.Swim)}");
+            int bad = beach.Misplaced(out string why);
+            Check("nobody on the beach is underwater, floating, or sunk in the sand", bad == 0 && onSand + inWater > 0, $"{bad} wrong{why}");
+            Pedestrian.AllFullDetail = true;
+            yield return null; yield return null;
+            Snapshot("world_beach_life", new Vector3(745f, 5f, -40f), new Vector3(830f, -1.5f, 10f));
+            Snapshot("world_beach_water", new Vector3(812f, 2.5f, 30f), new Vector3(870f, -2f, -10f));
+            Pedestrian.AllFullDetail = false;
+            beach.Clear();
+            beach.frozen = true;
+        }
+    }
+}

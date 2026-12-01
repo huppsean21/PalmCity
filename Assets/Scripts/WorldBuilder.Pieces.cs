@@ -1,0 +1,210 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>Shared pieces: buildings, shops with their signs, police stations, houses, fences.</summary>
+    public static partial class WorldBuilder
+    {
+        static GameObject Building(District d, Vector3 basePos, float w, float dd, float h, Color col, Surface skin, Color[] glows, int hash, bool parapet = true)
+        {
+            bool windows = skin == Surface.Facade || skin == Surface.FacadeBrick || skin == Surface.FacadeGlass;
+            float tx = windows ? Mathf.Max(1f, Mathf.Round((w + dd) * 0.5f / 3.4f)) / Prims.FacadeWindows : (w + dd) * 0.5f / 4f;
+            float ty = windows ? Mathf.Max(1f, Mathf.Round(h / 3.2f)) / Prims.FacadeWindows : h / 4f;
+            GameObject go = Box("Building", basePos + Vector3.up * (h * 0.5f), new Vector3(w, h, dd), col, true, skin, tx, ty);
+            if (glows != null && windows)
+                CityBuilder.StyleFacade(go, hash, glows);
+            if (parapet)
+                Box("Parapet", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 0.3f, 0.4f, dd + 0.3f), ParapetC, false, Surface.Concrete, w / 4f, dd / 4f);
+            WorldMap.Count(d);
+            return go;
+        }
+
+        static Vector3 Dim(Vector3 o, float width, float h, float depth) => Mathf.Abs(o.x) > 0.5f ? new Vector3(depth, h, width) : new Vector3(width, h, depth);
+
+        /// <summary>A shop: walls, a glass front, a fascia with its sign on the face of the building, and light spilling out at night.</summary>
+        static void Shell(District d, string sign, Vector3 basePos, Vector3 o, float width, float depth, float h, Color wall, int hash, int shopCell = -1)
+        {
+            hash &= 0x7fffffff;
+            Vector3 size = Dim(o, width, h, depth);
+            Building(d, basePos, size.x, size.z, h, wall, Surface.Stucco, null, hash);
+            Vector3 front = basePos + o * (depth * 0.5f);
+            GameObject glass = Box("Shop Front", front + o * 0.04f + Vector3.up * 1.6f, Dim(o, width - 1.2f, 3.0f, 0.1f), Color.white, false, Surface.Storefront,
+                Mathf.Max(1f, Mathf.Round(width / 4f)), 1f);
+            int glow = CityBuilder.StyleFacade(glass, hash, CityBuilder.ShopGlow, false);
+            Box("Fascia", front + o * 0.16f + Vector3.up * 3.75f, Dim(o, width, 1.5f, 0.3f), CityBuilder.Awnings[hash % CityBuilder.Awnings.Length], false, Surface.Paint);
+            Vector3 at = front + o * 0.33f + Vector3.up * 3.75f;
+            if (sign != null)
+            {
+                Grit.StoreSign(R, sign, at, Mathf.Min(width - 1.6f, 6.5f), o);
+                WorldMap.Brands.Add(sign);
+            }
+            else
+                Grit.ShopSign(R, at, Mathf.Min(width - 1.6f, 6f), o, shopCell >= 0 ? shopCell % 8 : hash % 8);
+            Vector3 spill = front + o * 2.2f;
+            spill.y = basePos.y + 0.03f;
+            NightLights.AddSpill(R, spill, width - 2f, 3.2f, o, CityBuilder.ShopGlow[glow]);
+        }
+
+        /// <summary>A police station: offices with a sign over the door; squad cars pull out onto the road in front.</summary>
+        static void Station(District d, Vector3 basePos, Vector3 o, float width, Vector3 roadPoint)
+        {
+            float depth = 20f, h = 8f;
+            Vector3 size = Dim(o, width, h, depth);
+            Building(d, basePos, size.x, size.z, h, new Color(0.80f, 0.78f, 0.72f), Surface.Facade, CityBuilder.OfficeGlow, (int)Mathf.Abs(basePos.x * 7f + basePos.z));
+            Vector3 front = basePos + o * (depth * 0.5f);
+            Grit.StoreSign(R, "Police", front + o * 0.2f + Vector3.up * 5.2f, 8f, o);
+            Box("Station Steps", front + o * 1.2f + Vector3.up * 0.1f, Dim(o, 6f, 0.2f, 2.4f), ConcreteC, false, Surface.Concrete);
+            Vector3 side = Vector3.Cross(Vector3.up, o);
+            Cyl("Flag Pole", front + o * 3f + side * (width * 0.5f - 1.5f) + Vector3.up * 4.5f, new Vector3(0.12f, 4.5f, 0.12f), MetalC);
+            WorldMap.Stations.Add(new Vector3(roadPoint.x, 0.1f, roadPoint.z));
+            WorldMap.StationDistricts.Add(d);
+            WorldMap.Brands.Add("Police");
+        }
+
+        static void Pavement(Rect r, float curb, Color col, Surface s)
+        {
+            if (curb <= 0f) return;
+            Box("Sidewalk", new Vector3(r.center.x, curb * 0.5f, r.center.y), new Vector3(r.width, curb, r.height), col, true, s, r.width / 4f, r.height / 4f);
+        }
+
+        static void Lawn(Rect r, float y)
+        {
+            Box("Lawn", new Vector3(r.center.x, y + 0.005f, r.center.y), new Vector3(r.width, 0.01f, r.height), LawnC, false, Surface.Grass, r.width / 5f, r.height / 5f);
+        }
+
+        /// <summary>Lamps at the middle of a block's south kerb (and north, on busy streets), and zebra crossings at its corners.</summary>
+        static void BlockLamps(Rect r, float curb, bool both)
+        {
+            StreetLights.Build(R, new Vector3(r.center.x, curb, r.yMin + 0.9f), Vector3.back);
+            if (both)
+                StreetLights.Build(R, new Vector3(r.center.x + 8f, curb, r.yMax - 0.9f), Vector3.forward);
+        }
+
+        /// <summary>Zebra crossings over the road at a block's south-west corner, where people cross.</summary>
+        static void Crossings(StreetGrid g, int bx, int bz)
+        {
+            Rect r = g.BlockRect(bx, bz);
+            float inset = g.walkInset;
+            // across the road to the west (people walk along z at x = r.xMin + inset) and to the south
+            Vector3 west = new Vector3(r.xMin - g.road * 0.5f, 0.03f, r.yMin + inset);
+            Vector3 south = new Vector3(r.xMin + inset, 0.03f, r.yMin - g.road * 0.5f);
+            // bars run with the traffic, a metre apart across the road
+            for (float o = -g.road * 0.5f + 1f; o <= g.road * 0.5f - 1f; o += 1f)
+            {
+                Box("Crossing", west + new Vector3(o, 0f, 0f), new Vector3(0.5f, 0.01f, 3f), Color.white, false);
+                Box("Crossing", south + new Vector3(0f, 0f, o), new Vector3(3f, 0.01f, 0.5f), Color.white, false);
+            }
+            WorldMap.Crossings++;
+        }
+
+        static Rect Inset(Rect r, float m) => Rect.MinMaxRect(r.xMin + m, r.yMin + m, r.xMax - m, r.yMax - m);
+
+        static readonly Dictionary<int, Mesh> s_roofs = new Dictionary<int, Mesh>();
+        static Mesh Roof(float w, float d, float rise)
+        {
+            int key = Mathf.RoundToInt(w * 2f) * 100000 + Mathf.RoundToInt(d * 2f) * 100 + Mathf.RoundToInt(rise * 4f);
+            if (!s_roofs.TryGetValue(key, out Mesh m))
+                s_roofs[key] = m = CityBuilder.HipRoofMesh(Mathf.Round(w * 2f) / 2f, Mathf.Round(d * 2f) / 2f, Mathf.Round(rise * 4f) / 4f, 0.6f);
+            return m;
+        }
+
+        /// <summary>A family house: walls in one of the house paints, windows, a door facing the street and a hip or flat roof.</summary>
+        static void House(District dist, Vector3 basePos, float w, float d, float h, float doorSide, int wallIndex, int hash, bool hip)
+        {
+            hash &= 0x7fffffff;
+            var paint = HouseStyle.Walls[wallIndex % HouseStyle.Walls.Length];
+            bool brick = paint.kind == HouseStyle.WallKind.Brick;
+            Surface skin = brick ? Surface.FacadeBrick : Surface.Stucco;
+            GameObject body = Box("House", basePos + Vector3.up * (h * 0.5f), new Vector3(w, h, d), paint.color, true, skin,
+                brick ? Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 3.4f)) / Prims.FacadeWindows : (w + d) / 8f,
+                brick ? Mathf.Max(1f, Mathf.Round(h / 3.2f)) / Prims.FacadeWindows : h / 4f);
+            if (brick)
+                CityBuilder.StyleFacade(body, hash, CityBuilder.OfficeGlow);
+            Color trim = HouseStyle.Trims[hash % HouseStyle.Trims.Length];
+            int floors = h > 5f ? 2 : 1;
+            if (!brick)
+            {
+                for (int f = 0; f < floors; f++)
+                    for (int s = -1; s <= 1; s += 2)
+                        foreach (float side in new[] { -1f, 1f })
+                        {
+                            Vector3 wp = basePos + new Vector3(s * w * 0.28f, 1.6f + f * 2.9f, side * (d * 0.5f + 0.03f));
+                            Box("Window", wp, new Vector3(1.4f, 1.2f, 0.06f), GlassC, false, Surface.Glass);
+                            Box("Window Trim", wp + new Vector3(0f, -0.66f, side * 0.02f), new Vector3(1.7f, 0.12f, 0.1f), trim, false, Surface.Paint);
+                        }
+            }
+            Box("Door", basePos + new Vector3(0f, 1.1f, doorSide * (d * 0.5f + 0.05f)), new Vector3(1.1f, 2.2f, 0.12f), DoorC, false);
+            Box("Step", basePos + new Vector3(0f, 0.08f, doorSide * (d * 0.5f + 0.7f)), new Vector3(2.2f, 0.16f, 1.2f), ConcreteC, false, Surface.Concrete);
+            Color roofCol = HouseStyle.Roofs[(hash >> 4) % HouseStyle.Roofs.Length];
+            if (hip)
+            {
+                bool turned = d > w;
+                float rise = 0.42f * Mathf.Min(w, d) * 0.5f + 0.6f;
+                GameObject roof = MeshBuilder.Part("Roof", R, Roof(turned ? d : w, turned ? w : d, rise), Prims.Mat(roofCol, Surface.RoofTile), basePos + Vector3.up * h);
+                if (turned) roof.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            }
+            else
+                Box("Parapet", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 0.2f, 0.4f, d + 0.2f), trim, false, Surface.Concrete);
+            WorldMap.Count(dist);
+        }
+
+        /// <summary>A run of see-through chain-link fence between two points on one axis.</summary>
+        static void Chain(Vector3 a, Vector3 b)
+        {
+            float len = Vector3.Distance(a, b);
+            if (len < 1f) return;
+            bool alongX = Mathf.Abs(b.x - a.x) > Mathf.Abs(b.z - a.z);
+            Vector3 mid = (a + b) * 0.5f;
+            GameObject mesh = Box("Chain Link", mid + Vector3.up * 0.95f, alongX ? new Vector3(len, 1.8f, 0.01f) : new Vector3(0.01f, 1.8f, len), Color.white, false);
+            var r = mesh.GetComponent<Renderer>();
+            r.sharedMaterial = HouseStyle.ChainMaterial;
+            var block = new MaterialPropertyBlock();
+            block.SetVector("_MainTex_ST", new Vector4(len / 0.9f, 1.8f / 0.9f, 0f, 0f));
+            r.SetPropertyBlock(block);
+            Box("Fence Rail", mid + Vector3.up * 1.88f, alongX ? new Vector3(len, 0.05f, 0.05f) : new Vector3(0.05f, 0.05f, len), MetalC, false, Surface.Paint);
+            int posts = Mathf.Max(1, Mathf.RoundToInt(len / 2.6f));
+            for (int i = 0; i <= posts; i++)
+                Box("Fence Post", Vector3.Lerp(a, b, i / (float)posts) + Vector3.up * 0.95f, new Vector3(0.07f, 1.9f, 0.07f), MetalC, false, Surface.Paint);
+        }
+
+        static void WoodFence(Vector3 a, Vector3 b)
+        {
+            float len = Vector3.Distance(a, b);
+            if (len < 1f) return;
+            bool alongX = Mathf.Abs(b.x - a.x) > Mathf.Abs(b.z - a.z);
+            Vector3 mid = (a + b) * 0.5f;
+            Color wood = new Color(0.55f, 0.45f, 0.34f);
+            foreach (float y in new[] { 0.5f, 1.0f })
+                Box("Fence Rail", mid + Vector3.up * y, alongX ? new Vector3(len, 0.1f, 0.06f) : new Vector3(0.06f, 0.1f, len), wood, false, Surface.Paint);
+            int posts = Mathf.Max(1, Mathf.RoundToInt(len / 3f));
+            for (int i = 0; i <= posts; i++)
+                Box("Fence Post", Vector3.Lerp(a, b, i / (float)posts) + Vector3.up * 0.6f, new Vector3(0.12f, 1.2f, 0.12f), wood, false, Surface.Paint);
+        }
+
+        static void SprayShop(District d, Vector3 basePos, Vector3 o, int hash)
+        {
+            float width = 18f, depth = 14f, h = 6f;
+            Vector3 size = Dim(o, width, h, depth);
+            Building(d, basePos, size.x, size.z, h, new Color(0.82f, 0.80f, 0.74f), Surface.Stucco, null, hash);
+            Vector3 front = basePos + o * (depth * 0.5f);
+            Box("Spray Door", front + o * 0.05f + Vector3.up * 2.2f, Dim(o, 8f, 4.4f, 0.1f), new Color(0.35f, 0.36f, 0.38f), false, Surface.Paint);
+            Grit.StoreSign(R, "Spray", front + o * 0.2f + Vector3.up * 5.0f, 7f, o);
+            WorldMap.Brands.Add("Spray");
+        }
+
+        static void Safehouse(District d, Vector3 basePos, Vector3 o)
+        {
+            float width = 14f, depth = 12f, h = 6.2f;
+            Vector3 size = Dim(o, width, h, depth);
+            Building(d, basePos, size.x, size.z, h, new Color(0.72f, 0.66f, 0.56f), Surface.Stucco, null, 4);
+            Vector3 front = basePos + o * (depth * 0.5f);
+            Vector3 side = Vector3.Cross(Vector3.up, o);
+            Box("Garage Door", front + o * 0.05f + side * 3f + Vector3.up * 1.4f, Dim(o, 4.2f, 2.8f, 0.1f), new Color(0.6f, 0.6f, 0.62f), false, Surface.Paint);
+            Box("Door", front + o * 0.06f - side * 3.5f + Vector3.up * 1.1f, Dim(o, 1.1f, 2.2f, 0.1f), DoorC, false);
+            Grit.StoreSign(R, "Safehouse", front + o * 0.2f + Vector3.up * 3.8f, 6f, o);
+            WorldMap.Safehouses.Add(front + o * 2.5f + Vector3.up * 0.1f);
+            WorldMap.Brands.Add("Safehouse");
+        }
+    }
+}

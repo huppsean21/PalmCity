@@ -21,7 +21,7 @@ namespace PalmCity
         /// <summary>How quickly the sky moves toward the new weather (per second).</summary>
         public float changeRate = 0.06f;
         /// <summary>Normal smog haze density (exponential squared fog).</summary>
-        public float baseFog = 0.0021f;
+        public float baseFog = 0.0013f;
 
         // smoothed state, 0..1
         public float Cloud { get; private set; }

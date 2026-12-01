@@ -89,13 +89,18 @@ namespace PalmCity
             StyledFacades = 0;
             Foliage.Reset();
             GrassRenderer.Reset();
+            RoadNet.Reset();
+            var core = new StreetGrid { name = "Downtown", district = District.Downtown, road = RoadWidth, curb = CurbHeight, signals = true,
+                parkBx = Blocks / 2, parkBz = Blocks / 2, xs = new float[Blocks + 1], zs = new float[Blocks + 1] };
+            for (int i = 0; i <= Blocks; i++) { core.xs[i] = RoadCentre(i); core.zs[i] = RoadCentre(i); }
+            RoadNet.Add(core);
             TrafficSignals.Reset();
 
             float size = CitySize;
             float island = size + BeachWidth * 2f;
 
             // water, beach, asphalt base (top of asphalt is y = 0)
-            GameObject sea = Prims.Box("Water", root, new Vector3(0f, -2.5f, 0f), new Vector3(4000f, 1f, 4000f), Water, false, Surface.Water);
+            GameObject sea = Prims.Box("Water", root, new Vector3(0f, -2.5f, 0f), new Vector3(10000f, 1f, 10000f), Water, false, Surface.Water);
             Shader waterShader = Resources.Load<Shader>("Shaders/Water");
             if (waterShader != null && waterShader.isSupported)
                 sea.GetComponent<Renderer>().sharedMaterial = new Material(waterShader) { name = "Sea", color = Water };
@@ -105,7 +110,7 @@ namespace PalmCity
             Prims.Box("Asphalt", root, new Vector3(0f, -0.5f, 0f), new Vector3(size, 1f, size), Asphalt, true, Surface.Asphalt, size / 5f, size / 5f);
 
             // dry hills across the water fade into the smog (own random numbers)
-            Scenery.BuildHills(root, seed);
+            Scenery.BuildHills(root, seed, 2050f, 3400f, 2.4f, true);
 
             BuildRoads(root);
 
@@ -194,6 +199,9 @@ namespace PalmCity
                 position = new Vector3(0f, 0.1f, -BlockSize * 0.5f - RoadWidth * 0.3f),
                 rotation = Quaternion.Euler(0f, 90f, 0f),
             });
+
+            // the rest of the map: districts, bridges and the highway loop round the old city
+            WorldBuilder.Build(root, seed, this);
 
             return root;
         }
@@ -352,6 +360,10 @@ namespace PalmCity
                     float w = house ? 10f + 5f * (float)rng.NextDouble() : lot * (0.7f + 0.25f * (float)rng.NextDouble());
                     float d = house ? 9f + 5f * (float)rng.NextDouble() : lot * (0.7f + 0.25f * (float)rng.NextDouble());
                     float h = minHeight + (maxHeight - minHeight) * (float)rng.NextDouble();
+                    // a real skyline: the downtown towers stretched by a factor from the lot (no extra random numbers,
+                    // so everything else in the city comes out the same)
+                    if (dist <= 1)
+                        h *= 1.25f + 1.45f * ((HouseStyle.Hash(bx * 2 + ix, bz * 2 + iz, 9191) % 1000u) / 1000f);
                     Color color = Walls[rng.Next(Walls.Length)];
 
                     float cx = -BlockSize * 0.5f + margin + lot * (ix + 0.5f);

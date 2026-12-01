@@ -66,4 +66,20 @@ a=np.zeros((256,256,3),np.float32)
 x=np.arange(256); stripe=((x//32)%2==0).astype(np.float32)
 a[:]=(0.95-0.45*stripe)[None,:,None]
 im=grime(Image.fromarray((a*255).astype(np.uint8)),0.3,99); im.save(O+'Awning.jpg',quality=88)
+# world shells (round 3): more parody chains, hotels on the strip, the port and the airport
+world=[('Burger',(200,30,30),(255,220,60),'BUN SLINGER','Bungee','BURGERS  -  FRIES  -  SHAKES',(255,220,60)),
+       ('Pizza',(20,110,50),(250,245,230),'SLICE PALACE','Carter One','PIZZA BY THE SLICE  -  DELIVERY',(220,40,40)),
+       ('Chicken2',(250,200,40),(150,20,20),'CLUCK SHACK','Bungee','DRIVE-THRU  -  BUCKETS  -  WINGS',(150,20,20)),
+       ('Hotel1',(240,170,190),(40,30,60),'HOTEL PALMERA','Alfa Slab One','VACANCY  -  POOL  -  COLOR TV',(40,30,60)),
+       ('Hotel2',(120,220,220),(20,40,70),'SEABREEZE MOTEL','Carter One','WEEKLY RATES  -  OCEAN VIEW',(20,40,70)),
+       ('Hotel3',(250,240,220),(200,60,60),'THE CORAL CLUB','Bebas Neue','COCKTAILS  -  LIVE MUSIC',(200,60,60)),
+       ('Hotel4',(40,40,90),(250,200,90),'STARLITE INN','Anton','NO VACANCY',(250,200,90)),
+       ('Port',(30,60,90),(240,240,230),'PORT OF PALM CITY','Archivo Black','TERMINAL 3  -  AUTHORIZED ONLY',(240,200,40)),
+       ('Freight',(180,90,30),(250,250,240),'BAYSIDE FREIGHT','Anton','SHIPPING  -  STORAGE  -  TRUCKING',(250,250,240)),
+       ('Airport',(30,50,80),(250,250,250),'PALM CITY INTL','Archivo Black','DEPARTURES  -  ARRIVALS',(250,200,60)),
+       ('Safehouse',(60,60,62),(230,230,225),'SAFEHOUSE','Black Ops One','SAVE YOUR GAME HERE',(230,60,40)),
+       ('Feed',(120,70,40),(250,235,200),'VALLEY FEED & SEED','Alfa Slab One','HAY  -  TACK  -  TRACTOR PARTS',(250,235,200)),
+       ('Police',(20,30,70),(245,245,250),'POLICE','Archivo Black','PALM CITY POLICE DEPARTMENT',(240,200,60))]
+for i,(n,bg,fg,t,f,sub,b) in enumerate(world):
+    sign(1280,256,bg,fg,t,f,sub,'Oswald',b,40+i).save(O+'Sign_'+n+'.jpg',quality=88)
 print('ok')

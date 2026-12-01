@@ -29,6 +29,8 @@ namespace PalmCity
         public Wanted Heat { get; private set; }
         public Weapons Arms { get; private set; }
         public Pedestrians People { get; private set; }
+        /// <summary>People on the beach and in the sea off the strip.</summary>
+        public BeachLife Beach { get; private set; }
 
         /// <summary>The local player's money, wanted level and counters. Change them only through its methods.</summary>
         public PlayerState Me { get; private set; }
@@ -138,6 +140,7 @@ namespace PalmCity
 
             Roads = gameObject.AddComponent<Traffic>();
             People = gameObject.AddComponent<Pedestrians>();
+            Beach = gameObject.AddComponent<BeachLife>();
             Heat = gameObject.AddComponent<Wanted>();
             Arms = gameObject.AddComponent<Weapons>();
             Arms.Init(Player);
@@ -328,7 +331,7 @@ if (parts.Length >= 12
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = HazeColor;
-            RenderSettings.fogDensity = 0.0021f;
+            RenderSettings.fogDensity = 0.0013f;   // thinner since the map grew: downtown's towers show from the districts
 
             gameObject.AddComponent<Weather>();
             DynamicGI.UpdateEnvironment();
@@ -390,8 +393,8 @@ if (parts.Length >= 12
                 Save();
             }
 
-            // fell in the water or off the map
-            if (Player != null && Player.transform.position.y < -1.6f)
+            // fell in deep water or off the map (wading off the beach is fine; see Sea)
+            if (Player != null && Sea.TooDeep(Player.transform.position))
             {
                 Sfx.Play(Sfx.Splash, 0.7f);
                 Respawn("You can't swim yet");
@@ -487,10 +490,9 @@ if (parts.Length >= 12
                 Arms.SetAmmo(data.ammo);
                 Player.health = Mathf.Clamp(data.health, 1f, Player.maxHealth);
 
-                // only trust a saved position that is on the island
-                float limit = CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth - 2f;
+                // only trust a saved position that is on land somewhere on the map
                 Vector3 p = data.position;
-                if (Mathf.Abs(p.x) < limit && Mathf.Abs(p.z) < limit && p.y > -1f && p.y < 200f)
+                if (WorldMap.OnLand(p) && p.y > -1f && p.y < 400f)
                     Player.Teleport(p + Vector3.up * 0.2f, Quaternion.Euler(0f, data.yaw, 0f));
 
                 return true;
@@ -526,7 +528,7 @@ if (parts.Length >= 12
         {
             m_camera = gameObject.AddComponent<Camera>();
             m_camera.nearClipPlane = 0.2f;
-            m_camera.farClipPlane = 3000f;
+            m_camera.farClipPlane = 5200f;   // the mountains round the whole map
             m_camera.fieldOfView = 65f;
             m_camera.clearFlags = Game.HasSky ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
             m_camera.allowMSAA = true;

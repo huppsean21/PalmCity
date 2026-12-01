@@ -67,6 +67,9 @@ HDRIs from **Poly Haven** (https://polyhaven.com, CC0 1.0), 1K `.hdr`, by Greg Z
 Original artwork made by `Tools/build_signs.py`. All shop names are parodies invented for Palm City (no real or
 Rockstar brands). Lettering uses Google Fonts under the SIL Open Font License 1.1 (Bungee, Alfa Slab One, Archivo Black,
 Black Ops One, Anton, Bebas Neue, Carter One, Oswald); the OFL allows fonts to be used in images like these.
+The wider map's signs (Bun Slinger, Slice Palace, Cluck Shack, Hotel Palmera, Seabreeze Motel, The Coral Club,
+Starlite Inn, Port of Palm City, Bayside Freight, Palm City Intl, Valley Feed & Seed, the safehouse and police signs)
+come from the same script and fonts.
 
 Everything else (city layout, generated textures, sounds, shaders, weather, colour grade) is made by this project's own
 code and Blender scripts.
