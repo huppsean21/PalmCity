@@ -860,8 +860,8 @@ namespace PalmCity
                 // lean in a little from the hips, head tipped toward her (the arms are aimed after this, so they still land)
                 m_hips.localRotation = m_hips.localRotation * Quaternion.Euler(5f * m_hug, 0f, 0f);
                 // a shorter partner: lean further down to her (up to 12 degrees more), so the elbows can go under her arms
-                float drop = m_hugPartner != null ? Mathf.Clamp01((m_armL.position.y - HugTorso(m_hugPartner, 1f).y - 0.15f) / 0.3f) : 0f;
-                m_chest.localRotation = m_chest.localRotation * Quaternion.Euler((6f + 12f * drop) * m_hug, 0f, 0f);
+                float drop = m_hugPartner != null ? Mathf.Clamp01((m_armL.position.y - HugTorso(m_hugPartner, 1f).y - 0.08f) / 0.25f) : 0f;
+                m_chest.localRotation = m_chest.localRotation * Quaternion.Euler((6f + 16f * drop) * m_hug, 0f, 0f);
                 m_head.localRotation = m_head.localRotation * Quaternion.Euler(8f * m_hug, 0f, 0f);
                 m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, Quaternion.Euler(-72f, 0f, 28f), m_hug);
                 m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-72f, 0f, -28f), m_hug);
@@ -885,7 +885,7 @@ namespace PalmCity
                         // line, in the direction of the aim point
                         Vector3 sh = arm.position, to = hugElbow - sh;
                         float upper = Vector3.Distance(fore.position, sh);
-                        float dy = Mathf.Clamp(Mathf.Min(hugElbow.y, herShoulderY - 0.12f) - sh.y, -0.9f * upper, 0.9f * upper);
+                        float dy = Mathf.Clamp(Mathf.Min(hugElbow.y, herShoulderY - 0.12f) - sh.y, -0.97f * upper, 0.9f * upper);   // (a short woman's shoulder is 0.25 m under his: body24 reached only 3 cm under it with the 0.9 limit)
                         Vector3 flat = new Vector3(to.x, 0f, to.z);
                         if (flat.sqrMagnitude < 1e-4f) flat = transform.forward;
                         Vector3 elbowAt = sh + flat.normalized * Mathf.Sqrt(upper * upper - dy * dy) + Vector3.up * dy;
