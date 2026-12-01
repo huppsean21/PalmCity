@@ -63,6 +63,9 @@ namespace PalmCity
             s_segs.Clear();
             MergedFrom = MergedInto = 0;
             GraffitiPlaced = JunkPlaced = GrimePlaced = DirtStrips = DirtBlocks = 0;
+            WallsGrimed = WallGrimeQuads = 0;
+            GrimedWallSpots.Clear();
+            CrackSpots.Clear();
             Alleys.Clear();
 
             Districts();
@@ -98,6 +101,7 @@ namespace PalmCity
             Countryside(farm);
             DowntownStation();
             ParkedCars(builder);
+            WallGrime();
 
             Merge(R, 250f);
             Debug.Log($"WORLD districts={WorldMap.Districts.Count} grids={RoadNet.Grids.Count} roads={WorldMap.Roads.Count} bridges={WorldMap.Bridges} " +

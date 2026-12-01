@@ -160,6 +160,7 @@ namespace PalmCity
         }
 
         public static int GrimePlaced { get; private set; }
+        public static readonly System.Collections.Generic.List<Vector3> CrackSpots = new System.Collections.Generic.List<Vector3>();
         static Material s_grime, s_puddle;
         static MaterialPropertyBlock s_grimeBlock;
 
@@ -200,6 +201,7 @@ namespace PalmCity
             s_grimeBlock.Clear();
             s_grimeBlock.SetVector("_MainTex_ST", new Vector4(0.5f, 0.5f, (kind % 2) * 0.5f, kind < 2 ? 0.5f : 0f));
             r.SetPropertyBlock(s_grimeBlock);
+            if (kind == 0 && at.y > 0.1f && CrackSpots.Count < 4000) CrackSpots.Add(at);
             GrimePlaced++;
         }
 
@@ -212,17 +214,23 @@ namespace PalmCity
         static MaterialPropertyBlock s_dirtBlock;
 
         public static bool DirtShaderOk => DirtMat() != null && s_dirt.shader.name == "PalmCity/GroundGrime" && s_dirt.shader.isSupported;
+        public static bool StreakShaderOk => StreakMat() != null && s_streaks.shader.name == "PalmCity/GroundGrime" && Resources.Load<Texture2D>("Textures/Streaks") != null;
 
-        static Material DirtMat()
+        static Material s_streaks;
+
+        static Material DirtMat() => GrimeMultiply(ref s_dirt, "Dirt");
+        static Material StreakMat() => GrimeMultiply(ref s_streaks, "Streaks");
+
+        static Material GrimeMultiply(ref Material cache, string texName)
         {
-            if (s_dirt != null) return s_dirt;
+            if (cache != null) return cache;
             Shader sh = Resources.Load<Shader>("Shaders/GroundGrime");
-            Texture2D tex = Resources.Load<Texture2D>("Textures/Dirt");
+            Texture2D tex = Resources.Load<Texture2D>("Textures/" + texName);
             if (sh == null || tex == null) return null;
             tex.wrapModeU = TextureWrapMode.Repeat;
             tex.wrapModeV = TextureWrapMode.Clamp;
-            s_dirt = new Material(sh) { name = "Dirt", mainTexture = tex };
-            return s_dirt;
+            cache = new Material(sh) { name = texName, mainTexture = tex };
+            return cache;
         }
 
         /// <summary>A dirt strip lying flat: centred on its dirty edge's midpoint pushed in by half its width,
@@ -274,6 +282,80 @@ namespace PalmCity
             DirtBlocks++;
         }
 
+        // ---- wall grime: SA-style dirty bases, rain streaks and stained patches on hood and dock buildings ----
+        public static int WallsGrimed { get; private set; }
+        public static int WallGrimeQuads { get; private set; }
+        public static readonly System.Collections.Generic.List<Vector3> GrimedWallSpots = new System.Collections.Generic.List<Vector3>();
+
+        static void WallQuad(Material m, Vector3 centre, float yaw, float length, float height, float uTiles, int hash)
+        {
+            GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            q.name = "Wall Grime";
+            Object.Destroy(q.GetComponent<Collider>());
+            q.transform.SetParent(R, false);
+            q.transform.localPosition = centre;
+            q.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            q.transform.localScale = new Vector3(length, height, 1f);
+            var r = q.GetComponent<Renderer>();
+            r.sharedMaterial = m;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            if (s_dirtBlock == null) s_dirtBlock = new MaterialPropertyBlock();
+            s_dirtBlock.Clear();
+            s_dirtBlock.SetVector("_MainTex_ST", new Vector4(uTiles, 1f, ((hash & 0x7fffffff) % 89) / 89f, 0f));
+            r.SetPropertyBlock(s_dirtBlock);
+            WallGrimeQuads++;
+        }
+
+        static bool InHoodOrDocks(Vector3 p) =>
+            (p.x > -1500f && p.x < -560f && p.z > -362f && p.z < 350f) || (p.x > -1500f && p.x < -640f && p.z > -1460f && p.z < -350f);
+
+        /// <summary>Every solid building box in the hood and docks gets weathering on its four faces: rain streaks
+        /// hanging from the roofline and sills with stained patches (full height), and a dirty band at the base.</summary>
+        static void WallGrime()
+        {
+            Material streak = StreakMat(), dirt = DirtMat();
+            if (streak == null || dirt == null) return;
+            var bodies = new System.Collections.Generic.List<Renderer>();
+            foreach (Transform t in R)
+            {
+                var mr = t.GetComponent<MeshRenderer>();
+                if (mr == null || t.GetComponent<BoxCollider>() == null) continue;
+                Bounds b = mr.bounds;
+                if (b.size.y < 2.6f || b.size.x < 4f || b.size.z < 4f || b.min.y > 0.6f) continue;
+                float yaw = t.eulerAngles.y % 90f;
+                if (yaw > 1f && yaw < 89f) continue;                 // only square-on boxes: their bounds are their faces
+                if (!InHoodOrDocks(b.center)) continue;
+                string n = t.name;
+                if (n.StartsWith("Yard") || n.StartsWith("Sidewalk") || n.StartsWith("Road") || n.Contains("Roof") || n.Contains("Glass")) continue;
+                bodies.Add(mr);
+            }
+            foreach (Renderer mr in bodies)
+            {
+                Bounds b = mr.bounds;
+                int hash = Mix(Mathf.RoundToInt(b.center.x * 7f) * 92821 + Mathf.RoundToInt(b.center.z * 3f));
+                float baseY = Mathf.Max(b.min.y, 0f), h = b.max.y - baseY;
+                for (int f = 0; f < 4; f++)
+                {
+                    bool alongX = f < 2;
+                    float len = alongX ? b.size.x : b.size.z;
+                    float off = 0.035f;
+                    Vector3 c = b.center;
+                    float yaw;
+                    if (f == 0) { c.z = b.min.z - off; yaw = 0f; }
+                    else if (f == 1) { c.z = b.max.z + off; yaw = 180f; }
+                    else if (f == 2) { c.x = b.min.x - off; yaw = 90f; }
+                    else { c.x = b.max.x + off; yaw = -90f; }
+                    Vector3 local = R.InverseTransformPoint(new Vector3(c.x, baseY, c.z));
+                    // streaks over the full height; a dirty base band (darker at the ground, ~25% of a storey up)
+                    WallQuad(streak, local + Vector3.up * (h * 0.5f), yaw, len, h, len / 6f, hash + f);
+                    WallQuad(dirt, local + Vector3.up * 0.7f, yaw, len, 1.4f, len / 9f, hash + f + 17);
+                    if (GrimedWallSpots.Count < 2000 && f == 0) GrimedWallSpots.Add(new Vector3(c.x, baseY, c.z));
+                }
+                WallsGrimed++;
+            }
+        }
+
         static int Mix(int x)
         {
             unchecked
@@ -294,12 +376,16 @@ namespace PalmCity
             {
                 bool alongX = side < 2;
                 float a0 = alongX ? r.xMin + 3f : r.yMin + 3f, a1 = alongX ? r.xMax - 3f : r.yMax - 3f;
-                for (float a = a0; a <= a1; a += 6f, spot++)
+                for (float a = a0; a <= a1; a += 5f, spot++)
                 {
                     int h = Mix(hash + spot * 7919);
                     if (h % 10 >= amount + 1) continue;            // 5 -> 60% of spots, 4 -> 50%
                     float along = a + ((h >> 4) % 100) / 100f * 3f;
-                    float inset = 1.0f + ((h >> 11) % 8) * 0.45f;
+                    // wear gathers where feet, bins and drips do: along the kerb and along the wall edge, less mid-pavement
+                    int band = (h >> 11) % 10;
+                    float inset = band < 4 ? 0.8f + ((h >> 23) % 5) * 0.3f          // kerb side
+                                : band < 8 ? 7f - 0.8f - ((h >> 23) % 5) * 0.3f     // wall/yard side
+                                : 2.6f + ((h >> 23) % 5) * 0.4f;                     // the middle
                     float x = alongX ? along : (side == 2 ? r.xMin + inset : r.xMax - inset);
                     float z = alongX ? (side == 0 ? r.yMin + inset : r.yMax - inset) : along;
                     int roll = (h >> 15) % 10;
