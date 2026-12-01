@@ -569,14 +569,14 @@ namespace PalmCity
             room.SetParent(gym, false);
             Color wall = new Color(0.55f, 0.24f, 0.18f), trim = new Color(0.12f, 0.12f, 0.13f), ceiling = new Color(0.82f, 0.82f, 0.80f);
             float t = 0.2f, h = GymWallHeight, hx = GymHalfX, hz = GymHalfZ;
-            Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Facade, 4f, 2f);
-            Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Facade, 4f, 2f);
-            Prims.Box("Wall South", room, new Vector3(0f, h * 0.5f, -hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Facade, 4f, 2f);
+            Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Concrete, 4f, 2f);
+            Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 4f, 2f);
+            Prims.Box("Wall South", room, new Vector3(0f, h * 0.5f, -hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 4f, 2f);
             // east wall with the doorway in the middle
             float side = (hz * 2f + t - GymDoorWidth) * 0.5f;
             for (int s = -1; s <= 1; s += 2)
-                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (GymDoorWidth * 0.5f + side * 0.5f)), new Vector3(t, h, side), wall, true, Surface.Facade, 2f, 2f);
-            Prims.Box("Wall East Lintel", room, new Vector3(hx, (h + GymDoorHeight) * 0.5f, 0f), new Vector3(t, h - GymDoorHeight, GymDoorWidth), wall, true, Surface.Facade);
+                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (GymDoorWidth * 0.5f + side * 0.5f)), new Vector3(t, h, side), wall, true, Surface.Concrete, 2f, 2f);
+            Prims.Box("Wall East Lintel", room, new Vector3(hx, (h + GymDoorHeight) * 0.5f, 0f), new Vector3(t, h - GymDoorHeight, GymDoorWidth), wall, true, Surface.Concrete);
             Prims.Box("Roof", room, new Vector3(0f, h + 0.1f, 0f), new Vector3(hx * 2f + 0.6f, 0.2f, hz * 2f + 0.6f), new Color(0.3f, 0.3f, 0.32f), true, Surface.Concrete);
             Prims.Box("Ceiling", room, new Vector3(0f, h - 0.01f, 0f), new Vector3(hx * 2f - t, 0.02f, hz * 2f - t), ceiling, false);
             Prims.Box("Skirting", room, new Vector3(-hx + 0.12f, 0.08f, 0f), new Vector3(0.04f, 0.16f, hz * 2f - t), trim, false);

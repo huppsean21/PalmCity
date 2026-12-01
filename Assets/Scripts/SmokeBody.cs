@@ -175,7 +175,7 @@ namespace PalmCity
             {
                 Transform gym = GameObject.Find("Gym").transform;
                 yield return new WaitForSeconds(0.3f);
-                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(3.0f, 2.5f, -4.0f)), gym.TransformPoint(new Vector3(-0.4f, 0.9f, 1.2f)), 62f, 1280, 720);
+                Texture2D t = RenderView(cam, gym.TransformPoint(new Vector3(-2.6f, 2.3f, -4.1f)), gym.TransformPoint(new Vector3(1.4f, 0.9f, 2.2f)), 60f, 1280, 720);
                 SaveBodyShot(t, "gym_in_use.png");
                 Object.Destroy(t);
             }
