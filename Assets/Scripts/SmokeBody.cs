@@ -675,19 +675,20 @@ namespace PalmCity
                     Object.Destroy(t);
                 }
                 // people actually seen by the game camera: in frame, within 45 m, chest not hidden behind a wall or car
-                int seen = 0, seenW = 0;
+                int seen = 0, seenW = 0, offscreen = 0, occluded = 0, tooFar = 0;
                 foreach (Pedestrian q in people.All)
                 {
                     if (q == null || q.Dead) continue;
                     Vector3 chest = q.transform.position + Vector3.up * q.targetHeight * 0.7f;
                     Vector3 v = cam.WorldToViewportPoint(chest);
-                    if (v.z < 1f || v.z > 45f || v.x < 0f || v.x > 1f || v.y < 0f || v.y > 1f) continue;
+                    if (v.z > 45f) { tooFar++; continue; }
+                    if (v.z < 1f || v.x < 0f || v.x > 1f || v.y < 0f || v.y > 1f) { offscreen++; continue; }
                     if (Physics.Linecast(cam.transform.position, chest, out RaycastHit hit) && !hit.transform.IsChildOf(q.transform)
-                        && !hit.transform.IsChildOf(player.transform)) continue;
+                        && !hit.transform.IsChildOf(player.transform)) { occluded++; continue; }
                     seen++; if (q.female) seenW++;
                 }
                 Check("a busy pavement shows an SA-like crowd in view (8+ people, men and women)", seen >= 8 && seenW > 0 && seenW < seen,
-                    $"seen={seen} women={seenW} crowd={people.All.Count} walking-together={groups} standing={loiter} fps={crowdFps:F0}");
+                    $"seen={seen} women={seenW} crowd={people.All.Count} off-screen={offscreen} occluded={occluded} past-45m={tooFar} walking-together={groups} standing={loiter} fps={crowdFps:F0}");
                 people.target = oldTarget;
                 people.Clear();
                 yield return new WaitForSeconds(5f);

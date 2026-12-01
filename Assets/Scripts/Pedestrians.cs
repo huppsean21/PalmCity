@@ -384,7 +384,7 @@ namespace PalmCity
 
             // SA-style: two in five go on the street the player is on, both pavements, walking either way, a few blocks
             // up and down it; just beyond the no-pop-in distance where the camera looks (28 m), from 12 m where it does not
-            if (Random.value < 0.5f && PlaceOnPlayersStreet(p, centre, cbx, cbz))
+            if (Random.value < 0.75f && PlaceOnPlayersStreet(p, centre, cbx, cbz))
                 return;
 
             // mostly the blocks round the player; close in (12 m) where the camera is not looking, further (28 m) where it is,
@@ -479,7 +479,38 @@ namespace PalmCity
                     }
                     continue;
                 }
-                if (mode < 0.6f && attempt < 10)   // (after 10 misses, an ordinary place on the street)
+                if (mode < 0.7f && attempt < 12)
+                {
+                    // street ahead: 18-40 m in front of the camera on this street (this pavement or the one across
+                    // the road), on this block's remaining stretch or the next one. body22's player stood 7.5 m from
+                    // a corner looking along it, so a random spot on their own block was almost never 28 m ahead,
+                    // and the 60-person crowd mostly stood around a corner or past the 45 m "in view" window (seen=5)
+                    int sbx0 = across ? nbx : cbx, sbz0 = across ? nbz : cbz;
+                    int fa = across ? na : a, fb = across ? nb : b;
+                    if (Vector3.Dot(Corner2(sbx0, sbz0, fb) - Corner2(sbx0, sbz0, fa), look) < 0f) { int t = fa; fa = fb; fb = t; }
+                    Vector3 lane = Corner2(sbx0, sbz0, fb) - Corner2(sbx0, sbz0, fa); lane.y = 0f; lane.Normalize();
+                    Vector3 want = centre + lane * Random.Range(18f, 40f);
+                    int fwd = (int)Mathf.Sign(alongX ? lane.x : lane.z);
+                    bool toward = Random.value < 0.55f;   // most walk toward the player, filling the view as they come
+                    for (int k = 0; k < 2; k++)
+                    {
+                        int sbx = sbx0 + (alongX ? fwd * k : 0), sbz = sbz0 + (alongX ? 0 : fwd * k);
+                        if (sbx < 0 || sbz < 0 || sbx >= CityBuilder.Blocks || sbz >= CityBuilder.Blocks) continue;
+                        if (sbx == CityBuilder.Blocks / 2 && sbz == CityBuilder.Blocks / 2) continue;
+                        Vector3 ca = Corner2(sbx, sbz, fa), cb = Corner2(sbx, sbz, fb);
+                        Vector3 e = cb - ca; e.y = 0f;
+                        Vector3 w = want - ca; w.y = 0f;
+                        float tt = Vector3.Dot(w, e) / e.sqrMagnitude;
+                        if (tt < 0.02f || tt > 0.98f) continue;
+                        int from = toward ? fb : fa, to = toward ? fa : fb;
+                        p.SetRoute(sbx, sbz, from, ((to - from + 4) % 4) == 1 ? 1 : -1, toward ? 1f - tt : tt);
+                        float dd = Vector3.Distance(p.transform.position, centre);
+                        if (InView(p.transform.position) && dd > 16f && dd < 44f)
+                            return true;
+                    }
+                    continue;
+                }
+                if (mode < 0.85f && attempt < 10)   // (after 10 misses, an ordinary place on the street)
                 {
                     // side-street entry: on a cross street, heading for the corner where it meets the player's street,
                     // where they turn onto it
@@ -505,7 +536,7 @@ namespace PalmCity
                 int dir = ((to - from + 4) % 4) == 1 ? 1 : -1;
                 p.SetRoute(bx, bz, from, dir, Random.value);
                 float dist = Vector3.Distance(p.transform.position, centre);
-                if (dist > (InView(p.transform.position) ? 28f : 12f) && dist < 80f)
+                if (dist > (InView(p.transform.position) ? 16f : 8f) && dist < 44f)
                     return true;
             }
             return false;
