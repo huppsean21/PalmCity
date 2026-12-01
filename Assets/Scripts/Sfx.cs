@@ -65,6 +65,10 @@ namespace PalmCity
         public static string LastStep { get; private set; }
         public static int Played { get; private set; }
         public static string LastEvent { get; private set; }
+        /// <summary>Every event heard at least once this session (for tests).</summary>
+        public static readonly HashSet<string> Heard = new HashSet<string>();
+        /// <summary>The voice that played the last event.</summary>
+        public static AudioSource LastSource { get; private set; }
 
         public static bool Ready => s_source != null;
         public static AudioMixer Mixer { get; private set; }
@@ -231,6 +235,8 @@ namespace PalmCity
             src.loop = false;
             Played++;
             LastEvent = id;
+            LastSource = src;
+            Heard.Add(id);
             if (g == Group.Voice)
                 Duck(0.55f, clip.length / Mathf.Max(0.5f, src.pitch));
         }

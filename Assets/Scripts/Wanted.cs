@@ -272,6 +272,9 @@ namespace PalmCity
         public bool SirenOn => m_siren != null && m_siren.isPlaying;
         public int Hails { get; private set; }
 
+        /// <summary>How many times a police siren has started (for tests).</summary>
+        public static int SirensStarted { get; private set; }
+
         void UpdateSiren(bool on)
         {
             if (on && m_siren == null && Sfx.Ready)
@@ -282,7 +285,7 @@ namespace PalmCity
                 m_siren.dopplerLevel = 0.6f;
             }
             if (m_siren == null) return;
-            if (on && !m_siren.isPlaying) m_siren.Play();
+            if (on && !m_siren.isPlaying) { m_siren.Play(); SirensStarted++; }
             else if (!on && m_siren.isPlaying) m_siren.Stop();
         }
 
