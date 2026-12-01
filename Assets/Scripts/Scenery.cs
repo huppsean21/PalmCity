@@ -140,7 +140,8 @@ namespace PalmCity
             AddMacro(m, 3f);
             r.sharedMaterial = m;
 
-            Color damp = new Color(sand.r * 0.72f, sand.g * 0.68f, sand.b * 0.60f);
+            Color damp = new Color(sand.r * 0.58f, sand.g * 0.54f, sand.b * 0.48f);
+            Material dampMat = null;
             const float w = 14f;
             float h = island / 2f - w / 2f;
             for (int i = 0; i < 4; i++)
@@ -151,6 +152,8 @@ namespace PalmCity
                 Vector3 size = alongX ? new Vector3(island, 0.02f, w) : new Vector3(w, 0.02f, island - 2f * w);
                 var strip = Prims.Box("Damp Sand", parent, pos, size, damp, false, Surface.Sand, size.x / 6f, size.z / 6f);
                 var sr = strip.GetComponent<Renderer>();
+                if (dampMat == null) { dampMat = new Material(sr.sharedMaterial) { name = "Damp Sand" }; AddMacro(dampMat, 2f); }
+                sr.sharedMaterial = dampMat;
                 sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }

@@ -56,6 +56,7 @@ namespace PalmCity
         static readonly Color[] BrickTints =
         {
             new Color(0.95f, 0.92f, 0.88f), new Color(0.82f, 0.80f, 0.78f), new Color(0.98f, 0.86f, 0.76f),
+            new Color(0.76f, 0.66f, 0.60f), new Color(0.90f, 0.80f, 0.70f), new Color(0.70f, 0.70f, 0.72f),
         };
 
         /// <summary>World position of the south-west corner of block (bx, bz).</summary>
@@ -242,6 +243,7 @@ namespace PalmCity
         static readonly Color[] GlassTints =
         {
             new Color(0.80f, 0.92f, 1.00f), new Color(0.78f, 1.00f, 0.92f), new Color(1.00f, 0.90f, 0.74f), new Color(0.90f, 0.92f, 0.96f),
+            new Color(0.70f, 0.78f, 0.84f), new Color(0.86f, 0.86f, 0.80f), new Color(0.62f, 0.70f, 0.70f),
         };
 
         /// <summary>A roof that slopes on all four sides, with tile coordinates in metres.</summary>
@@ -416,6 +418,9 @@ namespace PalmCity
                         skin = Surface.FacadeBrick;
                         color = BrickTints[lotHash % BrickTints.Length];
                     }
+                    // never the same skin and colour as a neighbouring building
+                    color = HouseStyle.DistinctBuilding(bx * 2 + ix, bz * 2 + iz, skin, color,
+                        skin == Surface.FacadeGlass ? GlassTints : skin == Surface.FacadeBrick ? BrickTints : Walls);
 
                     // tall buildings step in part-way up
                     bool stepped = h > 34f;
@@ -430,6 +435,12 @@ namespace PalmCity
                         color, true, skin, TileX((w + d) * 0.5f), TileY(lowerH));
                     body.isStatic = true;
                     Prims.Box("Parapet", block, new Vector3(cx, baseY + lowerH + 0.3f, cz), new Vector3(w + 0.8f, 0.6f, d + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
+                    if (!glassTower)
+                    {
+                        // a cornice band under the parapet, in a darker or paler shade per building
+                        float shade = 0.62f + 0.12f * (lotHash % 4);
+                        Prims.Box("Cornice", block, new Vector3(cx, baseY + lowerH - 0.25f, cz), new Vector3(w + 0.5f, 0.5f, d + 0.5f), color * shade, false, Surface.Concrete, 4f, 0.5f);
+                    }
 
                     float top = baseY + lowerH + 0.6f;
                     float topW = w, topD = d;

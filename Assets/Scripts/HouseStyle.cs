@@ -71,6 +71,7 @@ namespace PalmCity
         public static void Reset()
         {
             Lots.Clear();
+            Buildings.Clear();
             s_byCell.Clear();
             Dressings = 0;
             s_mats.Clear();
@@ -113,6 +114,25 @@ namespace PalmCity
             Lots.Add(lot);
             s_byCell[Key(gx, gz)] = lot;
             return lot;
+        }
+
+        public struct Building { public int gx, gz; public Surface skin; public Color color; }
+        public static readonly List<Building> Buildings = new List<Building>();
+
+        /// <summary>Returns the colour, or the next one in the palette, so no neighbouring building has the same skin and colour.</summary>
+        public static Color DistinctBuilding(int gx, int gz, Surface skin, Color color, Color[] palette)
+        {
+            int start = System.Array.IndexOf(palette, color);
+            for (int t = 0; t <= palette.Length; t++)
+            {
+                Color c = start < 0 ? color : palette[(start + t) % palette.Length];
+                bool clash = false;
+                foreach (Building b in Buildings)
+                    if (Mathf.Abs(b.gx - gx) <= 1 && Mathf.Abs(b.gz - gz) <= 1 && b.skin == skin && b.color == c) { clash = true; break; }
+                if (!clash || start < 0) { color = c; break; }
+            }
+            Buildings.Add(new Building { gx = gx, gz = gz, skin = skin, color = color });
+            return color;
         }
 
         // ---- kit models: repaint the shared colour atlas per palette ----

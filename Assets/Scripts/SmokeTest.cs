@@ -356,6 +356,16 @@ namespace PalmCity
                 float startDistance = Vector3.Distance(copStart, player.transform.position);
                 yield return new WaitForSeconds(4f);
                 float nowDistance = cop != null ? Vector3.Distance(cop.transform.position, player.transform.position) : 999f;
+                if (cop != null && nowDistance >= startDistance - 30f)
+                {
+                    // say what is in the way, so a failure here is easy to chase down
+                    Vector3 cp = cop.transform.position;
+                    string blockers = "";
+                    foreach (Collider c in Physics.OverlapSphere(cp + cop.transform.forward * 4f, 4f))
+                        if (c.attachedRigidbody == null || c.attachedRigidbody.gameObject != cop.gameObject)
+                            blockers += c.name + "@" + c.transform.position.ToString("F0") + " ";
+                    Debug.Log($"SMOKE INFO: police car stuck at {cp:F1} facing {cop.transform.forward:F2} speed={cop.Car.Speed:F1} near: {blockers}");
+                }
                 Check("police car chases the player", cop != null && cop.Car.ModelName.StartsWith("Police") && nowDistance < startDistance - 30f,
                     $"from {startDistance:F0} to {nowDistance:F0} model={(cop != null ? cop.Car.ModelName : "none")}");
 

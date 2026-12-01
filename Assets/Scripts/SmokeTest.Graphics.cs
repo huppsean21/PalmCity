@@ -110,6 +110,13 @@ namespace PalmCity
                 $"walls={walls.Count}/{HouseStyle.Walls.Length} roofs={roofs.Count} combos={combos.Count}");
             Check("houses mix kit models and built archetypes, each with a dressed yard", builtCount >= 10 && lots.Count - builtCount >= 20 && HouseStyle.Dressings == lots.Count,
                 $"built={builtCount} kit={lots.Count - builtCount} yards={HouseStyle.Dressings}");
+            int buildingTwins = 0;
+            foreach (var a in HouseStyle.Buildings)
+                foreach (var b in HouseStyle.Buildings)
+                    if (!(a.gx == b.gx && a.gz == b.gz) && Mathf.Abs(a.gx - b.gx) <= 1 && Mathf.Abs(a.gz - b.gz) <= 1 && a.skin == b.skin && a.color == b.color)
+                        buildingTwins++;
+            Check("no two neighbouring city buildings share skin and colour", HouseStyle.Buildings.Count > 40 && buildingTwins == 0,
+                $"buildings={HouseStyle.Buildings.Count} twins={buildingTwins}");
             var paintedKits = new System.Collections.Generic.HashSet<string>();
             foreach (Renderer r in FindObjectsByType<Renderer>())
                 foreach (Material m in r.sharedMaterials)
@@ -117,11 +124,19 @@ namespace PalmCity
             Check("kit houses are repainted per lot", paintedKits.Count >= 10, "variants=" + paintedKits.Count);
             if (lots.Count > 8)
             {
-                // a suburban street, from the kerb and from above
-                var l = lots[lots.Count / 3];
+                // a suburban street, from the kerb and from above: the outermost lot with houses either side of it
+                var l = lots[0];
+                float best = -1f;
+                foreach (var c in lots)
+                {
+                    bool left = false, right = false;
+                    foreach (var o in lots) { if (o.gz == c.gz && o.gx == c.gx - 1) left = true; if (o.gz == c.gz && o.gx == c.gx + 1) right = true; }
+                    float score = (left && right ? 1000f : 0f) + Mathf.Abs(c.position.z);
+                    if (score > best) { best = score; l = c; }
+                }
                 Vector3 street = l.position + new Vector3(0f, 0f, l.doorSide * 19f);
-                Snapshot("gfx_suburb", street + new Vector3(-22f, 1.8f, 0f), l.position + new Vector3(14f, 2.5f, l.doorSide * 4f));
-                Snapshot("gfx_suburb_air", street + new Vector3(-40f, 28f, l.doorSide * 30f), l.position + new Vector3(10f, 0f, 0f));
+                Snapshot("gfx_suburb", street + new Vector3(-24f, 1.8f, -l.doorSide * 2f), l.position + new Vector3(10f, 3f, l.doorSide * 2f));
+                Snapshot("gfx_suburb_air", l.position + new Vector3(-30f, 24f, l.doorSide * 48f), l.position + new Vector3(8f, 0f, -l.doorSide * 4f));
             }
 
             // pictures from the fixed spots in clear weather
