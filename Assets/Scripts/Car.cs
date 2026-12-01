@@ -284,6 +284,8 @@ namespace PalmCity
 
         public float WheelAngle => m_wheelAngle;
         public int WheelCount => m_spinWheels.Length;
+        /// <summary>The spinning wheel transforms (tests: rotors and rims must never glow).</summary>
+        public Transform[] SpinWheels => m_spinWheels;
 
         public bool HeadlightsOn => m_headlights != null && m_headlights.enabled;
 

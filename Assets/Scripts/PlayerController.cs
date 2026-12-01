@@ -371,6 +371,9 @@ namespace PalmCity
 
         /// <summary>Tries at a locked car's handle, and when the last one was.</summary>
         public int LockedTries { get; private set; }
+        /// <summary>Handle rattles played on locked cars, and how loud each one is (heard over rain and the radio).</summary>
+        public int LockRattles { get; private set; }
+        public const float LockRattleVolume = 0.85f;
         public float LockedAt { get; private set; } = -100f;
         /// <summary>Bail-outs from a moving car: when, and how fast it was going.</summary>
         public float BailedAt { get; private set; } = -100f;
@@ -481,14 +484,17 @@ namespace PalmCity
                 LockedTries++;
                 LockedAt = Time.time;
                 Body.SetAim(0.6f);
-                for (int i = 0; i < 2; i++)
+                // say so at once, big and in the middle (the old small message was easy to miss in the rain)
+                if (Game.Instance != null && Game.Instance.Hud != null && PlayerState.Of(this) == PlayerState.Local)
+                    Game.Instance.Hud.Hint("Locked", 3f);
+                for (int i = 0; i < 3; i++)
                 {
-                    Sfx.PlayAt("Vehicles/DoorOpen", car.HandlePosition(Car.DriverSide), 0.25f, 1.3f);   // the handle rattles
-                    yield return new WaitForSeconds(0.28f);
+                    // the handle rattles: loud enough to hear over rain and the radio
+                    Sfx.PlayAt("Vehicles/DoorOpen", car.HandlePosition(Car.DriverSide), LockRattleVolume, 1.45f + 0.08f * i);
+                    LockRattles++;
+                    yield return new WaitForSeconds(0.2f);
                 }
                 Body.SetAim(0f);
-                if (Game.Instance != null && Game.Instance.Hud != null && PlayerState.Of(this) == PlayerState.Local)
-                    Game.Instance.Hud.Toast("It's locked", 2f);
                 Finish(false);
                 yield break;
             }

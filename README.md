@@ -15,8 +15,11 @@ Keyboard and mouse, and any Xbox or PlayStation style gamepad (through Unity's I
 | Keyboard / mouse | Gamepad (Xbox / PlayStation) | Action |
 |---|---|---|
 | WASD, mouse | left stick, right stick | move (a light push on the stick walks, full tilt jogs), look |
-| W / S in a car | RT / LT (R2 / L2) | accelerate / brake and reverse |
+| W in a car | RT / R2 | accelerate (GTA V style) |
+| S in a car | LT / L2 | brake; held when stopped, reverse |
 | A / D in a car | left stick | steer |
+| mouse in a car | right stick | camera only; it never works the throttle |
+| F on a locked car | Y / Triangle on a locked car | the handle rattles and "Locked" shows mid-screen; find another car (only about 1 parked car in 25 is locked) |
 | Shift | B / Circle | sprint: hold to run (6.7 m/s), tap repeatedly to go flat out (~9.4 m/s); it uses up breath |
 | Space | A / Cross | jump (handbrake in a car) |
 | F | Y / Triangle | get in or out of a car by the driver's door (drags out anyone at the wheel; press it at speed to dive out) |
@@ -38,6 +41,8 @@ Keyboard and mouse, and any Xbox or PlayStation style gamepad (through Unity's I
 | Esc | Start / Menu (Options) | pause menu; navigate it with the d-pad or left stick, A / Cross to choose, B / Circle to resume |
 
 Gamepad tuning lives in `Assets/Scripts/GameInput.cs`: a stick dead zone (`stickDeadZone`, 0.15) and trigger dead zone (`triggerDeadZone`, 0.1). The right stick look speed can be changed in the pause menu ("Stick look speed", shown while a gamepad is plugged in) and is remembered.
+
+If a pad drives the wrong way (for example RT reversing), open the pause menu: under the entries it shows which controller the game sees (Input System layout, connection, maker, product) and its live readings. Holding RT should read `RT 1.00   LT 0.00`, and the right stick should only change the right stick numbers. If they read otherwise, the Input System is mapping that controller wrongly; the same line is written to the Player log as `PAD: ...`. Please send it along with the controller model and how it is connected (USB or Bluetooth).
 
 Cars work the San Andreas way: walk or run to the door (round the car if need be), open it on its hinge, climb in, sit, and shut it; getting out is the reverse. A driver in the seat is dragged out and thrown down, then flees, fights back, or (gang members) pulls a gun; a cop who sees it adds a star. Riders are shoved off bikes and quads. Parked police cars and some other parked cars are locked: the handle rattles and the door stays shut. Getting out above about 6 m/s is a dive and a tumble. Police officers get out of their cruisers to chase a suspect on foot and get back in to drive (roadblocks live on the density branch and can use the same `Occupant.GetOut`). The code is in `Assets/Scripts/Occupant.cs` (drivers, riders, officers) and `PlayerController.cs` (the player's side).
 
