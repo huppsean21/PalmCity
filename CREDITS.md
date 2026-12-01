@@ -84,5 +84,8 @@ From ambientCG (https://ambientcg.com), CC0 1.0: Planks021 (fences, porches, boa
 ## Ground wear decals (`Assets/Resources/Textures/Grime.png`)
 Made for this game by `Tools/grime_and_wood.py` (seed 1986): cracks, an oil stain, litter and a puddle. CC0.
 
+## Grubby ground base (`Assets/Resources/Textures/Dirt.png`)
+Made for this game by `Tools/grime_and_wood.py`: tiling dirt noise, heavier toward kerbs and walls, laid as multiply strips by the `PalmCity/GroundGrime` shader. CC0.
+
 ## Clapboard siding (`Assets/Resources/Textures/Siding*.jpg`)
 From ambientCG (https://ambientcg.com), CC0 1.0: WoodSiding008. Desaturated, levelled and given lap shadows by a small script so the game can paint it.

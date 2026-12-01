@@ -71,3 +71,22 @@ for y in range(S):
 A.paste(c,(S,S))
 A.save('out/Grime.png')
 bg=Image.new('RGBA',A.size,(120,118,112,255)); Image.alpha_composite(bg,A).convert('RGB').resize((512,512)).save('out/grime_prev.jpg')
+
+# Dirt.png: the grubby base strip (multiply). u tiles (wraps seamlessly), v=0 is the kerb/wall edge.
+# White = clean; blotchy brown-grey dirt everywhere at low strength, heavier toward the edge.
+import numpy as np
+rng=np.random.default_rng(7)
+DW,DH=1024,256
+def tile_noise(cells_u,cells_v):
+    g=rng.random((cells_v,cells_u)); g=np.concatenate([g,g[:,:1]],1)   # wrap in u
+    im=Image.fromarray((g*255).astype(np.uint8)).resize((DW+DW//cells_u,DH),Image.BICUBIC)
+    return np.array(im,float)[:,:DW]/255.
+n=0.5*tile_noise(8,3)+0.3*tile_noise(32,8)+0.2*tile_noise(128,32)
+v=np.linspace(0,1,DH)[:,None]
+edge=np.clip(1-v/0.55,0,1)**1.6                         # strong in the first ~half
+blot=np.clip((n-0.42)*2.2,0,1)                          # patchy stains
+dirt=0.10*n+0.16*blot+edge*(0.20+0.22*n)                # 0 clean .. ~0.6 grubby
+dirt=np.clip(dirt,0,0.62)
+r=1-dirt; g=1-dirt*1.04; b=1-dirt*1.12
+D=(np.stack([r,g,b],-1).clip(0,1)*255).astype(np.uint8)
+Image.fromarray(D[::-1].copy(),'RGB').save('out/Dirt.png')   # PIL row 0 is v=1, so flip: dirty edge at v=0
