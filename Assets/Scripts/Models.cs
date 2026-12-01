@@ -800,16 +800,46 @@ namespace PalmCity
             switch (type)
             {
                 case CarType.Sports:
-                    body = new[] { P(2.06f, 0.18f), P(2.15f, 0.36f), P(2.10f, 0.50f), P(1.85f, 0.60f), P(0.70f, 0.72f), P(-1.40f, 0.80f), P(-2.00f, 0.80f), P(-2.14f, 0.66f), P(-2.15f, 0.40f), P(-2.06f, 0.18f) };
-                    cabin = new[] { P(0.66f, 0.70f), P(0.08f, 1.07f), P(-0.30f, 1.12f), P(-0.80f, 1.10f), P(-1.50f, 0.80f) };
+                    // low 90s coupe: long hood, rounded nose, short deck, fastback
+                    body = new[]
+                    {
+                        P(2.18f, 0.14f), P(2.28f, 0.26f), P(2.30f, 0.40f), P(2.22f, 0.52f),
+                        P(1.90f, 0.62f), P(0.72f, 0.70f), P(-1.20f, 0.78f), P(-1.92f, 0.76f),
+                        P(-2.16f, 0.66f), P(-2.24f, 0.50f), P(-2.22f, 0.32f), P(-2.12f, 0.14f)
+                    };
+                    cabin = new[]
+                    {
+                        P(0.70f, 0.68f), P(0.22f, 1.00f), P(-0.10f, 1.10f), P(-0.50f, 1.12f),
+                        P(-1.00f, 1.06f), P(-1.48f, 0.80f)
+                    };
                     break;
                 case CarType.Truck:
-                    body = new[] { P(2.60f, 0.36f), P(2.70f, 0.60f), P(2.68f, 0.96f), P(2.50f, 1.12f), P(1.25f, 1.20f), P(-0.45f, 1.20f), P(-0.50f, 1.02f), P(-2.66f, 1.02f), P(-2.70f, 0.70f), P(-2.60f, 0.36f) };
-                    cabin = new[] { P(1.22f, 1.16f), P(0.88f, 1.74f), P(0.30f, 1.80f), P(-0.30f, 1.78f), P(-0.42f, 1.16f) };
+                    // 90s pickup: rounded hood and bumper, short cab, square bed
+                    body = new[]
+                    {
+                        P(2.62f, 0.28f), P(2.76f, 0.44f), P(2.78f, 0.70f), P(2.70f, 0.96f),
+                        P(2.48f, 1.12f), P(1.28f, 1.20f), P(-0.42f, 1.20f), P(-0.52f, 1.02f),
+                        P(-2.58f, 1.02f), P(-2.72f, 0.92f), P(-2.76f, 0.62f), P(-2.64f, 0.28f)
+                    };
+                    cabin = new[]
+                    {
+                        P(1.24f, 1.16f), P(0.96f, 1.62f), P(0.55f, 1.78f), P(0.18f, 1.82f),
+                        P(-0.22f, 1.80f), P(-0.46f, 1.16f)
+                    };
                     break;
-                default: // sedan
-                    body = new[] { P(2.10f, 0.22f), P(2.20f, 0.42f), P(2.17f, 0.62f), P(2.00f, 0.76f), P(0.92f, 0.88f), P(-1.30f, 0.92f), P(-2.02f, 0.88f), P(-2.18f, 0.74f), P(-2.20f, 0.46f), P(-2.10f, 0.22f) };
-                    cabin = new[] { P(0.96f, 0.86f), P(0.40f, 1.32f), P(-0.10f, 1.38f), P(-0.74f, 1.36f), P(-1.38f, 0.90f) };
+                default: // sedan — 90s mid-size: rounded bumpers, soft C-pillar
+                    body = new[]
+                    {
+                        P(2.16f, 0.16f), P(2.28f, 0.28f), P(2.30f, 0.46f), P(2.22f, 0.62f),
+                        P(2.04f, 0.76f), P(1.10f, 0.86f), P(0.92f, 0.90f), P(-1.22f, 0.94f),
+                        P(-1.92f, 0.90f), P(-2.16f, 0.78f), P(-2.28f, 0.58f), P(-2.30f, 0.36f),
+                        P(-2.20f, 0.16f)
+                    };
+                    cabin = new[]
+                    {
+                        P(0.96f, 0.88f), P(0.52f, 1.22f), P(0.18f, 1.34f), P(-0.16f, 1.40f),
+                        P(-0.70f, 1.38f), P(-1.10f, 1.28f), P(-1.42f, 0.92f)
+                    };
                     break;
             }
         }
@@ -818,15 +848,20 @@ namespace PalmCity
         static void Wheel(Transform parent, float radius, float side)
         {
             int key = Mathf.RoundToInt(radius * 1000f);
-            if (!s_wheelMeshes.TryGetValue(key, out Mesh[] m) || m[0] == null)
+            if (!s_wheelMeshes.TryGetValue(key, out Mesh[] m) || m[0] == null || m.Length < 2)
             {
                 float R = radius;
                 m = new[]
                 {
                     MeshBuilder.Lathe("Tyre",
-                        new[] { -0.105f, -0.120f, -0.112f, -0.080f, -0.030f, 0.030f, 0.080f, 0.112f, 0.120f, 0.105f },
+                        new[] { -0.105f, -0.122f, -0.114f, -0.082f, -0.030f, 0.030f, 0.082f, 0.114f, 0.122f, 0.105f },
                         new[] { 0.62f * R, 0.78f * R, 0.93f * R, 0.99f * R, R, R, 0.99f * R, 0.93f * R, 0.78f * R, 0.62f * R },
-                        new[] { 0.62f * R, 0.78f * R, 0.93f * R, 0.99f * R, R, R, 0.99f * R, 0.93f * R, 0.78f * R, 0.62f * R }, 20),
+                        new[] { 0.62f * R, 0.78f * R, 0.93f * R, 0.99f * R, R, R, 0.99f * R, 0.93f * R, 0.78f * R, 0.62f * R }, 28),
+                    // dish, barrel and outer lip sitting inside the tyre
+                    MeshBuilder.Lathe("Rim",
+                        new[] { -0.070f, -0.058f, -0.046f, -0.018f, 0.012f, 0.040f, 0.058f, 0.070f, 0.074f, 0.060f },
+                        new[] { 0.58f * R, 0.70f * R, 0.50f * R, 0.46f * R, 0.48f * R, 0.60f * R, 0.70f * R, 0.76f * R, 0.72f * R, 0.56f * R },
+                        new[] { 0.58f * R, 0.70f * R, 0.50f * R, 0.46f * R, 0.48f * R, 0.60f * R, 0.70f * R, 0.76f * R, 0.72f * R, 0.56f * R }, 28),
                 };
                 s_wheelMeshes[key] = m;
             }
@@ -835,21 +870,26 @@ namespace PalmCity
             Quaternion lay = Quaternion.Euler(0f, 0f, side > 0f ? -90f : 90f);
 
             MeshBuilder.Part("Tyre", parent, m[0], Prims.Mat(new Color(0.045f, 0.045f, 0.05f), Surface.Rubber), Vector3.zero).transform.localRotation = lay;
-            // a five-spoke alloy: dark well, bright spokes and hub cap
-            GameObject well = Prims.Make(PrimitiveType.Cylinder, "Wheel Well", parent, new Vector3(side * 0.085f, 0f, 0f),
-                new Vector3(radius * 1.26f, 0.006f, radius * 1.26f), new Color(0.10f, 0.10f, 0.11f), false);
+            MeshBuilder.Part("Rim", parent, m[1], Prims.Mat(new Color(0.78f, 0.78f, 0.80f), Surface.Paint), Vector3.zero).transform.localRotation = lay;
+            // dark well behind the spokes, then a five-spoke alloy and hub cap
+            GameObject well = Prims.Make(PrimitiveType.Cylinder, "Wheel Well", parent, new Vector3(side * 0.040f, 0f, 0f),
+                new Vector3(radius * 0.96f, 0.018f, radius * 0.96f), new Color(0.08f, 0.08f, 0.09f), false);
             well.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
 
-            GameObject cap = Prims.Make(PrimitiveType.Cylinder, "Hub Cap", parent, new Vector3(side * 0.10f, 0f, 0f),
-                new Vector3(radius * 0.42f, 0.012f, radius * 0.42f), Chrome, false, Surface.Paint);
+            GameObject disc = Prims.Make(PrimitiveType.Cylinder, "Brake Disc", parent, new Vector3(side * 0.030f, 0f, 0f),
+                new Vector3(radius * 0.72f, 0.008f, radius * 0.72f), new Color(0.22f, 0.22f, 0.23f), false);
+            disc.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+
+            GameObject cap = Prims.Make(PrimitiveType.Cylinder, "Hub Cap", parent, new Vector3(side * 0.088f, 0f, 0f),
+                new Vector3(radius * 0.34f, 0.014f, radius * 0.34f), Chrome, false, Surface.Paint);
             cap.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
 
             for (int i = 0; i < 5; i++)
             {
-                GameObject spoke = Prims.Box("Spoke", parent, Vector3.zero, new Vector3(0.024f, radius * 0.50f, radius * 0.24f), Chrome, false, Surface.Paint);
+                GameObject spoke = Prims.Box("Spoke", parent, Vector3.zero, new Vector3(0.016f, radius * 0.46f, radius * 0.14f), Chrome, false, Surface.Paint);
                 Quaternion turn = Quaternion.Euler(i * 72f, 0f, 0f);
                 spoke.transform.localRotation = turn;
-                spoke.transform.localPosition = new Vector3(side * 0.098f, 0f, 0f) + turn * new Vector3(0f, radius * 0.36f, 0f);
+                spoke.transform.localPosition = new Vector3(side * 0.086f, 0f, 0f) + turn * new Vector3(0f, radius * 0.34f, 0f);
             }
         }
 
@@ -891,7 +931,31 @@ namespace PalmCity
         /// Car paint: a coloured base under a clear coat. Mostly dielectric, so a red stays red rather than going
         /// dark and mirror-like, and never brighter than <see cref="MaxAlbedo"/>.
         /// </summary>
-        public static Material PaintMat(Color paint) => CarMat(paint, 0.05f, 0.93f, Color.black);
+        public static Material PaintMat(Color paint) => CarMat(paint, 0.28f, 0.95f, Color.black);
+
+        /// <summary>Sets both Built-in and URP smoothness, and turns environment reflections on.</summary>
+        static void ApplyCarFinish(Material m, float metallic, float smooth)
+        {
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smooth);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+            if (m.HasProperty("_SpecularHighlights")) m.SetFloat("_SpecularHighlights", 1f);
+            if (m.HasProperty("_EnvironmentReflections")) m.SetFloat("_EnvironmentReflections", 1f);
+            if (m.HasProperty("_GlossyReflections")) m.SetFloat("_GlossyReflections", 1f);
+            m.EnableKeyword("_SPECULARHIGHLIGHTS_ON");
+            m.EnableKeyword("_GLOSSYREFLECTIONS_ON");
+            m.EnableKeyword("_ENVIRONMENTREFLECTIONS_ON");
+        }
+
+        static Shader CarShader()
+        {
+            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null)
+            {
+                Shader urp = Shader.Find("Universal Render Pipeline/Lit");
+                if (urp != null) return urp;
+            }
+            return Prims.Mat(Color.white).shader;
+        }
 
         static Material CarMat(Color color, float metallic, float smooth, Color glow)
         {
@@ -901,9 +965,8 @@ namespace PalmCity
             var key = (color, metallic, smooth, glow);
             if (s_carMats.TryGetValue(key, out Material m) && m != null)
                 return m;
-            m = new Material(Prims.Mat(Color.white).shader) { name = glow.maxColorComponent > 0f ? "Car Lamp" : "Car Surface", color = color, enableInstancing = true };
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smooth);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            m = new Material(CarShader()) { name = glow.maxColorComponent > 0f ? "Car Lamp" : "Car Surface", color = color, enableInstancing = true };
+            ApplyCarFinish(m, metallic, smooth);
             if (glow.maxColorComponent > 0f && m.HasProperty("_EmissionColor"))
             {
                 m.EnableKeyword("_EMISSION");
@@ -930,8 +993,7 @@ namespace PalmCity
             bool rubber = Has(n, "tyre", "tire"), decal = Has(n, "decal");
             // a touch under white, so a white livery is not blown out in the sun
             m = new Material(Prims.Mat(Color.white).shader) { name = "Car Livery " + key, mainTexture = tex, color = new Color(0.8f, 0.8f, 0.8f) };
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", rubber ? 0.3f : 0.72f);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", rubber ? 0f : 0.15f);
+            ApplyCarFinish(m, rubber ? 0f : 0.22f, rubber ? 0.3f : 0.88f);
             if (decal && m.HasProperty("_Mode"))
             {
                 // stickers: only the printed part shows
@@ -991,8 +1053,7 @@ namespace PalmCity
                 {
                     copy = new Material(source) { name = source.name + " (car)", enableInstancing = true };
                     bool rubber = Has(n, "tyre", "tire");
-                    if (copy.HasProperty("_Glossiness")) copy.SetFloat("_Glossiness", rubber ? 0.3f : 0.7f);
-                    if (copy.HasProperty("_Metallic")) copy.SetFloat("_Metallic", rubber ? 0f : 0.15f);
+                    ApplyCarFinish(copy, rubber ? 0f : 0.22f, rubber ? 0.3f : 0.88f);
                     // the exporter leaves a white glow switched on, which washes the livery out
                     copy.DisableKeyword("_EMISSION");
                     if (copy.HasProperty("_EmissionColor")) copy.SetColor("_EmissionColor", Color.black);
@@ -1005,13 +1066,13 @@ namespace PalmCity
             if (n.StartsWith("tires") || Has(n, "tyre", "tire", "rubber"))
                 return CarMat(new Color(0.04f, 0.04f, 0.045f), 0f, 0.32f, Color.black);
             if (Has(n, "light_rear", "lamp_red", "lens_red", "rear light", "tail", "brake") || n == "red")
-                return CarMat(new Color(0.55f, 0.03f, 0.03f), 0f, 0.92f, new Color(0.45f, 0.02f, 0.02f));
+                return CarMat(new Color(0.55f, 0.03f, 0.03f), 0f, 0.92f, new Color(1.6f, 0.05f, 0.04f));
             if (Has(n, "amber"))
                 return CarMat(new Color(0.9f, 0.45f, 0.05f), 0f, 0.92f, new Color(0.35f, 0.16f, 0.01f));
             if (Has(n, "bar_blue", "beacon") || n == "blue")
                 return CarMat(new Color(0.05f, 0.15f, 0.9f), 0f, 0.9f, new Color(0.05f, 0.15f, 0.8f));
             if (Has(n, "light_front", "projector", "headlight", "bar_white") || n == "lamp" || n.StartsWith("lamp."))
-                return CarMat(new Color(0.72f, 0.72f, 0.7f), 0f, 0.85f, new Color(0.1f, 0.1f, 0.09f));
+                return CarMat(new Color(0.85f, 0.85f, 0.8f), 0f, 0.9f, new Color(2.2f, 2.1f, 1.8f));
             if (Has(n, "lens", "frosted", "bar_lens"))
                 return CarMat(new Color(0.7f, 0.72f, 0.75f), 0.2f, 0.95f, new Color(0.06f, 0.06f, 0.06f));
             if (n.EndsWith("lights"))
@@ -1040,6 +1101,34 @@ namespace PalmCity
         /// if one is available. Its wheels are separate parts, so they are hung on pivots that
         /// spin and steer; its main body colour is swapped for this car's paint.
         /// </summary>
+        /// <summary>
+        /// Maps the old low-poly pack names onto the detailed 90s bodies, so a
+        /// spawn that still asks for "Sedan" or "Pickup" does not come out boxy.
+        /// </summary>
+        static string ResolveModel(string name)
+        {
+            switch (name)
+            {
+                case "Sedan":        return "Mariner";
+                case "Hatchback":    return "Pipsqueak";
+                case "Muscle":
+                case "Muscle2":      return "Brawler";
+                case "Pickup":       return "Bisonte";
+                case "Van":          return "Haulmaster";
+                case "SUV":          return "Landstrider";
+                case "Taxi":         return "PalmCab";
+                case "Sports":
+                case "Roadster":     return "Kestrel";
+                case "PoliceSedan":
+                case "PoliceMuscle":
+                case "PoliceSports": return "PoliceCruiser";
+                case "PoliceSUV":    return "Landstrider";
+                case "Ambulance":    return "Lifeline";
+                case "Truck":        return "Cargomax";
+                default:             return name;
+            }
+        }
+
         static bool BuildFromModel(Transform t, CarType type, Color paint, Vector3 size, int variant, string model, bool repaint, out Transform[] spin, out Transform[] steer,
             out float wheelRadius, out Vector3 seat, out Vector3 stand)
         {
@@ -1050,10 +1139,12 @@ namespace PalmCity
             stand = new Vector3(-(size.x * 0.5f + 0.85f), 0.3f, -0.30f);
             LastModelName = null;
 
-            string[] names = type == CarType.Sports ? new[] { "Sports", "Roadster", "Muscle" }
-                : type == CarType.Truck ? new[] { "Pickup", "Van" }
-                : new[] { "Sedan", "Hatchback", "SUV", "Taxi", "Muscle2" };
-            string name = ForceModel ?? model ?? names[Mathf.Abs(variant) % names.Length];
+            // the 50–60 KB pack meshes (Sedan, Pickup, Muscle, …) read as boxes
+            // next to the tevy models; always prefer the rounded 90s bodies
+            string[] names = type == CarType.Sports ? new[] { "Kestrel", "Vortex", "Brawler" }
+                : type == CarType.Truck ? new[] { "Bisonte", "Haulmaster", "Landstrider" }
+                : new[] { "Mariner", "Pipsqueak", "PalmCab", "Cruzado", "MarinerEstate" };
+            string name = ResolveModel(ForceModel ?? model ?? names[Mathf.Abs(variant) % names.Length]);
 
             GameObject prefab = Resources.Load<GameObject>("Vehicles/" + name);
             if (prefab == null)

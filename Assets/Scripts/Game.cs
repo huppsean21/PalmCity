@@ -23,6 +23,8 @@ namespace PalmCity
         public CityBuilder City { get; private set; }
         public CameraRig Rig { get; private set; }
         public Hud Hud { get; private set; }
+        public Radar Radar { get; private set; }
+        public WeaponWheel Wheel { get; private set; }
         public DayNight Clock { get; private set; }
         public Lifestyle Life { get; private set; }
         public Traffic Roads { get; private set; }
@@ -155,6 +157,9 @@ namespace PalmCity
             Rig.gameObject.AddComponent<PostFX>();
 
             Hud = gameObject.AddComponent<Hud>();
+            Radar = Radar.Create(transform);
+            Wheel = WeaponWheel.Create(transform);
+            WorldPickup.SeedCity();
             gameObject.AddComponent<CheatCodes>();
 
 #if UNITY_EDITOR
@@ -385,6 +390,7 @@ if (parts.Length >= 12
             Life.SetStats(0f, 0f, 0f, false);
             Life.SetLook(null);
             Player.health = Player.maxHealth;
+            Player.armour = 0f;
             Player.Teleport(City.PlayerSpawn, Quaternion.identity);
             try { if (File.Exists(SavePath)) File.Delete(SavePath); } catch (Exception) { }
             Hud.Toast("New game started");
@@ -396,6 +402,7 @@ if (parts.Length >= 12
                 Player.ExitCar();
             Player.Teleport(City.PlayerSpawn, Quaternion.identity);
             Player.health = Player.maxHealth;
+            Player.armour = 0f;
             Hud.Toast(message);
         }
 
@@ -523,7 +530,7 @@ if (parts.Length >= 12
                 wantedDistance = car.type == CarType.Tank ? 13f : car.Spec != null ? car.Spec.cameraDistance : 9f;
 
                 // drift behind the car while it moves and the mouse (and right stick) is still
-                if (!paused && GameInput.Look.sqrMagnitude < 0.0001f && Mathf.Abs(car.Speed) > 3f)
+                if (!paused && !GameInput.Aim && GameInput.Look.sqrMagnitude < 0.0001f && Mathf.Abs(car.Speed) > 3f)
                 {
                     float behind = car.transform.eulerAngles.y + (car.Speed < 0f ? 180f : 0f);
                     yaw = Mathf.LerpAngle(yaw, behind, 2f * Time.deltaTime);

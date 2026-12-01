@@ -141,7 +141,14 @@ namespace PalmCity
             barrel.localPosition = new Vector3(0f, -spec.length * 0.5f, 0.02f);
         }
 
-        bool CanShoot => m_player != null && m_player.CurrentCar == null && !m_player.Busy && !m_player.Frozen;
+        /// <summary>Tests arm this so Fire() works from a car without holding aim.</summary>
+        public bool DriveByEnabled;
+        public int DriveByShots { get; private set; }
+        public int DriversFled { get; private set; }
+
+        bool InCar => m_player != null && m_player.CurrentCar != null;
+        bool CanShoot => m_player != null && !m_player.Busy && !m_player.Frozen
+            && (!InCar || GameInput.Aim || DriveByEnabled);
 
         void Update()
         {
@@ -163,7 +170,10 @@ namespace PalmCity
 
             // LT holds the aiming pose (the shot still goes where the camera points)
             if (GameInput.Aim && CanShoot)
+            {
                 m_aimUntil = Mathf.Max(m_aimUntil, Time.time + 0.15f);
+                if (InCar) ScareAimedDrivers();
+            }
 
             Spec spec = Specs[(int)Current];
             // the mouse only fires while the cursor is captured (so clicking into the window does not shoot);
@@ -257,6 +267,7 @@ namespace PalmCity
             m_aimUntil = Time.time + 1.5f;
             Ammo[(int)Current]--;
             ShotsFired++;
+            if (InCar) DriveByShots++;
 
             // turn to face the shot
             Vector3 flat = point - m_player.transform.position;
@@ -401,6 +412,35 @@ namespace PalmCity
                 GUI.DrawTexture(new Rect(cx - 1, cy + 3, 2, 6), Texture2D.whiteTexture);
                 GUI.color = Color.white;
             }
+        }
+
+        /// <summary>Aiming at a driver makes them floor it and try to get away.</summary>
+        public int ScareAimedDrivers(Vector3 origin, Vector3 direction, float range = 45f)
+        {
+            int scared = 0;
+            Game game = Game.Instance;
+            if (game == null || game.Roads == null) return 0;
+            direction = direction.sqrMagnitude > 0.01f ? direction.normalized : Vector3.forward;
+            foreach (TrafficCar car in game.Roads.Cars)
+            {
+                if (car == null || car.Fleeing) continue;
+                Vector3 to = car.transform.position + Vector3.up * 1.1f - origin;
+                float d = to.magnitude;
+                if (d < 1.5f || d > range) continue;
+                float aim = Vector3.Dot(to.normalized, direction);
+                if (aim < 0.88f) continue; // about 28 degrees
+                car.Flee();
+                scared++;
+                DriversFled++;
+            }
+            return scared;
+        }
+
+        public int ScareAimedDrivers()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return 0;
+            return ScareAimedDrivers(cam.transform.position, cam.transform.forward);
         }
     }
 }

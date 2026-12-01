@@ -15,6 +15,21 @@ namespace PalmCity
 
         public float health = 100f;
         public float maxHealth = 100f;
+        public float armour;
+        public float maxArmour = 100f;
+
+        /// <summary>Combat damage hits armour first; crashes and falls go straight to health.</summary>
+        public void Hurt(float amount, bool useArmour = true)
+        {
+            if (amount <= 0f) return;
+            if (useArmour && armour > 0f)
+            {
+                float soak = Mathf.Min(armour, amount);
+                armour -= soak;
+                amount -= soak;
+            }
+            health -= amount;
+        }
 
         public Car CurrentCar { get; private set; }
         public bool IsGrounded => m_controller != null && m_controller.isGrounded;

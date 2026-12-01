@@ -17,7 +17,7 @@ namespace PalmCity
         public int target = 16;
         /// <summary>Tests hold the traffic still so it cannot get in the way.</summary>
         public bool frozen;
-        public float minSpawnDistance = 60f;
+        public float minSpawnDistance = 110f;
         public int Converted { get; private set; }
 
         public const float LaneOffset = 1.8f;
@@ -66,9 +66,24 @@ namespace PalmCity
                     continue;
 
                 Vector3 pos = Vector3.Lerp(Node(i, j), Node(ni, nj), Random.Range(0.25f, 0.75f)) + Right(dir) * LaneOffset;
-                if (Vector3.Distance(pos, avoid) < minSpawnDistance)
+                float dist = Vector3.Distance(pos, avoid);
+                if (dist < minSpawnDistance || dist > 280f)
                     continue;
-                if (Physics.CheckBox(pos + Vector3.up * 1.2f, new Vector3(2.6f, 0.7f, 2.6f)))
+                if (Camera.main != null)
+                {
+                    Vector3 to = pos - Camera.main.transform.position;
+                    to.y = 0f;
+                    // don't pop in beside or behind the camera at mid range
+                    if (to.sqrMagnitude > 1f && Vector3.Dot(Camera.main.transform.forward, to.normalized) < 0.2f && dist < 160f)
+                        continue;
+                }
+                bool tight = false;
+                for (int c = 0; c < Cars.Count; c++)
+                    if (Cars[c] != null && Vector3.Distance(Cars[c].transform.position, pos) < 14f)
+                    { tight = true; break; }
+                if (tight)
+                    continue;
+                if (Physics.CheckBox(pos + Vector3.up * 1.2f, new Vector3(2.6f, 0.7f, 3.4f)))
                     continue;
 
                 // downtown sees more cabs and fast cars, the outskirts more pickups, vans and lowriders
@@ -108,6 +123,22 @@ namespace PalmCity
         public string ModelName { get; private set; }
         public int paintIndex;
         public float Speed { get; private set; }
+        public bool Fleeing { get; private set; }
+        public bool SlowingForTurn { get; private set; }
+        public float LastAccel { get; private set; }
+        /// <summary>How quickly this car's heading is changing, in degrees a second (for the no-snap check).</summary>
+        public float YawRate { get; private set; }
+
+        public static int Fled { get; private set; }
+
+        /// <summary>The driver floors it and ignores red lights, trying to get away from the player.</summary>
+        public void Flee()
+        {
+            if (Fleeing) return;
+            Fleeing = true;
+            Fled++;
+            m_cruise = (Spec != null ? Spec.maxSpeed : 28f) * 0.95f;
+        }
         public float Travelled { get; private set; }
         public bool Waiting { get; private set; }
 
@@ -117,7 +148,7 @@ namespace PalmCity
         Renderer[] m_renderers;
         float m_wheelRadius = 0.35f, m_halfLength = 2.2f, m_cruise, m_yaw, m_blocked, m_ignoreUntil;
         int m_dir, m_ni, m_nj, m_nextDir, m_detail = -1;
-        bool m_turning, m_gone;
+        bool m_turning, m_planned, m_gone;
         Vector3 m_goal;
 
         // the driver, in plain view behind the wheel while the car is near (a pooled body, posed once and then frozen)
@@ -158,6 +189,17 @@ namespace PalmCity
             if (CarModel.LastModelRoot != null)
                 CarModel.LastModelRoot.localPosition += Vector3.up * spec.rideHeight;
             car.m_renderers = go.GetComponentsInChildren<Renderer>();
+            var lod = go.AddComponent<LODGroup>();
+            lod.fadeMode = LODFadeMode.CrossFade;
+            lod.animateCrossFading = true;
+            Renderer[] all = car.m_renderers;
+            lod.SetLODs(new[]
+            {
+                new LOD(0.14f, all),
+                new LOD(0.04f, all),
+                new LOD(0.008f, all)
+            });
+            lod.RecalculateBounds();
             if (CarModel.LastModelRoot != null && !spec.riderVisible)
                 car.m_cabin = Cabin.Find(CarModel.LastModelRoot, go.transform);
             if (car.m_cabin != null)
@@ -173,6 +215,8 @@ namespace PalmCity
             car.m_body = go.AddComponent<Rigidbody>();
             car.m_body.isKinematic = true;
             car.m_body.interpolation = RigidbodyInterpolation.Interpolate;
+            // speculative CCD so a kinematic MovePosition still sees the player's car instead of passing through
+            car.m_body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
 
             car.m_goal = car.ExitPoint();
             return car;
@@ -182,14 +226,14 @@ namespace PalmCity
 
         public void SetDetail(float distance)
         {
-            int detail = distance < 65f ? 0 : distance < 300f ? 1 : 2;
+            // never snap renderers off at a hard distance — LODGroup cross-fades the far end
+            int detail = distance < 65f ? 0 : distance < 260f ? 1 : 2;
             if (detail == m_detail)
                 return;
             m_detail = detail;
             foreach (Renderer r in m_renderers)
             {
                 if (r == null) continue;
-                r.enabled = detail < 2;
                 r.shadowCastingMode = detail == 0 ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             ShowDriver(detail == 0);
@@ -287,10 +331,18 @@ namespace PalmCity
             m_nextDir = (m_dir + 2) % 4;
         }
 
+        bool m_convertNext;
+        float m_hornAt;
+
         void FixedUpdate()
         {
             if (m_gone || m_traffic == null)
                 return;
+            if (m_convertNext)
+            {
+                Convert();
+                return;
+            }
             float dt = Time.fixedDeltaTime;
             Vector3 pos = m_body.position;
             Vector3 forward = Quaternion.Euler(0f, m_yaw, 0f) * Vector3.forward;
@@ -304,13 +356,14 @@ namespace PalmCity
             {
                 if (!m_turning)
                 {
-                    PickNextDirection();
+                    if (!m_planned) PickNextDirection();
                     m_turning = true;
                     m_goal = Traffic.Node(m_ni, m_nj) + Traffic.Forward(m_nextDir) * 10f + Traffic.Right(m_nextDir) * Traffic.LaneOffset;
                 }
                 else
                 {
                     m_turning = false;
+                    m_planned = false;
                     m_dir = m_nextDir;
                     m_ni = Traffic.NextI(m_ni, m_dir);
                     m_nj = Traffic.NextJ(m_nj, m_dir);
@@ -321,34 +374,49 @@ namespace PalmCity
                 goalDistance = toGoal.magnitude;
             }
 
-            float want = m_turning ? 5.5f : (goalDistance < 14f ? 6f : m_cruise);
+            // plan the next turn early so we can brake for it instead of snapping the heading
+            if (!m_turning && !m_planned && goalDistance < 20f)
+            {
+                PickNextDirection();
+                m_planned = true;
+            }
+
+            SlowingForTurn = m_turning || (m_planned && m_nextDir != m_dir);
+            float want = SlowingForTurn ? 5.5f : (goalDistance < 14f ? 6f : m_cruise);
             Waiting = false;
 
-            // red or amber light at the junction ahead
-            if (!m_turning && goalDistance < 7f && TrafficSignals.State[m_dir % 2] != 2)
+            // red or amber light at the junction ahead (fleeing drivers run it)
+            if (!Fleeing && !m_turning && goalDistance < 7f && TrafficSignals.State[m_dir % 2] != 2)
             {
                 want = 0f;
                 Waiting = true;
             }
 
-            // anything in the way: other cars, the player, a wall
+            // anything in the way: other cars, the player, a wall. Leave a gap so they don't pile up.
             bool blocked = false;
+            bool carAhead = false;
             Vector3 origin = pos + Vector3.up * 0.8f + forward * (m_halfLength - 0.5f);
-            if (Physics.SphereCast(origin, 0.7f, forward, out RaycastHit hit, Speed * 1.1f + 4.5f, ~0, QueryTriggerInteraction.Ignore)
+            if (Physics.SphereCast(origin, 0.85f, forward, out RaycastHit hit, Speed * 1.5f + 8f, ~0, QueryTriggerInteraction.Ignore)
                 && hit.rigidbody != m_body)
             {
                 bool person = hit.collider is CharacterController || hit.collider.GetComponent<Pedestrian>() != null;
-                if (person || Time.time >= m_ignoreUntil)
+                carAhead = hit.collider.GetComponentInParent<TrafficCar>() != null
+                    || hit.collider.GetComponentInParent<Car>() != null
+                    || hit.collider.GetComponentInParent<PlayerController>() != null;
+                if (person || carAhead || Time.time >= m_ignoreUntil)
                 {
                     blocked = true;
-                    want = 0f;
+                    float gap = hit.distance - 3.2f;
+                    want = gap < 0.4f ? 0f : Mathf.Min(want, Mathf.Max(0f, gap * 1.6f));
+                    if (person) want = 0f;
                 }
             }
 
-            if (blocked && Speed < 0.3f && !Waiting)
+            // only squeeze past scenery, never other cars — that was clipping through traffic
+            if (blocked && Speed < 0.3f && !Waiting && !carAhead)
             {
                 m_blocked += dt;
-                if (m_blocked > 8f) { m_blocked = 0f; m_ignoreUntil = Time.time + 4f; }   // jam: squeeze past
+                if (m_blocked > 12f) { m_blocked = 0f; m_ignoreUntil = Time.time + 3f; }
             }
             else if (!blocked)
             {
@@ -358,16 +426,54 @@ namespace PalmCity
             if (m_traffic.frozen)
                 want = 0f;
 
-            Speed = Mathf.MoveTowards(Speed, want, (want < Speed ? 16f : 5f) * dt);
+            float accel = want < Speed ? 8f : 3.2f;   // smoother than a snap: ease on the gas, brake in time
+            if (Fleeing && want > Speed) accel = 6f;
+            float before = Speed;
+            Speed = Mathf.MoveTowards(Speed, want, accel * dt);
+            LastAccel = (Speed - before) / Mathf.Max(0.0001f, dt);
 
             if (goalDistance > 0.5f && Speed > 0.2f)
             {
                 float desired = Mathf.Atan2(toGoal.x, toGoal.z) * Mathf.Rad2Deg;
-                m_yaw = Mathf.MoveTowardsAngle(m_yaw, desired, Mathf.Lerp(60f, 130f, Mathf.InverseLerp(12f, 4f, Speed)) * dt);
+                float maxYaw = Mathf.Lerp(40f, 90f, Mathf.InverseLerp(16f, 4f, Speed));
+                float yawBefore = m_yaw;
+                m_yaw = Mathf.MoveTowardsAngle(m_yaw, desired, maxYaw * dt);
+                YawRate = Mathf.Abs(Mathf.DeltaAngle(yawBefore, m_yaw)) / Mathf.Max(0.0001f, dt);
             }
+            else YawRate = 0f;
 
             Quaternion rotation = Quaternion.Euler(0f, m_yaw, 0f);
             float step = Speed * dt;
+            // never MovePosition through the player, another car, or a wall: sweep the step and
+            // become a real rigidbody if we would hit one
+            Vector3 delta = rotation * Vector3.forward * step;
+            if (WouldHitSolidCar(pos, rotation, step, out Car hitCar))
+            {
+                if (hitCar != null && hitCar.Driver != null)
+                    Honk();
+                Convert();
+                return;
+            }
+            if (step > 0.01f && Physics.BoxCast(pos + new Vector3(0f, 0.8f, 0f),
+                    new Vector3(0.85f, 0.55f, m_halfLength * 0.6f), delta.normalized, out RaycastHit sweep, rotation,
+                    step + 0.15f, ~0, QueryTriggerInteraction.Ignore)
+                && sweep.rigidbody != m_body)
+            {
+                TrafficCar other = sweep.collider.GetComponentInParent<TrafficCar>();
+                if (other != null && other != this)
+                {
+                    Honk();
+                    step = Mathf.Max(0f, sweep.distance - 0.2f);
+                    Speed = Mathf.Min(Speed, 1f);
+                }
+                else if (sweep.collider.GetComponentInParent<Car>() != null || sweep.collider.GetComponentInParent<PlayerController>() != null)
+                {
+                    Convert();
+                    return;
+                }
+                else
+                    step = Mathf.Max(0f, sweep.distance - 0.08f);
+            }
             Travelled += step;
             m_body.MovePosition(pos + rotation * Vector3.forward * step);
             m_body.MoveRotation(rotation);
@@ -385,15 +491,45 @@ namespace PalmCity
 
         void OnCollisionEnter(Collision collision)
         {
-            // hit by something with real weight: become a normal car and take the knock
+            // hit by something with real weight: become a normal car and take the knock.
+            // Convert is deferred — CarModel.Build uses DestroyImmediate, which is illegal in a physics callback.
             if (!m_gone && collision.rigidbody != null && !collision.rigidbody.isKinematic && collision.relativeVelocity.magnitude > 2.5f)
             {
                 Car other = collision.rigidbody.GetComponent<Car>();
                 PlayerState hitter = PlayerState.Of(other);
                 if (hitter != null && collision.relativeVelocity.magnitude > 7f)
                     hitter.AddHeat("Hit and run", 1);
-                Convert();
+                if (collision.relativeVelocity.magnitude > 4f)
+                    Honk();
+                m_convertNext = true;
             }
+        }
+
+        bool WouldHitSolidCar(Vector3 pos, Quaternion rotation, float step, out Car hitCar)
+        {
+            hitCar = null;
+            Vector3 centre = pos + new Vector3(0f, 0.8f, 0f);
+            var box = GetComponent<BoxCollider>();
+            Vector3 half = box != null ? Vector3.Scale(box.size, new Vector3(0.48f, 0.48f, 0.48f)) : new Vector3(0.9f, 0.6f, m_halfLength);
+            Collider[] hits = Physics.OverlapBox(centre, half, rotation, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i] == null || hits[i].transform.IsChildOf(transform) || hits[i].gameObject == gameObject)
+                    continue;
+                Rigidbody rb = hits[i].attachedRigidbody;
+                if (rb == null || rb.isKinematic) continue;
+                Car c = rb.GetComponent<Car>();
+                if (c != null) { hitCar = c; return true; }
+            }
+            return false;
+        }
+
+        void Honk()
+        {
+            if (Time.time < m_hornAt) return;
+            m_hornAt = Time.time + 1.1f;
+            if (Sfx.Ready)
+                Sfx.PlayAt("Vehicles/HornCar", transform.position, 0.7f);
         }
 
         /// <summary>Swaps this traffic car for a normal one in the same place, moving at the same speed.</summary>

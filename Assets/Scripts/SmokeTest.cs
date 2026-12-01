@@ -466,26 +466,37 @@ namespace PalmCity
                 "count=" + TrafficSignals.Count);
             Check("clouds and sea shaders work", GameObject.Find("Clouds") != null && Resources.Load<Shader>("Shaders/Water").isSupported);
 
-            yield return StartCoroutine(ContactShadowCheck());
+            // PC_ONLY (env or DevLog/smoke.only) runs just the named suites: input, state,
+            // vehicles, rides, doors, carjack, drivers, sound, radio, hud, shadows.
+            // Empty means the full smoke, used once before a pull request.
+            string only = SmokeOnlyFilter();
+            if (SmokeWant(only, "shadows"))
+                yield return StartCoroutine(ContactShadowCheck());
 
-            // gamepad and the keyboard mappings behind it
-            yield return StartCoroutine(InputChecks(game, player));
+            if (SmokeWant(only, "input"))
+                yield return StartCoroutine(InputChecks(game, player));
 
-            // money and the wanted level per player
-            yield return StartCoroutine(PlayerStateChecks(game, player));
+            if (SmokeWant(only, "state"))
+                yield return StartCoroutine(PlayerStateChecks(game, player));
 
-            // the vehicle roster: classes, models, handling, traffic mix, and pictures of them all
-            yield return StartCoroutine(VehicleChecks(game, player));
+            if (SmokeWant(only, "vehicles"))
+                yield return StartCoroutine(VehicleChecks(game, player));
 
-            // riding: every bike, quad and work vehicle through the keyboard and a gamepad
-            yield return StartCoroutine(RideChecks(game, player));
+            if (SmokeWant(only, "rides"))
+                yield return StartCoroutine(RideChecks(game, player));
 
-            // car doors on hinges, getting in and out, carjacking
-            yield return StartCoroutine(DoorChecks(game, player));
-            yield return StartCoroutine(CarjackChecks(game, player));
-            yield return StartCoroutine(DriverChecks(game, player));
-            yield return StartCoroutine(SoundChecks(game, player));
-            yield return StartCoroutine(RadioChecks(game, player));
+            if (SmokeWant(only, "doors"))
+                yield return StartCoroutine(DoorChecks(game, player));
+            if (SmokeWant(only, "carjack"))
+                yield return StartCoroutine(CarjackChecks(game, player));
+            if (SmokeWant(only, "drivers"))
+                yield return StartCoroutine(DriverChecks(game, player));
+            if (SmokeWant(only, "sound"))
+                yield return StartCoroutine(SoundChecks(game, player));
+            if (SmokeWant(only, "radio"))
+                yield return StartCoroutine(RadioChecks(game, player));
+            if (SmokeWant(only, "hud"))
+                yield return StartCoroutine(HudVehicleChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
@@ -497,6 +508,29 @@ namespace PalmCity
 
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
+        }
+
+
+        static string SmokeOnlyFilter()
+        {
+            string only = System.Environment.GetEnvironmentVariable("PC_ONLY");
+            if (string.IsNullOrEmpty(only))
+            {
+                string path = Path.Combine(Application.dataPath, "..", "DevLog", "smoke.only");
+                if (File.Exists(path))
+                    only = File.ReadAllText(path).Trim();
+            }
+            return only ?? "";
+        }
+
+        static bool SmokeWant(string only, string key)
+        {
+            if (string.IsNullOrEmpty(only)) return true;
+            string[] parts = only.Split(new[] { ',', ';', ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+                if (string.Equals(parts[i].Trim(), key, System.StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
         }
 
         // ---------- police cars ----------

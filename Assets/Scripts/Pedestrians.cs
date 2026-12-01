@@ -351,7 +351,7 @@ namespace PalmCity
                     if (Time.time >= m_nextPunch)
                     {
                         m_nextPunch = Time.time + 0.9f;
-                        player.health -= 6f;
+                        player.Hurt(6f, true);
                         Sfx.PlayAt("Melee/Whoosh", transform.position + Vector3.up * 1.3f, 0.5f);
                         Sfx.PlayAt("Melee/Hit", player.transform.position + Vector3.up * 1.3f, 0.8f);
                         if (Random.value < 0.3f) Say("Voice/Insult");

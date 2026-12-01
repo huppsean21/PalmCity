@@ -14,6 +14,11 @@ namespace PalmCity
         public static Wanted Instance { get; private set; }
 
         public const int MaxStars = PlayerState.MaxStars;
+        /// <summary>Seconds outside the search circle before the stars drop.</summary>
+        public const float LoseCopsSeconds = 6f;
+
+        /// <summary>How wide the radar search circle is at a given wanted level.</summary>
+        public static float SearchRadiusFor(int stars) => 40f + 30f * Mathf.Max(0, stars);
         public readonly List<PoliceCar> Cops = new List<PoliceCar>();
         /// <summary>Tests switch this off so police only appear when the test asks for them.</summary>
         public bool spawning = true;
@@ -192,7 +197,11 @@ namespace PalmCity
                     && Vector3.Distance(officer.transform.position, target) < 2.2f)
                     close = true;
 
-            // out of sight for long enough: one star fades at a time
+            // outside the search circle for 6 seconds: the wanted level is gone
+            if (p.TickSearch(dt, SearchRadiusFor(p.Stars), seen))
+                return;
+
+            // out of sight for long enough: one star fades at a time (even inside the circle)
             if (p.TickWanted(Time.deltaTime, seen) && p.Stars == 0 && p == PlayerState.Local)
                 game.Hud.Toast("You lost the police");
 
@@ -224,6 +233,8 @@ namespace PalmCity
 
         void OnGUI()
         {
+            // the radar draws the stars above the map when it is present
+            if (Radar.Instance != null) return;
             PlayerState me = PlayerState.Local;
             if (me == null || me.Stars <= 0 || Game.Instance == null)
                 return;
