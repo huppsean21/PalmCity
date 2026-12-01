@@ -222,6 +222,11 @@ namespace PalmCity
                 {
                     Box("Garage", new Vector3(gx, y + 1.5f, cz), new Vector3(5f, 3f, 6.5f), HouseStyle.Walls[wall].color, true, Surface.Stucco, 1.2f, 0.8f);
                     Box("Garage Door", new Vector3(gx, y + 1.2f, cz + doorSide * 3.27f), new Vector3(4f, 2.3f, 0.06f), new Color(0.86f, 0.85f, 0.8f), false, Surface.Paint);
+                    // sectional door: panel seams, a trim frame and a light over it
+                    for (int pnl = 1; pnl < 4; pnl++)
+                        Box("Garage Seam", new Vector3(gx, y + 0.05f + pnl * 0.575f, cz + doorSide * 3.31f), new Vector3(4f, 0.04f, 0.02f), new Color(0.6f, 0.6f, 0.57f), false, Surface.Paint);
+                    Box("Garage Frame", new Vector3(gx, y + 1.25f, cz + doorSide * 3.26f), new Vector3(4.4f, 2.6f, 0.04f), new Color(0.95f, 0.95f, 0.92f), false, Surface.Paint);
+                    Box("Garage Light", new Vector3(gx + 2.35f, y + 2.5f, cz + doorSide * 3.32f), new Vector3(0.16f, 0.26f, 0.12f), new Color(0.12f, 0.12f, 0.12f), false, Surface.Paint);
                 }
                 // the drive down to the kerb
                 float edge = doorSide < 0f ? inner.yMin - 6.5f : inner.yMax + 6.5f;

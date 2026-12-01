@@ -59,7 +59,7 @@ namespace PalmCity
                 $"checked={checkedSurfaces} bare={untextured} first={firstBare}");
             bool allReal = true;
             string missing = "";
-            foreach (Surface s in new[] { Surface.Road, Surface.Crosswalk, Surface.Asphalt, Surface.Concrete, Surface.Grass, Surface.Sand, Surface.Facade, Surface.FacadeBrick, Surface.Stucco, Surface.Awning, Surface.Wood, Surface.RoofTile })
+            foreach (Surface s in new[] { Surface.Road, Surface.Crosswalk, Surface.Asphalt, Surface.Concrete, Surface.Grass, Surface.Sand, Surface.Facade, Surface.FacadeBrick, Surface.Stucco, Surface.Awning, Surface.Wood, Surface.RoofTile, Surface.Siding })
             {
                 Prims.Mat(Color.white, s);
                 if (!Prims.RealSurfaces.Contains(s)) { allReal = false; missing += s + " "; }

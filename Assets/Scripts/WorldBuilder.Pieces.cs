@@ -24,6 +24,10 @@ namespace PalmCity
             return go;
         }
 
+        static readonly Color[] SidingC = { new Color(0.93f, 0.91f, 0.84f), new Color(0.72f, 0.80f, 0.86f), new Color(0.80f, 0.86f, 0.74f), new Color(0.92f, 0.84f, 0.66f), new Color(0.86f, 0.76f, 0.72f), new Color(0.70f, 0.72f, 0.74f) };
+        static readonly Color[] ShutterC = { new Color(0.16f, 0.24f, 0.18f), new Color(0.15f, 0.20f, 0.32f), new Color(0.35f, 0.12f, 0.10f), new Color(0.12f, 0.12f, 0.12f), new Color(0.95f, 0.95f, 0.92f) };
+        static readonly Color[] DoorPaints = { new Color(0.45f, 0.10f, 0.08f), new Color(0.12f, 0.20f, 0.36f), new Color(0.15f, 0.30f, 0.20f), new Color(0.40f, 0.28f, 0.18f), new Color(0.92f, 0.92f, 0.90f), new Color(0.75f, 0.60f, 0.15f) };
+
         static readonly string[] Ads = { "Sign_Burger", "Sign_Pizza", "Sign_Chicken2", "Sign_Gym", "Sign_Clothes", "Sign_Hotel3", "Posters" };
 
         /// <summary>Roof clutter: AC condensers, a vent, sometimes a water tank on legs, an antenna, and on taller
@@ -182,13 +186,17 @@ namespace PalmCity
             hash &= 0x7fffffff;
             var paint = HouseStyle.Walls[wallIndex % HouseStyle.Walls.Length];
             bool brick = paint.kind == HouseStyle.WallKind.Brick;
-            Surface skin = brick ? Surface.FacadeBrick : Surface.Stucco;
+            bool sub = dist == District.Suburbs && !brick;
+            // suburban walls: about half in painted clapboard siding, the rest stucco
+            bool siding = sub && (hash >> 2) % 2 == 0;
+            Surface skin = brick ? Surface.FacadeBrick : siding ? Surface.Siding : Surface.Stucco;
             Color wallC = paint.color;
-            if (dist == District.Suburbs && !brick)
-                wallC = Color.Lerp(paint.color, Pastels[(hash >> 3) % Pastels.Length], 0.55f);
+            if (sub)
+                wallC = siding ? Color.Lerp(SidingC[(hash >> 7) % SidingC.Length], Color.white, 0.1f)
+                    : Color.Lerp(paint.color, Pastels[(hash >> 3) % Pastels.Length], 0.55f);
             GameObject body = Box("House", basePos + Vector3.up * (h * 0.5f), new Vector3(w, h, d), wallC, true, skin,
-                brick ? Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 3.4f)) / Prims.FacadeWindows : (w + d) / 8f,
-                brick ? Mathf.Max(1f, Mathf.Round(h / 3.2f)) / Prims.FacadeWindows : h / 4f);
+                brick ? Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 3.4f)) / Prims.FacadeWindows : siding ? (w + d) * 0.5f / 4f : (w + d) / 8f,
+                brick ? Mathf.Max(1f, Mathf.Round(h / 3.2f)) / Prims.FacadeWindows : siding ? h / 4f : h / 4f);
             if (brick)
                 CityBuilder.StyleFacade(body, hash, CityBuilder.OfficeGlow);
             Color trim = HouseStyle.Trims[hash % HouseStyle.Trims.Length];
@@ -204,6 +212,15 @@ namespace PalmCity
                             Box("Window", wp + new Vector3(0f, 0f, side * 0.01f), new Vector3(1.4f, 1.2f, 0.06f), GlassC, false, Surface.Glass);
                             Box("Window Bar", wp + new Vector3(0f, 0f, side * 0.04f), new Vector3(0.06f, 1.2f, 0.02f), trim, false, Surface.Paint);
                             Box("Window Trim", wp + new Vector3(0f, -0.66f, side * 0.02f), new Vector3(1.7f, 0.12f, 0.1f), trim, false, Surface.Paint);
+                            if (sub)
+                            {
+                                // a deeper sill, a head trim, and louvred shutters on most houses
+                                Box("Window Sill", wp + new Vector3(0f, -0.74f, side * 0.08f), new Vector3(1.9f, 0.08f, 0.2f), trim, false, Surface.Paint);
+                                Box("Window Head", wp + new Vector3(0f, 0.78f, side * 0.04f), new Vector3(1.85f, 0.14f, 0.1f), trim, false, Surface.Paint);
+                                if (hash % 3 != 0)
+                                    for (int sh = -1; sh <= 1; sh += 2)
+                                        Box("Shutter", wp + new Vector3(sh * 1.08f, 0f, side * 0.03f), new Vector3(0.5f, 1.4f, 0.05f), ShutterC[(hash >> 9) % ShutterC.Length], false, Surface.Siding, 0.14f, 0.36f);
+                            }
                         }
                 // a window in each end wall too
                 for (int f = 0; f < floors; f++)
@@ -214,7 +231,13 @@ namespace PalmCity
                         Box("Window", wp + new Vector3(s * 0.01f, 0f, 0f), new Vector3(0.06f, 1.2f, 1.2f), GlassC, false, Surface.Glass);
                     }
             }
-            Box("Door", basePos + new Vector3(0f, 1.1f, doorSide * (d * 0.5f + 0.05f)), new Vector3(1.1f, 2.2f, 0.12f), DoorC, false);
+            Box("Door", basePos + new Vector3(0f, 1.1f, doorSide * (d * 0.5f + 0.05f)), new Vector3(1.1f, 2.2f, 0.12f), sub ? DoorPaints[(hash >> 11) % DoorPaints.Length] : DoorC, false, sub ? Surface.Paint : Surface.Plain);
+            if (sub)
+            {
+                Box("Door Frame", basePos + new Vector3(0f, 1.15f, doorSide * (d * 0.5f + 0.03f)), new Vector3(1.45f, 2.45f, 0.08f), trim, false, Surface.Paint);
+                Box("Door Knob", basePos + new Vector3(0.38f, 1.05f, doorSide * (d * 0.5f + 0.13f)), new Vector3(0.07f, 0.07f, 0.06f), new Color(0.8f, 0.68f, 0.3f), false, Surface.Paint);
+                Box("Door Light", basePos + new Vector3(0.95f, 2.0f, doorSide * (d * 0.5f + 0.1f)), new Vector3(0.18f, 0.3f, 0.14f), new Color(0.12f, 0.12f, 0.12f), false, Surface.Paint);
+            }
             // suburban shapes: some houses push a single-storey front room (a bay) out toward the street
             bool bay = dist == District.Suburbs && hip && (hash >> 6) % 5 < 2 && w > 9f;
             if (bay)
@@ -251,6 +274,18 @@ namespace PalmCity
                 // floating (the slopes are one-sided and vanish when seen from below the eave line)
                 Box("Eaves", basePos + Vector3.up * (h + 0.06f), new Vector3(w + 1.2f, 0.14f, d + 1.2f), trim, false, Surface.Paint);
                 Box("Fascia Board", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 1.25f, 0.16f, d + 1.25f), Color.Lerp(trim, Color.white, 0.4f), false, Surface.Paint);
+                if (sub)
+                {
+                    // gutters along both eaves and a downpipe at two corners
+                    Color gut = Color.Lerp(trim, Color.white, 0.6f);
+                    for (int g = -1; g <= 1; g += 2)
+                        Box("Gutter", basePos + new Vector3(0f, h + 0.18f, g * (d * 0.5f + 0.68f)), new Vector3(w + 1.3f, 0.14f, 0.14f), gut, false, Surface.Paint);
+                    for (int g = -1; g <= 1; g += 2)
+                    {
+                        Box("Downpipe", basePos + new Vector3(g * (w * 0.5f + 0.08f), h * 0.5f, g * (d * 0.5f + 0.08f)), new Vector3(0.1f, h, 0.1f), gut, false, Surface.Paint);
+                        Box("Downpipe Elbow", basePos + new Vector3(g * (w * 0.5f + 0.08f), h + 0.1f, g * (d * 0.5f + 0.38f)), new Vector3(0.1f, 0.1f, 0.6f), gut, false, Surface.Paint);
+                    }
+                }
                 bool turned = d > w;
                 // suburban roofs pitch steeper so they read from the pavement
                 float rise = (dist == District.Suburbs ? 0.62f : 0.42f) * Mathf.Min(w, d) * 0.5f + 0.6f;
