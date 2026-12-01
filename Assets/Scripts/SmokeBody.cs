@@ -199,6 +199,15 @@ namespace PalmCity
                     && barHigh - barLow > 0.3f && Vector3.Distance(life.BenchBar.position, between) < 0.08f,
                     $"lying={player.Body.Lying:F2} hips={hipsB.position.y - player.transform.position.y:F2} head-hip rise={flat:F2} bar {barLow:F2}->{barHigh:F2}");
             }
+            {
+                Transform gymT = GameObject.Find("Gym").transform;
+                life.Rep();
+                yield return new WaitForSeconds(0.42f);
+                Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(0.6f, 1.7f, -0.6f)), gymT.TransformPoint(new Vector3(-1.9f, 0.7f, -2.3f)), 50f, 1280, 720);
+                SaveBodyShot(t, "bench_press.png");
+                Object.Destroy(t);
+                yield return new WaitForSeconds(0.6f);
+            }
             yield return StartCoroutine(Workout(life, 6));
             Check("the bench builds muscle and strength", life.Muscle > 4f && life.Strength > life.Muscle, $"muscle={life.Muscle:F1} strength={life.Strength:F1}");
             life.End();
