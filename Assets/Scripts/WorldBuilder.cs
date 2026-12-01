@@ -105,7 +105,7 @@ namespace PalmCity
             ParkedCars(builder);
             WallGrime();
             Greenery(hood, suburbs, strip, farm, docks);
-            ParkKerbCars(builder, RoadNet.Core, hood, suburbs, strip, docks);
+            ParkKerbCars(builder, hood, suburbs, strip, docks);   // downtown keeps its kerbs clear for the police chase routes
             WearRoads();
 
             Merge(R, 250f);

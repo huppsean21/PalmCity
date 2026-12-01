@@ -167,7 +167,9 @@ namespace PalmCity
 
             Color haze = Color.Lerp(DayHaze, NightHaze, Night01);
             RenderSettings.fogColor = Color.Lerp(haze, DuskHaze, dusk * 0.55f * (1f - Night01));
-            RenderSettings.reflectionIntensity = Mathf.Lerp(1f, 0.4f, Night01);
+            // wet roads reflect more, even at night (dry nights keep dimmer reflections)
+            float wetRefl = Weather.Instance != null ? Weather.Instance.Wetness : 0f;
+            RenderSettings.reflectionIntensity = Mathf.Lerp(Mathf.Lerp(1f, 0.4f, Night01), 1.15f, wetRefl);
             // nights are dark like the benchmark: the street is lit by lamps, signs and windows, not a bright ambient wash
             RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01);
 

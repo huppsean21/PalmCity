@@ -153,6 +153,8 @@ namespace PalmCity
                                 {
                                     if (rng.Next(100) >= chance || KerbCars >= 900) continue;
                                     float along = t + 2.6f;
+                                    // mid-block stays clear: police roadblocks park nose to nose across the road there
+                                    if (Mathf.Abs(along - (cross[j] + cross[j + 1]) * 0.5f) < 8f) continue;
                                     Vector3 at = pass == 0 ? new Vector3(lines[i] + side * off, 0f, along) : new Vector3(along, 0f, lines[i] + side * off);
                                     if (!WorldMap.OnLand(at)) continue;
                                     bool clash = false;

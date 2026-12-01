@@ -86,8 +86,7 @@ namespace PalmCity
             }
             if (WetProbe == null) return;
             WetProbe.enabled = want;
-            // wet roads reflect more, even at night (dry nights keep the dimmer reflections the clock set)
-            RenderSettings.reflectionIntensity = Mathf.Lerp(RenderSettings.reflectionIntensity, 1.15f, Wetness);
+            // (the clock raises RenderSettings.reflectionIntensity with Wetness, so it holds all frame)
             if (!want) return;
             Camera cam = Camera.main;
             if (cam != null)
