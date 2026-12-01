@@ -487,7 +487,7 @@ namespace PalmCity
         public void SetHug(float amount, Transform partner) { m_hugTarget = Mathf.Clamp01(amount); m_hugPartner = amount > 0f ? partner : null; }
         Transform m_hugPartner;
         /// <summary>Where the hands meet behind the partner's back (chest height on them).</summary>
-        public Vector3 HugBackPoint => m_hugPartner != null ? HugTorso(m_hugPartner, 0.5f) - m_hugPartner.forward * 0.13f : Vector3.zero;
+        public Vector3 HugBackPoint => m_hugPartner != null ? HugTorso(m_hugPartner, 0.5f) - m_hugPartner.forward * 0.19f : Vector3.zero;
         /// <summary>A point on the partner's spine line, at a fraction of the way from her hips (0) to her shoulders (1), read off her own bones.</summary>
         public static Vector3 HugTorso(Transform partner, float up)
         {
@@ -851,7 +851,7 @@ namespace PalmCity
                     // wrap her: elbows past her sides, hands meeting low across her back
                     Vector3 back = HugBackPoint, right = transform.right;
                     // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
-                    Vector3 side = HugTorso(m_hugPartner, 0.62f);
+                    Vector3 side = HugTorso(m_hugPartner, 0.38f);
                     for (int i = 0; i < 2; i++)
                     {
                         float sgn = i == 0 ? -1f : 1f;
