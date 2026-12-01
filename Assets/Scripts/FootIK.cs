@@ -73,6 +73,16 @@ namespace PalmCity
                 ok[i] = true;
                 drop = Mathf.Min(drop, targets[i].y - p.y);
             }
+            // on flat ground the clip's own feet are already right: leave them alone (the IK solve would nudge the
+            // planted foot about and read as sliding)
+            bool flat = true;
+            for (int i = 0; i < 2; i++)
+                if (ok[i] && Mathf.Abs(targets[i].y - m_anim.GetIKPosition(goals[i]).y) > 0.015f) flat = false;
+            if (flat && Mathf.Abs(m_hips) < 0.005f)
+            {
+                m_hips = 0f;
+                return;
+            }
             // the hips come down as far as the lower foot needs (never up: the legs can't stretch)
             m_hips = Mathf.MoveTowards(m_hips, Mathf.Max(drop, -reach), Time.deltaTime * 2.5f);
             m_anim.bodyPosition += Vector3.up * m_hips;
