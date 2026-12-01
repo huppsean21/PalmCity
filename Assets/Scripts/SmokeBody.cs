@@ -105,6 +105,20 @@ namespace PalmCity
             result[4] = drops.Count > 0 ? drops[drops.Count / 2] : -1f;
         }
 
+        static float MeanLuma(Texture tex)
+        {
+            var rt = RenderTexture.GetTemporary(16, 16, 0);
+            Graphics.Blit(tex, rt);
+            var prev = RenderTexture.active; RenderTexture.active = rt;
+            var small = new Texture2D(16, 16, TextureFormat.RGB24, false);
+            small.ReadPixels(new Rect(0, 0, 16, 16), 0, 0); small.Apply();
+            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+            float sum = 0f;
+            foreach (Color c in small.GetPixels()) sum += c.grayscale;
+            Object.Destroy(small);
+            return sum / 256f;
+        }
+
         Pedestrian NearestWalker(Pedestrians people, Vector3 at, bool female, List<Pedestrian> skip = null)
         {
             Pedestrian best = null; float bestD = 1e9f;
@@ -198,6 +212,31 @@ namespace PalmCity
                     && GameObject.Find("Gym Reflections") != null && Lifestyle.SignsBuilt >= 7
                     && GameObject.Find("Squat Rack") != null && GameObject.Find("Cable Machine") != null && GameObject.Find("Treadmill 2") != null,
                     $"door={doorOpen}({(doorHit.collider != null ? doorHit.collider.name : "-")}) wall={wallBlocks}({(wallHit.collider != null ? wallHit.collider.name : "-")}) roof={roofed} lights={Lifestyle.GymLights} signs={Lifestyle.SignsBuilt}");
+                // every sign and poster shows its picture: a loaded texture that is not black, facing out into the room/street,
+                // and no workout floor pads showing inside
+                {
+                    int signs = 0, good = 0; var bad = new List<string>();
+                    Vector3 centre = gymT.TransformPoint(new Vector3(0f, 1.8f, 0f));
+                    foreach (Renderer r in gymT.GetComponentsInChildren<Renderer>())
+                    {
+                        if (!r.name.StartsWith("Sign ") || r.name == "Sign Board") continue;
+                        signs++;
+                        Texture tex = r.sharedMaterial != null ? r.sharedMaterial.mainTexture : null;
+                        float lum = tex != null ? MeanLuma(tex) : 0f;
+                        bool inRoom = r.transform.IsChildOf(gymT.Find("Gym Room"));
+                        Vector3 shows = -r.transform.forward;   // a quad's picture faces its -z
+                        Vector3 toward = inRoom ? centre - r.transform.position : r.transform.position - centre;
+                        toward.y = 0f;
+                        bool facing = Vector3.Dot(shows, toward.normalized) > 0.7f;
+                        if (tex != null && lum > 0.12f && facing && r.enabled) good++;
+                        else bad.Add($"{r.name}(tex={(tex != null)} lum={lum:F2} facing={facing})");
+                    }
+                    int pads = 0;
+                    foreach (Renderer r in gymT.GetComponentsInChildren<Renderer>())
+                        if (r.enabled && r.name.StartsWith("Marker ")) pads++;
+                    Check("gym signs and posters show their pictures (loaded, not black, facing the viewer) and no floor pads show",
+                        signs >= 6 && good == signs && pads == 0, $"signs={signs} good={good} pads={pads} {string.Join(" ", bad)}");
+                }
                 {
                     Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX, 1.8f, 0f)), 55f, 1280, 720);
                     SaveBodyShot(t, "gym_outside.png");

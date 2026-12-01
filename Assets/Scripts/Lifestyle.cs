@@ -567,18 +567,30 @@ namespace PalmCity
         {
             Transform room = new GameObject("Gym Room").transform;
             room.SetParent(gym, false);
-            Color wall = new Color(0.55f, 0.24f, 0.18f), trim = new Color(0.12f, 0.12f, 0.13f), ceiling = new Color(0.82f, 0.82f, 0.80f);
+            Color wall = new Color(0.78f, 0.75f, 0.68f), trim = new Color(0.12f, 0.12f, 0.13f), ceiling = new Color(0.82f, 0.82f, 0.80f);
             float t = 0.2f, h = GymWallHeight, hx = GymHalfX, hz = GymHalfZ;
-            Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Concrete, 4f, 2f);
-            Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 4f, 2f);
-            Prims.Box("Wall South", room, new Vector3(0f, h * 0.5f, -hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 4f, 2f);
+            Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Concrete, 1.5f, 1f);
+            Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 1.5f, 1f);
+            Prims.Box("Wall South", room, new Vector3(0f, h * 0.5f, -hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 1.5f, 1f);
             // east wall with the doorway in the middle
             float side = (hz * 2f + t - GymDoorWidth) * 0.5f;
             for (int s = -1; s <= 1; s += 2)
-                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (GymDoorWidth * 0.5f + side * 0.5f)), new Vector3(t, h, side), wall, true, Surface.Concrete, 2f, 2f);
+                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (GymDoorWidth * 0.5f + side * 0.5f)), new Vector3(t, h, side), wall, true, Surface.Concrete, 1f, 1f);
             Prims.Box("Wall East Lintel", room, new Vector3(hx, (h + GymDoorHeight) * 0.5f, 0f), new Vector3(t, h - GymDoorHeight, GymDoorWidth), wall, true, Surface.Concrete);
             Prims.Box("Roof", room, new Vector3(0f, h + 0.1f, 0f), new Vector3(hx * 2f + 0.6f, 0.2f, hz * 2f + 0.6f), new Color(0.3f, 0.3f, 0.32f), true, Surface.Concrete);
             Prims.Box("Ceiling", room, new Vector3(0f, h - 0.01f, 0f), new Vector3(hx * 2f - t, 0.02f, hz * 2f - t), ceiling, false);
+            // painted walls broken up like an SA gym: a dark lower panel and a red stripe round three walls (the mirror has the fourth)
+            Color dado = new Color(0.20f, 0.22f, 0.25f), stripe = new Color(0.72f, 0.14f, 0.10f);
+            Prims.Box("Dado North", room, new Vector3(0f, 0.6f, hz - 0.12f), new Vector3(hx * 2f - t, 1.2f, 0.03f), dado, false, Surface.Paint);
+            Prims.Box("Dado South", room, new Vector3(0f, 0.6f, -hz + 0.12f), new Vector3(hx * 2f - t, 1.2f, 0.03f), dado, false, Surface.Paint);
+            Prims.Box("Stripe North", room, new Vector3(0f, 1.28f, hz - 0.12f), new Vector3(hx * 2f - t, 0.14f, 0.03f), stripe, false, Surface.Paint);
+            Prims.Box("Stripe South", room, new Vector3(0f, 1.28f, -hz + 0.12f), new Vector3(hx * 2f - t, 0.14f, 0.03f), stripe, false, Surface.Paint);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float zc = s * (GymDoorWidth * 0.5f + side * 0.5f);
+                Prims.Box("Dado East", room, new Vector3(hx - 0.12f, 0.6f, zc), new Vector3(0.03f, 1.2f, side - 0.3f), dado, false, Surface.Paint);
+                Prims.Box("Stripe East", room, new Vector3(hx - 0.12f, 1.28f, zc), new Vector3(0.03f, 0.14f, side - 0.3f), stripe, false, Surface.Paint);
+            }
             Prims.Box("Skirting", room, new Vector3(-hx + 0.12f, 0.08f, 0f), new Vector3(0.04f, 0.16f, hz * 2f - t), trim, false);
 
             // the door: a glass door standing open on its hinge, with a dark frame
@@ -635,12 +647,13 @@ namespace PalmCity
                 GymLights++;
             }
 
+            // (a sign's picture faces away from its rotation's forward, so forward points into the wall)
             // posters: the gym's own name inside over the mirror, and pump-up posters round the walls
-            Sign(room, "gym_sign", new Vector3(-hx + 0.13f, 3.15f, 0f), Quaternion.Euler(0f, 90f, 0f), new Vector2(3.6f, 0.9f));
-            Sign(room, "poster_nopain", new Vector3(-2.2f, 1.9f, hz - 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
-            Sign(room, "poster_lift", new Vector3(1.6f, 1.9f, hz - 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
-            Sign(room, "poster_pump", new Vector3(-1.0f, 1.9f, -hz + 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
-            Sign(room, "poster_lift", new Vector3(hx - 0.12f, 1.9f, -3.8f), Quaternion.Euler(0f, -90f, 0f), new Vector2(1.0f, 1.5f));
+            Sign(room, "gym_sign", new Vector3(-hx + 0.13f, 3.15f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector2(3.6f, 0.9f));
+            Sign(room, "poster_nopain", new Vector3(-2.2f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(1.6f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_pump", new Vector3(-1.0f, 1.9f, -hz + 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(hx - 0.12f, 1.9f, -3.8f), Quaternion.Euler(0f, 90f, 0f), new Vector2(1.0f, 1.5f));
 
             // more kit, like an SA gym: a squat rack, a cable machine, a second treadmill, kettlebells, a plate tree, a water cooler
             Transform rack = new GameObject("Squat Rack").transform;
@@ -738,6 +751,8 @@ namespace PalmCity
         {
             GameObject marker = Prims.Make(PrimitiveType.Cylinder, "Marker " + kind, root, position + Vector3.up * 0.04f,
                 new Vector3(0.9f, 0.02f, 0.9f), new Color(0.85f, 0.62f, 0.12f), false);   // a small amber disc, not a glowing red pad
+            // SA's gym has no floor pads: you walk up to the machine and the prompt shows, so workout markers stay hidden
+            if (IsWorkout(kind)) foreach (Renderer r in marker.GetComponentsInChildren<Renderer>()) r.enabled = false;
             var place = new Place { kind = kind, prompt = prompt, position = position, facing = facing, marker = marker.transform };
             Places.Add(place);
             return place;
