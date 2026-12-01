@@ -173,6 +173,8 @@ namespace PalmCity
         public Vector3 PalmL => m_foreL.TransformPoint(0f, -PalmDrop, 0f);
         public Vector3 PalmR => m_foreR.TransformPoint(0f, -PalmDrop, 0f);
         public Vector3 ElbowL => m_foreL.position;
+        /// <summary>What the hug aim worked out last frame (for the smoke check's detail line).</summary>
+        public string HugDebug { get; private set; }
         public Vector3 ElbowR => m_foreR.position;
 
         /// <summary>Where the rider's body meets the vehicle; null clears them (off the bike).</summary>
@@ -891,6 +893,7 @@ namespace PalmCity
                         Vector3 elbowAt = sh + flat.normalized * Mathf.Sqrt(upper * upper - dy * dy) + Vector3.up * dy;
                         AimJoint(arm, fore.position, elbowAt);
                         AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
+                        if (i == 0) HugDebug = $"shoulder y={sh.y:F2} upper={upper:F2} aim dy={dy:F2} want elbow y={elbowAt.y:F2} got {fore.position.y:F2} her shoulder y={herShoulderY:F2} chest lean={(6f + 16f * drop):F0}";
                     }
                 }
             }

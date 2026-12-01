@@ -768,7 +768,7 @@ namespace PalmCity
                             }
                         }
                         Check("his hands sit on her back (behind her spine, between hips and shoulder blades) with elbows under her arms",
-                            ok && player.Body.HugHandsReach < 0.16f, why + $"reach={player.Body.HugHandsReach:F2}");
+                            ok && player.Body.HugHandsReach < 0.16f, why + $"reach={player.Body.HugHandsReach:F2} [{player.Body.HugDebug}]");
                     }
                     {
                         // she is a grown woman standing on the same pavement as him: her drawn height in range and on target,
