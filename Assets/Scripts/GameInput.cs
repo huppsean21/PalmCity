@@ -271,6 +271,42 @@ namespace PalmCity
         }
 #endif
 
+#if ENABLE_INPUT_SYSTEM
+        static Gamepad s_loggedPad;
+
+        /// <summary>Which pad is driving the game and how the Input System sees it (layout, interface, maker, product).</summary>
+        public static string PadInfo
+        {
+            get
+            {
+                Gamepad pad = ActivePad;
+                if (pad == null) return null;
+                var d = pad.description;
+                return $"{pad.layout} [{d.interfaceName} | {d.manufacturer} | {d.product}]";
+            }
+        }
+
+        /// <summary>The pad's live trigger and stick readings, for the pause menu's controller line.</summary>
+        public static string PadLive
+        {
+            get
+            {
+                Gamepad pad = ActivePad;
+                if (pad == null) return null;
+                PadState s = ReadPad(pad);
+                return $"RT {s.rightTrigger:F2}   LT {s.leftTrigger:F2}   left stick {s.leftStick.x:F2}, {s.leftStick.y:F2}   right stick {s.rightStick.x:F2}, {s.rightStick.y:F2}";
+            }
+        }
+
+        /// <summary>Logs a pad the first time it drives the game (Player.log), so a wrong layout can be traced.</summary>
+        static void LogPadOnce(Gamepad pad)
+        {
+            if (pad == null || pad == s_loggedPad) return;
+            s_loggedPad = pad;
+            Debug.Log("PAD: " + PadInfo + " caps=" + pad.description.capabilities);
+        }
+#endif
+
         /// <summary>True when a gamepad is plugged in (used to show gamepad hints).</summary>
         public static bool PadConnected
         {
@@ -371,7 +407,10 @@ namespace PalmCity
                 var p = new PadState();
 #if ENABLE_INPUT_SYSTEM
                 if (s_consumedFrame != Time.frameCount)
+                {
+                    LogPadOnce(ActivePad);
                     p = ReadPad(ActivePad);
+                }
 #endif
                 return Compose(k, p, InCar, !GamePaused, Time.deltaTime);
             }

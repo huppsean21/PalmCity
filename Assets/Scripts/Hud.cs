@@ -16,6 +16,23 @@ namespace PalmCity
         GUIStyle m_money, m_label, m_toast, m_title;
         Texture2D m_white;
 
+        string m_hint;
+        float m_hintUntil;
+
+        /// <summary>
+        /// A short, large prompt in the middle of the screen on a dark panel (e.g. "Locked"), readable in rain and
+        /// at night, unlike the small top-centre messages.
+        /// </summary>
+        public void Hint(string text, float seconds = 3f)
+        {
+            m_hint = text;
+            m_hintUntil = Time.unscaledTime + seconds;
+            Debug.Log("HINT: " + text);
+        }
+
+        /// <summary>The centre prompt on screen right now, or null.</summary>
+        public string ActiveHint => m_hint != null && Time.unscaledTime < m_hintUntil ? m_hint : null;
+
         public void Toast(string text, float seconds = 4f)
         {
             m_toasts.Add(new ToastEntry { text = text, until = Time.unscaledTime + seconds });
@@ -100,6 +117,18 @@ namespace PalmCity
             m_toasts.RemoveAll(t => t.until < now);
             for (int i = 0; i < m_toasts.Count; i++)
                 Shadowed(new Rect(0, 24 + i * 28, w, 28), m_toasts[i].text, m_toast, new Color(1f, 0.9f, 0.4f));
+
+            string hint = ActiveHint;
+            if (hint != null && !game.Paused)
+            {
+                var size = m_title.CalcSize(new GUIContent(hint));
+                var panel = new Rect((w - size.x) * 0.5f - 28f, h * 0.60f, size.x + 56f, 64f);
+                Color old = GUI.color;
+                GUI.color = new Color(0f, 0f, 0f, 0.72f);
+                GUI.DrawTexture(panel, m_white);
+                GUI.color = old;
+                Shadowed(panel, hint, m_title, new Color(1f, 0.35f, 0.25f));
+            }
 
             if (game.Paused)
                 DrawPauseMenu(game, w, h);
@@ -235,7 +264,14 @@ namespace PalmCity
                     ActivateMenu(game, i);
             }
             if (pad)
+            {
                 Shadowed(new Rect(0, y + 50 * count + 6, w, 24), "D-pad / left stick to move   A choose   B resume", m_toast, Color.white);
+#if ENABLE_INPUT_SYSTEM
+                // which controller the game sees and what its triggers read: RT held should show RT 1.00, LT 0.00
+                Shadowed(new Rect(0, y + 50 * count + 34, w, 24), "Controller: " + GameInput.PadInfo, m_toast, new Color(0.85f, 0.85f, 0.85f));
+                Shadowed(new Rect(0, y + 50 * count + 58, w, 24), GameInput.PadLive, m_toast, new Color(0.85f, 0.85f, 0.85f));
+#endif
+            }
         }
     }
 

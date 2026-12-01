@@ -16,6 +16,8 @@ namespace PalmCity
         public static Game Instance { get; private set; }
 
         public const int CitySeed = 1986;
+        /// <summary>Share of parked cars spawned locked (San Andreas: very few).</summary>
+        public const float LockedParkedChance = 0.04f;
         public const int StartingMoney = PlayerState.StartingMoney;
         public const int MaxMoney = PlayerState.MaxMoney;
 
@@ -138,6 +140,7 @@ namespace PalmCity
             Me = Player.gameObject.AddComponent<PlayerState>();
             Me.MakeLocal();
 
+            bool prevLocked = false;
             for (int i = 0; i < City.CarSpawns.Count; i++)
             {
                 var sp = City.CarSpawns[i];
@@ -146,9 +149,11 @@ namespace PalmCity
                 if (spec.oversize)
                     spec = Vehicles.Get(VehicleClass.Sedan);   // parking bays are car-sized; bikes and quads fit
                 Car parked = Car.Spawn(spec, sp.position, sp.rotation, i == 0 ? 0 : -1);
-                // about one parked car in eight is locked (never the first one, by the player)
-                if (i >= 2 && !spec.riderVisible && UnityEngine.Random.value < 0.12f)
+                // as in San Andreas most parked cars open: about one in twenty-five is locked (never the first
+                // few by the player, never two side by side)
+                if (i >= 4 && !spec.riderVisible && !prevLocked && UnityEngine.Random.value < LockedParkedChance)
                     parked.Locked = true;
+                prevLocked = parked.Locked;
             }
 
             Roads = gameObject.AddComponent<Traffic>();
