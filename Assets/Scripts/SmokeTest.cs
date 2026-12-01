@@ -410,7 +410,7 @@ namespace PalmCity
             }
             life.SetStats(0f, 0f, 0f);
             float thinArm = player.Body.ArmWidth, thinBelly = player.Body.BellyDepth;
-            Check("gym and burger stand built", life.Places.Count == 9 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
+            Check("gym and burger stand built", life.Places.Count == 10 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
 
             Check("start lifting", life.Begin(life.Find(Lifestyle.Kind.Weights)) && player.Frozen);
             for (int i = 0; i < 3; i++)
@@ -826,6 +826,8 @@ namespace PalmCity
                 yield return StartCoroutine(IntegrationChecks(game, player));
             if (SmokeWant(only, "gym"))
                 yield return StartCoroutine(GymRoomChecks(game, player));
+            if (SmokeWant(only, "poses"))
+                yield return StartCoroutine(BenchHugChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
