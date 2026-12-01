@@ -467,7 +467,7 @@ namespace PalmCity
             Check("clouds and sea shaders work", GameObject.Find("Clouds") != null && Resources.Load<Shader>("Shaders/Water").isSupported);
 
             // PC_ONLY (env or DevLog/smoke.only) runs just the named suites: input, state,
-            // vehicles, rides, doors, carjack, drivers, sound, radio, hud, shadows.
+            // vehicles, rides, doors, carjack, drivers, sound, radio, hud, shadows, audit.
             // Empty means the full smoke, used once before a pull request.
             string only = SmokeOnlyFilter();
             if (SmokeWant(only, "shadows"))
@@ -497,6 +497,8 @@ namespace PalmCity
                 yield return StartCoroutine(RadioChecks(game, player));
             if (SmokeWant(only, "hud"))
                 yield return StartCoroutine(HudVehicleChecks(game, player));
+            if (SmokeWant(only, "audit"))
+                yield return StartCoroutine(AuditChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
