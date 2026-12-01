@@ -175,14 +175,15 @@ namespace PalmCity
         {
             void Hw(string n, float[] xs, float[] zs) => RoadNet.Add(new StreetGrid { name = n, district = District.Downtown, road = 20f, curb = 0f, highway = true,
                 people = 0f, cars = 0.6f, xs = xs, zs = zs });
-            Hw("East Bridge", new[] { 259f, 600f }, new[] { 37f });
+            float e = CityBuilder.CitySize * 0.5f - 7f;   // the old city's outer road (259 m with 7 blocks, 333 m with 9)
+            Hw("East Bridge", new[] { e, 600f }, new[] { 37f });
             Hw("Strip Highway", new[] { 600f }, new[] { -1450f, 1420f });
             Hw("North Highway", new[] { -1500f, 600f }, new[] { 1420f });
             Hw("West Highway", new[] { -1500f }, new[] { -1450f, 1420f });
             Hw("South Highway", new[] { -1500f, 600f }, new[] { -1450f });
-            Hw("Airport Highway", new[] { 37f }, new[] { -1450f, -259f });
-            Hw("North Bridge", new[] { -37f }, new[] { 259f, 1420f });
-            Hw("West Bridge", new[] { -566f, -259f }, new[] { 37f });
+            Hw("Airport Highway", new[] { 37f }, new[] { -1450f, -e });
+            Hw("North Bridge", new[] { -37f }, new[] { e, 1420f });
+            Hw("West Bridge", new[] { -566f, -e }, new[] { 37f });
         }
     }
 }
