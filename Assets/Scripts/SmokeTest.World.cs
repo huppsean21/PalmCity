@@ -59,6 +59,7 @@ namespace PalmCity
 
         IEnumerator WorldChecks(Game game, PlayerController player)
         {
+            if (!Sec("world.build")) goto skip_world_build;
             // ---- size and layout
             float minX = 0f, maxX = 0f, minZ = 0f, maxZ = 0f;
             foreach (Rect r in WorldMap.Land) { minX = Mathf.Min(minX, r.xMin); maxX = Mathf.Max(maxX, r.xMax); minZ = Mathf.Min(minZ, r.yMin); maxZ = Mathf.Max(maxZ, r.yMax); }
@@ -201,11 +202,13 @@ namespace PalmCity
                 if (Blocked(at, out string what)) { inside++; if (inside <= 4) insideWhat += $" [{name} {at} in {what}]"; }
             Check("no spawn point is inside a wall or a prop", inside == 0, $"{spawns.Count} spawns, {inside} blocked{insideWhat}");
 
+            skip_world_build: ;
             // ---- frame rate at three viewpoints: a downtown street, over downtown, a district street
             Pedestrians people = game.People;
             Traffic roads = game.Roads;
             Wanted police = game.Heat;
             PlayerState me = game.Me;
+            if (!Sec("world.perf")) goto skip_world_perf;
             if (game.Beach != null) { game.Beach.Clear(); game.Beach.frozen = true; }
             people.target = -1; roads.target = -1; people.frozen = false; roads.frozen = false;
             Density.TestStep = Density.DefaultStep;
@@ -233,6 +236,8 @@ namespace PalmCity
                 if (air && rig != null) rig.enabled = true;
             }
 
+            skip_world_perf: ;
+            if (!Sec("world.streets")) goto skip_world_streets;
             // ---- full streets in every district at noon on Busy, and the police reach you at three stars
             int money = me.Money, busts = me.TimesBusted;
             foreach (District d in AllDistricts)
@@ -294,9 +299,13 @@ namespace PalmCity
                 me.Restore(money, 0, 0f, busts);
             }
 
+            skip_world_streets: ;
+            if (!Sec("world.beach")) goto skip_world_beach;
             // ---- the beach and the sea
             yield return StartCoroutine(BeachChecks(game, player));
 
+            skip_world_beach: ;
+            if (!Sec("world.shots")) goto skip_world_shots;
             // ---- pictures: a map from straight above, the skyline, a shot per district
             people.Clear(); roads.Clear();
             Density.TestStep = -1;
@@ -397,6 +406,8 @@ namespace PalmCity
             Snapshot("world_close_airport", new Vector3(-70f, 2f, -1462f), new Vector3(60f, 9f, -1492f));
             Snapshot("world_close_apron", new Vector3(110f, 9f, -1580f), new Vector3(150f, 4f, -1530f));
             Snapshot("world_skyline_far", new Vector3(60f, 30f, -700f), new Vector3(0f, 80f, 0f));
+            skip_world_shots: ;
+            if (!Sec("world.sea")) goto skip_world_sea;
 #if UNITY_EDITOR
             {
                 // the open sea in the same view must not show a repeating stripe pattern (tiling or moire)
@@ -412,6 +423,8 @@ namespace PalmCity
                 Snapshot("world_shore_surf", new Vector3(800f, 6f, -60f), new Vector3(880f, -2f, 20f));
                 Snapshot("world_sea_mirror", new Vector3(700f, 4f, 300f), new Vector3(1400f, 10f, 300f));
             }
+            skip_world_sea: ;
+            if (!Sec("world.rain")) goto skip_world_rain;
             Snapshot("world_skyline_street", new Vector3(37f, 1.8f, -300f), new Vector3(37f, 60f, 0f));
             if (Weather.Instance != null && game.Roads != null)
             {
@@ -434,12 +447,16 @@ namespace PalmCity
                 Weather.Instance.Set(before, true);
                 yield return null;
             }
+            skip_world_rain: ;
+            if (!Sec("world.props")) goto skip_world_props;
             if (StorefrontKit.FrontCentres.Count > 0)
             {
                 Vector3 fc = StorefrontKit.FrontCentres[0], ff = StorefrontKit.FrontFacings[0];
                 Vector3 along = Vector3.Cross(Vector3.up, ff);
                 Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
             }
+            skip_world_props: ;
+            if (!Sec("world.light")) goto skip_world_light;
             if (Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
             {
                 // mood: a storm is greyer and darker than a clear noon; midnight is dark and blue, not warm daylight
@@ -454,9 +471,15 @@ namespace PalmCity
                 Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(0.5f); yield return null; yield return null;
                 Color night = MeanColour(eye, look, out float nightSat);
                 Snapshot("world_mood_night", eye, look);
-                game.Clock.SetHour(18.9f); yield return null; yield return null;
+                // golden hour: the sun about 5 degrees up, shortly before sunset
+                game.Clock.SetHour(19.45f); yield return null; yield return null;
+                Color dusk = MeanColour(eye, look, out float duskSat);
                 Snapshot("world_mood_dusk", eye, look);
                 float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                float warmNoon = clear.r / Mathf.Max(0.01f, clear.b), warmDusk = dusk.r / Mathf.Max(0.01f, dusk.b);
+                Check("dusk is golden: the street goes warm amber near sunset (red over blue well above noon's)",
+                    warmDusk >= 1.25f && warmDusk >= warmNoon + 0.25f && L(dusk) > L(night),
+                    $"red/blue noon={warmNoon:F2} dusk={warmDusk:F2} brightness dusk={L(dusk):F3} night={L(night):F3} sun elevation={(game.Clock.sun != null ? Vector3.Angle(-game.Clock.sun.transform.forward, Vector3.ProjectOnPlane(-game.Clock.sun.transform.forward, Vector3.up)) : 0f):F1}");
                 Check("storms look grey and wet: less colour and darker than a clear noon", stormSat < clearSat * 0.75f && L(storm) < L(clear) * 0.9f,
                     $"saturation clear={clearSat:F3} storm={stormSat:F3}, brightness clear={L(clear):F3} storm={L(storm):F3}");
                 // wet night: the roads mirror the lamps, windows and signs through the live probe
@@ -465,6 +488,27 @@ namespace PalmCity
                 Camera.main.transform.SetPositionAndRotation(wetEye, Quaternion.LookRotation(wetLook - wetEye));
                 for (int i = 0; i < 8; i++) yield return null;
                 Snapshot("world_wet_night", wetEye, wetLook);
+                // the reflections must actually show: the same frame with the street mirror off must look clearly different
+                // on the road (lower part of the picture), not just have a probe that exists
+                PostFX.Instance.wetReflectionsOverride = 0f;
+                Color[] dry = RenderPixels(wetEye, wetLook, 320, 180);
+                Snapshot("world_wet_night_mirror_off", wetEye, wetLook);
+                PostFX.Instance.wetReflectionsOverride = 1f;
+                Color[] mirror = RenderPixels(wetEye, wetLook, 320, 180);
+                bool ssrRan = PostFX.Instance.WetSsrRan;
+                PostFX.Instance.wetReflectionsOverride = -1f;
+                int roadRows = 180 * 45 / 100, changed = 0; float diff = 0f;
+                for (int y = 0; y < roadRows; y++)
+                    for (int x = 0; x < 320; x++)
+                    {
+                        Color a = dry[y * 320 + x], b = mirror[y * 320 + x];
+                        float dd = (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f;
+                        diff += dd; if (dd > 0.04f) changed++;
+                    }
+                diff /= roadRows * 320f;
+                float share = changed / (roadRows * 320f);
+                Check("wet-road reflections are visible: mirrored buildings and lights change the road clearly versus the mirror off",
+                    ssrRan && diff >= 0.02f && share >= 0.06f, $"ssr={ssrRan} road change mean={diff:F3} (min 0.02) pixels changed={share:P1} (min 6%)");
                 ReflectionProbe wp = Weather.Instance.WetProbe;
                 Check("wet roads mirror the street: a live reflection probe follows the camera in the rain",
                     wp != null && wp.enabled && wp.texture != null && Weather.Instance.WetProbeRenders > 0 && RenderSettings.reflectionIntensity > 1f,
@@ -475,8 +519,25 @@ namespace PalmCity
                 Weather.Instance.Set(wasKind, true); game.Clock.SetHour(wasHour); yield return null;
             }
             Snapshot("world_clouds", new Vector3(37f, 2f, -300f), new Vector3(400f, 520f, 600f));
+            if (game.Clock != null && Weather.Instance != null)
+            {
+                // cloud quality, measured on a sky-only view: crisp billowed outlines and real shading (bright tops, grey
+                // bellies), not smeared white blobs. Edge = gradient across cloud outlines / cloud-sky contrast.
+                WeatherKind wk = Weather.Instance.Current; float wh = game.Clock.hour;
+                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Cloudy, true); yield return null; yield return null;
+                Vector3 skyEye = new Vector3(0f, 120f, -300f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(24f * Mathf.Deg2Rad), 1f) * 100f;
+                Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
+                Snapshot("world_clouds_sky", skyEye, skyAt);
+                CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);
+                Check("clouds have crisp billowed edges and shaded bellies (not smeared blobs)",
+                    cover >= 0.08f && cover <= 0.9f && edge >= 0.8f && shade >= 0.12f,
+                    $"cloud cover={cover:P0} edge sharpness={edge:F2} (min 0.8; the smeared w25 clouds were 0.34) shading p90-p10={shade:F2} (min 0.12)");
+                Weather.Instance.Set(wk, true); game.Clock.SetHour(wh); yield return null;
+            }
             Check("the sky has volumetric clouds (ray-marched slab with self-shadowing), not a flat sheet",
                 game.Clock != null && game.Clock.VolumetricClouds, "clouds shader " + (game.Clock != null && game.Clock.VolumetricClouds ? "volumetric" : "flat or missing"));
+            skip_world_light: ;
+            if (!Sec("world.draw")) goto skip_world_draw;
 #if UNITY_EDITOR
             {
                 // pop-in: the same long street view drawn with the game's draw distance and with everything forced on
@@ -488,6 +549,8 @@ namespace PalmCity
                     $"distance={QualitySettings.shadowDistance} cascades={QualitySettings.shadowCascades}");
             }
 #endif
+            skip_world_draw: ;
+            if (!Sec("world.flare")) goto skip_world_flare;
             {
                 // looking toward the sun from an open spot: glare and lens flare when it is up and not blocked
                 Light sunLight = RenderSettings.sun;
@@ -501,6 +564,8 @@ namespace PalmCity
                 }
                 else Debug.Log("SMOKE INFO: sun flare not checked (sun down or post effects off)");
             }
+            skip_world_flare: ;
+            if (!Sec("world.downtown")) goto skip_world_downtown;
             if (CityBuilder.PlazaSpots.Count > 0)
             {
                 Vector3 pz = CityBuilder.PlazaSpots[0];
@@ -509,6 +574,7 @@ namespace PalmCity
             if (CityBuilder.GarageSpots.Count >= 2)
                 Snapshot("world_downtown_garage", CityBuilder.GarageSpots[0], CityBuilder.GarageSpots[1]);
             Snapshot("world_district_downtown", new Vector3(37f, 2.2f, -200f), new Vector3(37f, 40f, 0f));
+            skip_world_downtown: ;
         }
 
 #if UNITY_EDITOR
@@ -558,6 +624,67 @@ namespace PalmCity
             }
         }
 
+#endif
+        /// <summary>One rendered view (post effects included) as pixels, bottom row first.</summary>
+        Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H)
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return new Color[W * H];
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                return tex.GetPixels();
+            }
+            finally
+            {
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
+        /// <summary>Cloud cover, outline sharpness and interior shading of a sky-only picture (see the cloud check).</summary>
+        static void CloudQuality(Color[] px, int W, int H, out float cover, out float edge, out float shade)
+        {
+            var lum = new float[W * H]; var cloud = new bool[W * H]; var sky = new bool[W * H];
+            var cl = new List<float>(); float skySum = 0f; int skyN = 0;
+            for (int k = 0; k < px.Length; k++)
+            {
+                Color c = px[k];
+                float l = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f, sat = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+                lum[k] = l;
+                cloud[k] = sat < 0.12f && l > 0.35f;
+                sky[k] = !cloud[k] && c.b > c.r;
+                if (cloud[k]) cl.Add(l); else if (sky[k]) { skySum += l; skyN++; }
+            }
+            cover = cl.Count / (float)px.Length;
+            edge = 0f; shade = 0f;
+            if (cl.Count < 50 || skyN < 50) return;
+            cl.Sort();
+            shade = cl[(int)(cl.Count * 0.9f)] - cl[(int)(cl.Count * 0.1f)];
+            float mean = 0f; foreach (float v in cl) mean += v; mean /= cl.Count;
+            float contrast = Mathf.Max(0.02f, mean - skySum / skyN);
+            float g = 0f; int n = 0;
+            for (int y = 1; y < H - 1; y++)
+                for (int x = 1; x < W - 1; x++)
+                {
+                    int k = y * W + x;
+                    if (!cloud[k] || (cloud[k - 1] && cloud[k + 1] && cloud[k - W] && cloud[k + W])) continue;
+                    float gx = (lum[k + 1] - lum[k - 1]) * 0.5f, gy = (lum[k + W] - lum[k - W]) * 0.5f;
+                    g += Mathf.Sqrt(gx * gx + gy * gy); n++;
+                }
+            edge = n > 0 ? g / n / contrast : 0f;
+        }
+
         /// <summary>Average colour of one rendered view (post effects included) and its mean saturation (max-min of rgb).</summary>
         Color MeanColour(Vector3 from, Vector3 at, out float saturation)
         {
@@ -591,6 +718,7 @@ namespace PalmCity
             }
         }
 
+#if UNITY_EDITOR
         float SeaStripeScore(Vector3 from, Vector3 at, out string why)
         {
             why = "no camera";

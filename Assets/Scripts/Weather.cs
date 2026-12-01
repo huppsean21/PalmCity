@@ -260,12 +260,13 @@ namespace PalmCity
             if (fx != null)
             {
                 fx.heatHaze = Haze * (1f - night);
+                fx.wetReflections = Mathf.Clamp01(Wetness * 1.1f);
                 // the mood grade, as in the benchmark: warm clear days, golden dusk with cool shadows, dark blue nights where
                 // only the lamps and windows glow, and grey, desaturated, darker storms
                 float dusk = clock != null ? clock.Dusk01 : 0f;
                 float wet = Mathf.Max(RainAmount, StormAmount);
                 Color gain = new Color(1.03f, 1.0f, 0.95f);
-                gain = Color.Lerp(gain, new Color(1.12f, 0.97f, 0.80f), dusk);
+                gain = Color.Lerp(gain, new Color(1.20f, 0.97f, 0.72f), dusk);
                 gain = Color.Lerp(gain, new Color(0.72f, 0.84f, 1.10f), night);
                 gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));
                 Color lift = Color.Lerp(new Color(0f, 0.004f, 0.012f), new Color(0f, 0.012f, 0.035f), Mathf.Max(dusk, night * 0.6f));

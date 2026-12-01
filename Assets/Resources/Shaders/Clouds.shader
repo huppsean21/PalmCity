@@ -48,23 +48,23 @@ Shader "PalmCity/Clouds"
 
             static const float Base = 380.0;
 
-            // cloud density at a point: coverage from big drifting noise, a rounded height profile, detail eroding the edges
+            // cloud density at a point: coverage from the fBm (R) with a sharp threshold, a rounded height profile,
+            // and cellular billows (G) eating into the edges so the outline is crisp cauliflower, not a smeared blob
             float Density (float3 p)
             {
                 float h = saturate((p.y - Base) / _Thickness);
                 float2 wind = _Time.y * float2(2.2, 0.9);
-                float2 q = (p.xz + wind) * 0.00042;
-                float shape = tex2Dlod(_MainTex, float4(q, 0, 0)).r * 0.62
-                            + tex2Dlod(_MainTex, float4(q * 2.3 + 0.37, 0, 0)).r * 0.38;
-                // flat-ish bases, domed tops
-                float profile = saturate(h * 6.0) * saturate((1.0 - h) * 1.6);
-                float cover = shape - _Cover * 0.95;
-                float d = cover * 2.6 * profile - (1.0 - profile) * 0.25;
-                // billowing detail, offset by height so it reads as 3D
-                float2 dq = (p.xz + wind * 1.7) * 0.0031 + p.y * 0.0019;
-                float detail = tex2Dlod(_MainTex, float4(dq, 0, 0)).r * 0.6 + tex2Dlod(_MainTex, float4(dq * 2.9 + 0.71, 0, 0)).r * 0.4;
-                d -= detail * 0.32 * (1.0 - h * 0.5);
-                return saturate(d);
+                float2 q = (p.xz + wind) * 0.00028;
+                float shape = tex2Dlod(_MainTex, float4(q, 0, 0)).r;
+                float profile = saturate(h * 5.0) * saturate((1.0 - h) * 1.4) ;
+                float cover = saturate((shape - _Cover * 0.9) * 5.0);
+                float d = cover * profile;
+                if (d <= 0.0) return 0.0;
+                float2 dq = (p.xz + wind * 1.6) * 0.0021 + p.y * 0.0013;
+                float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.65 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.35;
+                // erode most where the cloud is thin (edges, base, top): remap the coverage by the billows
+                d = saturate((d - (1.0 - billow) * (0.55 + 0.3 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.55));
+                return d;
             }
 
             fixed4 frag (v2f i) : SV_Target
@@ -80,7 +80,7 @@ Shader "PalmCity/Clouds"
                 tIn = max(tIn, 0);
                 float away = tIn * length(dir.xz);
                 if (away > 9000.0) return 0;
-                float span = min(tOut - tIn, 2200.0);
+                float span = min(tOut - tIn, 1500.0);
 
                 float3 sunDir = normalize(_WorldSpaceLightPos0.xyz);
                 float sunUp = saturate(sunDir.y * 4.0 + 0.15);
@@ -90,14 +90,14 @@ Shader "PalmCity/Clouds"
                 float hg = (1 - g * g) / pow(1 + g * g - 2 * g * cosA, 1.5) * 0.0796;
                 float phase = 0.7 + hg * 2.2;
 
-                const int STEPS = 22;
+                const int STEPS = 40;
                 float stepLen = span / STEPS;
                 float jitter = frac(sin(dot(i.pos.xy, float2(12.9898, 78.233))) * 43758.5453);
                 float trans = 1.0;
                 float3 light = 0;
                 float3 sunCol = _Color.rgb * (0.45 + 0.75 * _LightColor0.rgb);
                 float3 ambTop = lerp(unity_AmbientSky.rgb * 1.6, _Color.rgb * 0.95, 0.5);
-                float3 ambBot = unity_AmbientGround.rgb * 0.55 + unity_FogColor.rgb * 0.45;
+                float3 ambBot = (unity_AmbientGround.rgb * 0.5 + unity_FogColor.rgb * 0.3) * 0.8;
                 [loop] for (int s = 0; s < STEPS; s++)
                 {
                     float3 p = cam + dir * (tIn + (s + jitter) * stepLen);
@@ -106,13 +106,13 @@ Shader "PalmCity/Clouds"
                     {
                         // light reaching this point: a short march toward the sun
                         float shadow = 0;
-                        [unroll] for (int k = 1; k <= 3; k++)
-                            shadow += Density(p + sunDir * (k * k * 22.0));
-                        float toSun = exp(-shadow * _Density * 70.0);
+                        [unroll] for (int k = 1; k <= 4; k++)
+                            shadow += Density(p + sunDir * (k * k * 14.0)) * (k * 1.0);
+                        float toSun = exp(-shadow * _Density * 95.0);
                         float powder = 1.0 - exp(-d * 9.0);
                         float h = saturate((p.y - Base) / _Thickness);
                         float3 amb = lerp(ambBot, ambTop, h);
-                        float3 c = sunCol * toSun * phase * powder * sunUp * 1.25 + amb * 0.85;
+                        float3 c = sunCol * toSun * phase * powder * sunUp * 1.45 + amb * lerp(0.35, 0.7, h);
                         float ext = d * _Density * stepLen;
                         float a = 1.0 - exp(-ext);
                         light += trans * a * c;

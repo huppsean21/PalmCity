@@ -104,6 +104,13 @@ namespace PalmCity
         public float sunFlare = 1f;
         /// <summary>The time-of-day and weather grade Weather sets each frame: gain tint and exposure, shadow lift and saturation.</summary>
         public Color moodGain = Color.white;
+        /// <summary>Wet-street screen-space reflections (Weather sets this from how wet the roads are).</summary>
+        public float wetReflections;
+        /// <summary>Street height the reflections treat as the mirror plane.</summary>
+        public float StreetLevel = 0.1f;
+        /// <summary>When 0 or more, used instead of wetReflections (the smoke test compares on and off).</summary>
+        public float wetReflectionsOverride = -1f;
+        public bool WetSsrRan { get; private set; }
         public float moodExposure = 1f;
         public Color moodLift = Color.clear;
         public float moodSaturation = 1f;
@@ -152,6 +159,25 @@ namespace PalmCity
             m_material.SetVector("_MoodLift", new Vector4(moodLift.r, moodLift.g, moodLift.b, moodSaturation));
             SetSun();
 
+            {
+                Matrix4x4 pm = m_camera.projectionMatrix;
+                m_material.SetVector("_ProjInfo", new Vector4(1f / pm.m00, 1f / pm.m11, 0f, 0f));
+            }
+            // wet streets mirror the city: screen-space reflections on the ground, before the glow and the grade
+            RenderTexture wet = null;
+            float wetAmount = wetReflectionsOverride >= 0f ? wetReflectionsOverride : wetReflections;
+            WetSsrRan = false;
+            if (wetAmount > 0.02f)
+            {
+                Vector3 up = m_camera.worldToCameraMatrix.MultiplyVector(Vector3.up);
+                m_material.SetVector("_UpView", new Vector4(up.x, up.y, -up.z, 0f));
+                m_material.SetVector("_WetSSR", new Vector4(wetAmount, m_camera.transform.position.y - StreetLevel, Time.time, 0f));
+                wet = RenderTexture.GetTemporary(source.width, source.height, 0, source.format);
+                Graphics.Blit(source, wet, m_material, 5);
+                source = wet;
+                WetSsrRan = true;
+            }
+
             // contact shadows at half size, softened, then multiplied into the picture
             RenderTexture ao = null;
             AoRunning = ambientOcclusion && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.Depth);
@@ -189,6 +215,8 @@ namespace PalmCity
             Graphics.Blit(source, destination, m_material, 3);
             if (ao != null)
                 RenderTexture.ReleaseTemporary(ao);
+            if (wet != null)
+                RenderTexture.ReleaseTemporary(wet);
 
             for (int i = 0; i < Levels; i++)
             {

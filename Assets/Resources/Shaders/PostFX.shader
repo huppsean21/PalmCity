@@ -19,7 +19,9 @@ Shader "Hidden/PalmCity/PostFX"
     sampler2D _AoTex;
     float4 _ProjInfo;      // x = 1 / projection[0][0], y = 1 / projection[1][1]
     float _AoRadius, _AoStrength, _AoOn, _Sharpen, _Grain;
-    float4 _MoodGain, _MoodLift;   // time-of-day and weather grade: gain (rgb, w = exposure), lift (rgb, w = saturation)
+    float4 _MoodGain, _MoodLift;
+    float4 _WetSSR;        // x = strength (wetness), y = camera height above the street, z = time
+    float4 _UpView;        // world up in the ViewPos frame (x right, y up, z forward)   // time-of-day and weather grade: gain (rgb, w = exposure), lift (rgb, w = saturation)
     sampler2D _LutTex;
     float _Grade, _HeatHaze;
     float4 _Sun;           // xy = sun on screen (0-1), z = strength, w = aspect
@@ -160,6 +162,57 @@ Shader "Hidden/PalmCity/PostFX"
         return half4(ao, ao, ao, 1.0);
     }
 
+    // ---- wet streets: screen-space reflections on the ground plane ----
+    // Ground pixels (flat, near street height) march a reflected ray through the depth buffer; where it meets
+    // something on screen (a building, a lit window, a car, a lamp) that colour is mirrored onto the wet asphalt,
+    // broken up a little by rain ripples, strongest at grazing angles (Fresnel) and faded toward the screen edges.
+    half4 fragSSR (v2f i) : SV_Target
+    {
+        half4 src = tex2D(_MainTex, i.uv);
+        float2 uv = DepthUv(i.uv);
+        float raw = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, uv);
+        if (Linear01Depth(raw) > 0.999) return src;
+        float3 P = ViewPos(uv);
+        float3 up = normalize(_UpView.xyz);
+        float height = _WetSSR.y + dot(P, up);              // world height of this pixel
+        float3 n = normalize(cross(ddy(P), ddx(P)));
+        if (n.z > 0.0) n = -n;
+        if (height > 0.5 || dot(n, up) < 0.9 || P.z > 160.0) return src;
+
+        float3 V = normalize(P);
+        // rain ripples: a small, moving wobble of the mirror normal
+        float2 wp = float2(dot(P, float3(1, 0, 0)), P.z);
+        float rip = sin(wp.x * 7.1 + _WetSSR.z * 6.0) * sin(wp.y * 6.3 - _WetSSR.z * 5.0);
+        float3 N = normalize(up + float3(rip * 0.012, 0, rip * 0.012));
+        float3 R = reflect(V, N);
+        if (dot(R, up) <= 0.0) return src;
+
+        float noise = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+        float t = 0.4 + noise * 0.4;
+        float3 hitCol = 0; float hit = 0;
+        [loop] for (int k = 0; k < 40; k++)
+        {
+            float3 Q = P + R * t;
+            if (Q.z < 0.2) break;
+            float2 quv = (Q.xy / (Q.z * _ProjInfo.xy)) * 0.5 + 0.5;
+            if (any(quv < 0.0) || any(quv > 1.0)) break;
+            float d = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(quv, 0, 0)));
+            float thick = max(0.6, t * 0.12);
+            if (Q.z > d && Q.z - d < thick)
+            {
+                float2 edge = min(quv, 1.0 - quv);
+                hit = saturate(min(edge.x, edge.y) * 12.0) * saturate(1.0 - t / 140.0);
+                hitCol = tex2Dlod(_MainTex, float4(DepthUv(quv), 0, 0)).rgb;
+                break;
+            }
+            t *= 1.13; t += 0.15;
+        }
+        float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(-V, N)), 5.0);
+        float k2 = saturate(_WetSSR.x) * hit * saturate(0.25 + fres * 1.6);
+        src.rgb = lerp(src.rgb, hitCol * 0.85, k2);
+        return src;
+    }
+
     half3 Filmic (half3 x)
     {
         return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
@@ -233,6 +286,12 @@ Shader "Hidden/PalmCity/PostFX"
         Pass { CGPROGRAM
             #pragma vertex vert
             #pragma fragment fragAO
+            #pragma target 3.0
+            ENDCG }
+
+        Pass { CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment fragSSR
             #pragma target 3.0
             ENDCG }
     }
