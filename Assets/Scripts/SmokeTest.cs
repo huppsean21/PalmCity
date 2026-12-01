@@ -2011,6 +2011,29 @@ namespace PalmCity
             {
                 Debug.Log("SMOKE INFO: see-through or glowing near the diver: " + Glowing(p, 6f));
                 {
+                    // a zero or NaN normal lights as NaN (blown-out white that the bloom floods): none in any mesh
+                    // the game builds at run time (the sea weed had them from two-sided blades sharing vertices)
+                    int meshes = 0, bad = 0; var worst = new System.Text.StringBuilder();
+                    var seen = new System.Collections.Generic.HashSet<Mesh>();
+                    foreach (MeshFilter mf in FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+                    {
+                        Mesh m = mf.sharedMesh;
+                        if (m == null || !m.isReadable || !seen.Add(m)) continue;
+#if UNITY_EDITOR
+                        if (UnityEditor.AssetDatabase.Contains(m)) continue;   // imported models are checked by their importer
+#endif
+                        meshes++;
+                        var ns = new System.Collections.Generic.List<Vector3>();
+                        m.GetNormals(ns);
+                        int zero = 0;
+                        foreach (Vector3 n in ns)
+                            if (float.IsNaN(n.x) || float.IsNaN(n.y) || float.IsNaN(n.z) || n.sqrMagnitude < 0.25f) zero++;
+                        if (zero > 0) { bad++; if (worst.Length < 300) worst.Append($"{mf.transform.root.name}/{mf.name} '{m.name}' {zero} of {ns.Count}; "); }
+                    }
+                    Check("procedural meshes have no zero or NaN normals (they light as blown-out white)", meshes > 0 && bad == 0,
+                        $"{meshes} meshes, {bad} with bad normals {worst}");
+                }
+                {
                     // the same picture without the finishing effects (bloom etc), to tell a bloom flood from real geometry
                     float withFx = m_lastWhite;
                     PostFX fx = Camera.main != null ? Camera.main.GetComponent<PostFX>() : null;
