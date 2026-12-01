@@ -12,6 +12,8 @@ namespace PalmCity
     public class SmokeRecorder : MonoBehaviour
     {
         public int width = 960, height = 540, fps = 30;
+        /// <summary>Folder under DevLog the frames go to (a reel can record several clips, one folder each).</summary>
+        public string folder = "video";
         public int Frames { get; private set; }
         public bool Recording { get; private set; }
         /// <summary>Milliseconds the last capture (render, read-back, JPEG) took: recording overhead, not game cost.</summary>
@@ -23,9 +25,10 @@ namespace PalmCity
 
         public void Begin()
         {
-            m_dir = Path.Combine(Application.dataPath, "..", "DevLog", "video");
+            m_dir = Path.Combine(Application.dataPath, "..", "DevLog", folder);
             Directory.CreateDirectory(m_dir);
             foreach (string f in Directory.GetFiles(m_dir, "f*.jpg")) File.Delete(f);
+            if (m_rt != null) m_rt.Release();
             m_rt = new RenderTexture(width, height, 24) { antiAliasing = 2 };
             m_tex = new Texture2D(width, height, TextureFormat.RGB24, false);
             Time.captureFramerate = fps;
