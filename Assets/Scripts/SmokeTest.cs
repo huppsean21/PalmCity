@@ -194,8 +194,9 @@ namespace PalmCity
             Debug.Log($"SMOKE INFO: foot slide while testing the walk: walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2}");
 
             yield return StartCoroutine(GaitChecks(game, player));
-            yield return StartCoroutine(MovementChecks(game, player));
+            // (the arm checks go before the movement checks so traffic comes back the way the driving checks expect)
             yield return StartCoroutine(ArmChecks(game, player));
+            yield return StartCoroutine(MovementChecks(game, player));
 
             // money and cheats
             game.Me.Earn(100);
