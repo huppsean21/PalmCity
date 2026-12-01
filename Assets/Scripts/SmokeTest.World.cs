@@ -469,7 +469,7 @@ namespace PalmCity
                 for (int s = 0; s < Mathf.Min(40, StorefrontKit.FrontCentres.Count); s++)
                 {
                     Vector3 sc = StorefrontKit.FrontCentres[s], sf = StorefrontKit.FrontFacings[s];
-                    Vector3 se = sc + sf * 12f + Vector3.up * 1.6f;
+                    Vector3 se = sc + sf * 9f + Vector3.up * 1.6f;
                     bool clear = true;
                     for (int k = -3; k <= 3 && clear; k++)
                     {
@@ -485,9 +485,9 @@ namespace PalmCity
                 Debug.Log($"SMOKE INFO: shop glass check uses shop front {pick} of {StorefrontKit.FrontCentres.Count}");
                 Vector3 along = Vector3.Cross(Vector3.up, ff);
                 Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
-                // shop windows: the same straight-on view with the real glass and with that glass made opaque (how it used
+                // shop windows (from 9 m, so the shop front fills the frame as it does walking past): the same straight-on view with the real glass and with that glass made opaque (how it used
                 // to look). If the interior does not show through, the two pictures are the same and this fails.
-                Vector3 gEye = fc + ff * 12f + Vector3.up * 1.6f, gAt = fc - ff * 1.5f + Vector3.up * 1.5f;
+                Vector3 gEye = fc + ff * 9f + Vector3.up * 1.6f, gAt = fc - ff * 1.5f + Vector3.up * 1.5f;
                 Material glass = StorefrontKit.Glass;
                 Color glassCol = glass.color;
                 Color[] seeThrough = RenderPixels(gEye, gAt, 320, 180);

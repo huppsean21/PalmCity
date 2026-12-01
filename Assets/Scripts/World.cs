@@ -171,7 +171,9 @@ namespace PalmCity
                 float azimuth = Mathf.Lerp(-110f, 110f, Mathf.Clamp01(dayFraction));
                 Quaternion sunRot = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
                 Color sunCol = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
-                float sunInt = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
+                // the sun dims over 14 degrees ending just below the horizon (the sky still lights the street as it sets), so the
+                // last minutes before the moon takes over fade at half the old rate instead of racing to zero
+                float sunInt = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(-2f, 12f, elevation));
                 // moonlight: dim, blue, from a fixed direction; the sun hands over to it as it sinks from 1.5 degrees to -5
                 float moon = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.5f, -5f, elevation));
                 sun.transform.rotation = Quaternion.Slerp(sunRot, Quaternion.Euler(52f, 35f, 0f), moon);
@@ -200,7 +202,10 @@ namespace PalmCity
             // golden hour keeps its contrast: with the sun low the shade is lit by a dimmer sky, so the long shadows read
             RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01) * (1f - 0.28f * Dusk01);
 
-            StreetLights.SetOn(LampsOn);
+            // the lamps fade up over dusk instead of snapping on (a snap at Night01 0.45 was the evening's biggest brightness step)
+            float lampLevel = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.65f, Night01));
+            StreetLights.SetOn(lampLevel > 0.001f);
+            StreetLights.SetLevel(lampLevel);
             StreetLights.SetFarLevel(Mathf.Clamp01(Night01 * 1.6f));
 
             if (m_clouds != null)
@@ -374,6 +379,7 @@ namespace PalmCity
                 return;
 
             On = on;
+            s_level = -1f;   // the next SetLevel re-applies the brightness after a switch
 
             if (s_bulbMaterial != null)
                 s_bulbMaterial.SetColor("_EmissionColor", on ? LampColor * 5f : Color.black);
@@ -403,6 +409,21 @@ namespace PalmCity
             if (!on)
                 foreach (Light light in s_pool)
                     light.enabled = false;
+        }
+
+        static float s_level = -1f;
+
+        /// <summary>How bright the lamps are, 0 (off) to 1 (full night): bulbs and pooled lights fade together.</summary>
+        public static void SetLevel(float level)
+        {
+            level = Mathf.Clamp01(level);
+            if (Mathf.Abs(level - s_level) < 0.002f) return;
+            s_level = level;
+            if (s_bulbMaterial != null)
+                s_bulbMaterial.SetColor("_EmissionColor", LampColor * (5f * level));
+            if (s_pool != null)
+                foreach (Light light in s_pool)
+                    light.intensity = 3.2f * level;
         }
 
         /// <summary>Moves the pooled lights to the lamps closest to the camera.</summary>
