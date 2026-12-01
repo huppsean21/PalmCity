@@ -27,6 +27,8 @@ namespace PalmCity
         public static Vector2 overrideMove;
         public static bool overrideSprint;
         public static bool overrideHandbrake;
+        /// <summary>Hold aim (bare handed: lock on to the nearest person) while the overrides drive the player.</summary>
+        public static bool overrideAim;
 
         // ---------- settings ----------
 
@@ -86,10 +88,12 @@ namespace PalmCity
         /// <summary>The keyboard and mouse this frame (classic Input Manager).</summary>
         public struct KeyState
         {
-            public bool w, a, s, d, shift, space, h, lmb;
-            public bool spaceDown, eDown, fDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
-            public bool oneDown, twoDown, threeDown;
+            public bool w, a, s, d, shift, space, h, lmb, rmb;
+            public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
+            public bool oneDown, twoDown, threeDown, cDown, minusDown, equalsDown, commaDown, periodDown, rHeld;
+            public bool tabHeld, qHeld, pDown;
             public Vector2 mouse;
+            public float mouseScroll;
         }
 
         /// <summary>The gamepad this frame, sticks and triggers already through the dead zones.</summary>
@@ -98,23 +102,25 @@ namespace PalmCity
             public bool connected;
             public Vector2 leftStick, rightStick;
             public float leftTrigger, rightTrigger;
-            public bool aHeld, bHeld, lsHeld, rtHeld;
+            public bool aHeld, bHeld, lsHeld, rtHeld, rsHeld, rsDown;
             public bool aDown, bDown, xDown, yDown, lbDown, rbDown, rtDown, startDown, selectDown;
             /// <summary>Menu edges: the d-pad or the left stick pushed past halfway this frame.</summary>
             public bool upDown, downDown;
-            public bool dpadLeftDown, dpadRightDown;
+            public bool dpadLeftDown, dpadRightDown, dpadUpDown, dpadDownHeld;
         }
 
         /// <summary>Everything the game asks for, after keyboard and gamepad are combined.</summary>
         public struct Frame
         {
             public Vector2 move, look;
-            public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, useDown;
+            public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, enterPassengerDown, useDown;
             public bool mouseFire, mouseFireDown, padFire, padFireDown, aim;
-            public bool weaponNextDown, weaponPrevDown;
+            public bool weaponNextDown, weaponPrevDown, coverDown;
             public bool pauseDown, saveDown, hourForwardDown, hourBackDown;
             public bool menuUp, menuDown, menuConfirm, menuBack;
             public bool choose1, choose2, choose3;
+            public bool radioNextDown, radioPrevDown, radioWheelHeld;
+            public bool weaponWheelHeld, waypointDown;
         }
 
         /// <summary>Radial dead zone that rescales what is left to 0..1, so small drift is ignored
@@ -139,7 +145,7 @@ namespace PalmCity
         /// <summary>
         /// Turns raw device state into actions. San Andreas style gamepad defaults:
         /// left stick move / steer, right stick look, RT gas or fire, LT brake-reverse or aim,
-        /// A jump / handbrake, B sprint, Y car, X use, LB/RB weapon, L3 horn, d-pad left/right time,
+        /// A jump / handbrake, B sprint, Y car (d-pad up: passenger door), X use, LB/RB weapon, L3 horn, d-pad left/right time,
         /// Start pause, Back save. <paramref name="padGameplay"/> false keeps only the menu buttons
         /// (used while paused).
         /// </summary>
@@ -164,16 +170,27 @@ namespace PalmCity
             f.repDown = f.jumpDown;
             f.horn = k.h || (g && p.lsHeld);
             f.enterExitDown = k.fDown || (g && p.yDown);
+            f.enterPassengerDown = k.gDown || (g && p.dpadUpDown);
             f.useDown = k.eDown || (g && p.xDown);
 
             f.mouseFire = k.lmb;
             f.mouseFireDown = k.lmbDown;
             f.padFire = g && !inCar && p.rtHeld;
             f.padFireDown = g && !inCar && p.rtDown;
-            f.aim = g && !inCar && p.leftTrigger > 0.5f;
+            // hold to aim (or, bare handed, to lock on to someone): the right mouse button or LT
+            f.aim = !inCar && (k.rmb || (g && p.leftTrigger > 0.5f));
 
-            f.weaponNextDown = k.qDown || (g && p.rbDown);
-            f.weaponPrevDown = g && p.lbDown;
+            f.weaponNextDown = k.qDown || (g && !inCar && p.rbDown);
+            f.weaponPrevDown = g && !inCar && p.lbDown;
+            // C or the right stick click: take or leave cover (GTA V)
+            f.coverDown = k.cDown || (g && p.rsDown);
+
+            f.radioNextDown = k.equalsDown || k.periodDown || k.mouseScroll > 0.02f || (g && inCar && p.rbDown);
+            f.radioPrevDown = k.minusDown || k.commaDown || k.mouseScroll < -0.02f || (g && inCar && p.lbDown);
+            f.radioWheelHeld = k.rHeld || (g && p.dpadDownHeld);
+            // Tab, or R3 on a pad: the wheel itself waits a beat so a tap still does something else
+            f.weaponWheelHeld = k.tabHeld || (g && p.rsHeld);
+            f.waypointDown = k.pDown;
 
             f.pauseDown = k.escDown || (p.connected && p.startDown);
             f.saveDown = k.f5Down || (p.connected && p.selectDown);
@@ -230,6 +247,7 @@ namespace PalmCity
             p.aHeld = pad.buttonSouth.isPressed;
             p.bHeld = pad.buttonEast.isPressed;
             p.lsHeld = pad.leftStickButton.isPressed;
+            p.rsHeld = pad.rightStickButton.isPressed;
             p.rtHeld = pad.rightTrigger.isPressed;
 
             p.aDown = pad.buttonSouth.wasPressedThisFrame;
@@ -239,6 +257,7 @@ namespace PalmCity
             p.lbDown = pad.leftShoulder.wasPressedThisFrame;
             p.rbDown = pad.rightShoulder.wasPressedThisFrame;
             p.rtDown = pad.rightTrigger.wasPressedThisFrame;
+            p.rsDown = pad.rightStickButton.wasPressedThisFrame;
             p.startDown = pad.startButton.wasPressedThisFrame;
             p.selectDown = pad.selectButton.wasPressedThisFrame;
 
@@ -246,6 +265,8 @@ namespace PalmCity
             p.downDown = pad.dpad.down.wasPressedThisFrame || pad.leftStick.down.wasPressedThisFrame;
             p.dpadLeftDown = pad.dpad.left.wasPressedThisFrame;
             p.dpadRightDown = pad.dpad.right.wasPressedThisFrame;
+            p.dpadUpDown = pad.dpad.up.wasPressedThisFrame;
+            p.dpadDownHeld = pad.dpad.down.isPressed;
             return p;
         }
 #endif
@@ -263,8 +284,16 @@ namespace PalmCity
             }
         }
 
+        /// <summary>
+        /// Test hook for the keyboard: when set, it stands in for the physical keys and flows through the same
+        /// <see cref="Compose"/> path as a real key press (the legacy Input Manager cannot be fed from code).
+        /// </summary>
+        public static KeyState? forcedKeys;
+
         static KeyState ReadKeys()
         {
+            if (forcedKeys.HasValue)
+                return forcedKeys.Value;
             return new KeyState
             {
                 w = Input.GetKey(KeyCode.W),
@@ -275,9 +304,11 @@ namespace PalmCity
                 space = Input.GetKey(KeyCode.Space),
                 h = Input.GetKey(KeyCode.H),
                 lmb = Input.GetMouseButton(0),
+                rmb = Input.GetMouseButton(1),
                 spaceDown = Input.GetKeyDown(KeyCode.Space),
                 eDown = Input.GetKeyDown(KeyCode.E),
                 fDown = Input.GetKeyDown(KeyCode.F),
+                gDown = Input.GetKeyDown(KeyCode.G),
                 qDown = Input.GetKeyDown(KeyCode.Q),
                 escDown = Input.GetKeyDown(KeyCode.Escape),
                 f5Down = Input.GetKeyDown(KeyCode.F5),
@@ -287,7 +318,17 @@ namespace PalmCity
                 oneDown = Input.GetKeyDown(KeyCode.Alpha1),
                 twoDown = Input.GetKeyDown(KeyCode.Alpha2),
                 threeDown = Input.GetKeyDown(KeyCode.Alpha3),
+                cDown = Input.GetKeyDown(KeyCode.C),
+                minusDown = Input.GetKeyDown(KeyCode.Minus),
+                equalsDown = Input.GetKeyDown(KeyCode.Equals),
+                commaDown = Input.GetKeyDown(KeyCode.Comma),
+                periodDown = Input.GetKeyDown(KeyCode.Period),
+                rHeld = Input.GetKey(KeyCode.R),
+                tabHeld = Input.GetKey(KeyCode.Tab),
+                qHeld = Input.GetKey(KeyCode.Q),
+                pDown = Input.GetKeyDown(KeyCode.P),
                 mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")),
+                mouseScroll = Input.mouseScrollDelta.y,
             };
         }
 
@@ -318,6 +359,7 @@ namespace PalmCity
                         move = overrideMove,
                         sprint = overrideSprint,
                         handbrake = overrideHandbrake,
+                        aim = overrideAim,
                         pauseDown = k.escDown,
                         saveDown = k.f5Down,
                         hourForwardDown = k.rightBracketDown,
@@ -343,6 +385,8 @@ namespace PalmCity
         public static bool JumpDown => Current.jumpDown;
         public static bool Horn => Current.horn;
         public static bool EnterExitDown => Current.enterExitDown;
+        /// <summary>G or d-pad up: get in by the passenger's door.</summary>
+        public static bool EnterPassengerDown => Current.enterPassengerDown;
         public static Vector2 Look => Current.look;
 
         /// <summary>E or X: use a shop, the gym or the spray garage, or leave it.</summary>
@@ -373,6 +417,8 @@ namespace PalmCity
         public static bool Aim => Current.aim;
         public static bool WeaponNextDown => Current.weaponNextDown;
         public static bool WeaponPrevDown => Current.weaponPrevDown;
+        /// <summary>C or R3: take or leave cover.</summary>
+        public static bool CoverDown => Current.coverDown;
         public static bool PauseDown => Current.pauseDown;
         public static bool SaveDown => Current.saveDown;
         public static bool HourForwardDown => Current.hourForwardDown;
@@ -383,5 +429,14 @@ namespace PalmCity
         public static bool MenuDown => Current.menuDown;
         public static bool MenuConfirm => Current.menuConfirm;
         public static bool MenuBack => Current.menuBack;
+
+        /// <summary>Equals, period, mouse wheel up, or (in a car) RB: next radio station.</summary>
+        public static bool RadioNextDown => Current.radioNextDown;
+        /// <summary>Minus, comma, mouse wheel down, or (in a car) LB: previous radio station.</summary>
+        public static bool RadioPrevDown => Current.radioPrevDown;
+        /// <summary>R or d-pad down held: radio wheel.</summary>
+        public static bool RadioWheelHeld => Current.radioWheelHeld;
+        public static bool WeaponWheelHeld => Current.weaponWheelHeld;
+        public static bool WaypointDown => Current.waypointDown;
     }
 }

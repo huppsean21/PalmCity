@@ -1,0 +1,12 @@
+Kickflip.fbx (and Textures/Kickflip_*.png) is converted from "BMX Bike" by Grab3D
+https://grab3d.com/models/vehicles/bmx-bike/
+
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+
+To the extent possible under law, Grab3D has waived all copyright and related or neighboring rights to the
+3D models, textures and images in this package. This work is published from: Germany.
+
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+Origin note from Grab3D: built procedurally with Blender scripts; the scripts were written with the help of an
+AI coding assistant. No generative AI model produced the geometry or textures directly.

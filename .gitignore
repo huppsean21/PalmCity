@@ -24,3 +24,9 @@
 # downloaded packs: already unpacked into Assets/Resources
 /*.zip
 /*.tmp
+
+# User Track Player: never commit a player's own music
+/UserTracks/
+/Assets/Resources/Audio/Music/User/
+Tools/audio/radio_dl/
+Tools/audio/radio/pieces.json

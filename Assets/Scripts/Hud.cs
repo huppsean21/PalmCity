@@ -65,31 +65,34 @@ namespace PalmCity
             float w = Screen.width, h = Screen.height;
             PlayerController player = game.Player;
 
-            // money and health, top right
-            Shadowed(new Rect(w - 420, 20, 400, 44), "$" + game.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
-            Bar(new Rect(w - 220, 70, 200, 16), player.health / player.maxHealth, new Color(0.8f, 0.15f, 0.15f));
+            // money and the clock stay top right; health and armour live under the radar
+            Shadowed(new Rect(w - 420, 20, 400, 44), "$" + game.Me.Money.ToString("D8"), m_money, new Color(0.2f, 0.62f, 0.25f));
+
+            // the breath meter: under water, and while sprinting has used some
+            Swimmer swim = player.Swim;
+            if (swim != null && swim.Current == Swimmer.Mode.Under)
+                Bar(new Rect(w - 220, 92, 200, 10), swim.Lungs, new Color(0.85f, 0.9f, 1f));
+            else if (player.CurrentCar == null && player.Breath < 0.999f)
+                Bar(new Rect(w - 220, 92, 200, 6), player.Breath, player.Winded ? new Color(0.9f, 0.5f, 0.2f) : new Color(0.85f, 0.85f, 0.3f));
 
             m_toast.alignment = TextAnchor.MiddleRight;
-            Shadowed(new Rect(w - 420, 150, 400, 30), game.Clock.ClockText, m_toast, Color.white);
+            Shadowed(new Rect(w - 420, 70, 400, 30), game.Clock.ClockText, m_toast, Color.white);
             m_toast.alignment = TextAnchor.MiddleCenter;
 
             Car car = player.CurrentCar;
             if (car != null)
-            {
-                Bar(new Rect(w - 220, 92, 200, 12), car.health / car.maxHealth, new Color(0.3f, 0.6f, 0.9f));
-                Shadowed(new Rect(w - 420, 108, 400, 44), Mathf.RoundToInt(Mathf.Abs(car.Speed) * 2.237f) + " mph", m_money, Color.white);
-            }
+                Shadowed(new Rect(w - 420, 100, 400, 44), Mathf.RoundToInt(Mathf.Abs(car.Speed) * 2.237f) + " mph", m_money, Color.white);
 
             // controls, bottom left (gamepad hints only while a gamepad is plugged in)
             string help;
             if (GameInput.PadConnected)
                 help = car != null
-                    ? "LS steer   RT gas   LT brake/reverse   A handbrake   L3 horn   Y exit   X spray   D-pad time   Start pause"
-                    : "LS move   RS look   B sprint   A jump   Y enter car   X use   RT fire   LT aim   LB/RB weapon   D-pad time   Start pause";
+                    ? "LS steer   RT gas   LT brake/reverse   A handbrake   L3 horn   Y exit   X spray   LB/RB radio   hold D-pad down radio wheel   R3 weapons   P waypoint   D-pad L/R time   Start pause"
+                    : "LS move   RS look   B sprint   A jump   Y enter car   X use   RT fire   LT aim   LB/RB weapon   hold R3 weapon wheel   P waypoint   D-pad time   Start pause";
             else
                 help = car != null
-                    ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   [ ] time   Esc pause"
-                    : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   [ ] time   Esc pause";
+                    ? "W/S drive   A/D steer   Space handbrake   H horn   F exit   -/= radio   hold R radio wheel   Tab weapons   P waypoint   [ ] time   Esc pause"
+                    : "WASD move   Shift sprint   Space jump   F enter car   E use   LMB fire   Q weapon   Tab weapon wheel   P waypoint   [ ] time   Esc pause";
             Shadowed(new Rect(20, h - 34, 1100, 24), help, m_label, Color.white);
 
             // messages, top centre
@@ -111,10 +114,11 @@ namespace PalmCity
         public int MenuIndex => m_menuIndex;
 
         /// <summary>Pause menu entries top to bottom: 0 resume, 1 save, 2 cheat codes, 3 new game, 4 quit,
-        /// 5 sound, and 6 stick look speed while a gamepad is plugged in.</summary>
-        public int MenuCount => GameInput.PadConnected ? 7 : 6;
+        /// 5 sound, 6 crowds (street density, saved), and 7 stick look speed while a gamepad is plugged in.</summary>
+        public int MenuCount => GameInput.PadConnected ? 8 : 7;
+        public const int DensityEntry = 6;
 
-        string MenuLabel(Game game, int index)
+        public string MenuLabel(Game game, int index)
         {
             switch (index)
             {
@@ -124,11 +128,12 @@ namespace PalmCity
                 case 3: return "New game";
                 case 4: return "Quit";
                 case 5: return game.SoundOn ? "Sound: on" : "Sound: off";
+                case DensityEntry: return "Crowds: " + Density.Label;
                 default: return "Stick look speed: " + GameInput.LookSensitivity.ToString("0.##") + "x";
             }
         }
 
-        void ActivateMenu(Game game, int index)
+        public void ActivateMenu(Game game, int index)
         {
             switch (index)
             {
@@ -137,7 +142,7 @@ namespace PalmCity
                     break;
                 case 1:
                     game.Save();
-                    Sfx.Play(Sfx.Blip, 0.5f);
+                    Sfx.Play("UI/Save", 0.6f);
                     Toast("Game saved");
                     break;
                 case 2:
@@ -158,7 +163,11 @@ namespace PalmCity
                 case 5:
                     game.SetSound(!game.SoundOn);
                     break;
-                case 6:
+                case DensityEntry:
+                    Density.Cycle();
+                    Toast("Crowds: " + Density.Label, 2f);
+                    break;
+                case 7:
                     GameInput.CycleLookSensitivity();
                     break;
             }
@@ -209,12 +218,12 @@ namespace PalmCity
 
             Shadowed(new Rect(0, h * 0.22f, w, 60), "PALM CITY", m_title, new Color(1f, 0.55f, 0.75f));
 
-            float bw = 260, bh = 44, x = w * 0.5f - bw * 0.5f, y = h * 0.4f;
+            float bw = 260, bh = 44, x = w * 0.5f - bw * 0.5f, y = h * 0.34f;
             bool pad = GameInput.PadConnected;
             int count = MenuCount;
             for (int i = 0; i < count; i++)
             {
-                Rect r = new Rect(x, y + 54 * i, bw, bh);
+                Rect r = new Rect(x, y + 50 * i, bw, bh);
                 if (pad && i == m_menuIndex)
                 {
                     // highlight for the gamepad selection
@@ -226,7 +235,7 @@ namespace PalmCity
                     ActivateMenu(game, i);
             }
             if (pad)
-                Shadowed(new Rect(0, y + 54 * count + 6, w, 24), "D-pad / left stick to move   A choose   B resume", m_toast, Color.white);
+                Shadowed(new Rect(0, y + 50 * count + 6, w, 24), "D-pad / left stick to move   A choose   B resume", m_toast, Color.white);
         }
     }
 
@@ -244,12 +253,13 @@ namespace PalmCity
 
         static readonly List<Cheat> s_cheats = new List<Cheat>
         {
-            new Cheat { code = "HESOYAM", description = "health, repair, $250,000", apply = g =>
+            new Cheat { code = "HESOYAM", description = "health, armour, repair, $250,000", apply = g =>
             {
                 g.Player.health = g.Player.maxHealth;
+                g.Player.armour = g.Player.maxArmour;
                 if (g.Player.CurrentCar != null) g.Player.CurrentCar.Repair();
-                g.AddMoney(250000);
-                return "Health, repair and $250,000";
+                g.Me.Earn(250000);
+                return "Health, armour, repair and $250,000";
             }},
             new Cheat { code = "AIWPRTON", description = "tank", apply = g => SpawnCar(g, CarType.Tank, "Tank") },
             new Cheat { code = "VROCKPOKEY", description = "sports car", apply = g => SpawnCar(g, CarType.Sports, "Sports car") },
@@ -266,9 +276,9 @@ namespace PalmCity
                 g.Arms.Give(Weapons.Kind.Shotgun, 60); g.Arms.Give(Weapons.Kind.Smg, 300); g.Arms.Give(Weapons.Kind.Pistol, 120);
                 return "Weapons";
             }},
-            new Cheat { code = "OSRBLHH", description = "wanted +2", apply = g => { g.Heat.SetStars(g.Heat.Stars + 2); return "Wanted level up"; } },
-            new Cheat { code = "ASNAEB", description = "clear wanted", apply = g => { g.Heat.Clear(); return "Wanted level cleared"; } },
-            new Cheat { code = "LJSPQK", description = "max wanted", apply = g => { g.Heat.SetStars(Wanted.MaxStars); return "Most wanted"; } },
+            new Cheat { code = "OSRBLHH", description = "wanted +2", apply = g => { g.Me.SetStars(g.Me.Stars + 2); return "Wanted level up"; } },
+            new Cheat { code = "ASNAEB", description = "clear wanted", apply = g => { g.Me.ClearWanted(); return "Wanted level cleared"; } },
+            new Cheat { code = "LJSPQK", description = "max wanted", apply = g => { g.Me.SetStars(Wanted.MaxStars); return "Most wanted"; } },
             new Cheat { code = "GOODBYECRUELWORLD", description = "respawn", apply = g => { g.Respawn("Wasted"); return null; } },
         };
 
@@ -306,7 +316,7 @@ namespace PalmCity
                     continue;
 
                 string message = cheat.apply(game);
-                Sfx.Play(Sfx.Cheat, 0.6f);
+                Sfx.Play("UI/Cheat", 0.7f);
                 if (!string.IsNullOrEmpty(message))
                     game.Hud.Toast("Cheat activated: " + message);
                 return true;

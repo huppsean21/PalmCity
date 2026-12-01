@@ -7,7 +7,9 @@ namespace PalmCity
     [RequireComponent(typeof(CharacterController))]
     public class PlayerController : MonoBehaviour
     {
-        public float walkSpeed = 5f;
+        /// <summary>Jogging pace at full stick (San Andreas: 5.7 m/s); a light push walks at 1.6.</summary>
+        public float walkSpeed = 5.7f;
+        /// <summary>Top sprint, reached by tapping sprint (San Andreas: about 9.4 m/s); held, a sprint is 6.7.</summary>
         public float sprintSpeed = 9.5f;
         public float jumpSpeed = 6.5f;
         public float gravity = 20f;
@@ -15,9 +17,26 @@ namespace PalmCity
 
         public float health = 100f;
         public float maxHealth = 100f;
+        public float armour;
+        public float maxArmour = 100f;
+
+        /// <summary>Combat damage hits armour first; crashes and falls go straight to health.</summary>
+        public void Hurt(float amount, bool useArmour = true)
+        {
+            if (amount <= 0f) return;
+            if (useArmour && armour > 0f)
+            {
+                float soak = Mathf.Min(armour, amount);
+                armour -= soak;
+                amount -= soak;
+            }
+            health -= amount;
+        }
 
         public Car CurrentCar { get; private set; }
         public bool IsGrounded => m_controller != null && m_controller.isGrounded;
+        /// <summary>Up (+) or down (-) speed, m/s (the camera widens on a long fall).</summary>
+        public float VerticalSpeed => m_verticalSpeed;
 
         /// <summary>Camera yaw in degrees; movement is relative to it.</summary>
         public float lookYaw;
@@ -41,6 +60,15 @@ namespace PalmCity
 
             var player = go.AddComponent<PlayerController>();
             player.BuildVisual();
+            player.Fists = go.AddComponent<Melee>();
+            player.Swim = go.AddComponent<Swimmer>();
+            player.Cover = go.AddComponent<Cover>();
+            // the feet meet the real ground on slopes and kerbs
+            if (player.Body != null && player.Body.Anim != null)
+            {
+                FootIK feet = player.Body.Anim.gameObject.AddComponent<FootIK>();
+                feet.owner = go.transform;
+            }
             return player;
         }
 
@@ -81,30 +109,50 @@ namespace PalmCity
 
             if (CurrentCar != null)
             {
-                // ride along with the car
-                transform.position = CurrentCar.transform.position;
+                // ride along with the car; on a bike or quad, sit on the saddle in plain view
+                VehicleSpec ride = CurrentCar.Spec;
+                if (ride != null && ride.riderVisible)
+                {
+                    transform.SetPositionAndRotation(CurrentCar.RiderSeatPosition, CurrentCar.RiderRotation);
+                    Body.SetRide(1f, CurrentCar.PedalPhase, ride.pedal ? 1f : 0f, ride.riderLean);
+                    Body.SetRideTargets(CurrentCar.AnchorSeat, CurrentCar.AnchorFootL, CurrentCar.AnchorFootR, CurrentCar.AnchorGripL, CurrentCar.AnchorGripR);
+                }
+                else if (CurrentCar.HasCabin)
+                {
+                    // in plain view behind the wheel, as in San Andreas
+                    transform.SetPositionAndRotation(CurrentCar.SeatPosition, CurrentCar.transform.rotation);
+                    SitAtWheel(CurrentCar);
+                }
+                else
+                    transform.position = CurrentCar.transform.position;
                 if (GameInput.EnterExitDown)
                     BeginExit();
                 return;
             }
 
-            if (GameInput.EnterExitDown)
+            if (GameInput.EnterExitDown || GameInput.EnterPassengerDown)
             {
+                int side = GameInput.EnterPassengerDown && !GameInput.EnterExitDown ? Car.PassengerSide : Car.DriverSide;
                 Car car = FindNearestCar();
                 // no parked car in reach: take one out of the traffic
                 if (car == null && Traffic.Instance != null)
                 {
                     car = Traffic.Instance.ConvertNear(transform.position, enterCarDistance);
-                    if (car != null && Wanted.Instance != null)
-                        Wanted.Instance.Commit("Car theft", 1);
+                    PlayerState thief = PlayerState.Of(this);
+                    if (car != null && thief != null)
+                        thief.AddHeat("Car theft", 1);
                 }
                 if (car != null)
                 {
-                    BeginEnter(car);
+                    BeginEnter(car, side);
                     return;
                 }
             }
 
+            if (Swim != null && Swim.Tick(Time.deltaTime))
+                return;
+            if (Cover != null && Cover.Tick(Time.deltaTime))
+                return;
             HitByCars();
             Move();
         }
@@ -130,81 +178,213 @@ namespace PalmCity
 
                 health -= speed * 2.2f;
                 m_nextCarHit = Time.time + 1f;
-                Sfx.Play(Sfx.Crash, 0.5f);
+                Sfx.Play("Melee/HitHeavy", 0.8f);
+                Sfx.Play("Voice/Pain", 0.8f);
                 m_controller.Move(v.normalized * 1.3f + Vector3.up * 0.2f);
                 break;
             }
         }
 
+        // ---------- on foot, San Andreas style ----------
+        // CJ's paces (citwiki ped style data: WALK_player, run_player, sprint_civi): a walk at 1.6 m/s on a
+        // gentle push of the stick, a jog at 5.7 at full tilt, a sprint at 6.7 while sprint is held, and up to
+        // ~9.4 (34 km/h) when it is tapped. Starting and stopping take a moment (about a third of a second from a
+        // jog), turning is quick but not instant (a 180 at a jog takes ~0.35 s) and wider at a sprint, and
+        // sprinting uses up breath, more so when tapping, that comes back while not sprinting.
+        public const float Accel = 16f, Decel = 16f;
+        public const float WalkTurn = 720f, JogTurn = 520f, SprintTurn = 320f;
+        /// <summary>The share of sprintSpeed (the tapped top speed) that a held sprint reaches: 6.7 of 9.5.</summary>
+        public const float HeldSprintShare = CharacterKit.SprintClipSpeed / 9.5f;
+
+        float m_groundSpeed, m_burst, m_lastSprintPress = -9f;
+        bool m_sprintWas, m_winded;
+
+        /// <summary>Current speed over the ground on foot, metres a second.</summary>
+        public float GroundSpeed => m_groundSpeed;
+        /// <summary>Breath for sprinting, 0..1. At 0 the player can only jog until it is back over 0.3.</summary>
+        public float Breath { get; private set; } = 1f;
+        public bool Winded => m_winded;
+        /// <summary>Extra pace from tapping sprint, 0..1.</summary>
+        public float Burst => m_burst;
+        /// <summary>True while the sprint button is held or was tapped in the last 0.35 s.</summary>
+        public bool Sprinting { get; private set; }
+        /// <summary>Swimming (surface, under, climbing out).</summary>
+        public Swimmer Swim { get; private set; }
+        /// <summary>Taking cover behind walls and cars (GTA V).</summary>
+        public Cover Cover { get; private set; }
+        /// <summary>The melee fighting on foot (fists, kicks, lock-on, block).</summary>
+        public Melee Fists { get; private set; }
+
+        /// <summary>Full breath again (tests, respawning).</summary>
+        public void RestoreBreath() { Breath = 1f; m_winded = false; m_burst = 0f; }
+
+        /// <summary>The speed the stick and sprint ask for (before acceleration).</summary>
+        float TargetSpeed(float stick, bool sprintHeld, bool sprintPressed, float dt)
+        {
+            if (stick < 0.05f)
+                return 0f;
+            float lifeStamina = Game.Instance != null && Game.Instance.Life != null ? Game.Instance.Life.Stamina / 100f : 0f;
+            float slow = CharacterKit.WalkClipSpeed * walkSpeed / CharacterKit.RunClipSpeed;   // walk scales with the jog (fat)
+            float pace = stick <= 0.6f ? slow : Mathf.Lerp(slow, walkSpeed, Mathf.InverseLerp(0.6f, 0.85f, stick));
+
+            if (sprintPressed && !m_winded)
+            {
+                m_lastSprintPress = Time.time;
+                m_burst = Mathf.Min(1f, m_burst + 0.45f);
+            }
+            Sprinting = stick > 0.6f && !m_winded && (sprintHeld || Time.time - m_lastSprintPress < 0.35f);
+            m_burst = Mathf.Max(0f, m_burst - dt * 0.3f);
+            if (Sprinting)
+            {
+                // a fitter body (the treadmill's stamina stat) runs out of breath later: ~9 s to ~22 s held
+                float drain = Mathf.Lerp(0.11f, 0.045f, lifeStamina) * (1f + m_burst);
+                Breath = Mathf.Max(0f, Breath - drain * dt);
+                if (Breath <= 0f) { m_winded = true; m_burst = 0f; }
+                float held = sprintSpeed * HeldSprintShare;
+                pace = Mathf.Max(pace, held + (sprintSpeed - held) * m_burst);
+            }
+            else
+            {
+                Breath = Mathf.Min(1f, Breath + dt * 0.2f);
+                if (m_winded && Breath > 0.3f) m_winded = false;
+                if (!sprintHeld) m_burst = Mathf.Max(0f, m_burst - dt * 0.6f);
+            }
+            return pace;
+        }
+
         void Move()
         {
+            float dt = Time.deltaTime;
             Vector2 input = GameInput.Move;
             Quaternion yaw = Quaternion.Euler(0f, lookYaw, 0f);
             Vector3 dir = yaw * new Vector3(input.x, 0f, input.y);
+            float stick = Mathf.Min(1f, dir.magnitude);
             if (dir.sqrMagnitude > 1f)
                 dir.Normalize();
 
-            float speed = GameInput.Sprint ? sprintSpeed : walkSpeed;
+            bool sprintHeld = GameInput.Sprint;
+            bool sprintPressed = sprintHeld && !m_sprintWas;
+            m_sprintWas = sprintHeld;
+
+            if (Fists == null) Fists = GetComponent<Melee>();
+            bool locked = Fists != null && Fists.LockedOn;
+            bool committed = Fists != null && Fists.Attacking;
+
+            float target;
+            if (committed) target = 0f;                                    // a swing plants the feet
+            else if (locked) target = stick < 0.05f ? 0f : CharacterKit.WalkClipSpeed * 1.1f;   // circling in a fighting stance
+            else target = TargetSpeed(stick, sprintHeld, sprintPressed && (Fists == null || !Fists.WantsKick), dt);
+            if (committed || locked) { Sprinting = false; Breath = Mathf.Min(1f, Breath + dt * 0.2f); }
+
+            Vector3 forward = transform.forward;
+            if (dir.sqrMagnitude > 0.0025f && !locked && !committed)
+            {
+                // turn toward the stick; a sharp turn sheds speed first (the weight of the body)
+                float off = Vector3.Angle(forward, dir);
+                target *= Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(70f, 170f, off));
+                float rate = m_groundSpeed < CharacterKit.RunClipSpeed
+                    ? Mathf.Lerp(WalkTurn, JogTurn, Mathf.InverseLerp(CharacterKit.WalkClipSpeed, CharacterKit.RunClipSpeed, m_groundSpeed))
+                    : Mathf.Lerp(JogTurn, SprintTurn, Mathf.InverseLerp(CharacterKit.RunClipSpeed, sprintSpeed, m_groundSpeed));
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), rate * dt);
+            }
+            else if (locked && Fists.Target != null)
+            {
+                Vector3 to = Fists.Target.Root.position - transform.position;
+                to.y = 0f;
+                if (to.sqrMagnitude > 0.01f)
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to), 720f * dt);
+            }
+
+            m_groundSpeed = Mathf.MoveTowards(m_groundSpeed, target, (target > m_groundSpeed ? Accel : Decel) * dt);
+            // moving the way the body faces (or, locked on, the way the stick points while facing the target)
+            Vector3 heading = locked && dir.sqrMagnitude > 0.0025f ? dir.normalized : transform.forward;
 
             if (m_controller.isGrounded)
             {
                 m_verticalSpeed = -1f;
-                if (GameInput.JumpDown)
+                if (GameInput.JumpDown && !locked)
                     m_verticalSpeed = jumpSpeed;
             }
             else
             {
-                m_verticalSpeed -= gravity * Time.deltaTime;
+                m_verticalSpeed -= gravity * dt;
             }
 
             float fallSpeed = m_verticalSpeed;
-            Vector3 velocity = dir * speed + Vector3.up * m_verticalSpeed;
-            m_controller.Move(velocity * Time.deltaTime);
+            Vector3 velocity = heading * m_groundSpeed + Vector3.up * m_verticalSpeed;
+            m_controller.Move(velocity * dt);
 
             // footsteps while moving on the ground, and a thump when landing
             bool grounded = m_controller.isGrounded;
             if (grounded && !m_wasGrounded && fallSpeed < -4f)
-                Sfx.Play(Sfx.Land, 0.6f);
+                Sfx.PlayAt("Footsteps/Land", transform.position, 0.6f);
             m_wasGrounded = grounded;
 
             if (Body != null)
-                Body.SetMotion(dir.magnitude * speed, grounded);
+                Body.SetMotion(m_groundSpeed, grounded);
 
-            if (grounded && dir.sqrMagnitude > 0.01f)
+            if (grounded && m_groundSpeed > 0.5f)
             {
-                m_stepTimer += Time.deltaTime;
-                float interval = GameInput.Sprint ? 0.27f : 0.42f;
+                m_stepTimer += dt;
+                bool fast = m_groundSpeed > CharacterKit.RunClipSpeed + 0.3f;
+                float interval = fast ? 0.27f : m_groundSpeed > 3f ? 0.36f : 0.5f;
                 if (m_stepTimer >= interval)
                 {
                     m_stepTimer = 0f;
-                    Sfx.PlayStep(GameInput.Sprint ? 0.4f : 0.28f);
+                    Sfx.PlayStep(fast ? 0.45f : 0.32f, transform.position, true);
                 }
             }
             else
             {
                 m_stepTimer = 0.3f;   // first step comes quickly after starting to move
             }
-
-            if (dir.sqrMagnitude > 0.01f)
-            {
-                Quaternion target = Quaternion.LookRotation(dir);
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, target, 720f * Time.deltaTime);
-            }
         }
 
-        /// <summary>Walk to the door, open it, sit down, close it.</summary>
-        public void BeginEnter(Car car)
+        /// <summary>Walk (or run) to the driver's door, open it, climb in, close it.</summary>
+        public void BeginEnter(Car car) => BeginEnter(car, Car.DriverSide);
+
+        /// <summary>
+        /// San Andreas-style entry by one front door (Car.DriverSide or Car.PassengerSide): go round to the
+        /// door, try the handle (a locked car stays shut), open it, drag out anyone in the driver's seat,
+        /// climb in, close it, and slide across from the passenger's seat. Bikes and quads are mounted from
+        /// the nearer side; a rider is shoved off first.
+        /// </summary>
+        public void BeginEnter(Car car, int side)
         {
-            if (!Busy && CurrentCar == null && car != null && car.Driver == null)
-                StartCoroutine(EnterRoutine(car));
+            if (!Busy && CurrentCar == null && car != null && car.Driver == null && !car.Flooded && (Swim == null || !Swim.Swimming))
+                StartCoroutine(EnterRoutine(car, side));
         }
 
-        /// <summary>Open the door, climb out, close it.</summary>
+        /// <summary>Open the door, climb out, close it; at speed, dive out and tumble.</summary>
         public void BeginExit()
         {
-            if (!Busy && CurrentCar != null)
+            if (Busy || CurrentCar == null)
+                return;
+            if (Mathf.Abs(CurrentCar.Speed) > BailOutSpeed)
+                StartCoroutine(BailOutRoutine());
+            else
                 StartCoroutine(ExitRoutine());
         }
+
+        /// <summary>Faster than this (m/s), getting out means diving out of the moving car.</summary>
+        public const float BailOutSpeed = 6f;
+
+        /// <summary>Tries at a locked car's handle, and when the last one was.</summary>
+        public int LockedTries { get; private set; }
+        public float LockedAt { get; private set; } = -100f;
+        /// <summary>Bail-outs from a moving car: when, and how fast it was going.</summary>
+        public float BailedAt { get; private set; } = -100f;
+        public float BailedSpeed { get; private set; }
+        /// <summary>How far over the body is rolled right now (0 upright; it tumbles after a bail-out).</summary>
+        public float TumbleAngle => m_visual != null ? Quaternion.Angle(m_visual.localRotation, Quaternion.identity) : 0f;
+        /// <summary>Carjackings (drivers dragged out, riders knocked off), and the last one's details.</summary>
+        public int Jacks { get; private set; }
+        public float JackedAt { get; private set; } = -100f;
+        public bool LastJackWitnessed { get; private set; }
+        public Occupant LastJacked { get; private set; }
+        /// <summary>The door used last to get in, and whether we slid across from the passenger's seat.</summary>
+        public int EnteredSide { get; private set; }
+        public bool Shuffled { get; private set; }
 
         IEnumerator Glide(System.Func<Vector3> target, System.Func<Quaternion> facing, float seconds)
         {
@@ -219,34 +399,188 @@ namespace PalmCity
             transform.SetPositionAndRotation(target(), facing());
         }
 
-        IEnumerator EnterRoutine(Car car)
+        /// <summary>Runs (walks when close) to a moving point, turning to face the way we go.</summary>
+        IEnumerator RunTo(System.Func<Vector3> target, float timeout)
+        {
+            for (float t = 0f; t < timeout; t += Time.deltaTime)
+            {
+                Vector3 to = target() - transform.position;
+                to.y = 0f;
+                float d = to.magnitude;
+                if (d < 0.12f) break;
+                float speed = d > 2.5f ? 5.5f : 3.2f;
+                Vector3 p = transform.position + to / d * Mathf.Min(d, speed * Time.deltaTime);
+                p.y = Mathf.Lerp(p.y, target().y, Mathf.Min(1f, Time.deltaTime * 8f));
+                transform.position = p;
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to / d), 720f * Time.deltaTime);
+                Body.SetMotion(speed, true);
+                yield return null;
+            }
+            Body.SetMotion(0f, true);
+        }
+
+        /// <summary>Goes round the car (not through it) to where we stand to use a door.</summary>
+        IEnumerator GoToDoor(Car car, int side)
+        {
+            Vector3 size = car.Size.sqrMagnitude > 0.01f ? car.Size : new Vector3(2f, 1.5f, 4.5f);
+            float hx = size.x * 0.5f + 0.7f, hz = size.z * 0.5f + 0.7f;
+            Vector3 local = car.transform.InverseTransformPoint(transform.position);
+            float doorX = car.transform.InverseTransformPoint(car.ExitPositionOf(side)).x;
+            if (Mathf.Sign(local.x) != Mathf.Sign(doorX) && Mathf.Abs(local.z) < hz)
+            {
+                // on the far side: round the nearer end
+                float endZ = local.z >= 0f ? hz : -hz;
+                float nearX = Mathf.Sign(local.x) * hx;
+                yield return RunTo(() => car.transform.TransformPoint(new Vector3(nearX, local.y, endZ)), 2f);
+                yield return RunTo(() => car.transform.TransformPoint(new Vector3(Mathf.Sign(doorX) * hx, local.y, endZ)), 2f);
+            }
+            yield return RunTo(() => car.ExitPositionOf(side), 3f);
+        }
+
+        Quaternion FacingDoor(Car car, int side) => Quaternion.LookRotation(car.transform.right * (side == Car.DriverSide ? 1f : -1f), Vector3.up);
+
+        void ReportJack(Car car, Occupant victim)
+        {
+            Jacks++;
+            JackedAt = Time.time;
+            LastJacked = victim;
+            LastJackWitnessed = Occupant.CopSees(car.transform.position, out _);
+            if (LastJackWitnessed)
+            {
+                PlayerState me = PlayerState.Of(this);
+                if (me != null)
+                    me.AddHeat("Carjacking", 1);
+            }
+        }
+
+        IEnumerator EnterRoutine(Car car, int side)
         {
             Busy = true;
+            Shuffled = false;
             m_controller.enabled = false;
-
-            // step up to the door, facing the car
-            Body.SetMotion(3f, true);
-            yield return Glide(() => car.ExitPosition, () => Quaternion.LookRotation(car.transform.right), 0.3f);
-            Body.SetMotion(0f, true);
-
-            if (car.Driver == null)
+            bool astride = car.Spec != null && car.Spec.riderVisible;
+            if (astride || !car.HasDoorOn(side))
             {
-                car.SetDoor(true);
-                Sfx.Play(Sfx.Door, 0.5f);
-                yield return new WaitForSeconds(0.3f);
+                // no door: get on from whichever side is nearer
+                if (astride)
+                    side = car.transform.InverseTransformPoint(transform.position).x > 0f ? Car.PassengerSide : Car.DriverSide;
+            }
 
-                // swing in and sit
-                Body.SetSeated(1f);
+            yield return GoToDoor(car, side);
+            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.15f);
+
+            if (car.Driver != null || car.Wrecked)
+            {
+                Finish(false);
+                yield break;
+            }
+
+            if (car.Locked && !astride)
+            {
+                // try the handle: it rattles and stays shut
+                LockedTries++;
+                LockedAt = Time.time;
+                Body.SetAim(0.6f);
+                for (int i = 0; i < 2; i++)
+                {
+                    Sfx.PlayAt("Vehicles/DoorOpen", car.HandlePosition(Car.DriverSide), 0.25f, 1.3f);   // the handle rattles
+                    yield return new WaitForSeconds(0.28f);
+                }
+                Body.SetAim(0f);
+                if (Game.Instance != null && Game.Instance.Hud != null && PlayerState.Of(this) == PlayerState.Local)
+                    Game.Instance.Hud.Toast("It's locked", 2f);
+                Finish(false);
+                yield break;
+            }
+
+            Occupant npc = car.NpcDriver;
+            if (astride)
+            {
+                if (npc != null)
+                {
+                    // shove the rider off the far side
+                    Body.SetAim(1f);
+                    yield return new WaitForSeconds(0.2f);
+                    npc.Throw(this, car.transform.right * (side == Car.DriverSide ? 1f : -1f));
+                    ReportJack(car, npc);
+                    yield return new WaitForSeconds(0.25f);
+                    Body.SetAim(0f);
+                }
+                Body.SetRide(1f, 0f, 0f, car.Spec.riderLean);
                 yield return Glide(() => car.SeatPosition, () => car.transform.rotation, 0.42f);
-
+                EnteredSide = side;
                 EnterCar(car);
-                car.SetDoor(false);
-            }
-            else
-            {
-                m_controller.enabled = true;   // someone else took the car
+                Finish(true);
+                yield break;
             }
 
+            car.SetDoor(side, true);
+            for (float w = 0f; w < 0.5f && car.HasDoorOn(side) && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime)
+                yield return null;
+            if (!car.HasDoorOn(side))
+                yield return new WaitForSeconds(0.25f);
+
+            npc = car.NpcDriver;
+            if (npc != null)
+            {
+                if (side == Car.DriverSide)
+                {
+                    // the carjack: reach in, haul the driver out and throw them down
+                    Body.SetAim(1f);
+                    ReportJack(car, npc);
+                    Sfx.PlayAt("Voice/Jacker", transform.position + Vector3.up * 1.6f, 0.9f);
+                    npc.BeDraggedOut(this, 0.6f);
+                    yield return Glide(() => car.ExitPositionOf(side) - car.transform.right * 0.35f + car.transform.forward * 0.25f, () => FacingDoor(car, side), 0.6f);
+                    Body.SetAim(0f);
+                    yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.2f);
+                }
+                else
+                {
+                    // in by the passenger's door: the driver panics and runs out of the other side
+                    ReportJack(car, npc);
+                    npc.Say("Voice/Flee", true);
+                    npc.Scram(this);
+                    for (float w = 0f; w < 1.6f && car.NpcDriver == npc; w += Time.deltaTime)
+                        yield return null;
+                }
+            }
+
+            // climb in and sit down
+            Body.SetSeated(1f);
+            yield return Glide(() => car.SeatPositionOf(side) + car.transform.up * Occupant.SeatLift, () => car.transform.rotation, 0.42f);
+            if (npc != null) car.SlamDoor(side);   // a getaway: the door is slammed
+            else car.SetDoor(side, false);
+            EnteredSide = side;
+            if (side != Car.DriverSide)
+            {
+                // slide across to the wheel
+                yield return new WaitForSeconds(0.1f);
+                yield return Glide(() => car.SeatPosition + car.transform.up * Occupant.SeatLift, () => car.transform.rotation, 0.45f);
+                Shuffled = true;
+            }
+            for (float w = 0f; w < 0.4f && car.DoorAngleOf(side) > 2f; w += Time.deltaTime)
+                yield return null;
+            if (car.Driver != null || car.NpcDriver != null)
+            {
+                Body.SetSeated(0f);
+                transform.position = car.ExitPositionOf(side);
+                Finish(false);
+                yield break;
+            }
+            EnterCar(car);
+            Finish(true);
+        }
+
+        void Finish(bool seated)
+        {
+            Body.SetMotion(0f, true);
+            Body.SetAim(0f);
+            if (!seated)
+            {
+                Body.SetSeated(0f);
+                m_verticalSpeed = 0f;
+                m_controller.enabled = true;
+            }
             Busy = false;
         }
 
@@ -261,11 +595,12 @@ namespace PalmCity
             // appear in the seat, then climb out and stand up
             CurrentCar = null;
             car.SetDriver(null);
-            Sfx.Play(Sfx.Door, 0.7f);
             m_controller.enabled = false;
             transform.SetPositionAndRotation(car.SeatPosition, car.transform.rotation);
             m_visual.gameObject.SetActive(true);
             Body.SetSeated(0f);
+            Body.SetRide(0f);
+            Body.SetRideTargets(null, null, null, null, null);
             Body.SetMotion(2f, true);
             yield return Glide(() => car.ExitPosition, () => Quaternion.LookRotation(-car.transform.right), 0.45f);
             Body.SetMotion(0f, true);
@@ -273,6 +608,57 @@ namespace PalmCity
             car.SetDoor(false);
             m_verticalSpeed = 0f;
             m_controller.enabled = true;
+            Busy = false;
+        }
+
+        /// <summary>Diving out of a moving car: the door flies open, we roll along the road, the car rolls on.</summary>
+        IEnumerator BailOutRoutine()
+        {
+            Busy = true;
+            Car car = CurrentCar;
+            bool astride = car.Spec != null && car.Spec.riderVisible;
+            Vector3 velocity = car.Body != null ? car.Body.linearVelocity : car.transform.forward * car.Speed;
+            BailedSpeed = velocity.magnitude;
+            car.SetDoor(true);
+            yield return new WaitForSeconds(astride ? 0.05f : 0.15f);
+
+            CurrentCar = null;
+            car.SetDriver(null);
+            car.CoastUntil = Time.time + 6f;   // nobody at the wheel: it rolls on
+            m_controller.enabled = false;
+            m_visual.gameObject.SetActive(true);
+            Body.SetSeated(0f);
+            Body.SetRide(0f);
+            Body.SetRideTargets(null, null, null, null, null);
+            Vector3 outward = -car.transform.right;
+            Vector3 flat = Vector3.ProjectOnPlane(velocity, Vector3.up);
+            Quaternion facing = flat.sqrMagnitude > 0.01f ? Quaternion.LookRotation(flat) : transform.rotation;
+            transform.SetPositionAndRotation(Occupant.Grounded(car.ExitPosition), facing);
+            BailedAt = Time.time;
+            Sfx.PlayAt("Melee/BodyFall", transform.position, 0.9f);
+            Sfx.Play("Voice/Grunt", 0.7f);
+
+            // tumble: roll forward over and over along the road while the speed bleeds away
+            Vector3 v = flat * 0.75f + outward * 2.5f;
+            Vector3 centre = new Vector3(0f, 0.55f, 0f);
+            for (float t = 0f; t < 1.1f; t += Time.deltaTime)
+            {
+                transform.position = Occupant.Grounded(transform.position + v * Time.deltaTime);
+                v *= Mathf.Exp(-2.6f * Time.deltaTime);
+                float roll = Mathf.Min(t / 1.1f, 1f) * 720f;
+                Quaternion r = Quaternion.Euler(roll, 0f, 0f);
+                m_visual.localRotation = r;
+                m_visual.localPosition = centre - r * centre;
+                Body.SetMotion(0f, false);
+                yield return null;
+            }
+            m_visual.localRotation = Quaternion.identity;
+            m_visual.localPosition = Vector3.zero;
+            health -= Mathf.Clamp(BailedSpeed * 1.1f, 5f, 35f);
+            yield return new WaitForSeconds(0.35f);
+            if (car != null && !astride)
+                car.SetDoor(false);
+            Teleport(transform.position + Vector3.up * 0.05f, Quaternion.LookRotation(Vector3.ProjectOnPlane(transform.forward, Vector3.up)));
             Busy = false;
         }
 
@@ -299,11 +685,71 @@ namespace PalmCity
             if (car == null || car.Driver != null || CurrentCar != null)
                 return;
 
+            if (car.NpcDriver != null)
+                car.NpcDriver.Throw(this, -car.transform.right);   // dropped straight in: whoever sat there is out
             CurrentCar = car;
             car.SetDriver(this);
-            Sfx.Play(Sfx.Door, 0.7f);
+            if (car.HasDoor && car.DoorAngle < 1f) Sfx.PlayAt("Vehicles/DoorClose", car.HandlePosition(Car.DriverSide), 0.7f);
             m_controller.enabled = false;
-            m_visual.gameObject.SetActive(false);
+            bool astride = car.Spec != null && car.Spec.riderVisible;
+            m_visual.gameObject.SetActive(astride || car.HasCabin);
+            if (astride)
+            {
+                Body.SetSeated(0f);
+                Body.SetRide(1f, 0f, car.Spec.pedal ? 1f : 0f, car.Spec.riderLean);
+            }
+            else if (car.HasCabin)
+            {
+                transform.SetPositionAndRotation(car.SeatPosition, car.transform.rotation);
+                SitAtWheel(car);
+            }
+        }
+
+        /// <summary>Seated behind the wheel: hips on the cushion, back on the seat back, hands on the rim, feet by the pedals.</summary>
+        void SitAtWheel(Car car)
+        {
+            Body.SetSeated(0f);
+            Body.SetRide(1f, 0f, 0f, 0f);
+            Body.SetDriveTargets(car.CabinSeat, car.CabinBack, car.CabinRoof, car.CabinFootL, car.CabinFootR, car.CabinGripL, car.CabinGripR, car.CabinScale);
+        }
+
+        /// <summary>Thrown off a bike or quad by a crash: lands beside it, hurt, on foot.</summary>
+        public void ThrowOff(Car car, float impact)
+        {
+            if (CurrentCar != car)
+                return;
+            CurrentCar = null;
+            car.SetDriver(null);
+            Body.SetRide(0f);
+            Body.SetRideTargets(null, null, null, null, null);
+            Body.SetSeated(0f);
+            m_visual.gameObject.SetActive(true);
+            health -= Mathf.Min(60f, impact * 2f);
+            Sfx.Play("Vehicles/CrashLight", 0.7f);
+            Sfx.Play("Melee/BodyFall", 0.8f);
+            Sfx.Play("Voice/Pain", 0.8f);
+            Vector3 side = -car.transform.right * (car.Spec != null ? car.Spec.size.x * 0.5f + 0.9f : 1.5f);
+            Teleport(car.transform.position + side + Vector3.up * 0.6f, Quaternion.LookRotation(Vector3.ProjectOnPlane(car.transform.forward, Vector3.up)));
+            m_verticalSpeed = 2f;
+            ThrownAt = Time.time;
+        }
+
+        /// <summary>When the player was last thrown off a bike (for the HUD and tests).</summary>
+        public float ThrownAt { get; private set; } = -100f;
+
+        /// <summary>
+        /// A terminal outcome (Wasted, Busted, fell off the world) cuts short any getting in, out or bailing out:
+        /// the routine must not carry on after the respawn and leave the player Busy (INT-A4, INT-A6).
+        /// </summary>
+        public void InterruptTransition()
+        {
+            if (!Busy)
+                return;
+            StopAllCoroutines();   // only EnterRoutine, ExitRoutine and BailOutRoutine run on this component
+            m_visual.localRotation = Quaternion.identity;
+            m_visual.localPosition = Vector3.zero;
+            m_visual.gameObject.SetActive(true);
+            Finish(CurrentCar != null);
         }
 
         public void ExitCar()
@@ -314,8 +760,10 @@ namespace PalmCity
             Car car = CurrentCar;
             CurrentCar = null;
             car.SetDriver(null);
-            Sfx.Play(Sfx.Door, 0.7f);
+            if (car.HasDoor && car.DoorAngle < 1f) Sfx.PlayAt("Vehicles/DoorClose", car.HandlePosition(Car.DriverSide), 0.7f);
             Body.SetSeated(0f);
+            Body.SetRide(0f);
+            Body.SetRideTargets(null, null, null, null, null);
 
             Teleport(car.ExitPosition, car.transform.rotation);
             m_visual.gameObject.SetActive(true);
@@ -328,6 +776,9 @@ namespace PalmCity
             transform.SetPositionAndRotation(position, rotation);
             m_controller.enabled = true;
             m_verticalSpeed = 0f;
+            m_groundSpeed = 0f;
+            m_burst = 0f;
+            if (Swim != null) Swim.Reset();
         }
     }
 }
