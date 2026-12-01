@@ -65,7 +65,8 @@ Shader "PalmCity/Clouds"
                 float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.65 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.35;
                 // erode most where the cloud is thin (edges, base, top): remap the coverage by the billows
                 d = saturate((d - (1.0 - billow) * (0.55 + 0.3 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.55));
-                return d;
+                // a thin cloud margin turns dense quickly: crisp cauliflower outlines instead of a wide see-through fringe
+                return smoothstep(0.0, 0.35, d);
             }
 
             fixed4 frag (v2f i) : SV_Target
