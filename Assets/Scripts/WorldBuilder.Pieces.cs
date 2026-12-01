@@ -16,8 +16,46 @@ namespace PalmCity
                 CityBuilder.StyleFacade(go, hash, glows);
             if (parapet)
                 Box("Parapet", basePos + Vector3.up * (h + 0.2f), new Vector3(w + 0.3f, 0.4f, dd + 0.3f), ParapetC, false, Surface.Concrete, w / 4f, dd / 4f);
+            if (parapet && h > 4f && w > 6f && dd > 6f)
+                Rooftop(basePos + Vector3.up * h, w, dd, h, hash & 0x7fffffff);
             WorldMap.Count(d);
             return go;
+        }
+
+        static readonly string[] Ads = { "Sign_Burger", "Sign_Pizza", "Sign_Chicken2", "Sign_Gym", "Sign_Clothes", "Sign_Hotel3", "Posters" };
+
+        /// <summary>Roof clutter: AC condensers, a vent, sometimes a water tank on legs, an antenna, and on taller
+        /// buildings now and then a billboard on a steel frame facing the street.</summary>
+        static void Rooftop(Vector3 top, float w, float dd, float h, int hash)
+        {
+            Color unit = new Color(0.68f, 0.67f, 0.63f);
+            int acs = 1 + hash % 3;
+            for (int i = 0; i < acs; i++)
+            {
+                float ox = (((hash >> (i * 3)) % 7) / 6f - 0.5f) * (w - 3f), oz = (((hash >> (i * 3 + 9)) % 7) / 6f - 0.5f) * (dd - 3f);
+                Box("Roof AC", top + new Vector3(ox, 0.55f, oz), new Vector3(1.6f, 1.1f, 1.2f), unit, false, Surface.Paint);
+                Box("Roof AC Fan", top + new Vector3(ox, 1.12f, oz), new Vector3(1.1f, 0.04f, 0.9f), new Color(0.2f, 0.2f, 0.2f), false);
+            }
+            Box("Roof Vent", top + new Vector3(-w * 0.3f, 0.4f, dd * 0.25f), new Vector3(0.8f, 0.8f, 0.8f), MetalC, false, Surface.Paint);
+            if ((hash >> 7) % 3 == 0)
+            {
+                Vector3 t = top + new Vector3(w * 0.25f, 0f, -dd * 0.2f);
+                Cyl("Roof Tank", t + Vector3.up * 3.1f, new Vector3(2.6f, 1.2f, 2.6f), new Color(0.46f, 0.36f, 0.28f), false, Surface.Paint);
+                for (int l = 0; l < 4; l++)
+                    Box("Roof Tank Leg", t + new Vector3((l % 2 - 0.5f) * 1.8f, 0.95f, (l / 2 - 0.5f) * 1.8f), new Vector3(0.12f, 1.9f, 0.12f), MetalC, false, Surface.Paint);
+            }
+            if ((hash >> 9) % 2 == 0)
+                Cyl("Antenna", top + new Vector3(-w * 0.2f, 2.5f, -dd * 0.3f), new Vector3(0.08f, 2.5f, 0.08f), MetalC, false, Surface.Paint);
+            if (h > 9f && w > 12f && (hash >> 11) % 5 == 0)
+            {
+                // the face toward the longer street side: south (-z) by default
+                Vector3 b = top + new Vector3(0f, 0f, -dd * 0.5f + 1.2f);
+                for (int s = -1; s <= 1; s += 2)
+                    Box("Billboard Post", b + new Vector3(s * 3.4f, 2.2f, 0.4f), new Vector3(0.25f, 4.4f, 0.25f), new Color(0.3f, 0.3f, 0.32f), false, Surface.Paint);
+                Box("Billboard Back", b + new Vector3(0f, 5.2f, 0.12f), new Vector3(9f, 3.8f, 0.2f), new Color(0.25f, 0.25f, 0.27f), false, Surface.Paint);
+                Box("Billboard Walk", b + new Vector3(0f, 3.2f, -0.5f), new Vector3(9f, 0.08f, 0.8f), new Color(0.3f, 0.3f, 0.32f), false, Surface.Paint);
+                Grit.Picture(R, "Billboard", Grit.SignMaterial(Ads[(hash >> 13) % Ads.Length], true), b + new Vector3(0f, 5.2f, -0.01f), 8.6f, 3.4f, Vector3.back);
+            }
         }
 
         static Vector3 Dim(Vector3 o, float width, float h, float depth) => Mathf.Abs(o.x) > 0.5f ? new Vector3(depth, h, width) : new Vector3(width, h, depth);
@@ -163,6 +201,19 @@ namespace PalmCity
             }
             Box("Door", basePos + new Vector3(0f, 1.1f, doorSide * (d * 0.5f + 0.05f)), new Vector3(1.1f, 2.2f, 0.12f), DoorC, false);
             Box("Step", basePos + new Vector3(0f, 0.08f, doorSide * (d * 0.5f + 0.7f)), new Vector3(2.2f, 0.16f, 1.2f), ConcreteC, false, Surface.Concrete);
+            if (dist == District.Hood && hash % 3 != 0)
+            {
+                // a front porch: deck, two posts, a little roof, a rail (and a chair on some)
+                float pw = Mathf.Min(w - 1f, 5.5f), pz = doorSide * (d * 0.5f + 1.1f);
+                Color wood = new Color(0.52f, 0.42f, 0.32f);
+                Box("Porch", basePos + new Vector3(0f, 0.2f, pz), new Vector3(pw, 0.4f, 2.2f), wood, false, Surface.Paint);
+                for (int s = -1; s <= 1; s += 2)
+                    Box("Porch Post", basePos + new Vector3(s * (pw * 0.5f - 0.15f), 1.5f, pz + doorSide * 0.95f), new Vector3(0.16f, 2.6f, 0.16f), trim, false, Surface.Paint);
+                Box("Porch Roof", basePos + new Vector3(0f, 2.85f, pz + doorSide * 0.1f), new Vector3(pw + 0.4f, 0.14f, 2.6f), trim, false, Surface.Paint);
+                Box("Porch Rail", basePos + new Vector3(pw * 0.3f, 0.9f, pz + doorSide * 0.95f), new Vector3(pw * 0.35f, 0.08f, 0.08f), trim, false, Surface.Paint);
+                if (hash % 5 == 0)
+                    Box("Porch Chair", basePos + new Vector3(-pw * 0.3f, 0.75f, pz), new Vector3(0.6f, 0.7f, 0.6f), new Color(0.75f, 0.75f, 0.72f), false, Surface.Paint);
+            }
             Color roofCol = HouseStyle.Roofs[(hash >> 4) % HouseStyle.Roofs.Length];
             if (hip)
             {

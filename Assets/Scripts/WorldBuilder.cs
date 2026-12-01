@@ -65,10 +65,10 @@ namespace PalmCity
 
             Districts();
             Lands();
-            StreetGrid hood = Grid("Hood", District.Hood, -1500f, -362f, -560f, 350f, 80f, 58f, 12f, 0.85f, 0.8f);
+            StreetGrid hood = Grid("Hood", District.Hood, -1500f, -362f, -560f, 350f, 60f, 46f, 12f, 0.85f, 0.8f);
             hood.gang = true;
             StreetGrid suburbs = Grid("Suburbs", District.Suburbs, -1500f, 338f, -560f, 1430f, 120f, 56f, 12f, 0.6f, 0.65f);
-            StreetGrid docks = Grid("Docks", District.Docks, -1500f, -1460f, -640f, -350f, 140f, 100f, 12f, 0.4f, 0.5f);
+            StreetGrid docks = Grid("Docks", District.Docks, -1500f, -1460f, -640f, -350f, 100f, 72f, 12f, 0.4f, 0.5f);
             var strip = RoadNet.Add(new StreetGrid { name = "Beach Strip", district = District.Strip, road = 12f, people = 1.15f, cars = 1.1f,
                 xs = new[] { 532f, 600f, 694f }, zs = StreetGrid.Lines(-1000f, 1000f, 188f, 12f) });
             var airport = RoadNet.Add(new StreetGrid { name = "Airport", district = District.Airport, road = 12f, people = 0.45f, cars = 0.5f,

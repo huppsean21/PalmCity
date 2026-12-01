@@ -68,7 +68,26 @@ namespace PalmCity
                 Box("Hangar Door", b + new Vector3(0f, 6.5f, -25.1f), new Vector3(44f, 13f, 0.2f), new Color(0.5f, 0.52f, 0.54f), false, Surface.Paint);
             }
             foreach (float x in new[] { -20f, 160f, 330f })
+            {
                 Plane(new Vector3(x, 0f, apron - 6f));
+                // a jet bridge from the terminal out to the plane's front door
+                Box("Jet Bridge", new Vector3(x - 4.5f, 4.6f, -1527f), new Vector3(3.2f, 3f, 16f), new Color(0.72f, 0.74f, 0.76f), false, Surface.Paint);
+                Box("Jet Bridge Leg", new Vector3(x - 4.5f, 1.6f, -1532f), new Vector3(0.6f, 3.2f, 0.6f), MetalC, false, Surface.Paint);
+                Box("Baggage Cart", new Vector3(x + 9f, 0.6f, apron + 10f), new Vector3(2.2f, 1.2f, 3.4f), new Color(0.85f, 0.65f, 0.1f), false, Surface.Paint);
+                Box("Fuel Truck", new Vector3(x - 14f, 1.4f, apron + 4f), new Vector3(2.6f, 2.8f, 8f), Color.white, false, Surface.Paint);
+            }
+            // glass terminal: mullions down the street face and the airside face
+            for (float x = -146f; x <= 346f; x += 6f)
+                foreach (float z in new[] { -1470.9f, -1517.1f })
+                    Box("Mullion", new Vector3(x, 7f, z), new Vector3(0.25f, 14f, 0.3f), new Color(0.82f, 0.84f, 0.86f), false, Surface.Paint);
+            Box("Terminal Roof Band", new Vector3(100f, 14.3f, -1494f), new Vector3(504f, 0.8f, 50f), new Color(0.86f, 0.86f, 0.84f), false, Surface.Concrete);
+            // runway edges, taxiway centre line, a tower mast
+            foreach (float z in new[] { -1618.5f, -1661.5f })
+                Box("Runway Edge", new Vector3(150f, 0.045f, z), new Vector3(1030f, 0.01f, 0.7f), Color.white, false);
+            Box("Taxiway Line", new Vector3(150f, 0.04f, -1592f), new Vector3(990f, 0.01f, 0.35f), new Color(0.95f, 0.78f, 0.1f), false);
+            for (float x = -320f; x < 620f; x += 120f)
+                Box("Holding Mark", new Vector3(x, 0.04f, -1604f), new Vector3(8f, 0.01f, 0.5f), new Color(0.95f, 0.78f, 0.1f), false);
+            Cyl("Tower Mast", new Vector3(480f, 42f, -1500f), new Vector3(0.3f, 3.5f, 0.3f), MetalC, false, Surface.Paint);
             Chain(new Vector3(-400f, 0f, -1612f), new Vector3(690f, 0f, -1612f));
         }
 
@@ -167,12 +186,16 @@ namespace PalmCity
             foreach (StreetGrid g in RoadNet.Grids)
             {
                 if (!g.HasBlocks || g == RoadNet.Core) continue;
-                for (int n = 0; n < 4; n++)
+                // parked along the kerbs, both sides, clear of the travel lanes (1.8 m off the centre line); out on
+                // the narrow farm roads only a few, as before
+                int count = g.farm ? 4 : Mathf.Min(30, g.BlocksX * g.BlocksZ);
+                for (int n = 0; n < count; n++)
                 {
                     int i = I(g.Nx), j = I(g.Nz - 1);
                     float z = Mathf.Lerp(g.zs[j], g.zs[j + 1], F(0.3f, 0.7f));
-                    var at = new Vector3(g.xs[i] + g.road * 0.5f - 1.6f, 0.1f, z);
-                    builder.CarSpawns.Add(new CityBuilder.SpawnPoint { position = at, rotation = Quaternion.identity });
+                    bool east = g.farm || I(2) == 0;
+                    var at = new Vector3(g.xs[i] + (east ? 1f : -1f) * (g.road * 0.5f - 1.6f), 0.1f, z);
+                    builder.CarSpawns.Add(new CityBuilder.SpawnPoint { position = at, rotation = east ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f) });
                 }
             }
         }

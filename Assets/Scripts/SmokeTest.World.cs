@@ -238,6 +238,16 @@ namespace PalmCity
             Snapshot("world_district_docks", new Vector3(-700f, 25f, -1180f), new Vector3(-540f, 10f, -1000f));
             Snapshot("world_district_airport", new Vector3(-200f, 30f, -1420f), new Vector3(150f, 5f, -1580f));
             Snapshot("world_district_countryside", new Vector3(-900f, 12f, 1430f), new Vector3(-700f, 4f, 1650f));
+            // close, street-level views so the detail reads (kerb furniture, porches, rooftops, parked cars)
+            foreach (District d in new[] { District.Hood, District.Suburbs, District.Docks, District.Strip })
+            {
+                StreetGrid g = RoadNet.For(d);
+                Rect r = g.BlockRect(Mathf.Min(1, g.BlocksX - 1), g.BlocksZ / 2);
+                Vector3 from = new Vector3(r.xMin - 3.5f, g.curb + 1.7f, r.yMin + 4f);
+                Snapshot("world_close_" + d.ToString().ToLower(), from, new Vector3(r.center.x, g.curb + 3.5f, r.center.y + 4f));
+            }
+            Snapshot("world_close_airport", new Vector3(-70f, 2f, -1462f), new Vector3(60f, 9f, -1492f));
+            Snapshot("world_close_apron", new Vector3(110f, 9f, -1580f), new Vector3(150f, 4f, -1530f));
             Snapshot("world_district_downtown", new Vector3(37f, 2.2f, -200f), new Vector3(37f, 40f, 0f));
         }
 
