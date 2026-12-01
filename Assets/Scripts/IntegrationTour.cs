@@ -172,10 +172,10 @@ namespace PalmCity
         {
             while (true)
             {
-                yield return new WaitForEndOfFrame();
+                // (WaitForEndOfFrame never resumes in a batchmode editor; once per frame after Update is enough here)
+                yield return null;
                 if (perf) PerfFrame();
-                else if (m_rec != null && m_rec.Recording)
-                    m_frameLog.AppendLine($"{m_rec.Frames},{Time.time - m_tourT0:F3},{m_scene},{Time.unscaledDeltaTime * 1000f:F2},{m_rec.LastCaptureMs:F2}");
+                // (the recorded tour logs each frame from the recorder itself: SmokeRecorder.OnFrame, set where it starts)
             }
         }
 
@@ -208,6 +208,7 @@ namespace PalmCity
                 m_rec = gameObject.AddComponent<SmokeRecorder>();
                 m_rec.width = 1920; m_rec.height = 1080; m_rec.fps = 30;
                 m_frameLog.AppendLine("frame,t,scene,frame_ms,capture_ms");
+                m_rec.OnFrame = (i, capMs) => m_frameLog.AppendLine($"{i},{Time.time - m_tourT0:F3},{m_scene},{Time.unscaledDeltaTime * 1000f:F2},{capMs:F2}");
                 m_rec.Begin();
                 m_tourRecording = true;
             }
