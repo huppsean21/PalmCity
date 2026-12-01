@@ -183,5 +183,65 @@ namespace PalmCity
                 .transform.localRotation = Quaternion.Euler(0f, 0f, 80f);
             Prims.Box("Rag", s, new Vector3(kx - 0.1f, -0.36f, -1.2f), new Vector3(0.35f, 0.02f, 0.3f), new Color(0.6f, 0.55f, 0.45f), false, Surface.Plain);
         }
+
+        /// <summary>Patched asphalt and tar seams on the roads (the benchmark's roads are worn, not freshly laid).</summary>
+        public static int RoadPatches { get; private set; }
+
+        /// <summary>
+        /// Years of repairs on every street and highway: rectangles of newer and older asphalt where trenches were
+        /// filled, and black tar-sealed cracks wandering along the lane joints. Flat, no colliders; merged with the world.
+        /// </summary>
+        static void WearRoads()
+        {
+            RoadPatches = 0;
+            var rng = new System.Random(0x7a77);
+            foreach (WorldMap.Road r in WorldMap.Roads)
+            {
+                if (r.kind == WorldMap.Dirt) continue;
+                Vector2 dir = r.b - r.a;
+                float len = dir.magnitude;
+                if (len < 8f) continue;
+                dir /= len;
+                Vector2 side = new Vector2(dir.y, -dir.x);
+                float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+                float top = (r.kind == WorldMap.Highway ? 0.035f : 0.022f) + 0.006f;
+                int n = Mathf.Max(1, Mathf.RoundToInt(len / (r.kind == WorldMap.Highway ? 40f : 22f)));
+                for (int k = 0; k < n; k++)
+                {
+                    Vector2 c = r.a + dir * VF(rng, 4f, len - 4f) + side * VF(rng, -(r.width * 0.5f - 1.2f), r.width * 0.5f - 1.2f);
+                    var at = new Vector3(c.x, top, c.y);
+                    if (!WorldMap.OnLand(at)) continue;
+                    float g = VF(rng, 0.13f, 0.3f);
+                    Color col = new Color(g, g * VF(rng, 0.97f, 1.01f), g * VF(rng, 0.96f, 1.03f));
+                    float pl = VF(rng, 1.6f, 7f), pw = VF(rng, 1.2f, 3.6f);
+                    GameObject patch = Prims.Box("Road Patch", R, at, new Vector3(pw, 0.004f, pl), col, false, Surface.Asphalt, pw / 4f, pl / 4f);
+                    patch.transform.localRotation = Quaternion.Euler(0f, yaw + VF(rng, -3f, 3f), 0f);
+                    patch.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    RoadPatches++;
+                }
+                // tar-sealed cracks along a lane joint, in short wandering pieces
+                int seams = Mathf.RoundToInt(len / 45f);
+                for (int k = 0; k < seams; k++)
+                {
+                    float lat = (rng.Next(2) == 0 ? -1f : 1f) * r.width * VF(rng, 0.15f, 0.35f);
+                    float t0 = VF(rng, 3f, Mathf.Max(4f, len - 20f));
+                    int pieces = 2 + rng.Next(4);
+                    float ang = yaw;
+                    for (int q = 0; q < pieces; q++)
+                    {
+                        float pl = VF(rng, 2f, 5f);
+                        Vector2 c = r.a + dir * (t0 + q * pl * 0.95f) + side * (lat + VF(rng, -0.3f, 0.3f));
+                        var at = new Vector3(c.x, top + 0.001f, c.y);
+                        if (!WorldMap.OnLand(at)) continue;
+                        ang += VF(rng, -14f, 14f);
+                        GameObject seam = Prims.Box("Tar Seam", R, at, new Vector3(VF(rng, 0.07f, 0.16f), 0.004f, pl), new Color(0.035f, 0.035f, 0.04f), false, Surface.Asphalt, 0.2f, pl / 4f);
+                        seam.transform.localRotation = Quaternion.Euler(0f, ang, 0f);
+                        seam.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        RoadPatches++;
+                    }
+                }
+            }
+            Debug.Log($"WORLD road patches={RoadPatches}");
+        }
     }
 }

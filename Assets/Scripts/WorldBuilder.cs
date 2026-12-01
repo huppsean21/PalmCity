@@ -106,6 +106,7 @@ namespace PalmCity
             WallGrime();
             Greenery(hood, suburbs, strip, farm, docks);
             ParkKerbCars(builder, RoadNet.Core, hood, suburbs, strip, docks);
+            WearRoads();
 
             Merge(R, 250f);
             Debug.Log($"WORLD districts={WorldMap.Districts.Count} grids={RoadNet.Grids.Count} roads={WorldMap.Roads.Count} bridges={WorldMap.Bridges} " +
