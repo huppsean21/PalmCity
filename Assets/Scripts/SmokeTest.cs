@@ -1289,6 +1289,35 @@ namespace PalmCity
                     $"fall fov peak {fovFall:F1}, shake peak {shakeFall:F2} deg, after landing {game.Rig.Fov:F1}");
                 player.health = Mathf.Max(player.health, hpFall);
                 if (player.health <= 0f) player.health = player.maxHealth;
+
+                // GTA V damage on screen: a hit sends blood in from the edges, scaled by the hit, then it fades
+                BloodEdges blood = game.Rig.GetComponent<BloodEdges>();
+                player.health = player.maxHealth;
+                yield return null;
+                yield return new WaitForSeconds(0.2f);
+                float bl0 = blood != null ? blood.Amount : -1f;
+                player.health -= 30f;
+                yield return null; yield return null;
+                float blHit = blood != null ? blood.Amount : -1f;
+                Snapshot("blood_edges", game.Rig.transform.position, game.Rig.transform.position + game.Rig.transform.forward * 10f);
+                player.health -= 10f;
+                yield return null; yield return null;
+                float blSmall = blood != null ? blood.Amount : -1f;
+                player.health = player.maxHealth;
+                yield return new WaitForSeconds(2.5f);
+                float blAfter = blood != null ? blood.Amount : -1f;
+                player.health = player.maxHealth * 0.2f;
+                yield return new WaitForSeconds(2.5f);
+                float blLow = blood != null ? blood.Amount : -1f;
+                player.health = player.maxHealth;
+                yield return null;
+                Shader blSh = Resources.Load<Shader>("Shaders/BloodEdges");
+                Component[] camComps = game.Rig.GetComponents<Component>();
+                int iFx = System.Array.FindIndex(camComps, cc => cc is PostFX), iBl = System.Array.FindIndex(camComps, cc => cc is BloodEdges);
+                Check("taking damage puts blood round the screen edges (more for a bigger hit), fading after; badly hurt it lingers (GTA V)",
+                    blood != null && blSh != null && blSh.isSupported && iBl > iFx && bl0 < 0.01f && blHit > 0.75f && blSmall > blHit
+                    && blAfter < 0.05f && blLow > 0.12f,
+                    $"rest {bl0:F2}, after a 30 hit {blHit:F2}, +10 {blSmall:F2}, 2.5 s healed {blAfter:F2}, at 20% health {blLow:F2}; after post fx={iBl > iFx}");
             }
             TrafficBack(game);
         }

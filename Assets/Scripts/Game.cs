@@ -147,6 +147,7 @@ namespace PalmCity
             Rig = new GameObject("Camera").AddComponent<CameraRig>();
             Rig.player = Player;
             Rig.gameObject.AddComponent<PostFX>();
+            Rig.gameObject.AddComponent<BloodEdges>();   // after the post effects, so the blood sits on top
 
             Hud = gameObject.AddComponent<Hud>();
             gameObject.AddComponent<CheatCodes>();
