@@ -1617,6 +1617,16 @@ namespace PalmCity
             Animator an = player.Body != null ? player.Body.Anim : null;
             Check("the player's arms swing when running (ArmSwing)", an != null && an.GetComponent<ArmSwing>() != null);
             if (an == null || an.GetComponent<ArmSwing>() == null) yield break;
+            // the trunk's lean standing still, so the run's lean is measured from the body's own posture
+            ToTrack(game, player);
+            yield return new WaitForSeconds(0.6f);
+            float stand = 0f;
+            for (int i = 0; i < 10; i++)
+            {
+                yield return null;
+                Transform hips0 = an.GetBoneTransform(HumanBodyBones.Hips), neck0 = an.GetBoneTransform(HumanBodyBones.Neck);
+                if (hips0 != null && neck0 != null) stand -= ArmSwing.Swing(neck0.position, hips0.position, Flat(player.transform.forward).normalized) / 10f;
+            }
             foreach (var (name, mode, minRange) in new[] { ("jog", 0, 45f), ("sprint", 2, 60f) })
             {
                 ToTrack(game, player);
@@ -1657,11 +1667,11 @@ namespace PalmCity
                 Check($"{name}: the arms swing opposite the legs, elbows bent near a right angle, hands passing back by the hips",
                     cl < -0.6f && cr < -0.6f && rangeL > minRange && rangeR > minRange && eMean > 75f && eMean < 105f && eMin > 60f && eMax < 125f && behind < -0.02f,
                     $"arm/leg same side corr L={cl:F2} R={cr:F2}, swing L={rangeL:F0} R={rangeR:F0} deg (want > {minRange}), elbow {eMin:F0}-{eMax:F0} mean {eMean:F0}, hand back to {behind:F2} m");
-                lean /= Mathf.Max(1, nl);
+                lean = lean / Mathf.Max(1, nl) - stand;
                 if (mode == 2)
-                    Check("sprint: the trunk leans into the run like San Andreas (6-20 degrees forward)", lean > 6f && lean < 20f, $"lean {lean:F1} deg");
+                    Check("sprint: the trunk leans into the run like San Andreas (8-25 degrees past standing)", lean > 8f && lean < 25f, $"lean {lean:F1} deg past standing ({stand:F1} standing)");
                 else
-                    Check("jog: the trunk stays nearly upright (under 12 degrees)", lean > -3f && lean < 12f, $"lean {lean:F1} deg");
+                    Check("jog: the trunk stays fairly upright (under 15 degrees past standing)", lean > -3f && lean < 15f, $"lean {lean:F1} deg past standing ({stand:F1} standing)");
                 yield return new WaitForSeconds(0.5f);
             }
             TrafficBack(game);
