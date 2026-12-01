@@ -559,6 +559,8 @@ namespace PalmCity
                 bool oldFrozen = game.Roads.frozen;
                 game.Roads.frozen = false;
                 player.Teleport(Traffic.Node(2, 2) + new Vector3(6f, 0.2f, 6f), Quaternion.identity);
+                // let the camera catch up with the teleport first (traffic detail is judged from the camera)
+                yield return new WaitForSeconds(0.6f);
                 // traffic spawns out of sight: send a few cars of different models up each road towards this junction
                 string[] models = { "Mariner", "PalmCab", "Pipsqueak", "Landstrider" };
                 for (int dir = 0; dir < 4; dir++)
