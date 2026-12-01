@@ -81,6 +81,20 @@ namespace PalmCity
             Box("Yard", new Vector3(inner.center.x, curb * 0.5f, inner.center.y), new Vector3(inner.width, curb, inner.height), inside, true, s, inner.width / 6f, inner.height / 6f);
         }
 
+        /// <summary>Palms along a block's kerbs (the LA street-palm look), clear of the corners and the crossings.</summary>
+        static void KerbPalms(Rect r, float y, int hash, float spacing, int keepOneIn)
+        {
+            int k = 0;
+            foreach (float z in new[] { r.yMin + 1.3f, r.yMax - 1.3f })
+                for (float x = r.xMin + 9f; x < r.xMax - 9f; x += spacing, k++)
+                    if (H(hash, k, 4242) % keepOneIn == 0 && Mathf.Abs(x - r.center.x) > 2.5f)
+                        Foliage.CreatePalm(R, new Vector3(x, y, z), s_rng);
+            foreach (float x in new[] { r.xMin + 1.3f, r.xMax - 1.3f })
+                for (float z = r.yMin + 9f; z < r.yMax - 9f; z += spacing, k++)
+                    if (H(hash, k, 4242) % keepOneIn == 0)
+                        Foliage.CreatePalm(R, new Vector3(x, y, z), s_rng);
+        }
+
         static void Lawn(Rect r, float y)
         {
             Box("Lawn", new Vector3(r.center.x, y + 0.005f, r.center.y), new Vector3(r.width, 0.01f, r.height), LawnC, false, Surface.Grass, r.width / 5f, r.height / 5f);

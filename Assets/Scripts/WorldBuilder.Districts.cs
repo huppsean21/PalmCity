@@ -17,6 +17,7 @@ namespace PalmCity
                     Rect r = g.BlockRect(bx, bz);
                     Yard(r, g.curb, 7f, ScrubC, Surface.Grass);
                     BlockLamps(r, g.curb, true);
+                    KerbPalms(r, g.curb, H(bx, bz, 4141), 16f, 2);
                     if (bx > 0 && bz > 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;
