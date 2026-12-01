@@ -373,7 +373,11 @@ namespace PalmCity
                 Check("pedestrians have different temperaments", calm && nervous && aggressive);
 
                 Pedestrian nervy = people.All.Find(p => p.mood == Pedestrian.Mood.Nervous);
-                Pedestrian angry = people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive);
+                // someone aggressive with nobody else within 2.5 m, so the punch can only be meant for them (body15 and
+                // body18 picked one walking with friends or passing someone, and the punch went to the other person)
+                Pedestrian angry = people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive && !p.Dead
+                    && !people.All.Exists(o => o != p && Vector3.Distance(o.transform.position, p.transform.position) < 2.5f))
+                    ?? people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive);
                 if (nervy != null && angry != null)
                 {
                     player.Teleport(angry.transform.position + new Vector3(1.2f, 0.1f, 0f), Quaternion.LookRotation(Vector3.left));
@@ -381,8 +385,10 @@ namespace PalmCity
                     game.Arms.SetAmmo(null);
                     life.SetStats(0f, 0f, 0f, false);
                     float healthBeforeFight = player.health;
+                    Pedestrian aimed = people.InFront(player.transform.position, player.transform.forward, 1.7f);
+                    string aimedAt = aimed == null ? "nobody" : aimed == angry ? "them" : $"{aimed.name} at {Vector3.Distance(aimed.transform.position, player.transform.position):F2} m";
                     bool punched = game.Arms.Punch();
-                    Check("a punch lands, hurts, and counts as assault", punched && angry.health == 86f && game.Me.Stars == 1, $"punched={punched} health={angry.health} stars={game.Me.Stars}");
+                    Check("a punch lands, hurts, and counts as assault", punched && angry.health == 86f && game.Me.Stars == 1, $"punched={punched} health={angry.health} stars={game.Me.Stars} aimed at {aimedAt}, them at {Vector3.Distance(angry.transform.position, player.transform.position):F2} m");
                     Check("an aggressive person fights back", angry.state == Pedestrian.State.Attack);
                     yield return new WaitForSeconds(2.5f);
                     Check("their punches hurt the player", player.health < healthBeforeFight, "health=" + player.health);

@@ -733,6 +733,7 @@ namespace PalmCity
         public static float RunTrim(bool woman) => s_bestTrim.TryGetValue(woman, out float t) ? t : 1f;
         public static float RunSlip(bool woman) => s_bestSlip.TryGetValue(woman, out float s) ? s : -1f;
         public float CurrentRunTrim => m_runTrim;
+        Vector3 m_footLocalL, m_footLocalR; bool m_footLocalSeeded;
         void TrimRunToFeet(float speed, float dt)
         {
             if (m_footBoneL == null) { m_footBoneL = Bone("LeftFoot"); m_footBoneR = Bone("RightFoot"); m_footSeeded = false; }
@@ -957,7 +958,24 @@ namespace PalmCity
             float speed = fleeing ? 4.8f : m_speed;
             Vector3 goal = Corner(m_bx, m_bz, m_to);
             goal.y = transform.position.y;
-            if (MoveTowards(goal, speed, dt))
+            // a jogger's body travels with the planted foot (root motion read off the clip): during contact the body moves as
+            // far as that foot sweeps back under it, so the foot stays put on the pavement; in the air it carries on at the
+            // set pace. A constant pace on a run cycle (whose push-off speeds up and slows down) left the man's feet skating
+            // (body16-18 median slip 0.37-0.42 even at the best clip-speed trim)
+            float moveSpeed = speed;
+            if (m_jogger && !fleeing && m_footBoneL != null && m_footBoneR != null)
+            {
+                Vector3 lL = transform.InverseTransformPoint(m_footBoneL.position), lR = transform.InverseTransformPoint(m_footBoneR.position);
+                if (m_footLocalSeeded && dt > 0f)
+                {
+                    bool leftDown = m_footBoneL.position.y < m_footBoneR.position.y;
+                    float sweep = ((leftDown ? m_footLocalL.z - lL.z : m_footLocalR.z - lR.z)) * transform.lossyScale.z / dt;
+                    if (sweep > 0.4f * speed && sweep < 2f * speed) moveSpeed = Mathf.Lerp(speed, sweep, 0.85f);
+                }
+                m_footLocalL = lL; m_footLocalR = lR; m_footLocalSeeded = true;
+            }
+            else m_footLocalSeeded = false;
+            if (MoveTowards(goal, moveSpeed, dt))
                 NextCorner();
             if (!fleeing) StepAroundHugs(dt);
             bool running = fleeing || m_jogger;

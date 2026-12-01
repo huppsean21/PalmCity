@@ -654,8 +654,11 @@ namespace PalmCity
                     lightGo.transform.SetParent(room, false);
                     lightGo.transform.localPosition = at + Vector3.down * 0.45f;
                     Light l = lightGo.AddComponent<Light>();
-                    l.type = LightType.Point; l.range = 6.5f; l.intensity = 0.75f; l.color = new Color(1f, 0.88f, 0.72f);
+                    l.type = LightType.Point; l.range = 8f; l.intensity = 0.75f; l.color = new Color(1f, 0.88f, 0.72f);
                     l.shadows = LightShadows.None;
+                    // per-pixel always: the floor is one big slab touched by all six, and with the quality level's few pixel
+                    // lights the rest fell to per-vertex light on its corners, so the floor rendered near black (body18 luma 0.03)
+                    l.renderMode = LightRenderMode.ForcePixel;
                     GymLights++;
                 }
 

@@ -60,10 +60,10 @@ namespace PalmCity
                     float fleck = TexNoise.Hash(x, y, 91) > 0.92f ? 0.09f : 0f;          // coloured EPDM fleck
                     float scuff = TexNoise.Fbm(u, v, 6, 4, 92);
                     float tileShade = 0.82f + 0.3f * TexNoise.Hash(Mathf.FloorToInt(u * 2f), Mathf.FloorToInt(v * 2f), 93);
-                    float g = (0.30f + 0.06f * TexNoise.Fbm(u, v, 48, 2, 94)) * tileShade;
+                    float g = (0.42f + 0.07f * TexNoise.Fbm(u, v, 48, 2, 94)) * tileShade;   // mid charcoal, as gym rubber reads under tubes
                     float lip = Mathf.SmoothStep(0.012f, 0.02f, edge + wob) * (1f - Mathf.SmoothStep(0.02f, 0.032f, edge + wob));   // the raised, lighter edge beside each join
                     g += 0.07f * Mathf.SmoothStep(0.55f, 0.8f, scuff);                  // chalky, worn patches
-                    g = g * Mathf.Lerp(0.18f, 1f, seam) + fleck + 0.08f * lip;
+                    g = g * Mathf.Lerp(0.3f, 1f, seam) + fleck + 0.1f * lip;
                     px[y * N + x] = new Color(g * 0.98f, g, g * 1.04f, 1f);
                 }
             tex.SetPixels(px); tex.Apply(true);
