@@ -265,7 +265,7 @@ Shader "Hidden/PalmCity/PostFX"
         }
         float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6) * lerp(0.10, 1.0, pud);
         src.rgb = lerp(src.rgb, hitCol, k2);
-        src.rgb *= lerp(0.88, 1.0, pud) ;                         // puddles sit a little darker than damp asphalt around them
+        src.rgb *= lerp(1.0, 0.9, pud);                           // standing water sits a little darker than the damp asphalt around it
         return src;
     }
 

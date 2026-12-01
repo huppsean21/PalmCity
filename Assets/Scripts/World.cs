@@ -320,6 +320,18 @@ namespace PalmCity
             mr.receiveShadows = false;
         }
 
+        /// <summary>How many lamps stand between min and max metres of a point (flat distance).</summary>
+        public static int BulbsBetween(Vector3 from, float min, float max)
+        {
+            int n = 0;
+            foreach (Vector3 b in s_bulbs)
+            {
+                float d = Vector2.Distance(new Vector2(b.x, b.z), new Vector2(from.x, from.z));
+                if (d >= min && d <= max) n++;
+            }
+            return n;
+        }
+
         /// <summary>Fades the far-light layer with the dark (0 day, 1 night).</summary>
         public static void SetFarLevel(float level)
         {

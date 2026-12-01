@@ -690,6 +690,143 @@ namespace PalmCity
                 else Debug.Log("SMOKE INFO: sun flare not checked (sun down or post effects off)");
             }
             skip_world_flare: ;
+            if (!Sec("world.atmos")) goto skip_world_atmos;
+            if (game.Clock != null && Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
+            {
+                // atmosphere (acceptance ATM-04..07, 09): sunset sun, light shafts, grounding, fog, dusk colour and smoothness,
+                // puddles, and distant lamps. Each one measures the picture, not just a flag.
+                WeatherKind aWeather = Weather.Instance.Current; float aHour = game.Clock.hour;
+                float L2(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                Weather.Instance.Set(WeatherKind.Clear, true);
+
+                // ATM-07: the sunset sun is a warm disc, not a blown-out white sphere
+                game.Clock.SetHour(19.45f); yield return null; yield return null;
+                Vector3 sunEye = new Vector3(60f, 3f, -700f);
+                Vector3 sunDir = -game.Clock.sun.transform.forward;
+                Vector3 sunAt = sunEye + sunDir * 100f;
+                for (int i = 0; i < 4; i++) yield return null;
+                Snapshot("world_sunset_sun", sunEye, sunAt);
+                Color[] sunPx = RenderPixels(sunEye, sunAt, 320, 180);
+                int clipped = 0; float warmSum = 0f; int brightN = 0;
+                var lums = new List<float>(sunPx.Length);
+                foreach (Color c in sunPx) lums.Add(L2(c));
+                lums.Sort();
+                float p98 = lums[(int)(lums.Count * 0.98f)];
+                foreach (Color c in sunPx)
+                {
+                    if (Mathf.Min(c.r, Mathf.Min(c.g, c.b)) > 0.96f) clipped++;
+                    if (L2(c) >= p98) { warmSum += c.r / Mathf.Max(0.02f, c.b); brightN++; }
+                }
+                float clippedShare = clipped / (float)sunPx.Length, warm = brightN > 0 ? warmSum / brightN : 0f;
+                Check("the sunset sun is a warm glowing disc, not a blown-out white sphere (under 1% fully white pixels, brightest 2% clearly amber)",
+                    clippedShare < 0.01f && warm >= 1.25f, $"white-clipped pixels={clippedShare:P2} (max 1%) brightest-2% red/blue={warm:F2} (min 1.25) flare={PostFX.Instance.LastSunFlare:F2}");
+
+                // god rays: the shafts add visible light around the sun versus the effect off
+                float keepRays = PostFX.Instance.godRays;
+                PostFX.Instance.godRays = 0f;
+                Color[] noRays = RenderPixels(sunEye, sunAt, 320, 180);
+                PostFX.Instance.godRays = keepRays;
+                float rayDiff = 0f;
+                for (int i = 0; i < sunPx.Length; i++) rayDiff += Mathf.Max(0f, L2(sunPx[i]) - L2(noRays[i]));
+                rayDiff /= sunPx.Length;
+                Check("god rays add light shafts toward the low sun (visible gain over the same view with them off)", rayDiff >= 0.004f, $"mean added brightness={rayDiff:F4} (min 0.004) strength={keepRays:F2}");
+
+                // contact shadows: props and walls are grounded; the same street with AO off is clearly lighter at the base of things
+                game.Clock.SetHour(16.5f); yield return null; yield return null;
+                Vector3 aoEye = new Vector3(37f, 2.2f, -200f), aoLook = new Vector3(37f, 6f, -120f);
+                Color[] aoOn = RenderPixels(aoEye, aoLook, 320, 180);
+                Snapshot("world_ao_on", aoEye, aoLook);
+                PostFX.Instance.ambientOcclusion = false;
+                Color[] aoOff = RenderPixels(aoEye, aoLook, 320, 180);
+                Snapshot("world_ao_off", aoEye, aoLook);
+                PostFX.Instance.ambientOcclusion = true;
+                int darker = 0;
+                for (int i = 0; i < aoOn.Length; i++) if (L2(aoOff[i]) - L2(aoOn[i]) > 0.03f) darker++;
+                float darkShare = darker / (float)aoOn.Length;
+                Check("ambient occlusion grounds the street: corners, kerbs and the base of walls get clearly darker (at least 6% of pixels)", darkShare >= 0.06f, $"pixels darkened by AO={darkShare:P1} (min 6%)");
+
+                // ATM-05: fog closes the view in under 150 m, and the far street washes out
+                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                Color[] clearFar = RenderPixels(aoEye, aoLook, 320, 180);
+                Weather.Instance.Set(WeatherKind.Fog, true); yield return null; yield return null; yield return null;
+                Snapshot("world_fog", aoEye, aoLook);
+                Color[] fogFar = RenderPixels(aoEye, aoLook, 320, 180);
+                float range = Weather.ViewRange();
+                // contrast in the middle band (the far street): standard deviation of brightness
+                float Contrast(Color[] px)
+                {
+                    float m = 0f, m2 = 0f; int n = 0;
+                    for (int y = 70; y < 120; y++) for (int x = 0; x < 320; x++) { float l = L2(px[y * 320 + x]); m += l; m2 += l * l; n++; }
+                    m /= n; return Mathf.Sqrt(Mathf.Max(0f, m2 / n - m * m));
+                }
+                float cClear = Contrast(clearFar), cFog = Contrast(fogFar);
+                Check("fog closes in: view range under 150 m and the far street loses contrast", range < 150f && cFog < cClear * 0.75f,
+                    $"view range={range:F0} m (max 150) contrast clear={cClear:F3} fog={cFog:F3} (needs under 75%)");
+                Weather.Instance.Set(WeatherKind.Clear, true); yield return null;
+
+                // ATM-06: dusk is warm (sun under 5000 K) and the evening changes smoothly (under 5% brightness per second)
+                game.Clock.SetHour(19.45f); yield return null; yield return null;
+                Color sc = game.Clock.sun.color;
+                float X = 0.4124f * sc.r + 0.3576f * sc.g + 0.1805f * sc.b, Yv = 0.2126f * sc.r + 0.7152f * sc.g + 0.0722f * sc.b, Z = 0.0193f * sc.r + 0.1192f * sc.g + 0.9505f * sc.b;
+                float xx = X / (X + Yv + Z), yy = Yv / (X + Yv + Z), nn = (xx - 0.3320f) / (0.1858f - yy);
+                float kelvin = 449f * nn * nn * nn + 3525f * nn * nn + 6823.3f * nn + 5520.33f;
+                float hourPerSec = 24f / (game.Clock.realMinutesPerDay * 60f);
+                Vector3 smEye = new Vector3(37f, 2.2f, -200f), smLook = new Vector3(37f, 12f, 0f);
+                float worstStep = 0f, worstHour = 0f, prevL = -1f;
+                for (float h = 18.6f; h <= 20.9f; h += hourPerSec)
+                {
+                    game.Clock.SetHour(h); yield return null;
+                    float l = L2(MeanColour(smEye, smLook, out _));
+                    if (prevL > 0.02f) { float step = Mathf.Abs(l - prevL) / prevL; if (step > worstStep) { worstStep = step; worstHour = h; } }
+                    prevL = l;
+                }
+                Check("dusk is a warm low sun (under 5000 K) and the evening changes smoothly (under 5% brightness per second, no pops)",
+                    kelvin < 5000f && worstStep < 0.05f, $"sun colour temperature={kelvin:F0} K (max 5000) worst brightness change per second={worstStep:P1} at {worstHour:F2} h (max 5%)");
+
+                // ATM-04: wet roads are puddles (clear mirror) and rough damp asphalt (blurred, weak), not one perfect mirror
+                game.Clock.SetHour(21.5f); Weather.Instance.Set(WeatherKind.Rain, true); yield return null; yield return null; yield return null;
+                Vector3 pEye = new Vector3(37f, 1.7f, -200f), pLook = new Vector3(37f, 0f, -150f);
+                Camera.main.transform.SetPositionAndRotation(pEye, Quaternion.LookRotation(pLook - pEye));
+                for (int i = 0; i < 8; i++) yield return null;
+                PostFX.Instance.wetReflectionsOverride = 0f;
+                Color[] pDry = RenderPixels(pEye, pLook, 320, 180);
+                PostFX.Instance.wetReflectionsOverride = 1f;
+                Color[] pWet = RenderPixels(pEye, pLook, 320, 180);
+                Snapshot("world_puddles", pEye, pLook);
+                PostFX.Instance.wetReflectionsOverride = -1f;
+                int rows = 180 * 45 / 100, rough = 0, mirror = 0;
+                for (int y = 0; y < rows; y++)
+                    for (int x = 0; x < 320; x++)
+                    {
+                        Color a = pDry[y * 320 + x], b = pWet[y * 320 + x];
+                        float dd = (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f;
+                        if (dd < 0.03f) rough++; else if (dd > 0.06f) mirror++;
+                    }
+                float roughShare = rough / (rows * 320f), mirrorShare = mirror / (rows * 320f);
+                Check("wet roads have puddles and rough damp patches, not one perfect mirror (at least 15% rough and 8% mirror-clear road)",
+                    roughShare >= 0.15f && mirrorShare >= 0.08f, $"road pixels rough/barely reflecting={roughShare:P1} (min 15%) mirror-clear={mirrorShare:P1} (min 8%)");
+                Weather.Instance.Set(WeatherKind.Clear, true);
+
+                // ATM-09: far lamps are drawn as points of light beyond 150 m at night
+                game.Clock.SetHour(23f); yield return null; yield return null; yield return null;
+                Vector3 lEye = new Vector3(37f, 2.2f, -300f), lLook = new Vector3(37f, 6f, 100f);
+                for (int i = 0; i < 4; i++) yield return null;
+                int farBulbs = StreetLights.BulbsBetween(lEye, 150f, 400f);
+                GameObject farGo = StreetLights.FarLampObject;
+                Snapshot("world_far_lamps", lEye, lLook);
+                Color[] withFar = RenderPixels(lEye, lLook, 320, 180);
+                if (farGo != null) farGo.SetActive(false);
+                Color[] noFar = RenderPixels(lEye, lLook, 320, 180);
+                if (farGo != null) farGo.SetActive(true);
+                int lit = 0; float gain = 0f;
+                for (int i = 0; i < withFar.Length; i++) { float d = L2(withFar[i]) - L2(noFar[i]); if (d > 0.08f) lit++; gain += Mathf.Max(0f, d); }
+                Check("distant street lamps glow as points of light beyond 150 m at night (far-light layer adds visible lamps)",
+                    farGo != null && StreetLights.FarLamps > 0 && farBulbs >= 8 && lit >= 12,
+                    $"far lamps={StreetLights.FarLamps} lamps 150-400 m ahead={farBulbs} (min 8) glowing pixels added={lit} (min 12) mean gain={gain / withFar.Length:F4}");
+
+                Weather.Instance.Set(aWeather, true); game.Clock.SetHour(aHour); yield return null;
+            }
+            skip_world_atmos: ;
             if (!Sec("world.downtown")) goto skip_world_downtown;
             if (CityBuilder.PlazaSpots.Count > 0)
             {
