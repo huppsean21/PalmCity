@@ -1,0 +1,14 @@
+newmtl m0_rubber_r94_k00_c5d5d61
+# rubber metal=0.00 rough=0.95
+Kd 0.1100 0.1100 0.1200
+Ks 0.000 0.000 0.000
+Ns 10.0
+d 1.000
+
+newmtl m1_dark_r45_k00_c85888d
+# dark metal=0.00 rough=0.45
+Kd 0.2400 0.2500 0.2700
+Ks 0.000 0.000 0.000
+Ns 110.0
+d 1.000
+

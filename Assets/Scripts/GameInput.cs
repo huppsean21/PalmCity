@@ -87,7 +87,7 @@ namespace PalmCity
         public struct KeyState
         {
             public bool w, a, s, d, shift, space, h, lmb;
-            public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
+            public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown, tabDown;
             public bool oneDown, twoDown, threeDown;
             public Vector2 mouse;
         }
@@ -98,7 +98,7 @@ namespace PalmCity
             public bool connected;
             public Vector2 leftStick, rightStick;
             public float leftTrigger, rightTrigger;
-            public bool aHeld, bHeld, lsHeld, rtHeld;
+            public bool aHeld, bHeld, lsHeld, rtHeld, rsDown;
             public bool aDown, bDown, xDown, yDown, lbDown, rbDown, rtDown, startDown, selectDown;
             /// <summary>Menu edges: the d-pad or the left stick pushed past halfway this frame.</summary>
             public bool upDown, downDown;
@@ -112,7 +112,7 @@ namespace PalmCity
             public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, enterPassengerDown, useDown;
             public bool mouseFire, mouseFireDown, padFire, padFireDown, aim;
             public bool weaponNextDown, weaponPrevDown;
-            public bool pauseDown, saveDown, hourForwardDown, hourBackDown;
+            public bool pauseDown, saveDown, hourForwardDown, hourBackDown, statsDown;
             public bool menuUp, menuDown, menuConfirm, menuBack;
             public bool choose1, choose2, choose3;
         }
@@ -139,7 +139,7 @@ namespace PalmCity
         /// <summary>
         /// Turns raw device state into actions. San Andreas style gamepad defaults:
         /// left stick move / steer, right stick look, RT gas or fire, LT brake-reverse or aim,
-        /// A jump / handbrake, B sprint, Y car (d-pad up: passenger door), X use, LB/RB weapon, L3 horn, d-pad left/right time,
+        /// A jump / handbrake, B sprint, Y car (d-pad up: passenger door), X use, LB/RB weapon, L3 horn, R3 stats, d-pad left/right time,
         /// Start pause, Back save. <paramref name="padGameplay"/> false keeps only the menu buttons
         /// (used while paused).
         /// </summary>
@@ -178,6 +178,7 @@ namespace PalmCity
 
             f.pauseDown = k.escDown || (p.connected && p.startDown);
             f.saveDown = k.f5Down || (p.connected && p.selectDown);
+            f.statsDown = k.tabDown || (g && p.rsDown);
             f.hourForwardDown = k.rightBracketDown || (g && p.dpadRightDown);
             f.hourBackDown = k.leftBracketDown || (g && p.dpadLeftDown);
 
@@ -231,6 +232,7 @@ namespace PalmCity
             p.aHeld = pad.buttonSouth.isPressed;
             p.bHeld = pad.buttonEast.isPressed;
             p.lsHeld = pad.leftStickButton.isPressed;
+            p.rsDown = pad.rightStickButton.wasPressedThisFrame;
             p.rtHeld = pad.rightTrigger.isPressed;
 
             p.aDown = pad.buttonSouth.wasPressedThisFrame;
@@ -292,6 +294,7 @@ namespace PalmCity
                 qDown = Input.GetKeyDown(KeyCode.Q),
                 escDown = Input.GetKeyDown(KeyCode.Escape),
                 f5Down = Input.GetKeyDown(KeyCode.F5),
+                tabDown = Input.GetKeyDown(KeyCode.Tab),
                 leftBracketDown = Input.GetKeyDown(KeyCode.LeftBracket),
                 rightBracketDown = Input.GetKeyDown(KeyCode.RightBracket),
                 lmbDown = Input.GetMouseButtonDown(0),
@@ -360,6 +363,8 @@ namespace PalmCity
 
         /// <summary>E or X: use a shop, the gym or the spray garage, or leave it.</summary>
         public static bool UseDown => Current.useDown;
+        /// <summary>Tab, or R3 (right stick click) on a gamepad: the body stats screen.</summary>
+        public static bool StatsDown => Current.statsDown;
         /// <summary>Space or A: one gym rep or treadmill burst.</summary>
         public static bool RepDown => Current.repDown;
         /// <summary>Keyboard 1, 2 or 3 (index 0..2) pressed this frame in a shop menu.</summary>

@@ -317,3 +317,8 @@ for ev,files in ui.items():
         write(ev,os.path.basename(f)[:-4],fade(peak(kn(f),-6 if ev!='UI/Passed' else -3)),src)
 json.dump(credits,open('out/credits.json','w'),indent=0)
 print('files',len(credits))
+
+# --- sex appeal reactions (added for GR-10; run tts_body.py first) ---
+for kind in ('ComplimentF','DissF','AcceptF','RefuseF','PrivateF'):
+    for fn in ttsl(kind):
+        voice('Voice/'+kind,os.path.basename(fn)[:-4].lower(),ttsa(fn),T(fn),-6 if kind in ('ComplimentF','PrivateF','AcceptF') else -4)

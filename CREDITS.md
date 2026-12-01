@@ -42,6 +42,10 @@ The older Free Low Poly Vehicles Pack by Raphael Gonçalves (rgsdev, CC0) is sti
 
 - City Kit Commercial and City Kit Suburban by Kenney (CC0): `Assets/Resources/City/`
 - Animated Human by Quaternius (CC0): `Assets/Resources/People/`
+- Animated Woman by Quaternius (CC0, https://quaternius.com/packs/animatedwoman.html): `Assets/Resources/People/AnimatedWoman.fbx` (the "_smooth" version) and `People/WomanTextures/`
+- Sign lettering for Iron Grotto (gym) and Pluckin' Belle (chicken shack), `Assets/Resources/City/Signs/`: drawn by this project, set in Oswald (SIL Open Font License 1.1). Both names are parodies, not real brands.
+- Gym equipment (`Assets/Resources/Models/Gym/`, 26 models: power rack, benches, dumbbell, kettlebell and plate racks, barbells, treadmills, bikes, rower, leg press, lat pulldown, heavy bag, lockers, towels, fan, clock, cooler, mats): "Gym and Fitness Studio" pack by 3D Assets, https://3dassets.dev/packs/gym-and-fitness-studio (CC0 1.0). Converted from GLB to OBJ by `Blender/gym/glb2obj.py` (box-projected UVs added for the wear texture); the wear texture is generated in code. `Blender/gym/preview_kit.py` (our own code) renders 4-view previews with a SHA-256 manifest and missing-material / blank-render flags. The workflow follows the idea of gta-scout by Dryxio (MIT, https://github.com/Dryxio/gta-scout); none of its code and no game files are used.
+- Gym posters (`poster_nopain`, `poster_lift`, `poster_pump` in `Assets/Resources/City/Signs/`): drawn by this project, set in Oswald (SIL Open Font License 1.1).
 
 Car doors: where a model has its own door parts (the `door_*` nodes), they are hinged as they are; where it has none, `Blender/vehicles/tevy_convert.py` cuts each front door out of the body shell along the door lines and gives it a dark inner skin, so every car's doors swing on a hinge.
 
@@ -247,3 +251,8 @@ No real brands or places are named; the police are the Palm City Police.
 - Voice/Jacker: "Out of the car! Now!" (am_onyx); "Move it!" (am_onyx); "Get out!" (am_onyx); "Thanks for the ride, chump." (am_onyx)
 - Voice/Victim: "Hey! That's my car!" (am_fenrir); "Thief! Somebody stop him!" (am_michael); "Are you kidding me?" (am_adam); "Hey! Get your hands off my car!" (am_echo)
 - Voice/VictimF: "Get outta my car!" (af_sarah); "Not my ride! Come on!" (af_bella); "My car! Somebody stop him!" (af_nicole)
+- Voice/ComplimentF: "Well, hello there, handsome." (af_bella); "Mmm. Looking good." (af_heart); "Somebody's been working out." (af_nicole); "Nice ride, baby." (af_sarah); "Call me sometime, okay?" (af_bella)
+- Voice/DissF: "Ew. Keep walking." (af_sarah); "Not in a million years." (af_nicole); "Maybe lay off the burgers, huh?" (af_heart); "Don't even think about it." (af_bella)
+- Voice/AcceptF: "Okay, you're kinda cute." (af_bella); "Sure, why not?" (af_heart); "Come here, you." (af_nicole); "Mmm, I like you." (af_sarah)
+- Voice/RefuseF: "In your dreams." (af_sarah); "Uh, no thanks." (af_nicole); "I don't think so, honey." (af_heart); "Try the gym first." (af_bella)
+- Voice/PrivateF: "Wanna go somewhere private?" (af_bella); "Your car or mine?" (af_heart); "Let's get out of here." (af_nicole)

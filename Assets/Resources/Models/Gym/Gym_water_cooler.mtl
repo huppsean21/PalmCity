@@ -1,0 +1,35 @@
+newmtl m0_carcass_r54_k00_ceeede9
+# carcass metal=0.00 rough=0.55
+Kd 0.8600 0.8500 0.8200
+Ks 0.000 0.000 0.000
+Ns 90.0
+d 1.000
+
+newmtl m1_dark_r45_k00_c85888d
+# dark metal=0.00 rough=0.45
+Kd 0.2400 0.2500 0.2700
+Ks 0.000 0.000 0.000
+Ns 110.0
+d 1.000
+
+newmtl m2_glass_r12_k06_cfbfdff
+# glass metal=0.06 rough=0.12
+Kd 0.9700 0.9800 1.0000
+Ks 0.060 0.060 0.060
+Ns 176.0
+d 1.000
+
+newmtl m3_metal_r30_k99_cdcdde1
+# metal metal=1.00 rough=0.30
+Kd 0.7200 0.7300 0.7600
+Ks 1.000 1.000 1.000
+Ns 140.0
+d 1.000
+
+newmtl m4_accent_r59_k00_ce2786f
+# accent metal=0.00 rough=0.60
+Kd 0.7700 0.1900 0.1600
+Ks 0.000 0.000 0.000
+Ns 80.0
+d 1.000
+

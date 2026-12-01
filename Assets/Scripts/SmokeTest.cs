@@ -36,6 +36,11 @@ namespace PalmCity
             return IsRequested;
         }
 
+        /// <summary>A targeted run: PC_ONLY (from the environment the smoke script starts Unity in, comma list such as
+        /// "body") runs only those sections after the quick world checks; unset runs everything (the full pre-PR smoke).</summary>
+        static readonly string s_only = System.Environment.GetEnvironmentVariable("PC_ONLY");
+        static bool Only(string section) => string.IsNullOrEmpty(s_only) || System.Array.IndexOf(s_only.Split(','), section) >= 0;
+
         int m_pass, m_fail;
         float m_startYaw;
 
@@ -57,6 +62,7 @@ namespace PalmCity
             int moneyAtStart = game.Me.Money;
 
             yield return new WaitForSeconds(1.5f);
+            if (!string.IsNullOrEmpty(s_only)) Debug.Log($"SMOKE INFO: targeted run PC_ONLY={s_only} (not the full smoke)");
 
             // world
             Check("city built", GameObject.Find("City") != null && GameObject.Find("City").transform.childCount > 40);
@@ -214,7 +220,7 @@ namespace PalmCity
             Check("player wears the Blender body", player.Body != null && player.Body.Modelled);
             life.SetStats(0f, 0f, 0f);
             float thinArm = player.Body.ArmWidth, thinBelly = player.Body.BellyDepth;
-            Check("gym and burger stand built", life.Places.Count == 7 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
+            Check("gym and burger stand built", life.Places.Count == 10 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
 
             Check("start lifting", life.Begin(life.Find(Lifestyle.Kind.Weights)) && player.Frozen);
             for (int i = 0; i < 3; i++)
@@ -367,7 +373,11 @@ namespace PalmCity
                 Check("pedestrians have different temperaments", calm && nervous && aggressive);
 
                 Pedestrian nervy = people.All.Find(p => p.mood == Pedestrian.Mood.Nervous);
-                Pedestrian angry = people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive);
+                // someone aggressive with nobody else within 2.5 m, so the punch can only be meant for them (body15 and
+                // body18 picked one walking with friends or passing someone, and the punch went to the other person)
+                Pedestrian angry = people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive && !p.Dead
+                    && !people.All.Exists(o => o != p && Vector3.Distance(o.transform.position, p.transform.position) < 2.5f))
+                    ?? people.All.Find(p => p.mood == Pedestrian.Mood.Aggressive);
                 if (nervy != null && angry != null)
                 {
                     player.Teleport(angry.transform.position + new Vector3(1.2f, 0.1f, 0f), Quaternion.LookRotation(Vector3.left));
@@ -375,8 +385,10 @@ namespace PalmCity
                     game.Arms.SetAmmo(null);
                     life.SetStats(0f, 0f, 0f, false);
                     float healthBeforeFight = player.health;
+                    Pedestrian aimed = people.InFront(player.transform.position, player.transform.forward, 1.7f);
+                    string aimedAt = aimed == null ? "nobody" : aimed == angry ? "them" : $"{aimed.name} at {Vector3.Distance(aimed.transform.position, player.transform.position):F2} m";
                     bool punched = game.Arms.Punch();
-                    Check("a punch lands, hurts, and counts as assault", punched && angry.health == 86f && game.Me.Stars == 1, $"punched={punched} health={angry.health} stars={game.Me.Stars}");
+                    Check("a punch lands, hurts, and counts as assault", punched && angry.health == 86f && game.Me.Stars == 1, $"punched={punched} health={angry.health} stars={game.Me.Stars} aimed at {aimedAt}, them at {Vector3.Distance(angry.transform.position, player.transform.position):F2} m");
                     Check("an aggressive person fights back", angry.state == Pedestrian.State.Attack);
                     yield return new WaitForSeconds(2.5f);
                     Check("their punches hurt the player", player.health < healthBeforeFight, "health=" + player.health);
@@ -466,25 +478,28 @@ namespace PalmCity
                 "count=" + TrafficSignals.Count);
             Check("clouds and sea shaders work", GameObject.Find("Clouds") != null && Resources.Load<Shader>("Shaders/Water").isSupported);
 
-            yield return StartCoroutine(ContactShadowCheck());
+            if (Only("shadow")) yield return StartCoroutine(ContactShadowCheck());
 
             // gamepad and the keyboard mappings behind it
-            yield return StartCoroutine(InputChecks(game, player));
+            if (Only("input")) yield return StartCoroutine(InputChecks(game, player));
 
             // money and the wanted level per player
-            yield return StartCoroutine(PlayerStateChecks(game, player));
+            if (Only("state")) yield return StartCoroutine(PlayerStateChecks(game, player));
 
             // the vehicle roster: classes, models, handling, traffic mix, and pictures of them all
-            yield return StartCoroutine(VehicleChecks(game, player));
+            if (Only("vehicles")) yield return StartCoroutine(VehicleChecks(game, player));
 
             // riding: every bike, quad and work vehicle through the keyboard and a gamepad
-            yield return StartCoroutine(RideChecks(game, player));
+            if (Only("rides")) yield return StartCoroutine(RideChecks(game, player));
 
             // car doors on hinges, getting in and out, carjacking
-            yield return StartCoroutine(DoorChecks(game, player));
-            yield return StartCoroutine(CarjackChecks(game, player));
-            yield return StartCoroutine(DriverChecks(game, player));
-            yield return StartCoroutine(SoundChecks(game, player));
+            if (Only("doors")) yield return StartCoroutine(DoorChecks(game, player));
+            if (Only("carjack")) yield return StartCoroutine(CarjackChecks(game, player));
+            if (Only("drivers")) yield return StartCoroutine(DriverChecks(game, player));
+            if (Only("sound")) yield return StartCoroutine(SoundChecks(game, player));
+
+            // body stats, gym, chicken, women on the street, sex appeal
+            if (Only("body")) yield return StartCoroutine(BodyChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
@@ -926,6 +941,14 @@ namespace PalmCity
                 $"opened={opened} picked={picked} bought={bought} open={(life.Active != null)}");
             life.End();
             arms.SetAmmo(null);
+
+            // the stats screen: R3 opens it and closes it
+            bool statsBefore = life.StatsOpen;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.RightStick)));
+            bool statsOpened = life.StatsOpen == !statsBefore;
+            yield return StartCoroutine(Tap(new GamepadState(GamepadButton.RightStick)));
+            Check("gamepad R3 opens and closes the stats screen", statsOpened && life.StatsOpen == statsBefore, $"opened={statsOpened}");
+            life.StatsOpen = false;
 
             // driving: RT gas, left stick steer, L3 horn, LT brake, A handbrake, Y out
             Vector3 road = new Vector3(40f, 0.1f, CityBuilder.RoadCentre(CityBuilder.Blocks / 2) + 2.5f);

@@ -623,7 +623,7 @@ namespace PalmCity
         // park ground kept free for the gym, burger stand, barber, clothes shop and spray garage (x min, x max, z min, z max)
         static readonly float[,] s_reserved =
         {
-            { -13.5f, -4f, -6.5f, 6.5f }, { 4.5f, 13.5f, -6.5f, 6.5f }, { -21f, -11f, 16f, 27f }, { 11f, 21f, 16f, 27f }, { 15.5f, 30f, -23.5f, -12.5f }, { -21f, -11f, -27f, -16f },
+            { -15f, -3f, -8f, 8f }, { 4.5f, 13.5f, -6.5f, 6.5f }, { -21f, -11f, 16f, 27f }, { 11f, 21f, 16f, 27f }, { 15.5f, 30f, -23.5f, -12.5f }, { -21f, -11f, -27f, -16f }, { 2f, 11f, -27f, -16f },
         };
 
         static bool Reserved(Vector3 p)
@@ -660,14 +660,16 @@ namespace PalmCity
                 if (p.magnitude < 9f || Mathf.Abs(p.x) < 3f)
                     continue;
                 p = ClearOfShops(p);
-                BuildTree(block, p, rng, 1.15f);
+                if (!Reserved(p))
+                    BuildTree(block, p, rng, 1.15f);
             }
 
             for (int i = 0; i < 12; i++)
             {
                 Vector3 p = new Vector3(((float)rng.NextDouble() * 2f - 1f) * e, CurbHeight, ((float)rng.NextDouble() * 2f - 1f) * e);
                 p = ClearOfShops(p);
-                if (p.magnitude >= 6f)
+                // still on a shop, the gym or the chicken shack after swinging all the way round: leave it out
+                if (p.magnitude >= 6f && !Reserved(p))
                     BuildBush(block, p, rng);
             }
 

@@ -153,6 +153,11 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Sprint left, 1 = fresh, 0 = winded (refills while not sprinting).</summary>
+        public float SprintEnergy { get; set; } = 1f;
+        public bool Winded => m_winded;
+        bool m_winded;
+
         void Move()
         {
             Vector2 input = GameInput.Move;
@@ -161,7 +166,16 @@ namespace PalmCity
             if (dir.sqrMagnitude > 1f)
                 dir.Normalize();
 
-            float speed = GameInput.Sprint ? sprintSpeed : walkSpeed;
+            // sprinting spends breath; stamina decides how long it lasts (San Andreas style), then a tired jog
+            bool moving = dir.sqrMagnitude > 0.01f;
+            bool sprinting = GameInput.Sprint && moving && !m_winded;
+            Lifestyle life = Game.Instance != null ? Game.Instance.Life : null;
+            float lasts = life != null ? Mathf.Max(3f, life.SprintSeconds) : 10f;
+            if (sprinting) SprintEnergy = Mathf.Max(0f, SprintEnergy - Time.deltaTime / lasts);
+            else SprintEnergy = Mathf.Min(1f, SprintEnergy + Time.deltaTime / 6f);
+            if (SprintEnergy <= 0f) m_winded = true;
+            else if (m_winded && SprintEnergy > 0.3f) m_winded = false;
+            float speed = sprinting ? sprintSpeed : GameInput.Sprint && moving ? walkSpeed * 1.3f : walkSpeed;
 
             if (m_controller.isGrounded)
             {

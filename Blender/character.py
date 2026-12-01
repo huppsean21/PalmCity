@@ -2,6 +2,10 @@
 # Each part is made by merging overlapping rounded blobs (like clay), then smoothing.
 # Blender space: Z up, the character faces -Y. Each part's origin is at its joint.
 import bpy, bmesh, math, os
+try:
+    OUT
+except NameError:
+    OUT = os.environ.get("PC_OUT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Assets", "Resources", "Models"))
 from mathutils import Matrix, Vector
 
 def clear_scene():
@@ -147,6 +151,52 @@ parts["Shoe"] = organic("Shoe", [(0, 0.030, -0.052, 0.047, 0.060, 0.040), (0, -0
 parts["Shoe"].data.materials.append(shoe)
 parts["Sole"] = organic("Sole", [(0, -0.045, -0.088, 0.052, 0.138, 0.011)], voxel=0.006, smooth=2, ratio=0.15)
 parts["Sole"].data.materials.append(dark)
+
+# ---- smooth muscle: a "Muscle" shape key on the torso and limbs (same mesh, pushed out along the normals) ----
+# The bulges fade to nothing at every joint end, so the parts still meet cleanly at any muscle level, like
+# San Andreas's built CJ: capped deltoids, peaked biceps, thick triceps, full pecs, wide lats, traps, quads.
+def bump(v, centre, half):
+    t = abs(v - centre) / half
+    return 0.0 if t >= 1.0 else 0.5 + 0.5 * math.cos(math.pi * t)
+
+def muscle_key(obj, push):
+    if obj.data.shape_keys is None:
+        obj.shape_key_add(name="Basis", from_mix=False)
+    key = obj.shape_key_add(name="Muscle", from_mix=False)
+    me = obj.data
+    for i, v in enumerate(me.vertices):
+        d = push(v.co, v.normal)
+        if d != 0.0:
+            key.data[i].co = v.co + v.normal * d
+
+def upper_arm(co, n):
+    front = max(0.0, -n.y); back = max(0.0, n.y)
+    return (0.030 * bump(co.z, -0.075, 0.075)                    # deltoid cap all round
+            + 0.034 * bump(co.z, -0.165, 0.10) * front           # biceps peak
+            + 0.026 * bump(co.z, -0.150, 0.11) * back)           # triceps
+
+def forearm(co, n):
+    return 0.020 * bump(co.z, -0.085, 0.085) + 0.008 * bump(co.z, -0.16, 0.08)
+
+def torso(co, n):
+    ax = abs(co.x)
+    front = max(0.0, -n.y); side = abs(n.x)
+    pecs = 0.040 * bump(co.z, 0.445, 0.085) * front * bump(ax, 0.075, 0.095)
+    lats = 0.034 * bump(co.z, 0.385, 0.12) * side * (1.0 if ax > 0.10 else 0.0)
+    delts = 0.032 * bump(co.z, 0.515, 0.06) * bump(ax, 0.19, 0.06)
+    traps = 0.030 * bump(co.z, 0.585, 0.045) * bump(ax, 0.085, 0.06) * max(0.0, n.z * 0.6 + max(0.0, n.y) * 0.8)
+    back = 0.020 * bump(co.z, 0.40, 0.12) * max(0.0, n.y)
+    return pecs + lats + delts + traps + back
+
+def thigh(co, n):
+    return 0.024 * bump(co.z, -0.20, 0.17) * (0.5 + 0.5 * max(0.0, -n.y)) 
+
+def shin(co, n):
+    return 0.012 * bump(co.z, -0.12, 0.09) * (0.4 + 0.6 * max(0.0, n.y))
+
+for pname, fn in (("Torso", torso), ("UpperArm", upper_arm), ("Forearm", forearm), ("Thigh", thigh), ("Shin", shin)):
+    muscle_key(parts[pname], fn)
+    print("muscle key", pname, len(parts[pname].data.vertices))
 
 os.makedirs(OUT, exist_ok=True)
 path = os.path.join(OUT, "Character.fbx")

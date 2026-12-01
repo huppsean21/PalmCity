@@ -167,10 +167,15 @@ namespace PalmCity
         public float HandErrorL { get; private set; }
         public float HandErrorR { get; private set; }
         public Transform Hips => m_hips;
+        public Transform HeadJoint => m_head;
         public Transform FootL => m_footL;
         public Transform FootR => m_footR;
         public Vector3 PalmL => m_foreL.TransformPoint(0f, -PalmDrop, 0f);
         public Vector3 PalmR => m_foreR.TransformPoint(0f, -PalmDrop, 0f);
+        public Vector3 ElbowL => m_foreL.position;
+        /// <summary>What the hug aim worked out last frame (for the smoke check's detail line).</summary>
+        public string HugDebug { get; private set; }
+        public Vector3 ElbowR => m_foreR.position;
 
         /// <summary>Where the rider's body meets the vehicle; null clears them (off the bike).</summary>
         public void SetRideTargets(Transform seat, Transform footL, Transform footR, Transform gripL, Transform gripR)
@@ -477,9 +482,55 @@ namespace PalmCity
         public Transform RightHand => m_foreR;
         /// <summary>1 = right arm raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
+        float m_hug, m_hugTarget;
+        /// <summary>Arms round someone in front (a hug or a kiss): upper arms forward and in, forearms wrapped.</summary>
+        public void SetHug(float amount) { m_hugTarget = Mathf.Clamp01(amount); if (amount <= 0f) m_hugPartner = null; }
+        /// <summary>Hug someone: both arms go round their back (they face the player).</summary>
+        public void SetHug(float amount, Transform partner) { m_hugTarget = Mathf.Clamp01(amount); m_hugPartner = amount > 0f ? partner : null; }
+        Transform m_hugPartner;
+        /// <summary>Where the hands meet behind the partner's back (chest height on them).</summary>
+        public Vector3 HugBackPoint => m_hugPartner != null ? HugTorso(m_hugPartner, 0.5f) - m_hugPartner.forward * 0.19f : Vector3.zero;
+        /// <summary>A point on the partner's spine line, at a fraction of the way from her hips (0) to her shoulders (1), read off her own bones.</summary>
+        public static Vector3 HugTorso(Transform partner, float up)
+        {
+            Pedestrian p = partner.GetComponent<Pedestrian>();
+            Transform hips = p != null ? p.Bone("Hips") : null, la = p != null ? p.Bone("LeftArm") : null, ra = p != null ? p.Bone("RightArm") : null;
+            if (hips == null || la == null || ra == null)
+                return partner.position + Vector3.up * HugChest(partner);
+            Vector3 shoulders = (la.position + ra.position) * 0.5f;
+            Vector3 c = Vector3.Lerp(hips.position, shoulders, 0.5f);
+            return new Vector3(c.x, Mathf.Lerp(hips.position.y, shoulders.y, up), c.z);
+        }
+        /// <summary>Farthest of the two hands from the partner's back, in metres (for tests).</summary>
+        public float HugHandsReach => m_hugPartner == null ? 99f : Mathf.Max(Vector3.Distance(PalmL, HugBackPoint + transform.right * -0.07f), Vector3.Distance(PalmR, HugBackPoint + transform.right * 0.07f));
+        static float HugChest(Transform partner)
+        {
+            Pedestrian p = partner.GetComponent<Pedestrian>();
+            float h = p != null && p.targetHeight > 0f ? p.targetHeight : 1.7f;
+            return h * 0.70f;
+        }
+        public float Hugging => m_hug;
+        float m_lie, m_lieTarget, m_lieRep;
+        /// <summary>Lying on a bench on the back, knees bent, feet on the floor; rep 0 = bar at the chest, 1 = arms locked out.</summary>
+        public void SetLie(float amount, float rep) { m_lieTarget = Mathf.Clamp01(amount); m_lieRep = Mathf.Clamp01(rep); }
+        public float Lying => m_lie;
+        /// <summary>Hip height above the feet while lying on the bench (the bench top is about half a metre).</summary>
+        public const float BenchHipHeight = 0.62f;
+
+        /// <summary>Turns a joint so its child (or a point it carries) lines up with a target.</summary>
+        static void AimJoint(Transform joint, Vector3 childPoint, Vector3 target)
+        {
+            Vector3 now = childPoint - joint.position, want = target - joint.position;
+            if (now.sqrMagnitude < 1e-6f || want.sqrMagnitude < 1e-6f) return;
+            joint.rotation = Quaternion.FromToRotation(now, want) * joint.rotation;
+        }
 
         /// <summary>Holding a barbell: amount 0..1 raises the arms, rep 0..1 curls them.</summary>
-        public void SetLift(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); }
+        public void SetLift(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); m_press = false; }
+        /// <summary>Overhead press on the bench (seated): dumbbells from the shoulders to straight up with each rep.</summary>
+        public void SetPress(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); m_press = true; }
+        public bool Pressing => m_press && m_lift > 0.5f;
+        bool m_press;
 
         Transform Visual(Transform source, string name, Transform parent, Vector3 pos, bool mirror, bool copy,
             Quaternion fix, float scale, Dictionary<string, Material> materials)
@@ -531,23 +582,51 @@ namespace PalmCity
                 return;
 
             float m = m_muscle, f = m_fat;
-            float chest = 1f + 0.10f * m + 0.14f * f;
-            Grow(m_torsoVis, chest, 1f, 1f + 0.08f * m + 0.22f * f);
+            // max muscle is San Andreas's built CJ: the smooth "Muscle" shape on the torso and limbs (capped delts,
+            // peaked biceps, pecs, lats, traps, quads) does the sculpting; a light overall scale adds the frame
+            SetMuscleShape(m);
+            float chest = 1f + 0.16f * m + 0.14f * f;
+            Grow(m_torsoVis, chest, 1f + 0.03f * m, 1f + 0.10f * m + 0.22f * f);
             Grow(m_bellyVis, 0.95f + 0.30f * f, 1f, 0.55f + 1.15f * f);
             Grow(m_pelvisVis, 1f + 0.04f * m + 0.18f * f, 1f, 1f + 0.25f * f);
             for (int i = 0; i < 2; i++)
             {
-                float arm = 1f + 0.42f * m + 0.22f * f, fore = 1f + 0.28f * m + 0.15f * f;
-                float thigh = 1f + 0.14f * m + 0.24f * f, shin = 1f + 0.08f * m + 0.12f * f;
+                float arm = 1f + 0.30f * m + 0.22f * f, fore = 1f + 0.22f * m + 0.15f * f;
+                float thigh = 1f + 0.12f * m + 0.24f * f, shin = 1f + 0.06f * m + 0.12f * f;
                 Grow(m_upperVis[i], arm, 1f, arm);
                 Grow(m_lowerVis[i], fore, 1f, fore);
                 Grow(m_thighVis[i], thigh, 1f, thigh);
                 Grow(m_shinVis[i], shin, 1f, shin);
             }
-            m_armL.localPosition = new Vector3(-0.225f * chest - 0.012f * m, 0.545f, 0f);
-            m_armR.localPosition = new Vector3(0.225f * chest + 0.012f * m, 0.545f, 0f);
+            m_armL.localPosition = new Vector3(-0.225f * chest - 0.03f * m, 0.545f, 0f);
+            m_armR.localPosition = new Vector3(0.225f * chest + 0.03f * m, 0.545f, 0f);
             m_thighL.localPosition = new Vector3(-0.092f * (1f + 0.2f * f), -0.02f, 0f);
             m_thighR.localPosition = new Vector3(0.092f * (1f + 0.2f * f), -0.02f, 0f);
+        }
+
+        readonly List<(SkinnedMeshRenderer r, int index)> m_muscleShapes = new List<(SkinnedMeshRenderer, int)>();
+        bool m_muscleShapesFound;
+        /// <summary>How many body parts carry the smooth muscle shape (torso, both upper arms, forearms, thighs, shins).</summary>
+        public int MuscleShapeParts { get { FindMuscleShapes(); return m_muscleShapes.Count; } }
+        public float MuscleShapeWeight { get; private set; }
+
+        void FindMuscleShapes()
+        {
+            if (m_muscleShapesFound) return;
+            m_muscleShapesFound = true;
+            foreach (SkinnedMeshRenderer r in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                int i = r.sharedMesh != null ? r.sharedMesh.GetBlendShapeIndex("Muscle") : -1;
+                if (i >= 0) m_muscleShapes.Add((r, i));
+            }
+        }
+
+        void SetMuscleShape(float m)
+        {
+            FindMuscleShapes();
+            MuscleShapeWeight = 100f * m;
+            foreach (var (r, i) in m_muscleShapes)
+                if (r != null) r.SetBlendShapeWeight(i, MuscleShapeWeight);
         }
 
         public static CharacterAnimator Build(Transform parent)
@@ -753,8 +832,8 @@ namespace PalmCity
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             if (m_lift > 0.001f)
             {
-                Quaternion upper = Quaternion.Euler(-12f - 14f * m_rep, 0f, 0f);
-                Quaternion lower = Quaternion.Euler(-18f - 112f * m_rep, 0f, 0f);
+                Quaternion upper = m_press ? Quaternion.Euler(-105f - 65f * m_rep, 0f, 0f) : Quaternion.Euler(-12f - 14f * m_rep, 0f, 0f);
+                Quaternion lower = m_press ? Quaternion.Euler(-95f + 88f * m_rep, 0f, 0f) : Quaternion.Euler(-18f - 112f * m_rep, 0f, 0f);
                 m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, upper * Quaternion.Euler(0f, 0f, -6f), m_lift);
                 m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, upper * Quaternion.Euler(0f, 0f, 6f), m_lift);
                 m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, lower, m_lift);
@@ -775,6 +854,83 @@ namespace PalmCity
             m_hips.localRotation = Quaternion.Euler(Mathf.Lerp(3f, 11f, run) * m_blend + m_rideLean * m_ride, -s * 5f * m_blend, 0f);
             m_chest.localRotation = Quaternion.Euler(breathe * 0.8f, s * 10f * m_blend, 0f);
             m_head.localRotation = Quaternion.Euler(-Mathf.Lerp(2f, 8f, run) * m_blend, -s * 5f * m_blend, 0f);
+
+            // a hug: both arms forward and round the other person's back
+            m_hug = Mathf.MoveTowards(m_hug, m_hugTarget, dt * 3f);
+            if (m_hug > 0.001f)
+            {
+                // lean in a little from the hips, head tipped toward her (the arms are aimed after this, so they still land)
+                m_hips.localRotation = m_hips.localRotation * Quaternion.Euler(5f * m_hug, 0f, 0f);
+                // a shorter partner: lean further down to her (up to 12 degrees more), so the elbows can go under her arms
+                float drop = m_hugPartner != null ? Mathf.Clamp01((m_armL.position.y - HugTorso(m_hugPartner, 1f).y - 0.08f) / 0.25f) : 0f;
+                m_chest.localRotation = m_chest.localRotation * Quaternion.Euler((6f + 16f * drop) * m_hug, 0f, 0f);
+                m_head.localRotation = m_head.localRotation * Quaternion.Euler(8f * m_hug, 0f, 0f);
+                m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, Quaternion.Euler(-72f, 0f, 28f), m_hug);
+                m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-72f, 0f, -28f), m_hug);
+                m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, Quaternion.Euler(-30f, 0f, 55f), m_hug);
+                m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, Quaternion.Euler(-30f, 0f, -55f), m_hug);
+                if (m_hugPartner != null && m_hug > 0.98f)
+                {
+                    // wrap her: elbows past her sides, hands meeting low across her back
+                    Vector3 back = HugBackPoint, right = transform.right;
+                    // elbows low at her sides, under her arms (not over her shoulders); hands flat on the middle of her back
+                    Vector3 side = HugTorso(m_hugPartner, 0.22f);
+                    float herShoulderY = HugTorso(m_hugPartner, 1f).y;   // a little lower: body16's elbows sat 3 cm under her shoulders, 4 needed
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float sgn = i == 0 ? -1f : 1f;
+                        Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
+                        // elbows out round her sides and a little low, so the forearms bend up and in round her back instead of a straight bar
+                        Vector3 hugElbow = side + right * sgn * 0.31f - m_hugPartner.forward * 0.03f - Vector3.up * 0.04f;
+                        // the elbow sits an upper arm from his shoulder, so aiming lower alone moves it only part way (it was
+                        // 1-3 cm under her shoulders, varying with her height): put the elbow itself 8 cm under her shoulder
+                        // line, in the direction of the aim point
+                        Vector3 sh = arm.position, to = hugElbow - sh;
+                        float upper = Vector3.Distance(fore.position, sh);
+                        float dy = Mathf.Clamp(Mathf.Min(hugElbow.y, herShoulderY - 0.12f) - sh.y, -0.97f * upper, 0.9f * upper);   // (a short woman's shoulder is 0.25 m under his: body24 reached only 3 cm under it with the 0.9 limit)
+                        Vector3 flat = new Vector3(to.x, 0f, to.z);
+                        if (flat.sqrMagnitude < 1e-4f) flat = transform.forward;
+                        Vector3 elbowAt = sh + flat.normalized * Mathf.Sqrt(upper * upper - dy * dy) + Vector3.up * dy;
+                        AimJoint(arm, fore.position, elbowAt);
+                        AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
+                        if (i == 0) HugDebug = $"shoulder y={sh.y:F2} upper={upper:F2} aim dy={dy:F2} want elbow y={elbowAt.y:F2} got {fore.position.y:F2} her shoulder y={herShoulderY:F2} chest lean={(6f + 16f * drop):F0}";
+                    }
+                }
+            }
+
+
+            // lying bench press: flat on the back (head toward the rack), thighs along the bench, shins down to the floor,
+            // and the arms driven by aiming: elbows flared low beside the chest, then the bar pressed straight up
+            m_lie = Mathf.MoveTowards(m_lie, m_lieTarget, dt * 3f);
+            if (m_lie > 0.001f)
+            {
+                float L = m_lie;
+                m_hips.localPosition = Vector3.Lerp(m_hips.localPosition, new Vector3(0f, BenchHipHeight, 0f), L);
+                m_hips.localRotation = Quaternion.Slerp(m_hips.localRotation, Quaternion.Euler(-90f, 0f, 0f), L);
+                m_chest.localRotation = Quaternion.Slerp(m_chest.localRotation, Quaternion.Euler(breathe * 0.6f, 0f, 0f), L);
+                m_head.localRotation = Quaternion.Slerp(m_head.localRotation, Quaternion.Euler(-8f, 0f, 0f), L);
+                m_thighL.localRotation = Quaternion.Slerp(m_thighL.localRotation, Quaternion.Euler(-4f, 0f, -14f), L);
+                m_thighR.localRotation = Quaternion.Slerp(m_thighR.localRotation, Quaternion.Euler(-4f, 0f, 14f), L);
+                m_shinL.localRotation = Quaternion.Slerp(m_shinL.localRotation, Quaternion.Euler(92f, 0f, 0f), L);
+                m_shinR.localRotation = Quaternion.Slerp(m_shinR.localRotation, Quaternion.Euler(92f, 0f, 0f), L);
+                m_footL.localRotation = Quaternion.Slerp(m_footL.localRotation, Quaternion.identity, L);
+                m_footR.localRotation = Quaternion.Slerp(m_footR.localRotation, Quaternion.identity, L);
+                if (L > 0.98f)
+                {
+                    Vector3 up = Vector3.up, right = transform.right;
+                    Vector3 mid = (m_armL.position + m_armR.position) * 0.5f;
+                    float r = m_lieRep;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float side = i == 0 ? -1f : 1f;
+                        Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
+                        Vector3 elbowAt = arm.position + right * side * Mathf.Lerp(0.27f, 0.05f, r) + up * Mathf.Lerp(-0.04f, 0.27f, r);
+                        Vector3 hand = mid + right * side * 0.32f + up * Mathf.Lerp(0.14f, 0.56f, r);
+                        AimJoint(arm, fore.position, elbowAt);
+                        AimJoint(fore, i == 0 ? PalmL : PalmR, hand);
+                    }
+                }
+            }
         }
     }
 
