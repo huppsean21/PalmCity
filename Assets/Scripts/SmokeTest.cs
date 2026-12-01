@@ -91,7 +91,8 @@ namespace PalmCity
         void Check(string name, bool ok, string detail = "")
         {
             if (ok) m_pass++; else m_fail++;
-            Debug.Log($"SMOKE {(ok ? "PASS" : "FAIL")}: {name} {detail}");
+            // [t=...] play time, so the review packet can give each section a duration
+            Debug.Log($"SMOKE {(ok ? "PASS" : "FAIL")}: {name} {detail} [t={Time.realtimeSinceStartup:F1}s]");
         }
 
         IEnumerator Start()
