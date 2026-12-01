@@ -123,6 +123,8 @@ namespace PalmCity
         void Awake()
         {
             Instance = this;
+            // night: a small fill and rim light on the player so your character always reads in the dark
+            if (GetComponent<PlayerNightLight>() == null) gameObject.AddComponent<PlayerNightLight>();
         }
 
         void Start()
@@ -180,7 +182,7 @@ namespace PalmCity
                     // moonlight: dim, blue, from a fixed direction
                     sun.transform.rotation = Quaternion.Euler(52f, 35f, 0f);
                     sun.color = new Color(0.55f, 0.66f, 1f);
-                    sun.intensity = 0.16f;
+                    sun.intensity = 0.34f;   // readable moonlight: shapes and shadows show, as in San Andreas and GTA V nights
                 }
             }
 
@@ -202,7 +204,9 @@ namespace PalmCity
             float wetRefl = Weather.Instance != null ? Weather.Instance.Wetness : 0f;
             RenderSettings.reflectionIntensity = Mathf.Lerp(Mathf.Lerp(1f, 0.4f, Night01), 1.15f, wetRefl);
             // nights are dark like the benchmark: the street is lit by lamps, signs and windows, not a bright ambient wash
-            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01);
+            // (the night sky panorama is nearly black, so its ambient is scaled up or the shade goes pitch black and you
+            // lose your own character; still far below daylight)
+            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 1.8f, Night01);
 
             StreetLights.SetOn(LampsOn);
 
@@ -330,8 +334,8 @@ namespace PalmCity
                     light.type = LightType.Spot;
                     light.spotAngle = 140f;
                     light.innerSpotAngle = 70f;
-                    light.range = 26f;
-                    light.intensity = 3.2f;
+                    light.range = 30f;
+                    light.intensity = 4.6f;   // a real pool of light on the pavement under every nearby lamp
                     light.color = LampColor;
                     light.shadows = i < 2 ? LightShadows.Soft : LightShadows.None;   // only the two nearest cast shadows
                     light.enabled = false;

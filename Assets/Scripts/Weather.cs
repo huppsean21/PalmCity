@@ -273,10 +273,10 @@ namespace PalmCity
                 gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));
                 Color lift = new Color(0f, 0.004f, 0.012f);
                 lift = Color.Lerp(lift, new Color(0.05f, 0.018f, 0f), dusk);   // amber shadows at golden hour (blue lift cancelled the warmth)
-                lift = Color.Lerp(lift, new Color(0f, 0.012f, 0.035f), night);
+                lift = Color.Lerp(lift, new Color(0.008f, 0.02f, 0.05f), night);   // moonlit blue shadows, not black
                 fx.moodGain = gain;
                 fx.moodLift = lift;
-                fx.moodExposure = Mathf.Lerp(1f, 0.62f, night) * Mathf.Lerp(1f, 0.82f, wet) * Mathf.Lerp(1f, 0.92f, FogAmount);
+                fx.moodExposure = Mathf.Lerp(1f, 0.84f, night) * Mathf.Lerp(1f, 0.82f, wet) * Mathf.Lerp(1f, 0.92f, FogAmount);
                 fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.08f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;

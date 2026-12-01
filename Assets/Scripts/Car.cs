@@ -572,8 +572,8 @@ namespace PalmCity
                 m_headlights.transform.localRotation = Quaternion.Euler(8f, 0f, 0f);
                 m_headlights.type = LightType.Spot;
                 m_headlights.spotAngle = 75f;
-                m_headlights.range = 55f;
-                m_headlights.intensity = 4f;
+                m_headlights.range = 70f;
+                m_headlights.intensity = 6f;   // bright cones that light the road ahead and anyone standing in it
                 m_headlights.color = new Color(1f, 0.95f, 0.82f);
                 m_headlights.shadows = LightShadows.Soft;
             }

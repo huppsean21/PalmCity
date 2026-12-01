@@ -1,0 +1,65 @@
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// The "character light" open-world games use at night (GTA V, San Andreas' PS2 lighting): a soft fill from the
+    /// camera side and a cool rim from behind, small and local, so your own character always reads against a dark
+    /// street. It fades in with the night and does nothing by day.
+    /// </summary>
+    public class PlayerNightLight : MonoBehaviour
+    {
+        public static PlayerNightLight Instance { get; private set; }
+        public float fillIntensity = 1.5f, rimIntensity = 2.2f;
+        Light m_fill, m_rim;
+        PlayerController m_player;
+        float m_findAt, m_level;
+
+        /// <summary>How strongly the character light is on, 0 by day to 1 at night.</summary>
+        public float Level => m_level;
+
+        void Awake()
+        {
+            Instance = this;
+            m_fill = Make("Player Fill Light", new Color(1f, 0.93f, 0.84f), 3.4f);
+            m_rim = Make("Player Rim Light", new Color(0.62f, 0.74f, 1f), 2.8f);
+        }
+
+        Light Make(string name, Color colour, float range)
+        {
+            var light = new GameObject(name).AddComponent<Light>();
+            light.transform.SetParent(transform, false);
+            light.type = LightType.Point;
+            light.color = colour;
+            light.range = range;
+            light.shadows = LightShadows.None;
+            light.renderMode = LightRenderMode.ForcePixel;
+            light.enabled = false;
+            return light;
+        }
+
+        void LateUpdate()
+        {
+            if (m_player == null && Time.unscaledTime >= m_findAt)
+            {
+                m_findAt = Time.unscaledTime + 1f;
+                m_player = Object.FindFirstObjectByType<PlayerController>();
+            }
+            DayNight clock = DayNight.Instance;
+            Camera cam = Camera.main;
+            m_level = clock != null ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 0.85f, clock.Night01)) : 0f;
+            bool on = m_level > 0.01f && m_player != null && cam != null && m_player.gameObject.activeInHierarchy;
+            m_fill.enabled = on; m_rim.enabled = on;
+            if (!on) return;
+
+            Vector3 chest = m_player.transform.position + Vector3.up * 1.15f;
+            Vector3 toCam = cam.transform.position - chest; toCam.y = 0f;
+            toCam = toCam.sqrMagnitude > 0.01f ? toCam.normalized : -m_player.transform.forward;
+            Vector3 side = Vector3.Cross(Vector3.up, toCam);
+            m_fill.transform.position = chest + toCam * 1.3f + side * 0.5f + Vector3.up * 0.55f;
+            m_rim.transform.position = chest - toCam * 1.1f - side * 0.3f + Vector3.up * 0.9f;
+            m_fill.intensity = fillIntensity * m_level;
+            m_rim.intensity = rimIntensity * m_level;
+        }
+    }
+}
