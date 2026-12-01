@@ -24,6 +24,7 @@ namespace PalmCity
         public static bool OnlyFight { get; private set; }
         /// <summary>True when the request asked only for the motion strip pictures (no checks).</summary>
         public static bool OnlyMotion { get; private set; }
+        public static bool OnlyVideo { get; private set; }
 
         /// <summary>
         /// Checks for the request file and removes it, so the test runs once and never
@@ -44,6 +45,8 @@ namespace PalmCity
                 OnlyFight = request.Contains("fight");
                 // "motion": only the frame strips of each motion, for comparing against Vice City
                 OnlyMotion = request.Contains("motion");
+                // "video": a real-time recording of movement and combat in use (DevLog/video frames)
+                OnlyVideo = request.Contains("video");
                 File.Delete(path);
                 IsRequested = true;
             }
@@ -76,6 +79,13 @@ namespace PalmCity
             if (OnlyDensity)
             {
                 yield return StartCoroutine(DensityChecks(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
+            if (OnlyVideo)
+            {
+                yield return StartCoroutine(VideoReel(game, player));
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
                 GameInput.overrideEnabled = false;
                 yield break;
@@ -1812,6 +1822,142 @@ namespace PalmCity
         // ---------- motion strips (pictures for comparing each motion against Vice City) ----------
 
         /// <summary>A small portrait frame of the player for a motion strip, camera beside them.</summary>
+        // movement and combat in use, recorded through the game camera: a sprint down a street, a fall off a roof,
+        // a fist fight (front and back hit reactions), then a dive and back up in the sea
+        IEnumerator VideoReel(Game game, PlayerController player)
+        {
+            game.Heat.DismissAll();
+            game.Me.ClearWanted();
+            game.Arms.SetAmmo(null);
+            game.Life.SetStats(0f, 0f, 0f, false);
+            bool wasCalm = game.Heat.calm;
+            game.Heat.calm = true;
+            Pedestrians people = game.People;
+            people.target = 22;
+            people.frozen = false;
+            ToTrack(game, player);
+            yield return new WaitForSeconds(3f);
+            var rec = gameObject.AddComponent<SmokeRecorder>();
+            rec.Begin();
+            float clip0 = Time.time;
+
+            // 1. sprint down the street (FOV widening and shake)
+            ToTrack(game, player);
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(1.0f);
+            GameInput.overrideSprint = true;
+            yield return new WaitForSeconds(5.5f);
+            GameInput.overrideSprint = false;
+            yield return new WaitForSeconds(1.2f);
+            GameInput.overrideMove = Vector2.zero;
+            yield return new WaitForSeconds(0.8f);
+            Debug.Log($"SMOKE INFO: video sprint {clip0:F1}-{Time.time:F1}s");
+
+            // 2. off a roof: the nearest flat roof 6-25 m up near the street, walking off its edge
+            float clip1 = Time.time;
+            Vector3 roof = Vector3.zero, edgeDir = Vector3.right; bool found = false;
+            Vector3 c0 = player.transform.position;
+            for (int ring = 1; ring < 12 && !found; ring++)
+                for (int k = 0; k < 16 && !found; k++)
+                {
+                    float ang = k * Mathf.PI / 8f;
+                    Vector3 q = c0 + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * ring * 6f;
+                    if (!Physics.Raycast(q + Vector3.up * 90f, Vector3.down, out RaycastHit rh, 120f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    if (rh.point.y < 6f || rh.point.y > 25f || rh.normal.y < 0.95f) continue;
+                    foreach (Vector3 dir in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
+                    {
+                        // a drop within 8 m in this direction, with 2 m of roof before it
+                        for (float d = 2.5f; d < 8f; d += 0.5f)
+                        {
+                            Vector3 e = rh.point + dir * d;
+                            bool hitLow = Physics.Raycast(e + Vector3.up * 2f, Vector3.down, out RaycastHit eh, 60f, ~0, QueryTriggerInteraction.Ignore);
+                            if (!hitLow || eh.point.y < rh.point.y - 5f) { roof = rh.point + dir * (d - 2.5f); edgeDir = dir; found = true; break; }
+                            if (Mathf.Abs(eh.point.y - rh.point.y) > 0.3f) break;
+                        }
+                        if (found) break;
+                    }
+                }
+            if (!found) roof = c0 + Vector3.up * 14f;
+            FaceYaw(game, player, roof + Vector3.up * 0.15f, Quaternion.LookRotation(edgeDir).eulerAngles.y);
+            yield return new WaitForSeconds(1.0f);
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            float fallT = Time.time;
+            while (Time.time - fallT < 6f && !(Time.time - fallT > 1f && player.IsGrounded && player.transform.position.y < roof.y - 3f)) yield return null;
+            GameInput.overrideMove = Vector2.zero;
+            yield return new WaitForSeconds(1.5f);
+            Debug.Log($"SMOKE INFO: video fall from {(found ? "a roof" : "the air (no roof found)")} at {roof.y:F1} m, {clip1:F1}-{Time.time:F1}s");
+
+            // 3. a fist fight: a combo into someone in front, then punches into someone's back
+            float clip2 = Time.time;
+            ToTrack(game, player);
+            float waitP = Time.time;
+            while (people.All.Count < 3 && Time.time - waitP < 8f) yield return null;
+            people.frozen = true;
+            var two = new System.Collections.Generic.List<Pedestrian>();
+            foreach (Pedestrian pp in people.All) if (pp != null && !pp.Dead && two.Count < 2) two.Add(pp);
+            Melee fists = player.Fists;
+            if (two.Count == 2 && fists != null)
+            {
+                Vector3 me0 = player.transform.position;
+                foreach (Pedestrian pp in two) pp.FullDetail = true;
+                Place(two[0], me0 + Vector3.forward * 1.15f, me0);
+                Place(two[1], me0 + Vector3.right * 8f, me0);
+                if (game.Rig != null) { game.Rig.yaw = 35f; }
+                yield return new WaitForSeconds(0.6f);
+                // front: jab, cross (head snaps back), then a pause and a jab again
+                for (int n = 0; n < 2; n++)
+                {
+                    fists.Attack();
+                    yield return new WaitForSeconds(0.33f);
+                    fists.Attack();
+                    yield return new WaitForSeconds(1.3f);
+                    Place(two[0], me0 + Vector3.forward * 1.15f, me0);
+                }
+                // back: the second one stands with his back to us; jab, cross into his back (trunk folds forward)
+                Vector3 behind = me0 + Vector3.forward * 1.15f;
+                Place(two[0], me0 + Vector3.left * 8f, me0);
+                Place(two[1], behind, behind + Vector3.forward * 5f);
+                yield return new WaitForSeconds(0.6f);
+                for (int n = 0; n < 2; n++)
+                {
+                    fists.Attack();
+                    yield return new WaitForSeconds(0.33f);
+                    fists.Attack();
+                    yield return new WaitForSeconds(1.3f);
+                    Place(two[1], behind, behind + Vector3.forward * 5f);
+                }
+            }
+            people.frozen = false;
+            Debug.Log($"SMOKE INFO: video fight with {two.Count} people, {clip2:F1}-{Time.time:F1}s");
+
+            // 4. into the sea, a dive, swimming under, and back up through the surface
+            float clip3 = Time.time;
+            Swimmer swim = player.Swim;
+            float edge = CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth;
+            FaceYaw(game, player, new Vector3(20f, 0.1f, -(edge - 3f)), 180f);
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            float t0 = Time.time;
+            while (swim != null && swim.Current != Swimmer.Mode.Surface && Time.time - t0 < 5f) yield return null;
+            yield return new WaitForSeconds(2.0f);
+            if (swim != null)
+            {
+                swim.Dive();
+                GameInput.overrideHandbrake = true;
+                yield return new WaitForSeconds(3.5f);
+                GameInput.overrideHandbrake = false;
+                GameInput.overrideMove = new Vector2(0f, 0.4f);
+                t0 = Time.time;
+                while (swim.Current == Swimmer.Mode.Under && Time.time - t0 < 8f) yield return null;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                yield return new WaitForSeconds(3.0f);
+            }
+            GameInput.overrideMove = Vector2.zero;
+            Debug.Log($"SMOKE INFO: video swim {clip3:F1}-{Time.time:F1}s, surfaced {(swim != null ? swim.Surfaced : 0)}x");
+            rec.End();
+            Debug.Log($"SMOKE INFO: video {rec.Frames} frames at {rec.fps} fps ({rec.Frames / (float)rec.fps:F1} s)");
+            game.Heat.calm = wasCalm;
+        }
+
         void StripShot(string motion, int i, Vector3 from, Vector3 at)
         {
             Snapshot($"motion_{motion}_{i:D2}", from, at, 480, 640);
