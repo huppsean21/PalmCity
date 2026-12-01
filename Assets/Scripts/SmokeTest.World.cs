@@ -195,6 +195,9 @@ namespace PalmCity
                 int bustedBefore = me.TimesBusted;
                 for (float t = 0f; t < 45f && !reached; t += Time.deltaTime)
                 {
+                    // this check is about the police getting to you, not surviving them: if their fire (or a passing
+                    // car) took the player down, a hospital respawn downtown would move the target off the district
+                    player.health = Mathf.Max(player.health, 60f);
                     foreach (PoliceCar cop in police.Cops)
                         if (cop != null && cop.Target == me) closest = Mathf.Min(closest, Vector3.Distance(cop.transform.position, me.Position));
                     reached = closest < 25f || me.TimesBusted > bustedBefore;
