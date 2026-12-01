@@ -52,6 +52,27 @@ namespace PalmCity
                     }
                     else Court(inner, y, hash);
                 }
+            Backyards(g, 7f, 8);
+        }
+
+        /// <summary>Trees and bushes in whatever ground a block has left over (only where nothing is built), so yards
+        /// read as overgrown back lots rather than empty lawns.</summary>
+        static void Backyards(StreetGrid g, float ring, int tries)
+        {
+            Physics.SyncTransforms();
+            for (int bx = 0; bx < g.BlocksX; bx++)
+                for (int bz = 0; bz < g.BlocksZ; bz++)
+                {
+                    Rect inner = Inset(g.BlockRect(bx, bz), ring + 1.5f);
+                    for (int t = 0; t < tries; t++)
+                    {
+                        Vector3 p = new Vector3(F(inner.xMin, inner.xMax), g.curb, F(inner.yMin, inner.yMax));
+                        if (Physics.CheckBox(p + Vector3.up * 2.2f, new Vector3(2.2f, 1.9f, 2.2f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
+                            continue;
+                        if (I(3) == 0) Foliage.CreateTree(R, p, s_rng, F(0.8f, 1.15f));
+                        else Foliage.CreateBush(R, p, s_rng);
+                    }
+                }
         }
 
         static void HoodHouses(Rect inner, float y, int hash, bool backRow)
