@@ -642,6 +642,19 @@ namespace PalmCity
             m_player.Teleport(place.position + Vector3.up * 0.05f, Quaternion.Euler(0f, place.facing, 0f));
             if (place.kind == Kind.Weights && m_player.Body != null)
                 m_player.Body.SetLift(1f, 0f);
+            if (place.kind == Kind.Bike && m_player.Body != null && m_bikeSeat != null)
+            {
+                // astride the saddle, feet on the pedals, hands on the bars (the same rider pose as a real bike)
+                m_player.Teleport(m_bikeSeat.position, m_bike.rotation);
+                m_player.Body.SetSeated(0f);
+                m_player.Body.SetRide(1f, 0f, 1f, 10f);
+                m_player.Body.SetRideTargets(m_bikeSeat, m_bikePedals[0], m_bikePedals[1], m_bikeGrips[0], m_bikeGrips[1]);
+            }
+            if (place.kind == Kind.Bench && m_player.Body != null)
+            {
+                m_player.Body.SetSeated(1f);
+                m_player.Body.SetPress(1f, 0f);
+            }
             // the mirror view: camera swings round to the front while choosing a look
             CameraRig rig = Game.Instance.Rig;
             if (rig != null && (place.kind == Kind.Barber || place.kind == Kind.Clothes))
@@ -664,7 +677,19 @@ namespace PalmCity
             if (Active == null)
                 return;
             if (m_player.Body != null)
+            {
                 m_player.Body.SetLift(0f, 0f);
+                if (Active.kind == Kind.Bike)
+                {
+                    m_player.Body.SetRide(0f);
+                    m_player.Body.SetRideTargets(null, null, null, null, null);
+                    m_player.Teleport(Active.position + Vector3.up * 0.05f + m_bike.right * 0.6f, Quaternion.Euler(0f, Active.facing, 0f));
+                }
+                if (Active.kind == Kind.Bench)
+                    m_player.Body.SetSeated(0f);
+            }
+            if (m_benchBells != null)
+                for (int i = 0; i < 2; i++) m_benchBells[i].SetLocalPositionAndRotation(m_benchRest[i], Quaternion.identity);
             m_player.TreadmillSpeed = 0f;
             if (m_belt != null) { Destroy(m_belt); m_belt = null; }
             m_player.Frozen = false;
@@ -820,9 +845,12 @@ namespace PalmCity
                 && Vector3.Distance(new Vector3(driven.transform.position.x, spray.position.y, driven.transform.position.z), spray.position) < 3.6f;
             if (SprayReady && GameInput.UseDown)
                 Spray();
+            if (GameInput.StatsDown)
+                StatsOpen = !StatsOpen;
             if (Active == null)
             {
-                if (Near != null && GameInput.UseDown)
+                // E / X, or F / Y (when no car is in reach to get into) start using the place underfoot
+                if (Near != null && (GameInput.UseDown || (GameInput.EnterExitDown && m_player.FindNearestCar() == null)))
                     Begin(Near);
                 if (Time.frameCount % 30 == 0)
                     ApplyToPlayer();
@@ -867,7 +895,26 @@ namespace PalmCity
                 }
             }
 
-            if (Active.kind == Kind.Weights)
+            if (Active.kind == Kind.Bench)
+            {
+                // seated press: the dumbbells ride in the palms from the shoulders to straight up
+                m_player.Body.SetPress(1f, rep);
+                m_benchBells[0].SetPositionAndRotation(m_player.Body.PalmL, m_player.transform.rotation * Quaternion.Euler(0f, 90f, 0f));
+                m_benchBells[1].SetPositionAndRotation(m_player.Body.PalmR, m_player.transform.rotation * Quaternion.Euler(0f, 90f, 0f));
+            }
+            else if (Active.kind == Kind.Bike)
+            {
+                // pedal faster with each burst; the cranks turn and the pedals stay level
+                m_runBoost = Mathf.MoveTowards(m_runBoost, m_repTime > 0f ? 1f : 0.25f, Time.deltaTime * 2.5f);
+                m_crankAngle = Mathf.Repeat(m_crankAngle + Time.deltaTime * Mathf.Lerp(120f, 520f, m_runBoost), 360f);
+                m_crank.localRotation = Quaternion.Euler(m_crankAngle, 0f, 0f);
+                foreach (Transform pedal in m_bikePedals) pedal.rotation = m_bike.rotation;
+                m_player.transform.SetPositionAndRotation(m_bikeSeat.position, m_bike.rotation);
+                m_player.Body.SetRide(1f, m_crankAngle * Mathf.Deg2Rad, 1f, 10f);
+                if (m_belt == null && Sfx.Ready) m_belt = GymAudio.Treadmill(m_bike.gameObject);
+                if (m_belt != null) { m_belt.volume = 0.12f + 0.25f * m_runBoost; m_belt.pitch = 0.6f + 0.5f * m_runBoost; }
+            }
+            else if (Active.kind == Kind.Weights)
             {
                 m_player.Body.SetLift(1f, rep);
                 // the bar rides in the hands: thigh height at rest, chest height at the top of a curl
@@ -886,16 +933,45 @@ namespace PalmCity
 
         // ---------- on screen ----------
 
-        void Bar(float x, float y, string name, float value, Color color)
+        /// <summary>The full body stats screen (Tab / R3), San Andreas style.</summary>
+        public bool StatsOpen { get; set; }
+
+        /// <summary>The stats screen's rows, name and value 0..100, top to bottom.</summary>
+        public (string name, float value)[] StatRows() => new[]
+        {
+            ("Fat", Fat), ("Stamina", Stamina), ("Muscle", Muscle), ("Strength", Strength), ("Hunger", Hunger), ("Sex appeal", Appeal),
+        };
+
+        void StatsScreen()
+        {
+            float w = 520f, h = 330f, x = (Screen.width - w) * 0.5f, y = (Screen.height - h) * 0.5f;
+            GUI.color = new Color(0f, 0f, 0f, 0.78f);
+            GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            Centre(y + 10f, "STATS", m_big, new Color(1f, 0.9f, 0.4f));
+            Color[] colors =
+            {
+                new Color(0.95f, 0.75f, 0.2f), new Color(0.3f, 0.7f, 0.95f), new Color(0.85f, 0.25f, 0.2f),
+                new Color(0.9f, 0.5f, 0.2f), new Color(0.6f, 0.85f, 0.35f), new Color(0.95f, 0.4f, 0.7f),
+            };
+            var rows = StatRows();
+            for (int i = 0; i < rows.Length; i++)
+                Bar(x + 40f, y + 56f + i * 34f, rows[i].name, rows[i].value, colors[i], 260f, 120f);
+            string extra = $"Sprint {SprintSeconds:F0} s     Lung capacity {BreathSeconds:F0} s     Punch x{MeleeFactor:F2}";
+            GUI.Label(new Rect(x + 40f, y + 270f, w - 60f, 24f), extra, m_label);
+            GUI.Label(new Rect(x + 40f, y + 296f, w - 60f, 24f), Starving ? "You are starving: eat something!" : (GameInput.PadConnected ? "R3 to close" : "Tab to close"), m_label);
+        }
+
+        void Bar(float x, float y, string name, float value, Color color, float width = 160f, float label = 86f)
         {
             GUI.color = Color.black;
-            GUI.Label(new Rect(x + 1, y + 1, 90, 22), name, m_label);
+            GUI.Label(new Rect(x + 1, y + 1, label + 4, 22), name, m_label);
             GUI.color = Color.white;
-            GUI.Label(new Rect(x, y, 90, 22), name, m_label);
+            GUI.Label(new Rect(x, y, label + 4, 22), name, m_label);
             GUI.color = new Color(0f, 0f, 0f, 0.6f);
-            GUI.DrawTexture(new Rect(x + 86, y + 4, 164, 14), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + label, y + 4, width + 4, 14), Texture2D.whiteTexture);
             GUI.color = color;
-            GUI.DrawTexture(new Rect(x + 88, y + 6, 160f * Mathf.Clamp01(value / 100f), 10), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + label + 2, y + 6, width * Mathf.Clamp01(value / 100f), 10), Texture2D.whiteTexture);
             GUI.color = Color.white;
         }
 
@@ -926,7 +1002,12 @@ namespace PalmCity
                 Bar(20, 20, "Muscle", Muscle, new Color(0.85f, 0.25f, 0.2f));
                 Bar(20, 44, "Fat", Fat, new Color(0.95f, 0.75f, 0.2f));
                 Bar(20, 68, "Stamina", Stamina, new Color(0.3f, 0.7f, 0.95f));
+                Bar(20, 92, "Strength", Strength, new Color(0.9f, 0.5f, 0.2f));
+                Bar(20, 116, "Hunger", Hunger, new Color(0.6f, 0.85f, 0.35f));
             }
+
+            if (StatsOpen)
+                StatsScreen();
 
             if (game.Paused)
                 return;
@@ -936,9 +1017,9 @@ namespace PalmCity
             bool pad = GameInput.PadConnected;
             if (Active == null)
             {
-                string use = pad ? "E / X" : "E";
+                string use = pad ? "X or Y" : "E or F";
                 if (SprayReady)
-                    Centre(h - 120, "Press " + use + " to respray and repair   $" + SprayPrice, m_big, gold);
+                    Centre(h - 120, "Press " + (pad ? "X" : "E") + " to respray and repair   $" + SprayPrice, m_big, gold);
                 else if (Near != null)
                     Centre(h - 120, "Press " + use + " to " + Near.prompt, m_big, gold);
                 return;
@@ -951,7 +1032,13 @@ namespace PalmCity
                     Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
                     break;
                 case Kind.Treadmill:
-                    Centre(h - 150, (pad ? "Tap SPACE / A to sprint      Bursts: " : "Tap SPACE to sprint      Bursts: ") + RepsDone, m_big, gold);
+                case Kind.Bike:
+                    Centre(h - 150, (pad ? "Tap SPACE / A to " : "Tap SPACE to ") + (Active.kind == Kind.Bike ? "pedal hard      Bursts: " : "sprint      Bursts: ") + RepsDone, m_big, gold);
+                    Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
+                    Centre(h - 84, Fat > LeanFat ? "Burning fat" : "Building stamina", m_big, new Color(0.6f, 0.9f, 1f));
+                    break;
+                case Kind.Bench:
+                    Centre(h - 150, (pad ? "Tap SPACE / A to press      Reps: " : "Tap SPACE to press      Reps: ") + RepsDone, m_big, gold);
                     Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
                     break;
                 default:
