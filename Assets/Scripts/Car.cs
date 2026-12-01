@@ -40,8 +40,14 @@ namespace PalmCity
         public float Speed => Body != null ? Vector3.Dot(Body.linearVelocity, transform.forward) : 0f;
 
         Vector3 m_size;
-        AudioSource m_engine, m_skid, m_horn;
+        EngineSound m_engine;
+        AudioSource m_skid, m_horn, m_freewheel;
         float m_enginePitchScale = 1f;
+        readonly bool[] m_doorSlam = new bool[2];
+        /// <summary>Door sounds played (open, close, slam), for tests.</summary>
+        public int DoorSounds { get; private set; }
+        public string LastDoorSound { get; private set; }
+        public EngineSound EngineAudio => m_engine;
         float m_lastCrashTime;
         Light m_headlights;
         Transform[] m_spinWheels = new Transform[0], m_steerWheels = new Transform[0];
@@ -101,8 +107,26 @@ namespace PalmCity
             if (open && m_doorTargets[side] < 1f)
             {
                 if (side == DriverSide) DoorOpenCount++; else PassengerDoorOpenCount++;
+                if (m_doorPivots[side] != null && m_doorAngles[side] < 1f)
+                    DoorSound(side, "Vehicles/DoorOpen");
             }
+            if (open) m_doorSlam[side] = false;
             m_doorTargets[side] = open ? DoorOpenAngle : 0f;
+        }
+
+        /// <summary>Shuts a front door hard: it lands with a slam instead of a click (carjacks, getaways).</summary>
+        public void SlamDoor(int side)
+        {
+            SetDoor(side, false);
+            m_doorSlam[side] = true;
+        }
+
+        void DoorSound(int side, string id)
+        {
+            DoorSounds++;
+            LastDoorSound = id;
+            if (Sfx.Ready)
+                Sfx.PlayAt(id, HandlePosition(side), id == "Vehicles/DoorSlam" ? 1f : 0.75f, type == CarType.Truck ? 0.85f : 1f);
         }
 
         /// <summary>Where the driver's feet go when seated.</summary>
@@ -130,6 +154,12 @@ namespace PalmCity
                 float a = Mathf.MoveTowards(m_doorAngles[side], m_doorTargets[side], 260f * Time.deltaTime);
                 if (a == m_doorAngles[side] && pivot.localRotation == m_doorRest[side] * Quaternion.Euler(0f, side == DriverSide ? a : -a, 0f))
                     continue;
+                // the door meets the frame: a click, or a slam when shut in a hurry
+                if (a == 0f && m_doorAngles[side] > 0f)
+                {
+                    DoorSound(side, m_doorSlam[side] ? "Vehicles/DoorSlam" : "Vehicles/DoorClose");
+                    m_doorSlam[side] = false;
+                }
                 m_doorAngles[side] = a;
                 // the rear edge swings outwards: the left door turns one way, the right door the other
                 pivot.localRotation = m_doorRest[side] * Quaternion.Euler(0f, side == DriverSide ? a : -a, 0f);
@@ -241,8 +271,10 @@ namespace PalmCity
 
         public bool HeadlightsOn => m_headlights != null && m_headlights.enabled;
 
-        public bool EngineOn => m_engine != null && m_engine.isPlaying;
-        public float EnginePitch => m_engine != null ? m_engine.pitch : 0f;
+        public bool EngineOn => m_engine != null && m_engine.Running;
+        /// <summary>The engine note on the 0.6-at-idle scale (0.6 × revs ÷ idle revs); 0 when off.</summary>
+        public float EnginePitch => m_engine != null ? m_engine.NotePitch : 0f;
+        public float EngineRpm => m_engine != null && m_engine.Running ? m_engine.Rpm : 0f;
 
         static readonly Color[] Paints =
         {
@@ -492,29 +524,21 @@ namespace PalmCity
             if (driver != null)
             {
                 // sound sources are only created for cars that get driven
-                if (m_engine == null && Sfx.Ready)
-                {
-                    m_engine = Sfx.AddLoop(gameObject, Sfx.Engine, true, 0.4f);
-                    m_skid = Sfx.AddLoop(gameObject, Sfx.Skid, true, 0f);
-                    m_horn = Sfx.AddLoop(gameObject, Sfx.Horn, true, 0.6f);
-                }
-                if (m_engine != null && Spec != null && Spec.pedal)
-                    m_engine.volume = 0f;   // pedal power: no engine note
-                if (m_engine != null)
-                {
-                    m_engine.pitch = 0.6f * m_enginePitchScale;
-                    m_engine.Play();
-                    m_skid.Play();
-                }
+                EnsureSound();
+                if (m_engine != null && !(Spec != null && Spec.pedal))   // pedal power: no engine note
+                    m_engine.StartEngine(true);
+                if (m_skid != null) m_skid.Play();
+                if (m_freewheel != null) m_freewheel.Play();
             }
             if (driver == null && m_headlights != null)
                 m_headlights.enabled = false;
 
             if (driver == null && m_engine != null)
             {
-                m_engine.Stop();
+                m_engine.StopEngine(true);
                 m_skid.Stop();
                 m_horn.Stop();
+                if (m_freewheel != null) m_freewheel.Stop();
             }
         }
 
@@ -604,30 +628,76 @@ namespace PalmCity
             UpdateDoor();
             UpdateBodyMotion();
 
-            if (Driver == null || m_engine == null)
+            UpdateAiEngine();
+            bool aiDriven = Driver == null && ai && m_engine != null && m_engine.Running;
+            if ((Driver == null && !aiDriven) || m_engine == null)
                 return;
 
-            // engine note rises with speed and with the throttle held
-            float speedFraction = Mathf.Clamp01(Mathf.Abs(Speed) / maxSpeed);
-            float throttle = Mathf.Abs(GameInput.Move.y);
-            float targetPitch = (0.6f + 1.5f * speedFraction + 0.15f * throttle) * m_enginePitchScale;
-            m_engine.pitch = Mathf.Lerp(m_engine.pitch, targetPitch, 8f * Time.deltaTime);
-            m_engine.volume = 0.3f + 0.3f * speedFraction + 0.1f * throttle;
+            // the engine: revs climb with road speed through the gears, and with the throttle held
+            float throttle = Mathf.Abs(aiDriven ? aiMove.y : GameInput.Move.y);
+            m_engine.Simulate(Speed, throttle, Time.deltaTime);
 
             // tyres squeal when sliding sideways or on the handbrake at speed
             float side = Mathf.Abs(Vector3.Dot(Body.linearVelocity, transform.right));
-            bool skidding = side > 3.5f || (GameInput.Handbrake && Mathf.Abs(Speed) > 5f);
-            m_skid.volume = Mathf.MoveTowards(m_skid.volume, skidding ? 0.5f : 0f, 3f * Time.deltaTime);
+            bool handbrake = aiDriven ? aiHandbrake : GameInput.Handbrake;
+            bool skidding = side > 3.5f || (handbrake && Mathf.Abs(Speed) > 5f);
+            float slide = Mathf.Clamp01((side - 2.5f) / 6f);
+            m_skid.volume = Mathf.MoveTowards(m_skid.volume, skidding ? 0.35f + 0.35f * slide : 0f, 3f * Time.deltaTime);
+            m_skid.pitch = 0.9f + 0.25f * slide;
+            if (handbrake && !m_handbrakeWas && Driver != null && Sfx.Ready)
+                Sfx.PlayAt("Vehicles/Handbrake", transform.position, 0.4f);
+            m_handbrakeWas = handbrake;
 
-            bool horn = GameInput.Horn;
+            if (m_freewheel != null)
+                m_freewheel.volume = Mathf.Clamp01(Mathf.Abs(Speed) / 6f) * (throttle > 0.1f ? 0.15f : 0.5f);
+
+            bool horn = !aiDriven && GameInput.Horn;
             if (horn && !m_horn.isPlaying) m_horn.Play();
             else if (!horn && m_horn.isPlaying) m_horn.Stop();
+        }
+
+        bool m_handbrakeWas;
+
+        void EnsureSound()
+        {
+            if (m_engine != null || !Sfx.Ready)
+                return;
+            m_engine = gameObject.AddComponent<EngineSound>();
+            m_engine.Setup(EngineSound.SetFor(Spec, type), maxSpeed, type == CarType.Tank ? 0.75f : 1f);
+            m_skid = Sfx.AddLoop(gameObject, "Vehicles/Skid", true, 0f);
+            bool big = Spec != null ? (Spec.cls == VehicleClass.BoxTruck || Spec.cls == VehicleClass.FarmTruck || Spec.cls == VehicleClass.Combine
+                || Spec.cls == VehicleClass.Tractor || Spec.cls == VehicleClass.TowTruck) : type == CarType.Truck || type == CarType.Tank;
+            m_horn = Sfx.AddLoop(gameObject, big ? "Vehicles/HornTruck" : "Vehicles/HornCar", true, 0.7f);
+            if (Spec != null && (Spec.cls == VehicleClass.Motorbike || Spec.cls == VehicleClass.Scooter || Spec.cls == VehicleClass.DirtBike))
+                m_horn.pitch = 1.25f;   // a bike's horn is a thin beep
+            if (Spec != null && Spec.pedal)
+                m_freewheel = Sfx.AddLoop(gameObject, "Vehicles/Freewheel", true, 0f);
+        }
+
+        /// <summary>Cars driven by the game (police on a chase) run their engines while someone could hear them.</summary>
+        void UpdateAiEngine()
+        {
+            if (Driver != null || Wrecked)
+                return;
+            bool wanted = ai && NpcDriver != null && Sfx.Ready
+                && (transform.position - WeatherAudio.Listener()).sqrMagnitude < 90f * 90f;
+            if (wanted && (m_engine == null || !m_engine.Running))
+            {
+                EnsureSound();
+                if (m_engine != null) { m_engine.StartEngine(false); m_skid.Play(); }
+            }
+            else if (!wanted && m_engine != null && m_engine.Running)
+            {
+                m_engine.StopEngine(false);
+                m_skid.Stop();
+            }
         }
 
         float m_lastDamage;
 
         /// <summary>A rider on a bike, quad or scooter is thrown off by a hard head-on hit at this closing speed.</summary>
         public const float ThrowOffSpeed = 9f;
+        public int CrashSounds { get; private set; }
 
         void OnCollisionEnter(Collision collision)
         {
@@ -645,7 +715,15 @@ namespace PalmCity
                 return;
 
             m_lastCrashTime = Time.time;
-            Sfx.PlayAt(Sfx.Crash, transform.position, Mathf.Clamp01(impact / 25f));
+            Vector3 at = collision.contactCount > 0 ? collision.GetContact(0).point : transform.position;
+            if (impact > 13f)
+            {
+                Sfx.PlayAt("Vehicles/CrashHeavy", at, Mathf.Clamp01(impact / 25f));
+                if (impact > 18f) Sfx.PlayAt("Weapons/Glass", at, 0.6f);
+            }
+            else
+                Sfx.PlayAt("Vehicles/CrashLight", at, Mathf.Clamp01(impact / 14f));
+            CrashSounds++;
         }
 
         /// <summary>Position next to the driver's door where a player can stand.</summary>
@@ -696,10 +774,15 @@ namespace PalmCity
                 r.sharedMaterials = mats;
             }
             if (m_headlights != null) m_headlights.enabled = false;
-            if (m_engine != null) m_engine.Stop();
+            if (m_engine != null) m_engine.StopEngine(false);
+            if (m_horn != null) m_horn.Stop();
+            if (m_skid != null) m_skid.Stop();
 
             if (Sfx.Ready)
-                Sfx.PlayAt(Sfx.Crash, transform.position, 1f);
+            {
+                Sfx.PlayAt("Vehicles/Explosion", transform.position, 1f);
+                Sfx.PlayAt("Weapons/Glass", transform.position, 0.8f);
+            }
             Weapons.Flash(transform.position + Vector3.up * 1.5f, 6f, new Color(1f, 0.55f, 0.15f), 0.35f);
             if (Body != null)
                 Body.AddForce(Vector3.up * 5f + Random.insideUnitSphere * 2f, ForceMode.VelocityChange);

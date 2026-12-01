@@ -137,7 +137,7 @@ namespace PalmCity
                     break;
                 case 1:
                     game.Save();
-                    Sfx.Play(Sfx.Blip, 0.5f);
+                    Sfx.Play("UI/Save", 0.6f);
                     Toast("Game saved");
                     break;
                 case 2:
@@ -306,7 +306,7 @@ namespace PalmCity
                     continue;
 
                 string message = cheat.apply(game);
-                Sfx.Play(Sfx.Cheat, 0.6f);
+                Sfx.Play("UI/Cheat", 0.7f);
                 if (!string.IsNullOrEmpty(message))
                     game.Hud.Toast("Cheat activated: " + message);
                 return true;

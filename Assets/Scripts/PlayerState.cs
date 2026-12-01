@@ -135,7 +135,7 @@ namespace PalmCity
             CrimesCommitted++;
             if (Stars > before && this == Local && Game.Instance != null && Game.Instance.Hud != null)
             {
-                Sfx.Play(Sfx.Horn, 0.25f);
+                Sfx.Play("UI/Error", 0.5f);
                 Game.Instance.Hud.Toast(crime + ": wanted level " + Stars);
             }
             Notify();

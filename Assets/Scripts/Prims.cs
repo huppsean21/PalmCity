@@ -14,6 +14,14 @@ namespace PalmCity
     {
         static readonly Dictionary<(Color, Surface), Material> s_materials = new Dictionary<(Color, Surface), Material>();
         static readonly Dictionary<Surface, Texture2D> s_textures = new Dictionary<Surface, Texture2D>();
+        static readonly Dictionary<Material, Surface> s_surfaceOf = new Dictionary<Material, Surface>();
+
+        /// <summary>The kind of surface a generated material shows (for footstep sounds). False for materials made elsewhere.</summary>
+        public static bool SurfaceOf(Material mat, out Surface surface)
+        {
+            surface = Surface.Plain;
+            return mat != null && s_surfaceOf.TryGetValue(mat, out surface);
+        }
         static readonly int s_mainTexSt = Shader.PropertyToID("_MainTex_ST");
         static Texture2D s_facadeGloss, s_facadeGlow;
 
@@ -517,6 +525,7 @@ namespace PalmCity
 
             mat.enableInstancing = true;
             s_materials[(color, surface)] = mat;
+            s_surfaceOf[mat] = surface;
             return mat;
         }
 
