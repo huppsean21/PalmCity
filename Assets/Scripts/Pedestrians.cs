@@ -13,7 +13,7 @@ namespace PalmCity
         public static Pedestrians Instance { get; private set; }
 
         public readonly List<Pedestrian> All = new List<Pedestrian>();
-        public int target = 22;
+        public int target = 30;   // SA-like: most of them kept within a block or two of the player (see Place)
         /// <summary>Tests keep the streets empty until they ask for people.</summary>
         public bool frozen;
         public bool Ready { get; private set; }
@@ -250,10 +250,13 @@ namespace PalmCity
             Vector3 centre = game.Player.transform.position;
             All.RemoveAll(p => p == null);
 
-            // people far behind the player are moved to somewhere nearer
+            // people far away are moved to somewhere nearer: anyone past 120 m, and anyone past 70 m the camera cannot see
+            // (SA keeps its crowd within a block or two of you rather than spread thin over the whole district)
             foreach (Pedestrian p in All)
             {
-                if (!p.Dead && Vector3.Distance(p.transform.position, centre) > 185f)
+                if (p.Dead || p.state != Pedestrian.State.Walk || p.Embracing) continue;
+                float d = Vector3.Distance(p.transform.position, centre);
+                if (d > 120f || d > 70f && !InView(p.transform.position))
                     Place(p, centre);
             }
 
@@ -332,16 +335,37 @@ namespace PalmCity
             int cbx = Mathf.Clamp(Mathf.FloorToInt((centre.x - CityBuilder.BlockOrigin(0, 0).x + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
             int cbz = Mathf.Clamp(Mathf.FloorToInt((centre.z - CityBuilder.BlockOrigin(0, 0).z + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
 
+            // mostly the blocks round the player; close in (12 m) where the camera is not looking, further (28 m) where it is,
+            // so nobody pops into view
+            for (int attempt = 0; attempt < 30; attempt++)
+            {
+                int reach = Random.value < 0.75f ? 1 : 2;
+                int bx = Mathf.Clamp(cbx + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
+                int bz = Mathf.Clamp(cbz + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
+                int from = Random.Range(0, 4), dir = Random.value < 0.5f ? 1 : -1;
+                p.SetRoute(bx, bz, from, dir, Random.value);
+                float d = Vector3.Distance(p.transform.position, centre);
+                if (d > (InView(p.transform.position) ? 28f : 12f) && d < 95f)
+                    return;
+            }
             for (int attempt = 0; attempt < 20; attempt++)
             {
                 int bx = Mathf.Clamp(cbx + Random.Range(-2, 3), 0, CityBuilder.Blocks - 1);
                 int bz = Mathf.Clamp(cbz + Random.Range(-2, 3), 0, CityBuilder.Blocks - 1);
-                int from = Random.Range(0, 4), dir = Random.value < 0.5f ? 1 : -1;
-                p.SetRoute(bx, bz, from, dir, Random.value);
+                p.SetRoute(bx, bz, Random.Range(0, 4), Random.value < 0.5f ? 1 : -1, Random.value);
                 float d = Vector3.Distance(p.transform.position, centre);
                 if (d > 30f && d < 170f)
                     return;
             }
+        }
+
+        /// <summary>Whether a point (a person's chest) is inside the main camera's view.</summary>
+        public static bool InView(Vector3 at)
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return false;
+            Vector3 v = cam.WorldToViewportPoint(at + Vector3.up * 1.2f);
+            return v.z > 0f && v.x > -0.1f && v.x < 1.1f && v.y > -0.1f && v.y < 1.1f;
         }
 
         /// <summary>Something frightening happened here: gunfire, a crash.</summary>

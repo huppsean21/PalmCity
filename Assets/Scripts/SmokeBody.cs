@@ -476,10 +476,9 @@ namespace PalmCity
 
             // picture: a street with both
             {
-                // a busy afternoon: twice the usual crowd walking their own routes on the pavements, then the camera
+                // the everyday crowd (no extra people) walking their own routes on the pavements, then the camera
                 // goes to the busiest stretch and looks along it (nobody is moved into place)
                 int oldTarget = people.target;
-                people.target = oldTarget * 2 + 8;
                 yield return new WaitForSeconds(9f);
                 Check("people wear many different outfits, women and men alike", people.OutfitsInCrowd >= 12,
                     $"outfits={people.OutfitsInCrowd} among {people.All.Count} people");
@@ -508,10 +507,27 @@ namespace PalmCity
                     Vector3 dir = a.transform.forward; dir.y = 0f; dir.Normalize();
                     Vector3 side = Vector3.Cross(Vector3.up, dir);
                     Debug.Log($"SMOKE INFO: street picture down a pavement with {bestCount} people in the 35 m ahead (crowd {people.All.Count})");
-                    Texture2D t = RenderView(cam, at - dir * 5f + Vector3.up * 2.3f + side * 1.4f, at + dir * 16f + Vector3.up * 1.0f, 50f, 1280, 720);
+                    Vector3 eye = at - dir * 5f + Vector3.up * 2.3f + side * 1.4f, look = at + dir * 16f + Vector3.up * 1.0f;
+                    Texture2D t = RenderView(cam, eye, look, 50f, 1280, 720);
                     SaveBodyShot(t, "street_mixed_peds.png");
                     Object.Destroy(t);
+                    // people actually seen in that picture: inside the frame, within 45 m, chest not hidden behind a wall or car
+                    Vector3 f = (look - eye).normalized, r = Vector3.Cross(Vector3.up, f).normalized, u = Vector3.Cross(f, r);
+                    float tv = Mathf.Tan(25f * Mathf.Deg2Rad), th = tv * 1280f / 720f;
+                    int seen = 0, seenW = 0;
+                    foreach (Pedestrian q in people.All)
+                    {
+                        if (q == null || q.Dead) continue;
+                        Vector3 chest = q.transform.position + Vector3.up * q.targetHeight * 0.7f, v = chest - eye;
+                        float z = Vector3.Dot(v, f);
+                        if (z < 1f || z > 45f || Mathf.Abs(Vector3.Dot(v, r)) > th * z || Mathf.Abs(Vector3.Dot(v, u)) > tv * z) continue;
+                        if (Physics.Linecast(eye, chest, out RaycastHit hit) && !hit.transform.IsChildOf(q.transform)) continue;
+                        seen++; if (q.female) seenW++;
+                    }
+                    Check("a busy pavement shows an SA-like crowd in view (8+ people, men and women)", seen >= 8 && seenW > 0 && seenW < seen,
+                        $"seen={seen} women={seenW} crowd={people.All.Count}");
                 }
+                else Check("a busy pavement shows an SA-like crowd in view (8+ people, men and women)", false, $"no mixed stretch of pavement found, crowd={people.All.Count}");
                 people.target = oldTarget;
                 people.Clear();
                 yield return new WaitForSeconds(5f);
