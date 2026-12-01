@@ -6,6 +6,7 @@ Shader "PalmCity/Grass"
     {
         _BaseColor ("Root colour", Color) = (0.06, 0.17, 0.04, 1)
         _TipColor ("Tip colour", Color) = (0.30, 0.47, 0.16, 1)
+        _DryColor ("Dry patch colour", Color) = (0.52, 0.47, 0.26, 1)
         _Wind ("Wind strength", Float) = 0.22
     }
     SubShader
@@ -20,12 +21,14 @@ Shader "PalmCity/Grass"
 
         fixed4 _BaseColor;
         fixed4 _TipColor;
+        fixed4 _DryColor;
         float _Wind;
 
         struct Input
         {
             float bladeHeight;
             float tint;
+            float dry;
         };
 
         void vert (inout appdata_full v, out Input o)
@@ -44,11 +47,23 @@ Shader "PalmCity/Grass"
             o.bladeHeight = h;
             float2 cell = floor(worldPos.xz * 0.7);
             o.tint = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+
+            // big patches of dry, yellowed grass and lusher green, from smooth value noise over the ground
+            float2 q = worldPos.xz * 0.055;
+            float2 i0 = floor(q), f = frac(q);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = frac(sin(dot(i0, float2(127.1, 311.7))) * 43758.5453);
+            float b = frac(sin(dot(i0 + float2(1, 0), float2(127.1, 311.7))) * 43758.5453);
+            float c = frac(sin(dot(i0 + float2(0, 1), float2(127.1, 311.7))) * 43758.5453);
+            float d = frac(sin(dot(i0 + float2(1, 1), float2(127.1, 311.7))) * 43758.5453);
+            o.dry = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
         }
 
         void surf (Input IN, inout SurfaceOutput o)
         {
-            fixed3 c = lerp(_BaseColor.rgb, _TipColor.rgb, IN.bladeHeight);
+            fixed3 tip = lerp(_TipColor.rgb, _DryColor.rgb, smoothstep(0.45, 0.85, IN.dry) * (0.6 + 0.4 * IN.tint));
+            tip = lerp(tip, _TipColor.rgb * fixed3(0.8, 1.05, 0.8), smoothstep(0.3, 0.05, IN.dry));
+            fixed3 c = lerp(_BaseColor.rgb, tip, IN.bladeHeight);
             c *= 0.82 + 0.36 * IN.tint;
             o.Albedo = c;
             o.Emission = c * 0.10 * IN.bladeHeight;   // light coming through the blade

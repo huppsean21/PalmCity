@@ -122,6 +122,20 @@ namespace PalmCity
                 foreach (Material m in r.sharedMaterials)
                     if (m != null && m.mainTexture != null && m.mainTexture.name.StartsWith("Colormap ")) paintedKits.Add(m.mainTexture.name);
             Check("kit houses are repainted per lot", paintedKits.Count >= 10, "variants=" + paintedKits.Count);
+
+            // --- round 2: foliage, fences, shop strips, facades, clutter, night lights ---
+            Check("trees and bushes use photographed leaves in several greens", Foliage.PhotoLeaves && Foliage.LeafTints >= 4, $"photo={Foliage.PhotoLeaves} tints={Foliage.LeafTints}");
+            Check("chain-link fences are see-through wire mesh", HouseStyle.ChainIsCutout && HouseStyle.ChainLinks >= 3, $"cutout={HouseStyle.ChainIsCutout} runs={HouseStyle.ChainLinks}");
+            Check("spawn park shops sit in strips of storefronts with pavement clutter", StreetLife.StripUnits >= 10 && StreetLife.StripProps >= 40 && GameObject.Find("Shop Strip North") != null,
+                $"units={StreetLife.StripUnits} props={StreetLife.StripProps}");
+            Check("downtown has pay phones, utility poles and overhead wires", StreetLife.PhoneBooths >= 10 && StreetLife.WireSpans >= 100 && StreetLife.Clutter >= 150,
+                $"phones={StreetLife.PhoneBooths} spans={StreetLife.WireSpans} clutter={StreetLife.Clutter}");
+            var glowKinds = new System.Collections.Generic.HashSet<Color>(Prims.GlowColor.Values);
+            Check("building facades are offset and lit in varied colours", CityBuilder.StyledFacades >= 80 && glowKinds.Count >= 10,
+                $"styled={CityBuilder.StyledFacades} glowColours={glowKinds.Count}");
+            Check("night lights placed: lamp pools, shop spill, car lamps, neon", NightLights.ShaderOk && NightLights.LampPools == StreetLights.Count && NightLights.Spills >= 20
+                && NightLights.CarsLit >= 10 && Grit.NeonPlaced >= 10,
+                $"shader={NightLights.ShaderOk} pools={NightLights.LampPools}/{StreetLights.Count} spill={NightLights.Spills} cars={NightLights.CarsLit} neon={Grit.NeonPlaced}");
             if (lots.Count > 8)
             {
                 // a suburban street, from the kerb and from above: the outermost lot with houses either side of it
@@ -241,7 +255,19 @@ namespace PalmCity
 
             game.Clock.SetHour(21.5f);
             yield return null;
+            yield return null;
             Snapshot("gfx_night", GfxSpots[1].from, GfxSpots[1].at);
+            Snapshot("gfx_night_street", GfxSpots[0].from, GfxSpots[0].at);
+            Snapshot("gfx_night_shop", GfxSpots[2].from, GfxSpots[2].at);
+            {
+                float lit = MeanBrightness(GfxSpots[0].from, GfxSpots[0].at);
+                float level = NightLights.Level;
+                NightLights.SetLevel(0f);
+                float dark = MeanBrightness(GfxSpots[0].from, GfxSpots[0].at);
+                NightLights.SetLevel(1f);
+                Check("night: lamp pools and shop light brighten the street", level > 0.5f && lit > dark * 1.03f + 0.002f,
+                    $"level={level:F2} lit={lit:F3} off={dark:F3}");
+            }
 
             game.Clock.SetHour(oldHour);
             game.Clock.frozen = oldFrozen;

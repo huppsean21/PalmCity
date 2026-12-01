@@ -24,6 +24,7 @@ namespace PalmCity
             s_signs.Clear();
             SignsPlaced = 0;
             PropsPlaced = 0;
+            NeonPlaced = 0;
         }
 
         /// <summary>A material for a sign picture in Resources/Signs. Lit signs glow after dark like the windows do.</summary>
@@ -42,6 +43,7 @@ namespace PalmCity
                 m.SetColor("_EmissionColor", Color.black);
                 m.EnableKeyword("_EMISSION");
                 Prims.FacadeMaterials.Add(m);
+                Prims.GlowColor[m] = new Color(0.95f, 0.9f, 0.82f);   // backlit sign boxes: lit, but still readable under bloom
             }
             m.enableInstancing = true;
             s_signs[name] = m;
@@ -73,6 +75,40 @@ namespace PalmCity
             return quad;
         }
 
+        public static int NeonPlaced { get; private set; }
+        static readonly Color[] Neon =
+        {
+            new Color(1f, 0.12f, 0.55f), new Color(0.10f, 0.85f, 1f), new Color(0.30f, 1f, 0.35f), new Color(1f, 0.10f, 0.06f),
+            new Color(1f, 0.55f, 0.08f), new Color(0.62f, 0.25f, 1f),
+        };
+
+        /// <summary>A neon tube bent round a sign, glowing a saturated colour after dark (dull glass tube by day).</summary>
+        public static void NeonFrame(Transform parent, Vector3 centre, float width, float height, Vector3 outward, int pick)
+        {
+            Vector3 o = outward.normalized;
+            Vector3 along = Vector3.Cross(Vector3.up, o).normalized;
+            Color c = Neon[(pick & 0x7fffffff) % Neon.Length];
+            Material tube = Prims.GlowVariant(Prims.Mat(Color.Lerp(c, Color.white, 0.55f) * 0.6f), c * 2.0f);
+            Quaternion rot = Quaternion.LookRotation(o);
+            Vector3 front = centre + o * 0.09f;
+            const float t = 0.045f;
+            foreach ((Vector3 p, Vector3 sc) in new[]
+            {
+                (front + Vector3.up * (height * 0.5f + 0.1f), new Vector3(width + 0.2f + t, t, t)),
+                (front - Vector3.up * (height * 0.5f + 0.1f), new Vector3(width + 0.2f + t, t, t)),
+                (front + along * (width * 0.5f + 0.1f), new Vector3(t, height + 0.2f, t)),
+                (front - along * (width * 0.5f + 0.1f), new Vector3(t, height + 0.2f, t)),
+            })
+            {
+                GameObject g = Prims.Box("Neon", parent, p, sc, Color.white, false);
+                g.transform.localRotation = rot;
+                var r = g.GetComponent<Renderer>();
+                r.sharedMaterial = tube;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            NeonPlaced++;
+        }
+
         /// <summary>A lit shop sign on a dark metal backing, 4:1, on the face of a building.</summary>
         public static void ShopSign(Transform parent, Vector3 localPos, float width, Vector3 outward, int cell)
         {
@@ -83,6 +119,8 @@ namespace PalmCity
             back.transform.localRotation = Quaternion.LookRotation(o);
             back.transform.localScale = new Vector3(width + 0.12f, height + 0.12f, 0.08f);
             Picture(parent, "Shop Sign", SignMaterial("ShopSigns"), localPos + o * 0.005f, width, height, o, cell, 2, 4);
+            if ((SignsPlaced * 7 + cell) % 5 < 2)   // about two signs in five get a neon outline
+                NeonFrame(parent, localPos, width, height, o, SignsPlaced * 3 + cell);
             SignsPlaced++;
         }
 
@@ -95,6 +133,8 @@ namespace PalmCity
             back.transform.localRotation = Quaternion.LookRotation(o);
             back.transform.localScale = new Vector3(width + 0.2f, height + 0.2f, 0.1f);
             GameObject face = Picture(parent, "Sign " + sign, SignMaterial("Sign_" + sign), localPos + o * 0.005f, width, height, o);
+            if (sign == "Barber" || sign == "Clothes" || sign == "Food" || sign == "Guns" || sign == "Liquor" || sign == "Diner")
+                NeonFrame(parent, localPos, width, height, o, sign.Length * 5 + sign[0]);
             SignsPlaced++;
             return face;
         }

@@ -75,6 +75,56 @@ namespace PalmCity
             s_byCell.Clear();
             Dressings = 0;
             s_mats.Clear();
+            s_chain = null;
+            ChainLinks = 0;
+        }
+
+        static Material s_chain;
+        static MaterialPropertyBlock s_chainBlock;
+        public static int ChainLinks { get; private set; }
+
+        /// <summary>Galvanised wire mesh (Resources/Textures/ChainLink, made by Tools/build_foliage.py): Standard shader in cut-out mode, so you see through it.</summary>
+        public static Material ChainMaterial
+        {
+            get
+            {
+                if (s_chain != null)
+                    return s_chain;
+                Texture2D tex = Resources.Load<Texture2D>("Textures/ChainLink");
+                s_chain = new Material(Shader.Find("Standard")) { name = "Chain Link", color = new Color(0.78f, 0.79f, 0.80f) };
+                if (tex != null)
+                {
+                    s_chain.mainTexture = tex;
+                    s_chain.SetFloat("_Mode", 1f);
+                    s_chain.SetFloat("_Cutoff", 0.45f);
+                    s_chain.SetOverrideTag("RenderType", "TransparentCutout");
+                    s_chain.EnableKeyword("_ALPHATEST_ON");
+                    s_chain.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                }
+                s_chain.SetFloat("_Metallic", 0.55f);
+                s_chain.SetFloat("_Glossiness", 0.45f);
+                s_chain.enableInstancing = true;
+                return s_chain;
+            }
+        }
+
+        public static bool ChainIsCutout => ChainMaterial.IsKeywordEnabled("_ALPHATEST_ON") && ChainMaterial.mainTexture != null;
+
+        static void ChainFence(Transform yard, float s0, float s1, float z)
+        {
+            float len = s1 - s0, mid = (s0 + s1) * 0.5f;
+            Color post = new Color(0.55f, 0.56f, 0.56f);
+            var mesh = Prims.Box("Chain Link", yard, new Vector3(mid, 0.62f, z), new Vector3(len, 1.15f, 0.01f), Color.white, false);
+            var r = mesh.GetComponent<Renderer>();
+            r.sharedMaterial = ChainMaterial;
+            if (s_chainBlock == null) s_chainBlock = new MaterialPropertyBlock();
+            s_chainBlock.Clear();
+            s_chainBlock.SetVector("_MainTex_ST", new Vector4(len / 0.9f, 1.15f / 0.9f, 0f, 0f));   // a 0.9 m repeat of the diamond mesh
+            r.SetPropertyBlock(s_chainBlock);
+            Prims.Box("Fence Top Rail", yard, new Vector3(mid, 1.22f, z), new Vector3(len, 0.05f, 0.05f), post, false, Surface.Paint);
+            for (float x = s0; x <= s1 + 0.01f; x += Mathf.Max(0.5f, len / Mathf.Max(1f, Mathf.Round(len / 2.4f))))
+                Prims.Box("Fence Post", yard, new Vector3(x, 0.64f, z), new Vector3(0.06f, 1.28f, 0.06f), post, false, Surface.Paint);
+            ChainLinks++;
         }
 
         static long Key(int gx, int gz) => ((long)gx << 32) ^ (uint)gz;
@@ -353,8 +403,7 @@ namespace PalmCity
                             Prims.Box("Yard Wall", yard, new Vector3(mid, 0.55f, frontZ), new Vector3(len, 1.1f, 0.25f), Walls[lot.wall].color * 0.82f, true, Surface.Stucco, len / 2f, 0.5f);
                             break;
                         default:
-                            var chain = Prims.Box("Chain Link", yard, new Vector3(mid, 0.6f, frontZ), new Vector3(len, 1.2f, 0.02f), new Color(0.55f, 0.56f, 0.56f), false, Surface.Paint);
-                            chain.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                            ChainFence(yard, s0, s1, frontZ);
                             break;
                     }
                 }

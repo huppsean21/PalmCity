@@ -19,6 +19,29 @@ namespace PalmCity
 
         /// <summary>Every building material, so the time of day can make their windows glow.</summary>
         public static readonly List<Material> FacadeMaterials = new List<Material>();
+
+        /// <summary>
+        /// Night glow colour per building material, for materials that should not use the default warm window light:
+        /// cool fluorescent offices, dim flats, bright shop fronts, closed shops, saturated neon.
+        /// </summary>
+        public static readonly Dictionary<Material, Color> GlowColor = new Dictionary<Material, Color>();
+        static readonly Dictionary<(Material, Color), Material> s_glowVariants = new Dictionary<(Material, Color), Material>();
+
+        /// <summary>A copy of a glowing building material that lights up in its own colour after dark.</summary>
+        public static Material GlowVariant(Material source, Color glow)
+        {
+            if (source == null)
+                return null;
+            if (s_glowVariants.TryGetValue((source, glow), out Material m) && m != null)
+                return m;
+            m = new Material(source) { name = source.name + " glow " + s_glowVariants.Count };
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", Color.black);
+            FacadeMaterials.Add(m);
+            GlowColor[m] = glow;
+            s_glowVariants[(source, glow)] = m;
+            return m;
+        }
         static readonly Dictionary<Surface, Texture2D> s_gloss = new Dictionary<Surface, Texture2D>();
         static readonly Dictionary<Surface, Texture2D> s_glow = new Dictionary<Surface, Texture2D>();
 
@@ -28,6 +51,8 @@ namespace PalmCity
             s_materials.Clear();
             s_textures.Clear();
             FacadeMaterials.Clear();
+            GlowColor.Clear();
+            s_glowVariants.Clear();
             s_gloss.Clear();
             s_glow.Clear();
             s_normal.Clear();

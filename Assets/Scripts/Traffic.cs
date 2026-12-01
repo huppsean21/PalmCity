@@ -132,6 +132,7 @@ namespace PalmCity
             Vector3 size = type == CarType.Sports ? new Vector3(2f, 0.55f, 4.3f) : type == CarType.Truck ? new Vector3(2.1f, 0.9f, 4.5f) : new Vector3(2f, 0.7f, 4.4f);
             car.m_halfLength = size.z * 0.5f;
             CarModel.Build(go.transform, type, Car.PaintAt(paintIndex), size, out car.m_spin, out _, out car.m_wheelRadius, out _, out _, out _, paintIndex);
+            NightLights.AddCar(go.transform, size);
             car.m_renderers = go.GetComponentsInChildren<Renderer>();
 
             var box = go.AddComponent<BoxCollider>();

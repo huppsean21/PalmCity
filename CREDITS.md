@@ -44,6 +44,13 @@ official site at 1K, then resized, regraded and combined (lane markings, slab jo
 | `Facade`, `Stucco` | Plaster007 (https://ambientcg.com/view?id=Plaster007) |
 | `FacadeBrick` | Bricks101 (https://ambientcg.com/view?id=Bricks101) |
 
+## Leaves, palm fronds and chain-link fence (`Assets/Resources/Textures/Leaves.png`, `Frond.png`, `ChainLink.png`)
+
+`Leaves.png` and `Frond.png` are built by `Tools/build_foliage.py` from photographed leaves in **ambientCG**
+LeafSet022 (https://ambientcg.com/view?id=LeafSet022, CC0 1.0): individual leaves are cut out, recoloured to dusty
+Californian greens and arranged into cluster cards and palm fronds. `ChainLink.png` (the see-through wire mesh) is
+drawn by the same script. Trees, palms and bushes themselves are generated in code (`Foliage.cs`).
+
 ## Sky (`Assets/Resources/Sky/`)
 
 HDRIs from **Poly Haven** (https://polyhaven.com, CC0 1.0), 1K `.hdr`, by Greg Zaal and the Poly Haven team:

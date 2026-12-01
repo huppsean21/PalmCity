@@ -25,6 +25,17 @@ namespace PalmCity.DevTools
                     ti.textureType = TextureImporterType.NormalMap;
                 else if (name.EndsWith("_g"))
                     ti.sRGBTexture = false;
+                if (name == "Leaves" || name == "Frond" || name == "ChainLink")
+                {
+                    // alpha-cutout cards: keep the alpha, and keep thin leaves and wire from vanishing in the distance
+                    ti.alphaSource = TextureImporterAlphaSource.FromInput;
+                    ti.alphaIsTransparency = true;
+                    ti.mipMapsPreserveCoverage = true;
+                    ti.alphaTestReferenceValue = 0.5f;
+                    ti.anisoLevel = 4;
+                    if (name != "ChainLink")
+                        ti.wrapMode = TextureWrapMode.Clamp;
+                }
             }
             else if (p.Contains("/Resources/Signs/"))
             {

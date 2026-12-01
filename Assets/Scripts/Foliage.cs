@@ -59,6 +59,7 @@ namespace PalmCity
         static readonly List<Mesh> s_bushes = new List<Mesh>();
         static Material s_leafMat, s_frondMat, s_barkMat, s_palmBarkMat;
 
+        public static bool PhotoLeaves { get; private set; }
         public static Shader GrassShader { get; private set; }
         public static Shader LeafShader { get; private set; }
         public static bool ShadersOk => GrassShader != null && LeafShader != null && GrassShader.isSupported && LeafShader.isSupported;
@@ -70,6 +71,20 @@ namespace PalmCity
             s_palms.Clear();
             s_bushes.Clear();
             s_leafMat = null;
+            s_leafTints.Clear();
+        }
+
+        /// <summary>Leaf materials in a few greens (fresh, dark, olive, dusty), so neighbouring trees and bushes read as different plants.</summary>
+        static readonly List<Material> s_leafTints = new List<Material>();
+        public static int LeafTints => s_leafTints.Count;
+
+        static Material LeafFor(Transform parent, Vector3 localPos)
+        {
+            if (s_leafTints.Count == 0)
+                return s_leafMat;
+            Vector3 w = parent != null ? parent.TransformPoint(localPos) : localPos;
+            int h = Mathf.FloorToInt(w.x * 0.73f) * 73856093 ^ Mathf.FloorToInt(w.z * 0.73f) * 19349663;
+            return s_leafTints[(h & 0x7fffffff) % s_leafTints.Count];
         }
 
         static float R(System.Random rng) => (float)rng.NextDouble();
@@ -103,8 +118,22 @@ namespace PalmCity
             LoadShaders();
             Shader shader = LeafShader != null ? LeafShader : Shader.Find("Standard");
 
-            s_leafMat = new Material(shader) { name = "Leaves", mainTexture = LeafTexture(), enableInstancing = true };
-            s_frondMat = new Material(shader) { name = "Fronds", mainTexture = FrondTexture(), enableInstancing = true };
+            // photographed leaves (ambientCG LeafSet022, CC0) cut into cluster cards and palm fronds; generated ones as a fallback
+            Texture2D leafTex = Resources.Load<Texture2D>("Textures/Leaves"), frondTex = Resources.Load<Texture2D>("Textures/Frond");
+            PhotoLeaves = leafTex != null && frondTex != null;
+            if (leafTex != null) leafTex.mipMapBias = -0.5f;
+            if (frondTex != null) frondTex.mipMapBias = -0.5f;
+            s_leafMat = new Material(shader) { name = "Leaves", mainTexture = leafTex != null ? leafTex : LeafTexture(), enableInstancing = true };
+            s_frondMat = new Material(shader) { name = "Fronds", mainTexture = frondTex != null ? frondTex : FrondTexture(), enableInstancing = true };
+            if (s_leafMat.HasProperty("_Cutoff")) { s_leafMat.SetFloat("_Cutoff", 0.5f); s_frondMat.SetFloat("_Cutoff", 0.5f); }
+            if (s_frondMat.HasProperty("_Color")) s_frondMat.SetColor("_Color", new Color(0.80f, 0.86f, 0.74f));   // fronds a little deeper green
+            s_leafTints.Add(s_leafMat);
+            foreach (Color tint in new[] { new Color(0.72f, 0.80f, 0.66f), new Color(1.05f, 1.0f, 0.78f), new Color(0.92f, 0.86f, 0.70f), new Color(0.80f, 0.95f, 0.85f) })
+            {
+                var m = new Material(s_leafMat) { name = "Leaves Tint" };
+                if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
+                s_leafTints.Add(m);
+            }
             s_barkMat = Prims.Mat(new Color(0.42f, 0.34f, 0.26f), Surface.Bark);
             s_palmBarkMat = Prims.Mat(new Color(0.56f, 0.48f, 0.38f), Surface.Bark);
 
@@ -119,6 +148,17 @@ namespace PalmCity
                 AddCanopy(m, rng, new Vector3(0f, 0.55f, 0f), new Vector3(0.95f, 0.6f, 0.95f), 44, 0.8f, null);
                 s_bushes.Add(m.ToMesh("Bush"));
             }
+            // a few other shapes: a low spreading shrub, a tall clump and a lumpy double bush
+            var low = new MeshData();
+            AddCanopy(low, rng, new Vector3(0f, 0.35f, 0f), new Vector3(1.35f, 0.38f, 1.0f), 50, 0.7f, null);
+            s_bushes.Add(low.ToMesh("Bush Low"));
+            var tall = new MeshData();
+            AddCanopy(tall, rng, new Vector3(0f, 0.85f, 0f), new Vector3(0.6f, 0.9f, 0.6f), 40, 0.7f, null);
+            s_bushes.Add(tall.ToMesh("Bush Tall"));
+            var pair = new MeshData();
+            AddCanopy(pair, rng, new Vector3(-0.45f, 0.5f, 0f), new Vector3(0.7f, 0.55f, 0.7f), 30, 0.75f, null);
+            AddCanopy(pair, rng, new Vector3(0.5f, 0.4f, 0.2f), new Vector3(0.6f, 0.45f, 0.6f), 26, 0.7f, null);
+            s_bushes.Add(pair.ToMesh("Bush Pair"));
         }
 
         // ---------------------------------------------------------------- textures
@@ -346,8 +386,14 @@ namespace PalmCity
 
             var leaves = new MeshData();
             Vector3 top = path[path.Count - 1];
-            var canopyRadii = new Vector3(Range(rng, 2.3f, 3.0f), Range(rng, 1.7f, 2.2f), Range(rng, 2.3f, 3.0f));
-            AddCanopy(leaves, rng, top + Vector3.up * 0.7f, canopyRadii, 170, 1.25f, tips);
+            // an open, clumpy crown: a leaf mass at each branch end plus a smaller one on top, with sky showing between them
+            foreach (Vector3 tip in tips)
+            {
+                var clump = new Vector3(Range(rng, 1.1f, 1.6f), Range(rng, 0.8f, 1.15f), Range(rng, 1.1f, 1.6f));
+                AddCanopy(leaves, rng, tip + Vector3.up * 0.35f, clump, 46, 1.35f, null);
+            }
+            var crown = new Vector3(Range(rng, 1.3f, 1.8f), Range(rng, 1.0f, 1.4f), Range(rng, 1.3f, 1.8f));
+            AddCanopy(leaves, rng, top + Vector3.up * 0.9f, crown, 54, 1.4f, tips);
 
             return new Variant { trunk = trunk.ToMesh("Tree Trunk"), leaves = leaves.ToMesh("Tree Leaves"), height = height };
         }
@@ -373,15 +419,16 @@ namespace PalmCity
 
             var fronds = new MeshData();
             Vector3 top = path[steps];
-            int count = 13;
+            int count = 17;   // the last four hang down as a dry skirt
             const int segments = 8;
 
             for (int f = 0; f < count; f++)
             {
                 float yaw = (f + Range(rng, -0.25f, 0.25f)) / count * Mathf.PI * 2f;
-                float startPitch = f % 3 == 0 ? 68f : f % 3 == 1 ? 42f : 15f;   // three tiers: upright, mid, drooping
-                float length = Range(rng, 3.3f, 4.3f);
-                float brightness = Range(rng, 0.85f, 1.05f) * (f % 3 == 2 ? 0.8f : 1f);
+                bool dry = f >= 13;
+                float startPitch = dry ? -25f : f % 3 == 0 ? 68f : f % 3 == 1 ? 42f : 15f;   // tiers: upright, mid, drooping, dead
+                float length = Range(rng, 3.3f, 4.3f) * (dry ? 0.7f : 1f);
+                float brightness = Range(rng, 0.85f, 1.05f) * (f % 3 == 2 ? 0.8f : 1f) * (dry ? 0.55f : 1f);
 
                 Vector3 outDir = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
                 Vector3 side = new Vector3(-outDir.z, 0f, outDir.x);
@@ -453,7 +500,7 @@ namespace PalmCity
             Ensure();
             Variant v = s_trees[rng.Next(s_trees.Count)];
             return Place("Tree", parent, localPos, R(rng) * 360f, scale * Range(rng, 0.85f, 1.2f),
-                v.trunk, s_barkMat, v.leaves, s_leafMat, v.height, 0.26f);
+                v.trunk, s_barkMat, v.leaves, LeafFor(parent, localPos), v.height, 0.26f);
         }
 
         public static GameObject CreatePalm(Transform parent, Vector3 localPos, System.Random rng)
@@ -468,7 +515,7 @@ namespace PalmCity
         {
             Ensure();
             return Place("Bush", parent, localPos, R(rng) * 360f, Range(rng, 0.9f, 1.6f),
-                null, null, s_bushes[rng.Next(s_bushes.Count)], s_leafMat, 0f, 0f);
+                null, null, s_bushes[rng.Next(s_bushes.Count)], LeafFor(parent, localPos + Vector3.one * 3.1f), 0f, 0f);
         }
     }
 
@@ -505,6 +552,20 @@ namespace PalmCity
         public static void Reset()
         {
             s_areas.Clear();
+            s_excluded.Clear();
+        }
+
+        static readonly List<Rect> s_excluded = new List<Rect>();
+
+        /// <summary>World x/z rectangles kept free of grass (pavements and buildings on park ground).</summary>
+        public static void Exclude(Rect worldXZ) => s_excluded.Add(worldXZ);
+
+        static bool Excluded(float x, float z)
+        {
+            foreach (Rect r in s_excluded)
+                if (r.Contains(new Vector2(x, z)))
+                    return true;
+            return false;
         }
 
         /// <summary>Registers a rectangle of ground to cover in grass.</summary>
@@ -553,6 +614,8 @@ namespace PalmCity
 
                                 float wide = 0.8f + 0.5f * (float)rng.NextDouble();
                                 float tall = area.height * (0.65f + 0.75f * (float)rng.NextDouble());
+                                if (s_excluded.Count > 0 && Excluded(x, z))
+                                    continue;
                                 cell.matrices[cell.count++] = Matrix4x4.TRS(new Vector3(x, area.centre.y, z),
                                     Quaternion.Euler(0f, 360f * (float)rng.NextDouble(), 0f), new Vector3(wide, tall, wide));
                             }

@@ -175,8 +175,10 @@ namespace PalmCity
 
             // lit windows glow as it gets dark
             Color windowGlow = new Color(1f, 0.80f, 0.55f) * (1.1f * Mathf.InverseLerp(0.3f, 0.8f, Night01));
+            float glowLevel = Mathf.InverseLerp(0.3f, 0.8f, Night01);
             foreach (Material mat in Prims.FacadeMaterials)
-                mat.SetColor("_EmissionColor", windowGlow);
+                mat.SetColor("_EmissionColor", Prims.GlowColor.TryGetValue(mat, out Color tint) ? tint * glowLevel : windowGlow);
+            NightLights.SetLevel(Night01);
 
             float now = Time.unscaledTime;
             if (now >= m_nextEnvironment)
@@ -260,6 +262,7 @@ namespace PalmCity
             bulb.GetComponent<Renderer>().sharedMaterial = s_bulbMaterial;
 
             s_bulbs.Add(bulb.transform.position);
+            NightLights.AddLampPool(lamp, new Vector3(0f, height, 1.75f), 0.9f, localPos.y);
         }
 
         public static void SetOn(bool on)
