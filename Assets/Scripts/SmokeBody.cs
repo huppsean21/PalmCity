@@ -498,6 +498,9 @@ namespace PalmCity
                 int bx = CityBuilder.Blocks / 2 + 1, bz = CityBuilder.Blocks / 2;
                 Vector3 c = CityBuilder.BlockOrigin(bx, bz) + new Vector3(CityBuilder.BlockSize * 0.5f, 0f, CityBuilder.BlockSize * 0.5f);
                 player.Teleport(new Vector3(c.x - 18f, CityBuilder.CurbHeight + 0.1f, c.z - 25.5f), Quaternion.LookRotation(Vector3.right));
+                // the follow camera settles behind the player, as it does once you walk a few steps
+                CameraRig rig = Object.FindAnyObjectByType<CameraRig>();
+                if (rig != null) rig.yaw = 90f;
                 yield return new WaitForSeconds(10f);
                 Check("people wear many different outfits, women and men alike", people.OutfitsInCrowd >= 12,
                     $"outfits={people.OutfitsInCrowd} among {people.All.Count} people");

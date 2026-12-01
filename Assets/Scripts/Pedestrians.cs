@@ -905,6 +905,7 @@ namespace PalmCity
             m_partner = partner;
             m_embraceUntil = Time.time + seconds;
             m_pause = 0f;
+            m_leader = null;   // she stays in the hug, not trailing after the friend she was walking with
             Play(m_idle, 1f);
         }
 
