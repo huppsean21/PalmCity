@@ -737,6 +737,21 @@ namespace PalmCity
         /// <summary>When the player was last thrown off a bike (for the HUD and tests).</summary>
         public float ThrownAt { get; private set; } = -100f;
 
+        /// <summary>
+        /// A terminal outcome (Wasted, Busted, fell off the world) cuts short any getting in, out or bailing out:
+        /// the routine must not carry on after the respawn and leave the player Busy (INT-A4, INT-A6).
+        /// </summary>
+        public void InterruptTransition()
+        {
+            if (!Busy)
+                return;
+            StopAllCoroutines();   // only EnterRoutine, ExitRoutine and BailOutRoutine run on this component
+            m_visual.localRotation = Quaternion.identity;
+            m_visual.localPosition = Vector3.zero;
+            m_visual.gameObject.SetActive(true);
+            Finish(CurrentCar != null);
+        }
+
         public void ExitCar()
         {
             if (CurrentCar == null)

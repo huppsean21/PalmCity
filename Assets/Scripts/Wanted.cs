@@ -74,7 +74,9 @@ namespace PalmCity
                 return -1;
             // one terminal outcome per life: a player already Wasted in this life cannot also be Busted (INT-C3/C5)
             PlayerFlow flow = player.Controller != null ? PlayerFlow.Of(player.Controller) : null;
-            if (flow != null && !flow.CanTerminal)
+            // a controlled player is only booked while held, and never once dead: Wasted wins (INT-C3/C5)
+            if ((flow != null && !flow.CanTerminal)
+                || (player.Controller != null && (player.Arrest != PlayerState.ArrestState.Held || player.Controller.health <= 0f)))
             {
                 player.CancelArrest();
                 return -1;

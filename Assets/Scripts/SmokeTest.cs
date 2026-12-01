@@ -522,11 +522,7 @@ namespace PalmCity
                 Check("police car chases the player", cop != null && cop.Car.ModelName.StartsWith("Police") && nowDistance < startDistance - 30f,
                     $"from {startDistance:F0} to {nowDistance:F0} model={(cop != null ? cop.Car.ModelName : "none")} hit={(hits != null ? hits.Summary : "")}");
 
-                // every police model must be quick enough to chase: same road, same distance, one at a time
-                heat.DismissAll();
-                yield return StartCoroutine(PoliceModelSpeedChecks(game, player, heat));
-                game.Me.SetStars(1);
-
+                // (checked on the chase car before it is dismissed for the speed runs below)
                 {
                     Occupant o = cop != null ? cop.Officer : null;
                     string why = "";
@@ -534,6 +530,11 @@ namespace PalmCity
                         && CharacterKit.MaterialsOk(o.gameObject, out why);
                     Check("police cars carry an officer in the police model", ok, o == null ? "no officer" : $"variant={o.Variant} {why}");
                 }
+                // every police model must be quick enough to chase: same road, same distance, one at a time
+                heat.DismissAll();
+                yield return StartCoroutine(PoliceModelSpeedChecks(game, player, heat));
+                game.Me.SetStars(1);
+
 
                 // a police car right beside a standing player: busted
                 heat.DismissAll();
@@ -976,7 +977,7 @@ namespace PalmCity
             yield return StartCoroutine(FillStreets(people, roads, 10f));
             var oldCops = new System.Collections.Generic.List<PoliceCar>();
             for (int i = 0; i < 4; i++)
-                oldCops.Add(PoliceCar.Create(downtown + new Vector3(-9f + i * 6f, -0.2f, 16f), Quaternion.LookRotation(Vector3.right), null, PoliceCar.ModelNames[i]));
+                oldCops.Add(PoliceCar.Create(downtown + new Vector3(-9f + i * 6f, -0.2f, 16f), Quaternion.LookRotation(Vector3.right), null, PoliceCar.ModelNames[i % PoliceCar.ModelNames.Length]));
             float fpsOld = 0f, worstOld = 0f;
             yield return StartCoroutine(MeasureFps(4f, (f, w) => { fpsOld = f; worstOld = w; }));
             foreach (PoliceCar c in oldCops) if (c != null) Destroy(c.gameObject);
@@ -1297,7 +1298,9 @@ namespace PalmCity
         IEnumerator PoliceModelSpeedChecks(Game game, PlayerController player, Wanted heat)
         {
             // a long straight road, the wanted player far down it
-            Vector3 start = Traffic.Node(0, 1), far = Traffic.Node(CityBuilder.Blocks, 1);
+            // the wanted player 240 m down the road: feature/density calls off a chase car more than 260 m from its
+            // target, so the old far end of the road (666 m) had the car recalled the moment it appeared
+            Vector3 start = Traffic.Node(0, 1), far = start + Vector3.right * 240f;
             player.Teleport(far + Vector3.up * 0.3f, Quaternion.identity);
 
             // this measures the cars themselves, so the road is cleared of other cars first

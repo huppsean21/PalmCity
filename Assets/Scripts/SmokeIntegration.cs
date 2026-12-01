@@ -26,13 +26,21 @@ namespace PalmCity
             {
                 string tag = IntReps > 1 ? $" (rep {rep + 1}/{IntReps})" : "";
                 yield return StartCoroutine(IntWiring(game, player, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntDeepWater(game, player, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntBailOut(game, player, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntDieInCar(game, player, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntBustedInCar(game, player, heat, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntEnterWhileAttacking(game, player, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntPoliceShore(game, player, heat, tag));
+                IntIsolate(player);
                 yield return StartCoroutine(IntOneTerminal(game, player, heat, tag));
+                IntIsolate(player);
             }
             Check("INT-Z no unauthorized player state transitions during the integration cases", flow.Unauthorized == unauthorized0,
                 $"unauthorized={flow.Unauthorized - unauthorized0} last={flow.LastUnauthorized}");
@@ -45,6 +53,15 @@ namespace PalmCity
             player.health = player.maxHealth;
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return new WaitForSeconds(0.5f);
+        }
+
+        /// <summary>Each case starts clean: a failure in one (a routine left running) must not cascade into the next.</summary>
+        static void IntIsolate(PlayerController player)
+        {
+            GameInput.overrideMove = Vector2.zero;
+            GameInput.overrideHandbrake = false;
+            player.InterruptTransition();
+            if (player.CurrentCar != null) player.ExitCar();
         }
 
         // INT-B (wiring): the player and the police drive through the same IVehicleInput command and the same Rigidbody physics
@@ -97,9 +114,11 @@ namespace PalmCity
                 && flow.Mode == PlayerMode.Swimming,
                 $"swam={swam} flooded={car != null && car.Flooded} depth={(car != null ? car.WaterDepth : 0f):F2} maxX={maxX:F0} respawns={game.Respawns - respawns0} mode={flow.Mode} t={t:F1}");
             // can't get back into a flooded car from the water
-            if (car != null) player.BeginEnter(car);
+            bool floodedNow = car != null && car.Flooded;
+            if (floodedNow) player.BeginEnter(car);   // (a car that never flooded cannot answer this: the check fails)
             yield return new WaitForSeconds(0.5f);
-            Check("INT-A1 a swimmer cannot climb back into the flooded car" + tag, player.CurrentCar == null && !player.Busy, $"busy={player.Busy}");
+            Check("INT-A1 a swimmer cannot climb back into the flooded car" + tag, floodedNow && player.CurrentCar == null && !player.Busy,
+                $"flooded={floodedNow} busy={player.Busy}");
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             if (car != null) Object.Destroy(car.gameObject);
             yield return new WaitForSeconds(0.3f);

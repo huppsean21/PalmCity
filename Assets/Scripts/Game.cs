@@ -415,7 +415,7 @@ if (parts.Length >= 12
             // fell in the water or off the map
             // (the sea is swimmable: only falling under the sea bed or into a hole counts)
             if (Player != null && (Water.Surface(Player.transform.position).HasValue
-                    ? Player.transform.position.y < Water.Bed(Player.transform.position) - 1f : Player.transform.position.y < -1.6f))
+                    ? Player.transform.position.y < Water.Bed(Player.transform.position) - 1f : Player.transform.position.y < Mathf.Min(-1.6f, Water.Bed(Player.transform.position) - 1f)))
             {
                 if (PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "fell off the world"))
                 {
@@ -456,6 +456,8 @@ if (parts.Length >= 12
 
         public void Respawn(string message)
         {
+            Player.InterruptTransition();
+            if (Me != null) Me.CancelArrest();   // an arrest from the life that just ended is over
             if (Player.CurrentCar != null)
                 Player.ExitCar();
             Player.Teleport(City.PlayerSpawn, Quaternion.identity);

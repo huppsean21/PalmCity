@@ -332,6 +332,7 @@ namespace PalmCity
             m_cruise = (m_grid.highway ? Random.Range(17f, 24f) : Random.Range(9f, 13f)) * (Spec != null ? Mathf.Clamp(Spec.maxSpeed / 38f, 0.8f, 1.12f) : 1f);
             Speed = 0f;
             m_turning = false;
+            m_planned = false;   // a turn planned on the last trip (maybe on another grid) is forgotten
             m_gone = false;
             m_blocked = 0f;
             m_ignoreUntil = 0f;
