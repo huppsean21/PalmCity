@@ -1,0 +1,2762 @@
+[
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_john_0.ogg",
+    "voice": "john",
+    "text": "Man, this city never sleeps.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_bryce_1.ogg",
+    "voice": "bryce",
+    "text": "I need a drink.",
+    "length_scale": 1.0,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Traffic's a nightmare today.",
+    "length_scale": 1.05,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "You see the game last night?",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "It's hotter than hell out here.",
+    "length_scale": 1.0,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "Another day, another dollar.",
+    "length_scale": 1.08,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_john_6.ogg",
+    "voice": "john",
+    "text": "I swear the buses never come.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Chatter",
+    "file": "piper_bryce_7.ogg",
+    "voice": "bryce",
+    "text": "Yeah, I hear you.",
+    "length_scale": 0.98,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Did you see that?",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Nice day for the beach.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "I am so done with this week.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Hey, how you doing?",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Whatever, man.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "I could go for a coffee right now.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "This humidity is killing me.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ChatterF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Cute shoes. Where'd you get those?",
+    "length_scale": 1.02,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Hey",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "Hey!",
+    "length_scale": 0.92,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Hey",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "Watch it!",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Hey",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Excuse you!",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Hey",
+    "file": "piper_bryce_3.ogg",
+    "voice": "bryce",
+    "text": "Hey, I'm walking here!",
+    "length_scale": 0.9,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Hey",
+    "file": "piper_john_4.ogg",
+    "voice": "john",
+    "text": "Easy, pal.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Hey",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "Look where you're going!",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/HeyF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Hey!",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/HeyF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Excuse me!",
+    "length_scale": 0.92,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/HeyF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Watch it!",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/HeyF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Hey, personal space!",
+    "length_scale": 0.92,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/HeyF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Do you mind?",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/HeyF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Ow! Hello?",
+    "length_scale": 0.9,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Bump",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "The hell was that?",
+    "length_scale": 0.92,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Bump",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "You bumped me, dipshit.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Bump",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Watch where you're going, son.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Bump",
+    "file": "piper_bryce_3.ogg",
+    "voice": "bryce",
+    "text": "You trying to start something?",
+    "length_scale": 0.9,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Bump",
+    "file": "piper_john_4.ogg",
+    "voice": "john",
+    "text": "Say excuse me, asshole.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Bump",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "Well I never. Some people.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/BumpF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Hey! You hit me!",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/BumpF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Rude! Watch it!",
+    "length_scale": 0.92,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/BumpF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "What is your problem?",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/BumpF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "You did not just bump into me.",
+    "length_scale": 0.92,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/BumpF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Hands off, jerk.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/BumpF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Excuse you!",
+    "length_scale": 0.92,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "Hey! Watch where you're going, asshole!",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "Get the hell outta here!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "What the hell is your problem, man?",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_bryce_3.ogg",
+    "voice": "bryce",
+    "text": "Back off, man! Back off!",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_john_4.ogg",
+    "voice": "john",
+    "text": "You crazy son of a bitch!",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_bryce_5.ogg",
+    "voice": "bryce",
+    "text": "Hey buddy, you wanna die?",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_john_6.ogg",
+    "voice": "john",
+    "text": "Keep walking before I drop you.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Insult",
+    "file": "piper_norman_7.ogg",
+    "voice": "norman",
+    "text": "I've had just about enough of you.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Learn to drive, dumbass!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Screw you, jerk!",
+    "length_scale": 0.88,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Are you out of your damn mind?",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Watch it, creep!",
+    "length_scale": 0.9,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Oh, hell no. Back off!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Don't you dare touch me again!",
+    "length_scale": 0.88,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "Who the hell do you think you are?",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/InsultF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Get out of my face!",
+    "length_scale": 0.9,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_john_0.ogg",
+    "voice": "john",
+    "text": "Somebody call the cops!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_bryce_1.ogg",
+    "voice": "bryce",
+    "text": "He's got a gun!",
+    "length_scale": 0.84,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Don't shoot! Don't shoot!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Run! Everybody run!",
+    "length_scale": 0.84,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "Holy shit, get down!",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "I'm getting out of here!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_john_6.ogg",
+    "voice": "john",
+    "text": "Go, go, go!",
+    "length_scale": 0.84,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Flee",
+    "file": "piper_bryce_7.ogg",
+    "voice": "bryce",
+    "text": "This is insane! Run!",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Oh my God! Run!",
+    "length_scale": 0.84,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Help! Somebody help me!",
+    "length_scale": 0.84,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Get away from me!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Somebody call nine one one!",
+    "length_scale": 0.86,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "He's crazy! Run!",
+    "length_scale": 0.84,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Please, don't hurt me!",
+    "length_scale": 0.84,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "I'm out of here!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FleeF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Oh God, oh God, go!",
+    "length_scale": 0.84,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCops",
+    "file": "piper_john_0.ogg",
+    "voice": "john",
+    "text": "Yeah, I need the police, right now.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCops",
+    "file": "piper_norman_1.ogg",
+    "voice": "norman",
+    "text": "There's a maniac on this street. Send a unit.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCops",
+    "file": "piper_bryce_2.ogg",
+    "voice": "bryce",
+    "text": "Get me the cops. This guy just lost it.",
+    "length_scale": 0.95,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCops",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Palm City Police? Yeah, I got a problem here.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCops",
+    "file": "piper_norman_4.ogg",
+    "voice": "norman",
+    "text": "I'm reporting a disturbance. Hurry up.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCops",
+    "file": "piper_bryce_5.ogg",
+    "voice": "bryce",
+    "text": "Somebody better send a squad car.",
+    "length_scale": 0.95,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCopsF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "I need the police, this guy is out of control!",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCopsF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Yes, I want to report a crazy man on the street.",
+    "length_scale": 0.95,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCopsF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Send a cop, now!",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCopsF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Can I get an officer over here, please?",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCopsF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "I'm calling the cops on you!",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/CallCopsF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Hello, police? It's an emergency.",
+    "length_scale": 0.95,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMiss",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "Hey! You almost ran me over, asshole!",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMiss",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "Learn to drive, you maniac!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMiss",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Slow down, you idiot!",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMiss",
+    "file": "piper_bryce_3.ogg",
+    "voice": "bryce",
+    "text": "Watch the damn road!",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMiss",
+    "file": "piper_john_4.ogg",
+    "voice": "john",
+    "text": "You trying to kill somebody?",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMiss",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "This isn't a racetrack!",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMissF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Hey! You almost hit me!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMissF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Learn to drive, dumbass!",
+    "length_scale": 0.86,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMissF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "What are you, drunk?",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMissF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Slow the hell down!",
+    "length_scale": 0.86,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMissF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "You almost killed me, you jerk!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NearMissF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Get off the sidewalk, idiot!",
+    "length_scale": 0.88,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_john_0.ogg",
+    "voice": "john",
+    "text": "Hey! That's my car!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_bryce_1.ogg",
+    "voice": "bryce",
+    "text": "Thief! Somebody stop him!",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Are you kidding me?",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Hey! Get your hands off my car!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "That's my ride, you bastard!",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "I don't believe this! Help!",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_john_6.ogg",
+    "voice": "john",
+    "text": "Come back here, you son of a bitch!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Victim",
+    "file": "piper_bryce_7.ogg",
+    "voice": "bryce",
+    "text": "He stole my damn car!",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/VictimF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Get outta my car!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/VictimF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Not my ride! Come on!",
+    "length_scale": 0.88,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/VictimF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "My car! Somebody stop him!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/VictimF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "That's mine, you asshole!",
+    "length_scale": 0.88,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/VictimF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "I cannot believe you just did that!",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/VictimF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Help! He took my car!",
+    "length_scale": 0.86,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Jacker",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "Out of the car! Now!",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Jacker",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "Move it!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Jacker",
+    "file": "piper_bryce_2.ogg",
+    "voice": "bryce",
+    "text": "Get out!",
+    "length_scale": 0.84,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Jacker",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Thanks for the ride, chump.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Jacker",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "Keys. Now. Don't be a hero.",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Jacker",
+    "file": "piper_john_5.ogg",
+    "voice": "john",
+    "text": "End of the road, pal. Out!",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_norman_0.ogg",
+    "voice": "norman",
+    "text": "Palm City Police. Hold it right there.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "Step aside, sir.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Keep your hands where I can see them.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Don't move. I said don't move.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_norman_4.ogg",
+    "voice": "norman",
+    "text": "You're coming with me.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_john_5.ogg",
+    "voice": "john",
+    "text": "On the ground. Now.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_norman_6.ogg",
+    "voice": "norman",
+    "text": "Let me see some I.D.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Cop",
+    "file": "piper_john_7.ogg",
+    "voice": "john",
+    "text": "This is the police. Break it up.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "This is our block, fool.",
+    "length_scale": 0.9,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "You lost? Yeah, you look lost.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_bryce_2.ogg",
+    "voice": "bryce",
+    "text": "Keep walking. This ain't a tour.",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "We run this street. Remember that.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "You staring at me? Keep your eyes to yourself.",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_john_5.ogg",
+    "voice": "john",
+    "text": "Wrong corner, pal.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_bryce_6.ogg",
+    "voice": "bryce",
+    "text": "You want a problem? I can make one.",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Gang",
+    "file": "piper_john_7.ogg",
+    "voice": "john",
+    "text": "Get off our turf before you get dropped.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/GangF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "This is our block. Keep moving.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/GangF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "You lost, sweetheart?",
+    "length_scale": 0.9,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/GangF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Don't stare. It isn't polite.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/GangF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Wrong street for you.",
+    "length_scale": 0.9,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/GangF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "We don't do tourists on this corner.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/GangF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "You looking for a fight? Because you'll find one.",
+    "length_scale": 0.88,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "You don't belong on this block.",
+    "length_scale": 0.9,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "Get the hell off our turf.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "This is a quiet street. We like it that way.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_bryce_3.ogg",
+    "voice": "bryce",
+    "text": "This ain't your side of town, asshole.",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_john_4.ogg",
+    "voice": "john",
+    "text": "Take your fancy ass back downtown.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "We don't want trouble hanging around here.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_bryce_6.ogg",
+    "voice": "bryce",
+    "text": "Nice shoes. Wrong street.",
+    "length_scale": 0.9,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Turf",
+    "file": "piper_john_7.ogg",
+    "voice": "john",
+    "text": "Go back to the strip, tourist.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "You don't belong here.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "This is our neighborhood. Keep walking.",
+    "length_scale": 0.95,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Take that attitude somewhere else.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "We don't want suits on this block.",
+    "length_scale": 0.95,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Wrong part of town for you, honey.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Go back downtown where you came from.",
+    "length_scale": 0.92,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "This ain't a welcome wagon.",
+    "length_scale": 0.9,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/TurfF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "People like you don't last on this street.",
+    "length_scale": 0.95,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_norman_0.ogg",
+    "voice": "norman",
+    "text": "God, look at this guy. Do you even have a job?",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "This is a business district, not a playground.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Some of us have work to do. Move along.",
+    "length_scale": 1.02,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "You look like you crawled out of an alley.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_norman_4.ogg",
+    "voice": "norman",
+    "text": "I don't want your kind of trouble on this street.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_john_5.ogg",
+    "voice": "john",
+    "text": "Scram. You're lowering the property value.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_norman_6.ogg",
+    "voice": "norman",
+    "text": "I'm calling the cops if you hang around.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Snub",
+    "file": "piper_john_7.ogg",
+    "voice": "john",
+    "text": "Go wait tables somewhere else, pal.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_ljspeech_0.ogg",
+    "voice": "ljspeech",
+    "text": "Ugh. This is a respectable street.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_kristin_1.ogg",
+    "voice": "kristin",
+    "text": "Do you even own a real shirt?",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_ljspeech_2.ogg",
+    "voice": "ljspeech",
+    "text": "Please don't loiter in front of the shops.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_kristin_3.ogg",
+    "voice": "kristin",
+    "text": "You look like trouble, and I don't need it.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_ljspeech_4.ogg",
+    "voice": "ljspeech",
+    "text": "I'm sure there's a better block for... whatever this is.",
+    "length_scale": 1.02,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_kristin_5.ogg",
+    "voice": "kristin",
+    "text": "Move along. You're scaring the customers.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_ljspeech_6.ogg",
+    "voice": "ljspeech",
+    "text": "We have standards around here.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/SnubF",
+    "file": "piper_kristin_7.ogg",
+    "voice": "kristin",
+    "text": "Don't even think about hanging around.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "The fuck you looking at?",
+    "length_scale": 0.88,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "You want a shove? Keep staring.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_bryce_2.ogg",
+    "voice": "bryce",
+    "text": "Say something. I dare you.",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Pretty boy thinks he's tough.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "I'll knock your teeth out.",
+    "length_scale": 0.86,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_john_5.ogg",
+    "voice": "john",
+    "text": "Step up or shut up.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_bryce_6.ogg",
+    "voice": "bryce",
+    "text": "You picked the wrong day, asshole.",
+    "length_scale": 0.9,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Thug",
+    "file": "piper_john_7.ogg",
+    "voice": "john",
+    "text": "Come on then. Let's go.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ThugF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "The hell are you looking at?",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ThugF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Keep staring and see what happens.",
+    "length_scale": 0.9,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ThugF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "You want a problem? I got one.",
+    "length_scale": 0.86,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ThugF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Don't test me, pretty boy.",
+    "length_scale": 0.88,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ThugF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "I'll wipe that look off your face.",
+    "length_scale": 0.88,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ThugF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Walk away, before this gets ugly.",
+    "length_scale": 0.9,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Point",
+    "file": "piper_john_0.ogg",
+    "voice": "john",
+    "text": "That's the guy. Right there.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Point",
+    "file": "piper_bryce_1.ogg",
+    "voice": "bryce",
+    "text": "Yo, check him out.",
+    "length_scale": 0.95,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Point",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "Would you look at that.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Point",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Hey, it's him again.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Point",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "Get a load of this clown.",
+    "length_scale": 0.92,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Point",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "There he is. That's the one.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PointF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "That's him. That's the guy.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PointF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Oh my God, look at him.",
+    "length_scale": 0.98,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PointF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "There he is. Don't be obvious.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PointF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Is that the one you were talking about?",
+    "length_scale": 0.95,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PointF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Wow. Just... wow.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PointF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Girl, look. Over there.",
+    "length_scale": 0.98,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Compliment",
+    "file": "piper_john_0.ogg",
+    "voice": "john",
+    "text": "Looking sharp, man.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Compliment",
+    "file": "piper_bryce_1.ogg",
+    "voice": "bryce",
+    "text": "Damn, you been working out?",
+    "length_scale": 0.98,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Compliment",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "You look well, son. Keep it up.",
+    "length_scale": 1.05,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Compliment",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "Nice ride.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Compliment",
+    "file": "piper_bryce_4.ogg",
+    "voice": "bryce",
+    "text": "Alright, I see you.",
+    "length_scale": 0.98,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Compliment",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "That's a good look. Respectable.",
+    "length_scale": 1.05,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Well, hello there, handsome.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Mmm. Looking good.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Somebody's been working out.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Nice ride, baby.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Call me sometime, okay?",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "You wear that well.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "Damn. Okay, I see you.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Hi. I like your style.",
+    "length_scale": 1.02,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_kristin_8.ogg",
+    "voice": "kristin",
+    "text": "You should come say hi more often.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/ComplimentF",
+    "file": "piper_ljspeech_9.ogg",
+    "voice": "ljspeech",
+    "text": "Don't be a stranger, handsome.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Diss",
+    "file": "piper_bryce_0.ogg",
+    "voice": "bryce",
+    "text": "You look like hell, man.",
+    "length_scale": 0.95,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Diss",
+    "file": "piper_john_1.ogg",
+    "voice": "john",
+    "text": "Maybe hit the gym, pal.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Diss",
+    "file": "piper_norman_2.ogg",
+    "voice": "norman",
+    "text": "You ought to take better care of yourself.",
+    "length_scale": 1.02,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Diss",
+    "file": "piper_bryce_3.ogg",
+    "voice": "bryce",
+    "text": "Damn, what happened to you?",
+    "length_scale": 0.95,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Diss",
+    "file": "piper_john_4.ogg",
+    "voice": "john",
+    "text": "I'd keep walking if I were you.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Diss",
+    "file": "piper_norman_5.ogg",
+    "voice": "norman",
+    "text": "That's a shame. It really is.",
+    "length_scale": 1.02,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Ew. Keep walking.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Not in a million years.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Maybe lay off the burgers, huh?",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Don't even think about it.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Yeah, no. Hard pass.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "You might want to try a mirror first.",
+    "length_scale": 0.98,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "Not even if you paid me.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/DissF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Keep it moving, buddy.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Okay, you're kinda cute.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Sure, why not?",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Come here, you.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Mmm, I like you.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Alright. You've got my attention.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "I could make some time for you.",
+    "length_scale": 1.02,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "Don't get shy now.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AcceptF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Okay, handsome. I'm listening.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "In your dreams.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Uh, no thanks.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "I don't think so, honey.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Try the gym first.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Absolutely not.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "I'm going to pretend you didn't say that.",
+    "length_scale": 1.02,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "Cute try. Still no.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/RefuseF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Not today. Not ever.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PrivateF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "Wanna go somewhere quieter?",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PrivateF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Let's get out of here.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PrivateF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "I know a place. Come on.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PrivateF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Walk me off this street.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PrivateF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "Buy a girl a ride out of here?",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/PrivateF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "You, me, somewhere with a door.",
+    "length_scale": 1.02,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "You keep looking. I don't mind.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Buy me a drink and we can talk.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Careful. I bite.",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Is that a smile for me?",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "I like a man who takes care of himself.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "Don't be shy. I don't bite. Much.",
+    "length_scale": 1.0,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "You gonna say something, or just stare?",
+    "length_scale": 0.98,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/FlirtyF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "If you want my number, you have to ask.",
+    "length_scale": 1.02,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Nice",
+    "file": "piper_john_0.ogg",
+    "voice": "john",
+    "text": "Morning. You have a good one.",
+    "length_scale": 1.05,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Nice",
+    "file": "piper_norman_1.ogg",
+    "voice": "norman",
+    "text": "Take care now.",
+    "length_scale": 1.1,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Nice",
+    "file": "piper_bryce_2.ogg",
+    "voice": "bryce",
+    "text": "Hey, how's it going?",
+    "length_scale": 1.0,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Nice",
+    "file": "piper_john_3.ogg",
+    "voice": "john",
+    "text": "After you, pal.",
+    "length_scale": 1.05,
+    "license": "public domain (LibriVox, finetuned from kristin)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Nice",
+    "file": "piper_norman_4.ogg",
+    "voice": "norman",
+    "text": "Nice day, isn't it?",
+    "length_scale": 1.1,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/Nice",
+    "file": "piper_bryce_5.ogg",
+    "voice": "bryce",
+    "text": "You need a hand, just say.",
+    "length_scale": 1.0,
+    "license": "public domain (speaker's own recordings)",
+    "url": "https://brycebeattie.com/files/tts/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NiceF",
+    "file": "piper_ljspeech_0.ogg",
+    "voice": "ljspeech",
+    "text": "Hi there. Cute day, huh?",
+    "length_scale": 1.05,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NiceF",
+    "file": "piper_kristin_1.ogg",
+    "voice": "kristin",
+    "text": "Hey, I like your energy.",
+    "length_scale": 1.02,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NiceF",
+    "file": "piper_ljspeech_2.ogg",
+    "voice": "ljspeech",
+    "text": "You have a good one, okay?",
+    "length_scale": 1.05,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NiceF",
+    "file": "piper_kristin_3.ogg",
+    "voice": "kristin",
+    "text": "Need directions? I've got you.",
+    "length_scale": 1.0,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NiceF",
+    "file": "piper_ljspeech_4.ogg",
+    "voice": "ljspeech",
+    "text": "Morning! Love that shirt.",
+    "length_scale": 1.05,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/NiceF",
+    "file": "piper_kristin_5.ogg",
+    "voice": "kristin",
+    "text": "Stay safe out there.",
+    "length_scale": 1.02,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_kristin_0.ogg",
+    "voice": "kristin",
+    "text": "And what?",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_ljspeech_1.ogg",
+    "voice": "ljspeech",
+    "text": "Can I help you, or are you just lost?",
+    "length_scale": 0.98,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_kristin_2.ogg",
+    "voice": "kristin",
+    "text": "Boy, please.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_ljspeech_3.ogg",
+    "voice": "ljspeech",
+    "text": "Don't start. I'm not in the mood.",
+    "length_scale": 0.98,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_kristin_4.ogg",
+    "voice": "kristin",
+    "text": "You must have me confused with somebody patient.",
+    "length_scale": 0.92,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_ljspeech_5.ogg",
+    "voice": "ljspeech",
+    "text": "I said what I said.",
+    "length_scale": 0.95,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_kristin_6.ogg",
+    "voice": "kristin",
+    "text": "Try that again. I dare you.",
+    "length_scale": 0.95,
+    "license": "public domain (LibriVox, trained from scratch)",
+    "url": "https://librivox.org",
+    "training": "https://brycebeattie.com/files/tts/"
+  },
+  {
+    "bank": "Voice/AttitudeF",
+    "file": "piper_ljspeech_7.ogg",
+    "voice": "ljspeech",
+    "text": "Not today.",
+    "length_scale": 0.98,
+    "license": "public domain (LJ Speech, trained from scratch)",
+    "url": "https://keithito.com/LJ-Speech-Dataset/",
+    "training": "https://brycebeattie.com/files/tts/"
+  }
+]

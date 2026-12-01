@@ -36,6 +36,10 @@ namespace PalmCity
             "Voice/Chatter", "Voice/ChatterF", "Voice/Scream", "Voice/ScreamF", "Voice/Laugh", "Voice/LaughF",
             "Voice/Victim", "Voice/VictimF", "Voice/Hey", "Voice/HeyF", "Voice/Jacker", "Voice/Panic",
             "Voice/ComplimentF", "Voice/DissF", "Voice/AcceptF", "Voice/RefuseF", "Voice/PrivateF",
+            "Voice/Compliment", "Voice/Diss", "Voice/CallCops", "Voice/CallCopsF", "Voice/Cop",
+            "Voice/Gang", "Voice/GangF", "Voice/NearMiss", "Voice/NearMissF", "Voice/Point", "Voice/PointF",
+            "Voice/Bump", "Voice/BumpF", "Voice/Turf", "Voice/TurfF", "Voice/Snub", "Voice/SnubF",
+            "Voice/Thug", "Voice/ThugF", "Voice/FlirtyF", "Voice/Nice", "Voice/NiceF", "Voice/AttitudeF",
             // police
             "Police/Siren", "Police/Radio", "Police/Dispatch", "Police/Megaphone", "Police/Heli",
             // world beds
@@ -150,6 +154,12 @@ namespace PalmCity
                 s_banks[id] = clips;
             }
             return clips;
+        }
+
+        public static bool HasClips(string id)
+        {
+            AudioClip[] c = Clips(id);
+            return c != null && c.Length > 0;
         }
 
         public static AudioClip First(string id)

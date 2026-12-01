@@ -489,6 +489,9 @@ namespace PalmCity
             // body stats, gym, chicken, women on the street, sex appeal
             yield return StartCoroutine(BodyChecks(game, player));
 
+            // street archetypes, ethnicities, voices and reactions (does not relax any earlier check)
+            yield return StartCoroutine(PeopleChecks(game, player));
+
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
             int frames = Time.frameCount;

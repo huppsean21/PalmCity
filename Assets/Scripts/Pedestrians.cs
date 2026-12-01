@@ -231,6 +231,59 @@ namespace PalmCity
             return copy;
         }
 
+        /// <summary>
+        /// A new clothes atlas from one of the original skin sheets, painted in an archetype palette.
+        /// Skin tones stay as painted (so ethnicities keep their faces and complexions); only garments change.
+        /// </summary>
+        public Texture2D CreateLook(bool female, int skinIndex, Color[] clothes, Color hair, bool greyHair)
+        {
+            Body kind = female && WomenReady ? m_woman : m_man;
+            if (kind == null || kind.skins == null || kind.skins.Length == 0) return null;
+            var bases = new List<Texture2D>();
+            foreach (Texture2D t in kind.skins)
+                if (t != null && !t.name.ToLowerInvariant().Contains("outfit")) bases.Add(t);
+            if (bases.Count == 0) return Outfit(kind.skins[0], new System.Random());
+            bases.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            Texture2D source = bases[Mathf.Clamp(skinIndex, 0, bases.Count - 1)];
+            return RecolorOutfit(source, clothes, hair, greyHair);
+        }
+
+        static Texture2D RecolorOutfit(Texture2D source, Color[] clothes, Color hair, bool greyHair)
+        {
+            var rt = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            Graphics.Blit(source, rt);
+            RenderTexture old = RenderTexture.active;
+            RenderTexture.active = rt;
+            var copy = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0);
+            RenderTexture.active = old;
+            RenderTexture.ReleaseTemporary(rt);
+            Color[] px = copy.GetPixels();
+            var map = new Dictionary<Color32, Color>();
+            var rng = new System.Random(source.name.GetHashCode() ^ (clothes != null ? clothes.Length * 17 : 0));
+            for (int i = 0; i < px.Length; i++)
+            {
+                Color32 key = px[i];
+                if (!map.TryGetValue(key, out Color to))
+                {
+                    Color.RGBToHSV(px[i], out float h, out float sat, out float val);
+                    bool warm = h * 360f >= 15f && h * 360f <= 42f && sat > 0.15f;
+                    bool dark = val < 0.22f;
+                    if (warm) to = px[i];
+                    else if (dark) to = greyHair ? Color.Lerp(px[i], hair, 0.7f) : px[i];
+                    else to = clothes != null && clothes.Length > 0 ? clothes[rng.Next(clothes.Length)] : px[i];
+                    map[key] = to;
+                }
+                px[i] = new Color(to.r, to.g, to.b, px[i].a);
+            }
+            copy.SetPixels(px);
+            copy.filterMode = FilterMode.Point;
+            copy.wrapMode = source.wrapMode;
+            copy.name = source.name + " look";
+            copy.Apply(false, true);
+            return copy;
+        }
+
         /// <summary>How many different outfits (colour atlases) the people around wear right now.</summary>
         public int OutfitsInCrowd
         {
@@ -354,6 +407,7 @@ namespace PalmCity
             p.SetGait(kind.walkSpeed * k, kind.runSpeed * k);
             All.Add(p);
             Place(p, centre);
+            PedLife.Dress(p);
             return p;
         }
 
@@ -582,7 +636,7 @@ namespace PalmCity
             if (!Sfx.Ready || (!force && Time.time < m_nextLine))
                 return false;
             m_nextLine = Time.time + 2f;
-            string id = female && bank != "Voice/Grunt" && bank != "Voice/Panic" ? bank + "F" : bank;
+            string id = PedLife.VoiceFor(this, bank);
             LastLine = id;
             LinesSpoken++;
             Sfx.PlayAt(id, transform.position + Vector3.up * 1.6f, 0.85f);
@@ -615,6 +669,37 @@ namespace PalmCity
         {
             m_jogger = true; m_leader = null; m_pause = 0f;
             m_speed = Random.Range(3.0f, 3.6f);
+        }
+
+        public void SetJogger(bool on)
+        {
+            if (on) StartJogging();
+            else { m_jogger = false; if (m_speed > 2.4f) m_speed = Random.Range(1.2f, 1.8f); }
+        }
+
+        public void SetPace(float metresPerSecond)
+        {
+            m_speed = Mathf.Max(0.5f, metresPerSecond);
+            if (metresPerSecond < 2.4f) m_jogger = false;
+        }
+
+        public void Hold(float seconds) { m_pause = seconds; }
+
+        public Animation Anim => m_anim;
+
+        public void StartAttack(float seconds)
+        {
+            if (Dead) return;
+            state = State.Attack;
+            m_stateUntil = Time.time + seconds;
+        }
+
+        public void ForceWalk()
+        {
+            if (Dead) return;
+            state = State.Walk;
+            m_stateUntil = 0f;
+            m_pause = 0f;
         }
 
         /// <summary>Walks alongside a friend: beside or a step behind them, at their pace, stopping when they stop.</summary>
@@ -821,7 +906,7 @@ namespace PalmCity
             // a sprinting player barging into someone
             if (state == State.Walk && player.CurrentCar == null && toPlayer < 0.75f && GameInput.Sprint)
             {
-                Say(mood == Mood.Aggressive ? "Voice/Insult" : "Voice/Hey");
+                PedLife.OnBumped(this);
                 React(player.transform.position, false);
             }
 
@@ -832,7 +917,10 @@ namespace PalmCity
                 Say("Voice/Chatter");
             }
             if (state == State.Walk && player.CurrentCar != null && toPlayer < 5f && Mathf.Abs(player.CurrentCar.Speed) > 9f)
-                Say(Random.value < 0.6f ? "Voice/Insult" : "Voice/Hey");
+                PedLife.OnNearMiss(this);
+
+            if (PedLife.Tick(this, dt, player))
+                return;
 
             if (state != State.Walk && Time.time > m_stateUntil)
                 state = State.Walk;
@@ -998,6 +1086,10 @@ namespace PalmCity
             if (Dead)
                 return;
             m_pause = 0f;
+            PedLife.OnFrighten(this, from);
+            PedLife life = GetComponent<PedLife>();
+            if (life != null && (life.IdleKind == "cower" || life.IdleKind == "callcops"))
+                return;
             if (mood == Mood.Aggressive && Vector3.Distance(Game.Instance.Player.transform.position, transform.position) < 22f)
             {
                 state = State.Attack;
@@ -1169,6 +1261,7 @@ namespace PalmCity
         {
             if (Dead)
                 return;
+            PedLife.OnDamaged(this, byPlayer);
             PlayerState by = !byPlayer ? null : attacker != null ? attacker : PlayerState.Local;
             health -= amount;
             if (health <= 0f)

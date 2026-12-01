@@ -256,3 +256,16 @@ No real brands or places are named; the police are the Palm City Police.
 - Voice/AcceptF: "Okay, you're kinda cute." (af_bella); "Sure, why not?" (af_heart); "Come here, you." (af_nicole); "Mmm, I like you." (af_sarah)
 - Voice/RefuseF: "In your dreams." (af_sarah); "Uh, no thanks." (af_nicole); "I don't think so, honey." (af_heart); "Try the gym first." (af_bella)
 - Voice/PrivateF: "Wanna go somewhere private?" (af_bella); "Your car or mine?" (af_heart); "Let's get out of here." (af_nicole)
+
+
+### Generated voice lines (Piper TTS, MIT; voices listed below; a short street reverb was added)
+
+Piper itself is MIT-licensed (https://github.com/rhasspy/piper). Only commercially safe voices were used, all public-domain training data, trained from scratch or (john) finetuned from another public-domain voice. Voices with a non-commercial or research-only licence (including Ryan, hfc_female, Lessac, and models finetuned from them) were not used. Accents were not faked by pitching a mismatched voice.
+
+- kristin (en_US, female, public domain, LibriVox, trained from scratch): https://librivox.org — training notes https://brycebeattie.com/files/tts/
+- ljspeech (en_US, female, public domain, LJ Speech, trained from scratch): https://keithito.com/LJ-Speech-Dataset/
+- norman (en_US, male, public domain, LibriVox, trained from scratch): https://librivox.org
+- john (en_US, male, public domain, LibriVox, finetuned from kristin): https://librivox.org
+- bryce (en_US, male, public domain, the speaker's own recordings): https://brycebeattie.com/files/tts/
+
+Baked lines live in `Assets/Resources/Audio/Voice/<Bank>/piper_*.ogg` and are listed with the spoken text in `Tools/audio/tts_piper_meta.json`. Banks cover greetings, insults, panic, being bumped, a near-miss, a carjack, cop speech, compliments and put-downs tied to appeal, plus territorial turf and status snubs (harsh language is allowed; no real-world racial or ethnic slurs).
