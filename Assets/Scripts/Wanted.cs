@@ -71,7 +71,39 @@ namespace PalmCity
                 game.Respawn("Busted! The police fined you $" + fine);
             else if (game != null && player.Controller != null)
                 player.Controller.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            player.FinishBooking();
             return fine;
+        }
+
+        // Ignore Raycast and UI: walls, cars and scenery on Default still block sight
+        static readonly int LosMask = ~((1 << 2) | (1 << 5));
+
+        /// <summary>
+        /// Clear path from eye height at <paramref name="from"/> to eye height at <paramref name="to"/>.
+        /// Hits on either involved body (the officer or the suspect, or a car they are in) do not count as a wall.
+        /// </summary>
+        public static bool HasLineOfSight(Vector3 from, Vector3 to, Transform watcher = null, Transform subject = null)
+        {
+            Vector3 a = from + Vector3.up * 1.2f;
+            Vector3 b = to + Vector3.up * 1.2f;
+            if (!Physics.Linecast(a, b, out RaycastHit hit, LosMask, QueryTriggerInteraction.Ignore))
+                return true;
+            Transform t = hit.collider.transform;
+            if (IsInTree(t, watcher) || IsInTree(t, subject))
+                return true;
+            // the suspect's car is not cover
+            if (subject != null)
+            {
+                var controller = subject.GetComponent<PlayerController>() ?? subject.GetComponentInParent<PlayerController>();
+                if (controller != null && controller.CurrentCar != null && IsInTree(t, controller.CurrentCar.transform))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool IsInTree(Transform t, Transform root)
+        {
+            return root != null && t != null && (t == root || t.IsChildOf(root));
         }
 
         /// <summary>The most wanted player within range of a point, or null.</summary>
@@ -181,21 +213,31 @@ namespace PalmCity
                 SpawnCop(target, p);
             }
 
-            // any officer can see a wanted player; only the ones after them make the arrest
+            // officers need a clear line of sight; only the unit after this player may arrest them
             bool seen = false, close = false;
             foreach (PoliceCar cop in Cops)
             {
                 if (cop.Taken)
                     continue;
                 float d = Vector3.Distance(cop.transform.position, target);
-                if (d < 55f) seen = true;
+                if (d >= 55f) continue;
+                if (!HasLineOfSight(cop.transform.position, target, cop.transform, p.Controller != null ? p.Controller.transform : p.transform))
+                    continue;
+                seen = true;
                 if (d < 6f && cop.Target == p) close = true;
             }
-            // an officer on foot who has caught up makes the arrest too
+            // an officer on foot who has caught up with *this* player, and can see them, may arrest
             foreach (Occupant officer in Occupant.All)
-                if (officer != null && officer.role == Occupant.Role.Cop && officer.OnFootChase && officer.phase == Occupant.Phase.OnFoot
-                    && Vector3.Distance(officer.transform.position, target) < 2.2f)
-                    close = true;
+            {
+                if (officer == null || officer.role != Occupant.Role.Cop || !officer.OnFootChase
+                    || officer.phase != Occupant.Phase.OnFoot || officer.ChaseSuspect != p)
+                    continue;
+                if (Vector3.Distance(officer.transform.position, target) >= 2.2f) continue;
+                if (!HasLineOfSight(officer.transform.position, target, officer.transform, p.Controller != null ? p.Controller.transform : p.transform))
+                    continue;
+                seen = true;
+                close = true;
+            }
 
             // outside the search circle for 6 seconds: the wanted level is gone
             if (p.TickSearch(dt, SearchRadiusFor(p.Stars), seen))
@@ -205,8 +247,17 @@ namespace PalmCity
             if (p.TickWanted(Time.deltaTime, seen) && p.Stars == 0 && p == PlayerState.Local)
                 game.Hud.Toast("You lost the police");
 
-            // a police car right beside a player who has stopped: busted
-            p.bustTimer = close && p.speed < 2.5f ? p.bustTimer + Time.deltaTime : 0f;
+            // close, in sight, and almost stopped: hold them, then book them
+            if (close && p.speed < 2.5f)
+            {
+                p.BeginArrest();
+                p.bustTimer += Time.deltaTime;
+            }
+            else
+            {
+                p.CancelArrest();
+                p.bustTimer = 0f;
+            }
             if (p.bustTimer > 1.6f)
                 Bust(p);
         }
