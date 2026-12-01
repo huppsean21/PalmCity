@@ -116,7 +116,7 @@ namespace PalmCity
 
         static readonly Color[] Paints =
         {
-            new Color(0.85f, 0.1f, 0.1f), new Color(0.1f, 0.3f, 0.8f), new Color(0.95f, 0.95f, 0.95f),
+            new Color(0.85f, 0.1f, 0.1f), new Color(0.1f, 0.3f, 0.8f), new Color(0.62f, 0.62f, 0.61f),
             new Color(0.1f, 0.1f, 0.1f), new Color(0.95f, 0.75f, 0.1f), new Color(0.1f, 0.6f, 0.35f),
             new Color(0.95f, 0.45f, 0.7f), new Color(0.2f, 0.75f, 0.8f), new Color(0.70f, 0.72f, 0.74f),
             new Color(0.95f, 0.42f, 0.08f), new Color(0.74f, 0.64f, 0.46f), new Color(0.42f, 0.07f, 0.09f),
@@ -164,6 +164,12 @@ namespace PalmCity
 
         /// <summary>How far the body leans sideways right now, in degrees (suspension roll, or a motorbike's lean).</summary>
         public float BodyRoll => m_roll;
+
+        float m_pedalPhase;
+        /// <summary>Crank angle in radians for a pedal bike (about one turn per 2.5 wheel turns).</summary>
+        public float PedalPhase => m_pedalPhase;
+        /// <summary>The way the visible body faces right now, lean included: a rider sits in this frame.</summary>
+        public Quaternion RiderRotation => m_bodyModel != null ? m_bodyModel.rotation : transform.rotation;
 
         void Setup(int paintIndex, string model)
         {
@@ -238,16 +244,78 @@ namespace PalmCity
             {
                 m_bodyModel.localPosition += Vector3.up * Spec.rideHeight;
                 m_bodyRest = m_bodyModel.localPosition;
-                if (Spec.twoWheeler)
+                if (Spec.riderVisible)
                 {
-                    // astride the bike rather than beside it
-                    m_seatLocal = new Vector3(0f, 0.25f, -0.2f);
-                    m_standLocal = new Vector3(-1.1f, 0.3f, -0.2f);
+                    // astride the saddle rather than inside a cab
+                    m_seatLocal = Spec.saddle;
+                    m_standLocal = new Vector3(-(m_size.x * 0.5f + 0.75f), 0.3f, Spec.saddle.z);
                 }
             }
+            if (m_bodyModel != null && Spec != null)
+                FindRiderParts();
             m_renderers = GetComponentsInChildren<MeshRenderer>();
             m_nextDetailCheck = Random.value * 0.5f;
         }
+
+        /// <summary>Rider contact points from the model's markers (null where the model has none).</summary>
+        public Transform AnchorSeat { get; private set; }
+        public Transform AnchorFootL { get; private set; }
+        public Transform AnchorFootR { get; private set; }
+        public Transform AnchorGripL { get; private set; }
+        public Transform AnchorGripR { get; private set; }
+        Transform m_crankPivot;
+        readonly List<(Transform t, Quaternion rel)> m_pedals = new List<(Transform, Quaternion)>();
+
+        void FindRiderParts()
+        {
+            var named = new Dictionary<string, Transform>();
+            foreach (Transform c in m_bodyModel.GetComponentsInChildren<Transform>(true))
+                if (!named.ContainsKey(c.name)) named[c.name] = c;
+            Transform Get(string n) => named.TryGetValue(n, out Transform t) ? t : null;
+            // left and right by where they actually are (the vehicle's left is -X)
+            void Pair(Transform a, Transform b, out Transform left, out Transform right)
+            {
+                if (a != null && b != null && transform.InverseTransformPoint(a.position).x > transform.InverseTransformPoint(b.position).x) (a, b) = (b, a);
+                left = a; right = b;
+            }
+
+            // two-wheelers lean as one piece: wheels go with the body
+            if (Spec.twoWheeler)
+                foreach (Transform spin in m_spinWheels)
+                    if (spin != null && spin.parent != null) spin.parent.SetParent(m_bodyModel, true);
+
+            Transform cranks = Get("cranks");
+            if (cranks != null)
+            {
+                m_crankPivot = new GameObject("Crank Pivot").transform;
+                m_crankPivot.SetParent(m_bodyModel, false);
+                m_crankPivot.position = cranks.position;
+                m_crankPivot.rotation = m_bodyModel.rotation;
+                cranks.SetParent(m_crankPivot, true);
+                foreach (string n in new[] { "pedal left", "pedal right" })
+                {
+                    Transform p = Get(n);
+                    if (p != null) m_pedals.Add((p, Quaternion.Inverse(m_bodyModel.rotation) * p.rotation));
+                }
+            }
+
+            if (!Spec.riderVisible)
+                return;
+            AnchorSeat = Get("anchor seat");
+            Transform fl = Get("pedal left") ?? Get("anchor foot left"), fr = Get("pedal right") ?? Get("anchor foot right");
+            Pair(fl, fr, out Transform footL, out Transform footR);
+            AnchorFootL = footL; AnchorFootR = footR;
+            Pair(Get("anchor grip left"), Get("anchor grip right"), out Transform gl, out Transform gr);
+            AnchorGripL = gl; AnchorGripR = gr;
+            if (AnchorSeat != null)
+            {
+                m_seatLocal = transform.InverseTransformPoint(AnchorSeat.position);
+                m_standLocal = new Vector3(-(m_size.x * 0.5f + 0.75f), 0.3f, m_seatLocal.z);
+            }
+        }
+
+        /// <summary>Where a visible rider's feet-level root goes: the seat, leaning with the bike.</summary>
+        public Vector3 RiderSeatPosition => AnchorSeat != null ? AnchorSeat.position : SeatPosition;
 
         void OnEnable() { All.Add(this); }
         void OnDisable() { All.Remove(this); }
@@ -265,6 +333,8 @@ namespace PalmCity
                     m_skid = Sfx.AddLoop(gameObject, Sfx.Skid, true, 0f);
                     m_horn = Sfx.AddLoop(gameObject, Sfx.Horn, true, 0.6f);
                 }
+                if (m_engine != null && Spec != null && Spec.pedal)
+                    m_engine.volume = 0f;   // pedal power: no engine note
                 if (m_engine != null)
                 {
                     m_engine.pitch = 0.6f * m_enginePitchScale;
@@ -332,6 +402,15 @@ namespace PalmCity
             m_pitch = Mathf.Lerp(m_pitch, pitch, 1f - Mathf.Exp(-8f * Time.deltaTime));
             m_bodyModel.localRotation = Quaternion.Euler(m_pitch, 0f, m_roll);
             m_bodyModel.localPosition = m_bodyRest;
+            if (Spec.pedal)
+                m_pedalPhase += Speed / Mathf.Max(0.2f, m_wheelRadius) / 2.5f * Time.deltaTime;
+            if (m_crankPivot != null)
+            {
+                m_crankPivot.localRotation = Quaternion.Euler(m_pedalPhase * Mathf.Rad2Deg, 0f, 0f);
+                // pedals stay level while the cranks turn
+                foreach (var (t, rel) in m_pedals)
+                    if (t != null) t.rotation = m_bodyModel.rotation * rel;
+            }
         }
 
         void UpdateWheels()
@@ -382,9 +461,15 @@ namespace PalmCity
 
         float m_lastDamage;
 
+        /// <summary>A rider on a bike, quad or scooter is thrown off by a hard head-on hit at this closing speed.</summary>
+        public const float ThrowOffSpeed = 9f;
+
         void OnCollisionEnter(Collision collision)
         {
             float impact = collision.relativeVelocity.magnitude;
+            if (Spec != null && Spec.riderVisible && Driver != null && impact > ThrowOffSpeed
+                && (collision.contactCount == 0 || Mathf.Abs(collision.GetContact(0).normal.y) < 0.5f))
+                Driver.ThrowOff(this, impact);
             // hard knocks against walls and other cars do damage; bumping up kerbs does not
             if (impact > 14f && Time.time - m_lastDamage > 0.3f && (collision.contactCount == 0 || collision.GetContact(0).normal.y < 0.5f))
             {
@@ -465,7 +550,7 @@ namespace PalmCity
         public bool Respray(int paintIndex)
         {
             Color next = Paints[((paintIndex % Paints.Length) + Paints.Length) % Paints.Length];
-            Material from = Prims.Mat(m_paint, Surface.Paint), to = Prims.Mat(next, Surface.Paint);
+            Material from = CarModel.PaintMat(m_paint), to = CarModel.PaintMat(next);
             bool changed = false;
             foreach (Renderer r in GetComponentsInChildren<Renderer>(true))
             {

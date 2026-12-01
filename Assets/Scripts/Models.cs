@@ -142,6 +142,176 @@ namespace PalmCity
         /// <summary>0 = standing, 1 = sitting in a car seat. The body eases between the two.</summary>
         public void SetSeated(float amount) { m_seatTarget = Mathf.Clamp01(amount); }
         public float Seated => m_seat;
+
+        float m_ride, m_rideTarget, m_pedalPhase, m_pedalAmount, m_rideLean;
+        /// <summary>
+        /// Astride a bike, quad or cart: hips on the saddle, hands on the bars. <paramref name="pedal"/> &gt; 0 turns the
+        /// legs round with <paramref name="phase"/> (radians of crank); 0 keeps the feet on the pegs.
+        /// </summary>
+        public void SetRide(float amount, float phase = 0f, float pedal = 0f, float lean = 12f)
+        {
+            m_rideTarget = Mathf.Clamp01(amount); m_pedalPhase = phase; m_pedalAmount = Mathf.Clamp01(pedal); m_rideLean = lean;
+        }
+        public float Riding => m_ride;
+
+        // ---- rider contact: hips on the seat, feet on the pedals or pegs, hands on the grips ----
+        Transform m_tSeat, m_tFootL, m_tFootR, m_tGripL, m_tGripR;
+        Vector3 m_ikLegL, m_ikLegR, m_ikArmL, m_ikArmR;
+        bool m_ikSeeded, m_chestLeanSet;
+        float m_chestLean;
+        /// <summary>Hip joint above the seat surface, ankle above a pedal or peg, and palm below the elbow.</summary>
+        public const float HipClearance = 0.10f, AnkleHeight = 0.09f, PalmDrop = 0.33f;
+        /// <summary>After the last pose: how far each contact missed its target, in metres.</summary>
+        public float FootErrorL { get; private set; }
+        public float FootErrorR { get; private set; }
+        public float HandErrorL { get; private set; }
+        public float HandErrorR { get; private set; }
+        public Transform Hips => m_hips;
+        public Transform FootL => m_footL;
+        public Transform FootR => m_footR;
+        public Vector3 PalmL => m_foreL.TransformPoint(0f, -PalmDrop, 0f);
+        public Vector3 PalmR => m_foreR.TransformPoint(0f, -PalmDrop, 0f);
+
+        /// <summary>Where the rider's body meets the vehicle; null clears them (off the bike).</summary>
+        public void SetRideTargets(Transform seat, Transform footL, Transform footR, Transform gripL, Transform gripR)
+        {
+            if (seat != m_tSeat) { m_ikSeeded = false; m_chestLeanSet = false; }
+            m_tSeat = seat; m_tFootL = footL; m_tFootR = footR; m_tGripL = gripL; m_tGripR = gripR;
+        }
+
+        static float Signed(float a) => a > 180f ? a - 360f : a;
+
+        /// <summary>
+        /// Two-joint reach by coordinate descent on (swing, splay, bend): robust to the rig's axis conventions,
+        /// and cheap enough for the one rider on screen. Returns how far the end point still misses.
+        /// </summary>
+        static float Reach(Transform upper, Transform lower, System.Func<Vector3> end, Vector3 target, ref Vector3 p, Vector3 lo, Vector3 hi)
+        {
+            void Apply(Vector3 q) { upper.localRotation = Quaternion.Euler(q.x, 0f, q.y); lower.localRotation = Quaternion.Euler(q.z, 0f, 0f); }
+            Apply(p);
+            float best = (end() - target).sqrMagnitude;
+            float step = 12f;
+            for (int it = 0; it < 60 && step > 0.1f && best > 1e-6f; it++)
+            {
+                bool improved = false;
+                for (int k = 0; k < 3; k++)
+                {
+                    for (int dir = -1; dir <= 1; dir += 2)
+                    {
+                        Vector3 q = p;
+                        q[k] = Mathf.Clamp(q[k] + dir * step, lo[k], hi[k]);
+                        Apply(q);
+                        float e = (end() - target).sqrMagnitude;
+                        if (e < best) { best = e; p = q; improved = true; break; }
+                    }
+                }
+                if (!improved) step *= 0.5f;
+            }
+            Apply(p);
+            return Mathf.Sqrt(best);
+        }
+
+        // where the sole touches a pedal or peg, in the foot's own space: under the arch with the foot flat,
+        // or the ball of the foot when the toes point down to reach a pedal at the bottom of its turn
+        static readonly Vector3 ArchContact = new Vector3(0f, -AnkleHeight, 0f), BallContact = new Vector3(0f, -0.075f, 0.12f);
+        Vector3 m_contactL = ArchContact, m_contactR = ArchContact;
+
+        /// <summary>Puts a sole on a pedal or peg: flat foot if the leg reaches, else toes pointed down (as a cyclist does).</summary>
+        static float SolveFoot(Transform thigh, Transform shin, Transform foot, Vector3 pedal, Quaternion flat, ref Vector3 ik, ref Vector3 contact, Vector3 lo, Vector3 hi)
+        {
+            Vector3 start = ik;
+            float err = Reach(thigh, shin, () => foot.position, pedal - flat * ArchContact, ref ik, lo, hi);
+            foot.rotation = flat;
+            contact = ArchContact;
+            if (err <= 0.012f) return err;
+            Vector3 bestIk = ik; float bestErr = err, bestPitch = 0f;
+            for (float pitch = 10f; pitch <= 70f; pitch += 10f)
+            {
+                Quaternion r = flat * Quaternion.Euler(pitch, 0f, 0f);
+                Vector3 p = start;
+                float e = Reach(thigh, shin, () => foot.position, pedal - r * BallContact, ref p, lo, hi);
+                if (e < bestErr - 0.002f) { bestErr = e; bestIk = p; bestPitch = pitch; }
+                if (e <= 0.01f) break;
+            }
+            ik = bestIk;
+            thigh.localRotation = Quaternion.Euler(ik.x, 0f, ik.y); shin.localRotation = Quaternion.Euler(ik.z, 0f, 0f);
+            foot.rotation = flat * Quaternion.Euler(bestPitch, 0f, 0f);
+            if (bestPitch > 0f) contact = BallContact;
+            return bestErr;
+        }
+
+        void LateUpdate() => ApplyRidePose();
+
+        /// <summary>
+        /// Seats the rider: hips on the seat, feet on the pedals or pegs, hands on the grips. Runs every LateUpdate,
+        /// after the vehicle has moved; call it directly before drawing a picture outside the normal frame.
+        /// </summary>
+        public void ApplyRidePose()
+        {
+            if (m_tSeat == null || m_ride < 0.5f)
+            {
+                if (m_rideTarget <= 0f && (transform.localPosition != Vector3.zero || transform.localRotation != Quaternion.identity))
+                    transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                FootErrorL = FootErrorR = HandErrorL = HandErrorR = 0f;
+                return;
+            }
+            Vector3 up = m_tSeat.parent != null ? m_tSeat.parent.up : Vector3.up;
+            // sit square to the vehicle as it is drawn this frame (it leans after the player has moved)
+            if (m_tSeat.parent != null) transform.rotation = m_tSeat.parent.rotation;
+            // hips onto the saddle: move the whole body, so legs and arms then only have to reach
+            transform.position += m_tSeat.position + up * HipClearance - m_hips.position;
+
+            if (!m_ikSeeded)
+            {
+                m_ikLegL = new Vector3(Signed(m_thighL.localEulerAngles.x), 0f, Signed(m_shinL.localEulerAngles.x));
+                m_ikLegR = new Vector3(Signed(m_thighR.localEulerAngles.x), 0f, Signed(m_shinR.localEulerAngles.x));
+                m_ikArmL = new Vector3(-50f, -10f, -30f);
+                m_ikArmR = new Vector3(-50f, 10f, -30f);
+                m_ikSeeded = true;
+            }
+            var legLo = new Vector3(-150f, -45f, 0f); var legHi = new Vector3(70f, 45f, 165f);
+            var armLo = new Vector3(-175f, -90f, -165f); var armHi = new Vector3(70f, 90f, 5f);
+            Quaternion flat = Quaternion.LookRotation(Vector3.ProjectOnPlane(transform.forward, up), up);
+            if (m_tFootL != null) FootErrorL = SolveFoot(m_thighL, m_shinL, m_footL, m_tFootL.position, flat, ref m_ikLegL, ref m_contactL, legLo, legHi);
+            if (m_tFootR != null) FootErrorR = SolveFoot(m_thighR, m_shinR, m_footR, m_tFootR.position, flat, ref m_ikLegR, ref m_contactR, legLo, legHi);
+            // lean the chest over the bars until both grips are within a comfortable arm's reach
+            if (m_tGripL != null && m_tGripR != null)
+            {
+                Quaternion chest0 = m_chest.localRotation;
+                float reach = 0.56f, bestA = 0f, bestD = float.MaxValue;
+                for (float a = -10f; a <= 80f; a += 2.5f)
+                {
+                    m_chest.localRotation = Quaternion.Euler(a, 0f, 0f);
+                    float d = Mathf.Max(Vector3.Distance(m_armL.position, m_tGripL.position), Vector3.Distance(m_armR.position, m_tGripR.position));
+                    // prefer the most upright posture that reaches; otherwise get as close as possible
+                    float score = d <= reach ? Mathf.Abs(a) * 0.001f : 10f + d;
+                    if (score < bestD) { bestD = score; bestA = a; }
+                }
+                m_chestLean = Mathf.Lerp(m_chestLean, bestA, m_chestLeanSet ? 0.35f : 1f);
+                m_chestLeanSet = true;
+                m_chest.localRotation = Quaternion.Euler(m_chestLean, 0f, 0f);
+            }
+            if (m_tGripL != null) HandErrorL = Reach(m_armL, m_foreL, () => PalmL, m_tGripL.position, ref m_ikArmL, armLo, armHi);
+            if (m_tGripR != null) HandErrorR = Reach(m_armR, m_foreR, () => PalmR, m_tGripR.position, ref m_ikArmR, armLo, armHi);
+
+            // measured on the final, drawn pose (independent of the solver's own bookkeeping)
+            ContactTilt = Vector3.Angle(transform.up, up);
+            ContactHip = Vector3.Distance(m_hips.position, m_tSeat.position + up * HipClearance);
+            ContactFoot = m_tFootL == null ? -1f : Mathf.Max(Vector3.Distance(m_footL.TransformPoint(m_contactL), m_tFootL.position),
+                m_tFootR == null ? 0f : Vector3.Distance(m_footR.TransformPoint(m_contactR), m_tFootR.position));
+            ContactHand = m_tGripL == null ? -1f : Mathf.Max(Vector3.Distance(PalmL, m_tGripL.position),
+                m_tGripR == null ? 0f : Vector3.Distance(PalmR, m_tGripR.position));
+            ContactFrame = Time.frameCount;
+        }
+        /// <summary>How far the drawn hips, feet and palms are from the seat, pegs and grips this frame (metres; -1 = no marker).</summary>
+        public float ContactHip { get; private set; }
+        /// <summary>Degrees between the rider's upright and the vehicle's this frame (they lean together).</summary>
+        public float ContactTilt { get; private set; }
+        public float ContactFoot { get; private set; } = -1f;
+        public float ContactHand { get; private set; } = -1f;
+        public int ContactFrame { get; private set; } = -1;
+        /// <summary>The left thigh's swing right now, degrees (lets a test see the legs pedal).</summary>
+        public float LeftThighAngle { get; private set; }
         float m_speed;
         bool m_grounded = true;
 
@@ -485,6 +655,7 @@ namespace PalmCity
             m_blend = Mathf.MoveTowards(m_blend, moving, dt * 6f);
             m_air = Mathf.MoveTowards(m_air, m_grounded ? 0f : 1f, dt * 8f);
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
+            m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
 
             // stride rate follows ground speed, so feet don't skate
             float stridesPerSecond = Mathf.Lerp(1.5f, 2.9f, Mathf.InverseLerp(1f, 9.5f, m_speed));
@@ -508,6 +679,15 @@ namespace PalmCity
             thighL = Mathf.Lerp(thighL, -82f, m_seat); thighR = Mathf.Lerp(thighR, -82f, m_seat);
             kneeL = Mathf.Lerp(kneeL, 80f, m_seat); kneeR = Mathf.Lerp(kneeR, 80f, m_seat);
 
+            // riding astride: thighs forward to the pegs or pedals; pedalling turns them round half a turn apart
+            if (m_ride > 0f)
+            {
+                float ps = Mathf.Sin(m_pedalPhase) * m_pedalAmount, pc = Mathf.Cos(m_pedalPhase) * m_pedalAmount;
+                thighL = Mathf.Lerp(thighL, -48f - ps * 24f, m_ride); thighR = Mathf.Lerp(thighR, -48f + ps * 24f, m_ride);
+                kneeL = Mathf.Lerp(kneeL, 62f + pc * 30f, m_ride); kneeR = Mathf.Lerp(kneeR, 62f - pc * 30f, m_ride);
+            }
+            LeftThighAngle = thighL;
+
             m_thighL.localRotation = Quaternion.Euler(thighL, 0f, 0f);
             m_thighR.localRotation = Quaternion.Euler(thighR, 0f, 0f);
             m_shinL.localRotation = Quaternion.Euler(kneeL, 0f, 0f);
@@ -519,7 +699,7 @@ namespace PalmCity
             float elbow = -(10f + Mathf.Lerp(18f, 72f, run) * m_blend) - 35f * m_seat;
             armSwing *= 1f - m_seat;
             float spread = 5f + 28f * m_air;
-            float reach = -48f * m_seat;   // hands toward the wheel
+            float reach = -48f * m_seat - 62f * m_ride;   // hands toward the wheel or the bars
             m_armL.localRotation = Quaternion.Euler(s * armSwing + breathe * 1.2f + reach, 0f, -spread);
             m_armR.localRotation = Quaternion.Euler(-s * armSwing + breathe * 1.2f + reach, 0f, spread);
             m_foreL.localRotation = Quaternion.Euler(elbow - Mathf.Max(0f, -s) * 14f * m_blend, 0f, 0f);
@@ -547,8 +727,8 @@ namespace PalmCity
 
             // body: bob twice per stride, lean into the run, shoulders counter-rotate
             float bob = Mathf.Abs(c) * Mathf.Lerp(0.025f, 0.05f, run) * m_blend;
-            m_hips.localPosition = new Vector3(0f, HipHeight - 0.03f * m_blend + bob - 0.42f * m_seat, 0f);
-            m_hips.localRotation = Quaternion.Euler(Mathf.Lerp(3f, 11f, run) * m_blend, -s * 5f * m_blend, 0f);
+            m_hips.localPosition = new Vector3(0f, HipHeight - 0.03f * m_blend + bob - 0.42f * m_seat - 0.22f * m_ride, 0f);
+            m_hips.localRotation = Quaternion.Euler(Mathf.Lerp(3f, 11f, run) * m_blend + m_rideLean * m_ride, -s * 5f * m_blend, 0f);
             m_chest.localRotation = Quaternion.Euler(breathe * 0.8f, s * 10f * m_blend, 0f);
             m_head.localRotation = Quaternion.Euler(-Mathf.Lerp(2f, 8f, run) * m_blend, -s * 5f * m_blend, 0f);
         }
@@ -660,12 +840,24 @@ namespace PalmCity
         static readonly Dictionary<Material, Material> s_texturedMats = new Dictionary<Material, Material>();
 
         /// <summary>One shared material per look (colour, metal, gloss, glow), so the graphics card can draw cars together.</summary>
+        /// <summary>Brightest colour a car surface may have: brighter reads as glowing white in the sun.</summary>
+        public const float MaxAlbedo = 0.82f;
+
+        /// <summary>
+        /// Car paint: a coloured base under a clear coat. Mostly dielectric, so a red stays red rather than going
+        /// dark and mirror-like, and never brighter than <see cref="MaxAlbedo"/>.
+        /// </summary>
+        public static Material PaintMat(Color paint) => CarMat(paint, 0.05f, 0.86f, Color.black);
+
         static Material CarMat(Color color, float metallic, float smooth, Color glow)
         {
+            // only lamps glow; every other surface is kept below the albedo limit
+            if (glow.maxColorComponent <= 0f && color.maxColorComponent > MaxAlbedo)
+                color *= MaxAlbedo / color.maxColorComponent;
             var key = (color, metallic, smooth, glow);
             if (s_carMats.TryGetValue(key, out Material m) && m != null)
                 return m;
-            m = new Material(Prims.Mat(Color.white).shader) { name = "Car Surface", color = color, enableInstancing = true };
+            m = new Material(Prims.Mat(Color.white).shader) { name = glow.maxColorComponent > 0f ? "Car Lamp" : "Car Surface", color = color, enableInstancing = true };
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smooth);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             if (glow.maxColorComponent > 0f && m.HasProperty("_EmissionColor"))
@@ -692,7 +884,8 @@ namespace PalmCity
             if (tex == null)
                 return null;
             bool rubber = Has(n, "tyre", "tire"), decal = Has(n, "decal");
-            m = new Material(Prims.Mat(Color.white).shader) { name = "Car Livery " + key, mainTexture = tex, color = Color.white };
+            // a touch under white, so a white livery is not blown out in the sun
+            m = new Material(Prims.Mat(Color.white).shader) { name = "Car Livery " + key, mainTexture = tex, color = new Color(0.8f, 0.8f, 0.8f) };
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", rubber ? 0.3f : 0.72f);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", rubber ? 0f : 0.15f);
             if (decal && m.HasProperty("_Mode"))
@@ -759,9 +952,9 @@ namespace PalmCity
             if (Has(n, "bar_blue", "beacon") || n == "blue")
                 return CarMat(new Color(0.05f, 0.15f, 0.9f), 0f, 0.9f, new Color(0.05f, 0.15f, 0.8f));
             if (Has(n, "light_front", "projector", "headlight", "bar_white") || n == "lamp" || n.StartsWith("lamp."))
-                return CarMat(new Color(0.95f, 0.95f, 0.92f), 0f, 0.95f, new Color(0.4f, 0.39f, 0.36f));
+                return CarMat(new Color(0.72f, 0.72f, 0.7f), 0f, 0.85f, new Color(0.1f, 0.1f, 0.09f));
             if (Has(n, "lens", "frosted", "bar_lens"))
-                return CarMat(new Color(0.82f, 0.85f, 0.88f), 0.2f, 0.97f, new Color(0.12f, 0.12f, 0.12f));
+                return CarMat(new Color(0.7f, 0.72f, 0.75f), 0.2f, 0.95f, new Color(0.06f, 0.06f, 0.06f));
             if (n.EndsWith("lights"))
                 return Prims.Mat(c, Surface.Glass);
             if (Has(n, "chrome", "reflector", "mirror", "alloy", "exhaust", "gold", "rim_machined", "lamp_housing"))
@@ -774,8 +967,8 @@ namespace PalmCity
                 return CarMat(c, 0.1f, 0.85f, Color.black);
             if (Has(n, "trim_matte", "panel_gap", "interior", "leather", "fabric", "belt", "bedliner", "mesh", "grille"))
                 return CarMat(c, 0f, 0.25f, Color.black);
-            // anything else (the older low-poly pack): shiny, as before
-            return Prims.Mat(c, Surface.Paint);
+            // anything else (plastics, seats, the older low-poly pack): a satin finish, kept under the albedo limit
+            return CarMat(c, 0.1f, 0.7f, Color.black);
         }
 
         /// <summary>Name of the downloaded model used for the last car built, or null if it was built from code.</summary>
@@ -814,6 +1007,14 @@ namespace PalmCity
             body.transform.localPosition = Vector3.zero;
             body.transform.localRotation = Quaternion.identity;
             body.transform.localScale = Vector3.one * scale;
+
+            // rider markers (seat, footpegs, grips) are positions only: drop their tiny cubes
+            foreach (Transform m in body.GetComponentsInChildren<Transform>(true))
+            {
+                if (!m.name.StartsWith("anchor ")) continue;
+                Object.DestroyImmediate(m.GetComponent<MeshRenderer>());
+                Object.DestroyImmediate(m.GetComponent<MeshFilter>());
+            }
 
             var wheels = new List<Transform>();
             foreach (Transform child in body.transform)
@@ -861,7 +1062,7 @@ namespace PalmCity
                     bool paintSlot = n.StartsWith("body paint") || (n.StartsWith("body ") && n != "body black" && n != "body white");
                     if (repaint && paintSlot && (!painted || n.StartsWith("body paint")))
                     {
-                        mats[i] = Prims.Mat(paint, Surface.Paint);
+                        mats[i] = PaintMat(paint);
                         painted = true;
                     }
                     else

@@ -102,6 +102,7 @@ The save file (`save.json`, version 2) now keeps the wanted level, heat and time
 ## Third-party assets (all CC0, licence files kept beside them; full list in CREDITS.md)
 
 - Free Low Poly Vehicles Pack by rgsdev (CC0): `Assets/Resources/Vehicles/`
+- BMX by Grab3D (CC0): `Assets/Resources/Vehicles/Kickflip.fbx`
 - Vehicles from tevy.dev (CC0): detailed models with separate wheels, glass and lamps, converted by `Blender/vehicles/`: `Assets/Resources/Vehicles/`
 - City Kit Commercial and City Kit Suburban by Kenney: `Assets/Resources/City/`
 - Animated Human by Quaternius: `Assets/Resources/People/`
@@ -128,8 +129,22 @@ Every vehicle belongs to a class in `Assets/Scripts/Vehicles.cs`: one row per cl
 | Police | Interceptor | 38 m/s | 1600 kg | five models |
 | Ambulance | Lifeline | 33 m/s | 3200 kg | keeps its livery |
 | Motorbike | Hornet | 50 m/s | 230 kg | leans into turns |
+| Farm truck | Hayseed '79 | 29 m/s | 2300 kg | soft, tired, out in the country |
+| Tractor | Furrow | 11 m/s | 4200 kg | crawls, but pulls hard off the line |
+| Combine harvester | Reaper | 8 m/s | 11000 kg | enormous; never in street traffic |
+| Bicycle | Spoke | 12 m/s | 90 kg | pedalled, rider leans over the bars |
+| Mountain bike | Ridgeline | 11 m/s | 100 kg | pedalled, more upright |
+| Dirt bike | Mudlark | 38 m/s | 200 kg | light, loose, quick |
+| Quad | Burrow | 27 m/s | 330 kg | sits astride, leans in corners |
+| Golf cart | Caddie | 11 m/s | 450 kg | electric whine, open seat |
+| Forklift | Liftmaster | 7 m/s | 4000 kg | heavy counterweight, tight turns |
+| Scooter | Zipper | 24 m/s | 140 kg | buzzy city runabout |
+| Tow truck | Wrecker | 28 m/s | 6000 kg | long and heavy |
+| BMX | Kickflip | 11 m/s | 85 kg | small and twitchy, pedalled hard |
 
-Traffic and parked cars draw classes from a shuffled bag weighted by area (more cabs and fast cars downtown, more pickups, vans and lowriders in the outskirts), so the streets always show a mix. Paint is random from the colours each class suits. Car materials are set from each model's material names: clear-coated paint, tinted glass, rubber, chrome, and head and tail lamps that glow. `Car.Spawn(VehicleClass.X, ...)` spawns any class; the older `Car.Spawn(CarType ...)` still works.
+Bikes, quads, scooters and golf carts are ridden in plain view. Each model carries marker points for the seat, footpegs or pedals and grips (made by `Blender/vehicles/tevy_convert.py`); the rider's hips sit on the seat and arms and legs reach the grips and pegs, so feet follow the turning cranks on a bicycle. The rider leans with the bike. A hard hit into something above 9 m/s throws the rider off. Tractors, forklifts and the combine hide their driver in the cab. Because a rider must be seen, these park at the kerb but don't drive around empty in traffic. Farm trucks, tractors, quads and dirt bikes mostly turn up outside downtown.
+
+Traffic and parked cars draw classes from a shuffled bag weighted by area (more cabs and fast cars downtown, more pickups, vans and lowriders in the outskirts), so the streets always show a mix. Paint is random from the colours each class suits. Car materials are set from each model's material names: clear-coated paint (never brighter than an albedo of 0.82, so white cars don't glare), tinted glass, rubber, chrome, and head and tail lamps that glow. `Car.Spawn(VehicleClass.X, ...)` spawns any class; the older `Car.Spawn(CarType ...)` still works.
 
 ## Not built yet
 

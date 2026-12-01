@@ -263,8 +263,16 @@ namespace PalmCity
             }
         }
 
+        /// <summary>
+        /// Test hook for the keyboard: when set, it stands in for the physical keys and flows through the same
+        /// <see cref="Compose"/> path as a real key press (the legacy Input Manager cannot be fed from code).
+        /// </summary>
+        public static KeyState? forcedKeys;
+
         static KeyState ReadKeys()
         {
+            if (forcedKeys.HasValue)
+                return forcedKeys.Value;
             return new KeyState
             {
                 w = Input.GetKey(KeyCode.W),

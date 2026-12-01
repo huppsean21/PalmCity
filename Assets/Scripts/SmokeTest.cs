@@ -477,6 +477,9 @@ namespace PalmCity
             // the vehicle roster: classes, models, handling, traffic mix, and pictures of them all
             yield return StartCoroutine(VehicleChecks(game, player));
 
+            // riding: every bike, quad and work vehicle through the keyboard and a gamepad
+            yield return StartCoroutine(RideChecks(game, player));
+
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
             int frames = Time.frameCount;

@@ -2,7 +2,7 @@
 # front towards -Y, the car's left on +X, Z up, wheels on the ground at Z=0, one body mesh, and
 # separate wheel objects ("wheel front left" ...) with their origin at the hub. Real size: the game
 # shrinks vehicle models by 0.87, so they are exported 1/0.87 larger to arrive at true scale.
-# Run: VEH_WORK=<folder with plain/<slug>.glb> blender -b -P Blender/vehicles/tevy_convert.py
+# Run: VEH_WORK=<folder with plain/<slug>.glb> blender -b -P Blender/tevy_convert.py
 import bpy, os, json
 from mathutils import Vector, Matrix
 
@@ -38,11 +38,103 @@ def join(objs, name):
     j.name = name; j.data.name = name
     return j
 
+def marker(key, at):
+    # a 1 cm cube the game reads as a position and hides
+    bpy.ops.mesh.primitive_cube_add(size=0.01, location=at)
+    o = bpy.context.active_object; o.name = key; o.data.name = key
+    mat = bpy.data.materials.get('anchor') or bpy.data.materials.new('anchor')
+    o.data.materials.append(mat)
+    return o
+
+def verts_of(names):
+    out = []
+    for n in names:
+        o = bpy.data.objects.get(n)
+        if o and o.type == 'MESH': out += [o.matrix_world @ v.co for v in o.data.vertices]
+    return out
+
+def rider_anchors(spec, s, hubs, part_origin, parts, bars_names, skip):
+    # export space: front is -Y, the vehicle's left is +X, Z up, s units per metre
+    adj = spec.get('anchor_adjust', {})
+    bars = verts_of(bars_names)
+    body = verts_of([o.name for o in bpy.data.objects if o.type == 'MESH' and o.name not in skip and o.name not in bars_names])
+    rear = [h for k, h in hubs.items() if 'rear' in k]
+    yr = sum((h.y for h in rear), 0.0) / max(1, len(rear))
+    out = {}
+    if bars:
+        cx = sum((v.x for v in bars), 0.0) / len(bars)
+        for key, side in (('anchor grip left', 1), ('anchor grip right', -1)):
+            vs = [v for v in bars if (v.x - cx) * side > 0]
+            far = max((v.x - cx) * side for v in vs)
+            pts = [v for v in vs if (v.x - cx) * side > far - spec.get('grip_band', 0.06) * s]
+            out[key] = sum(pts, Vector()) / len(pts)
+    yb = sum((out[k].y for k in out), 0.0) / max(1, len(out)) if out else min(v.y for v in body)
+    # seat: the top of the body, between the bars and the rear axle, near the centre line
+    front = [h for k, h in hubs.items() if 'front' in k]
+    yf = sum((h.y for h in front), 0.0) / max(1, len(front))
+    sx = spec.get('seat_x', 0.0) * s
+    if 'seat' in spec:
+        # a fraction of the way from the front axle to the rear one, on top of whatever is there below zmax
+        frac, zmax = spec['seat']
+        sy = yf + (yr - yf) * frac
+        band, grow = [], 1.0
+        while not band and grow < 9:
+            band = [v for v in body if abs(v.x - sx) < 0.08 * s * grow and abs(v.y - sy) < 0.05 * s * grow and v.z < zmax * s]
+            grow *= 1.5
+        if 'seat_x' in spec or grow > 1.6:
+            pass
+    else:
+        lo, hi = spec.get('seat_range', [0.3, 1.0])
+        band = [v for v in body if abs(v.x) < 0.08 * s and yb + (yr - yb) * lo <= v.y <= yb + (yr - yb) * hi]
+    if not band: print('NOBAND', spec['slug'], len(body), yf, yr, sx, sorted(set(round(v.z/s,1) for v in body))[:30])
+    top = max(v.z for v in band)
+    pts = [v for v in band if v.z > top - 0.015 * s]
+    seat = sum(pts, Vector()) / len(pts)
+    seat.z = top
+    if 'seat' in spec:
+        seat.x, seat.y = sx, sy
+    out['anchor seat'] = seat
+    # feet: pedals (the game uses the pedal markers) or the most outboard peg or floorboard below the seat
+    if 'pedal left' not in parts and not spec.get('pedal_markers'):
+        fy = seat.y + spec.get('foot_forward', -0.25) * s
+        for key, side in (('anchor foot left', 1), ('anchor foot right', -1)):
+            if 'feet' in spec:
+                frac, lat, z = spec['feet']
+                out[key] = Vector((sx + lat * s * side, yf + (yr - yf) * frac, z * s))
+            elif 'foot_x' in spec:
+                fx = spec['foot_x'] * s * side
+                col = [v for v in body if abs(v.x - fx) < 0.05 * s and abs(v.y - fy) < 0.08 * s and v.z < seat.z - 0.25 * s]
+                z = max((v.z for v in col), default=0.3 * s)
+                out[key] = Vector((fx, fy, z))
+            else:
+                zone = [v for v in body if v.x * side > 0 and abs(v.y - fy) < 0.15 * s and 0.15 * s < v.z < seat.z - 0.3 * s]
+                if not zone: continue
+                far = max(v.x * side for v in zone)
+                pts = [v for v in zone if v.x * side > far - 0.03 * s]
+                out[key] = sum(pts, Vector()) / len(pts)
+    print('ANCHORS', spec['slug'], {k: tuple(round(c / s, 3) for c in v) for k, v in out.items()}, 'hubs y', round(yf / s, 3), round(yr / s, 3))
+    for k, d in adj.items():
+        if k in out: out[k] = out[k] + Vector(d) * s
+    return out
+
 for name, spec in SPECS.items():
     if ONLY and name not in ONLY.split(','):
         continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.join(WORK, 'plain', spec['slug'] + '.glb'))
+    for old, new in spec.get('rename_nodes', {}).items():
+        o = bpy.data.objects.get(old)
+        if o: o.name = new
+    # drop a too-tall saddle and the top of its post (so an average rider's feet reach the pedals)
+    for low in spec.get('lower', []):
+        for nm in low['nodes']:
+            o = bpy.data.objects.get(nm)
+            if not o: continue
+            mw = o.matrix_world.copy(); inv = mw.inverted()
+            for v in o.data.vertices:
+                w = mw @ v.co
+                if w.z > low['above'] and low['y'][0] <= w.y <= low['y'][1]:
+                    v.co = inv @ (w + Vector((0, 0, low['dz'])))
     for d in spec.get('delete', []):
         o = bpy.data.objects.get(d)
         if o:
@@ -57,6 +149,18 @@ for name, spec in SPECS.items():
         hubs[key] = o.matrix_world.translation.copy()
         groups[key] = [m for m in [o] + descendants(o) if m.type == 'MESH']
 
+    # moving parts other than wheels: cranks with their pedals (each on its own pivot)
+    parts, part_origin = {}, {}
+    for node, key in (('pedal_L', 'pedal left'), ('pedal_R', 'pedal right'), ('cranks', 'cranks')):
+        o = bpy.data.objects.get(node)
+        if o is None: continue
+        claimed = {m.name for ms in list(groups.values()) + list(parts.values()) for m in ms}
+        part_origin[key] = o.matrix_world.translation.copy()
+        parts[key] = [m for m in [o] + descendants(o) if m.type == 'MESH' and m.name not in claimed]
+    # the bars the rider holds (their meshes stay in the body; only their shape is used, for the grips)
+    bars_node = bpy.data.objects.get(spec.get('bars', 'handlebar')) or bpy.data.objects.get('fork') or bpy.data.objects.get('steering_wheel')
+    claimed = {m.name for ms in groups.values() for m in ms}
+    bars_names = {m.name for m in ([bars_node] + descendants(bars_node) if bars_node else []) if m.type == 'MESH' and m.name not in claimed}
     # bake every transform into the meshes, then drop the empties
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     for o in meshes:
@@ -72,7 +176,7 @@ for name, spec in SPECS.items():
     for o in [o for o in bpy.data.objects if o.type != 'MESH']:
         bpy.data.objects.remove(o, do_unlink=True)
 
-    in_wheel = {m.name for ms in groups.values() for m in ms}
+    in_wheel = {m.name for ms in list(groups.values()) + list(parts.values()) for m in ms}
     body_parts = [o for o in bpy.data.objects if o.type == 'MESH' and o.name not in in_wheel]
 
     # ground it, centre it, and size it for the game
@@ -83,9 +187,42 @@ for name, spec in SPECS.items():
     for o in bpy.data.objects:
         o.data.transform(xf); o.data.update()
     for k in hubs: hubs[k] = xf @ hubs[k]
+    for k in part_origin: part_origin[k] = xf @ part_origin[k]
     bpy.context.view_layer.update()
 
+    # where the rider touches the vehicle: seat, feet (pegs or floor) and hands (grips), as named markers
+    anchors = rider_anchors(spec, s, hubs, part_origin, parts, bars_names, in_wheel) if spec.get('rider') else {}
+
     body = join(body_parts, name)
+    part_objs = {}
+    for key, ms in parts.items():
+        if not ms: continue
+        p = join(ms, key)
+        p.data.transform(Matrix.Translation(-part_origin[key])); p.location = part_origin[key]
+        part_objs[key] = p
+    bpy.context.view_layer.update()
+    if 'cranks' in part_objs:
+        cr = part_objs['cranks']
+        if spec.get('pedal_markers'):
+            # pedals are part of the crank mesh: mark the middle of each pedal
+            for key, side in (('pedal left', 1), ('pedal right', -1)):
+                # platform pedals stick out furthest sideways
+                vs = [cr.matrix_world @ v.co for v in cr.data.vertices if v.co.x * side > 0.03 * s]
+                far = max((v.co.x * side for v in cr.data.vertices), default=0)
+                pts = [cr.matrix_world @ v.co for v in cr.data.vertices if v.co.x * side > far - 0.045 * s]
+                if pts:
+                    c = sum(pts, Vector()) / len(pts)
+                    if side < 0 and 'pedal left' in part_objs:
+                        # cranks are half a turn apart: mirror the left pedal through the bottom bracket
+                        l = part_objs['pedal left'].location
+                        c = Vector((-(l.x - cr.location.x) + cr.location.x, 2 * cr.location.y - l.y, 2 * cr.location.z - l.z))
+                    part_objs[key] = marker(key, c)
+        for key in ('pedal left', 'pedal right'):
+            if key in part_objs:
+                bpy.context.view_layer.update()
+                p = part_objs[key]; mw = p.matrix_world.copy(); p.parent = cr; p.matrix_world = mw
+    for key, at in anchors.items():
+        marker(key, at)
     wheels = []
     for key, ms in groups.items():
         w = join(ms, key)
@@ -102,6 +239,9 @@ for name, spec in SPECS.items():
                 for nd in m.node_tree.nodes:
                     if nd.type == 'BSDF_PRINCIPLED':
                         nd.inputs['Base Color'].default_value = (rgb[0], rgb[1], rgb[2], 1.0)
+        for pre, tag in spec.get('rename', {}).items():
+            if n.startswith(pre):
+                m.name = tag + ' ' + m.name
         if spec.get('paint', True) and (n == 'paint' or n.startswith('paint_') or n.startswith('paint.')):
             m.name = 'body paint ' + m.name
     bpy.context.view_layer.update()

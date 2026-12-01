@@ -7,6 +7,8 @@ namespace PalmCity
     public enum VehicleClass
     {
         Supercar, Sports, Muscle, Lowrider, Sedan, Compact, Pickup, SUV, Van, BoxTruck, Taxi, Police, Ambulance, Motorbike,
+        // San Andreas-style variety: the country, the bikes and the odd jobs
+        FarmTruck, Tractor, Combine, Bicycle, MountainBike, DirtBike, Quad, GolfCart, Forklift, Scooter, TowTruck, BMX,
     }
 
     /// <summary>Parts of the city that favour different vehicles.</summary>
@@ -59,6 +61,18 @@ namespace PalmCity
         public float downtownWeight, outskirtsWeight;
         /// <summary>Paints this class is sprayed in at random (indexes into Car's palette); null = any.</summary>
         public int[] paints;
+        /// <summary>False keeps it out of moving traffic: open vehicles with no one aboard would look ghost-driven.</summary>
+        public bool inTraffic = true;
+        /// <summary>The driver stays visible, sitting astride (bikes, quads, scooters).</summary>
+        public bool riderVisible;
+        /// <summary>Pedal power: no engine, and the rider's legs turn the cranks.</summary>
+        public bool pedal;
+        /// <summary>Where the rider's feet-level root sits, in the vehicle's space, while riding astride.</summary>
+        public Vector3 saddle;
+        /// <summary>How far the rider leans forward over the bars, degrees.</summary>
+        public float riderLean = 12f;
+        /// <summary>Too big for a car-sized parking bay.</summary>
+        public bool oversize;
     }
 
     public static class Vehicles
@@ -97,6 +111,19 @@ namespace PalmCity
                                                                                                                   1600, 38f, 17f, 0.25f, 120f, 0.94f, 0.30f, 0.27f, 0.25f, 0.35f, new Vector3(1.95f, 0.55f, 5.15f), 1.1f, 0f, 0f),
             V(VehicleClass.Ambulance, "Lifeline",    CarType.Truck,  new[] { "Lifeline" },                       3200, 33f, 9.5f, 0.50f, 90f, 0.90f, 0.45f, 0.15f, 0.40f, 0.75f, new Vector3(2.35f, 1.4f, 7.1f), 0.8f, 0.5f, 0.3f),
             V(VehicleClass.Motorbike, "Hornet",      CarType.Sports, new[] { "Hornet", "Nomad" },                 230, 50f, 20f, 0.40f, 150f, 0.95f, 0.40f, 0.45f, 0f,    0.30f, new Vector3(0.7f, 0.6f, 2.2f), 1.5f, 1.5f, 1.5f),
+            // country and odd-job vehicles: mostly out of downtown
+            V(VehicleClass.FarmTruck, "Hayseed '79", CarType.Truck,  new[] { "Bisonte" },                        2300, 29f, 9f, 0.55f, 86f, 0.82f, 0.38f, 0.16f, 0.65f, 0.65f, new Vector3(2.0f, 0.9f, 5.25f), 0.65f, 0.2f, 4f),
+            V(VehicleClass.Tractor,   "Furrow",      CarType.Truck,  new[] { "Furrow" },                         4200, 11f, 14f, 0.90f, 70f, 0.95f, 0.60f, 0.14f, 0.50f, 1.00f, new Vector3(2.4f, 1.8f, 4.3f), 0.45f, 0f, 1.5f),
+            V(VehicleClass.Combine,   "Reaper",      CarType.Truck,  new[] { "Reaper" },                        11000, 8f, 4f, 0.80f, 45f, 0.97f, 0.70f, 0.10f, 0.30f, 1.40f, new Vector3(7.6f, 2.6f, 11.0f), 0.4f, 0f, 0f),
+            V(VehicleClass.Bicycle,   "Spoke",       CarType.Sports, new[] { "Spoke", "Promenade" },               90, 12f, 4f, 0.70f, 150f, 0.90f, 0.50f, 0.50f, 0f,    0.60f, new Vector3(0.5f, 0.9f, 1.8f), 1f, 1f, 0.6f),
+            V(VehicleClass.MountainBike, "Ridgeline", CarType.Sports, new[] { "Ridgeline" },                     100, 11f, 4.5f, 0.65f, 150f, 0.88f, 0.45f, 0.50f, 0f,   0.60f, new Vector3(0.7f, 0.9f, 1.95f), 1f, 0.3f, 0.8f),
+            V(VehicleClass.DirtBike,  "Mudlark",     CarType.Sports, new[] { "Mudlark" },                         200, 38f, 17f, 0.45f, 155f, 0.80f, 0.35f, 0.48f, 0f,    0.45f, new Vector3(0.8f, 0.8f, 2.1f), 1.7f, 0.3f, 1.2f),
+            V(VehicleClass.Quad,      "Burrow",      CarType.Sports, new[] { "Burrow" },                          330, 27f, 13f, 0.50f, 130f, 0.85f, 0.40f, 0.40f, 0.40f, 0.45f, new Vector3(1.18f, 0.8f, 2.2f), 1.4f, 0.1f, 1f),
+            V(VehicleClass.GolfCart,  "Caddie",      CarType.Sedan,  new[] { "Caddie" },                          450, 11f, 5f, 0.50f, 120f, 0.90f, 0.45f, 0.35f, 0.30f, 0.45f, new Vector3(1.24f, 1.2f, 2.4f), 1.8f, 0.3f, 0.4f),
+            V(VehicleClass.Forklift,  "Liftmaster",  CarType.Truck,  new[] { "Liftmaster" },                     4000, 7f, 4f, 0.60f, 120f, 0.95f, 0.60f, 0.30f, 0.20f, 0.50f, new Vector3(1.4f, 1.6f, 3.6f), 1.6f, 0.2f, 0.3f),
+            V(VehicleClass.Scooter,   "Zipper",      CarType.Sports, new[] { "Zipper" },                          140, 24f, 9f, 0.55f, 150f, 0.90f, 0.45f, 0.45f, 0f,    0.40f, new Vector3(0.7f, 0.7f, 1.85f), 1.9f, 2f, 0.6f),
+            V(VehicleClass.TowTruck,  "Wrecker",     CarType.Truck,  new[] { "Wrecker" },                        6000, 28f, 7f, 0.55f, 75f, 0.88f, 0.50f, 0.12f, 0.45f, 0.90f, new Vector3(2.5f, 1.6f, 8.6f), 0.6f, 0.5f, 0.7f),
+            V(VehicleClass.BMX,       "Kickflip",    CarType.Sports, new[] { "Kickflip" },                         85, 11f, 5f, 0.70f, 165f, 0.90f, 0.45f, 0.55f, 0f,    0.55f, new Vector3(0.6f, 0.9f, 1.5f), 1f, 0.8f, 0.6f),
         };
 
         static Vehicles()
@@ -115,6 +142,51 @@ namespace PalmCity
             Get(VehicleClass.Motorbike).twoWheeler = true;
             foreach (VehicleClass c in new[] { VehicleClass.Taxi, VehicleClass.Police, VehicleClass.Ambulance })
                 Get(c).paintable = false;
+
+            // farm trucks come in tired workaday colours
+            Get(VehicleClass.FarmTruck).paints = new[] { 10, 11, 5, 2, 8, 1 };
+            Get(VehicleClass.Tractor).cameraDistance = 10f;
+            Get(VehicleClass.Combine).cameraDistance = 18f;
+            Get(VehicleClass.Combine).health = 4000f;
+            Get(VehicleClass.TowTruck).cameraDistance = 14f;
+            Get(VehicleClass.TowTruck).health = 1800f;
+            foreach (VehicleClass c in new[] { VehicleClass.Combine, VehicleClass.TowTruck, VehicleClass.Forklift, VehicleClass.BoxTruck, VehicleClass.Ambulance, VehicleClass.Tractor })
+                Get(c).oversize = true;
+
+            // ridden astride: the rider stays in view, so these never drive about empty
+            foreach (VehicleClass c in new[] { VehicleClass.Motorbike, VehicleClass.Bicycle, VehicleClass.MountainBike, VehicleClass.DirtBike,
+                VehicleClass.Scooter, VehicleClass.Quad, VehicleClass.GolfCart, VehicleClass.BMX })
+            {
+                VehicleSpec s = Get(c);
+                s.riderVisible = true;
+                s.inTraffic = false;
+                s.cameraDistance = Mathf.Min(s.cameraDistance, 7f);
+            }
+            foreach (VehicleClass c in new[] { VehicleClass.Bicycle, VehicleClass.MountainBike, VehicleClass.DirtBike, VehicleClass.Scooter, VehicleClass.BMX })
+            {
+                Get(c).twoWheeler = true;
+                Get(c).health = 300f;
+            }
+            Get(VehicleClass.Bicycle).pedal = Get(VehicleClass.MountainBike).pedal = Get(VehicleClass.BMX).pedal = true;
+            Get(VehicleClass.BMX).riderLean = 22f;
+            // the forklift's open seat sits under its guard; it still never drives about empty
+            Get(VehicleClass.Forklift).inTraffic = false;
+            Get(VehicleClass.Combine).inTraffic = false;   // far too wide for a street lane
+            // saddles: feet-level root of the rider (hips sit about 0.7 m above it)
+            Get(VehicleClass.Motorbike).saddle = new Vector3(0f, 0.12f, -0.25f);
+            Get(VehicleClass.Bicycle).saddle = new Vector3(0f, 0.26f, -0.32f);
+            Get(VehicleClass.MountainBike).saddle = new Vector3(0f, 0.24f, -0.30f);
+            Get(VehicleClass.DirtBike).saddle = new Vector3(0f, 0.22f, -0.15f);
+            Get(VehicleClass.Scooter).saddle = new Vector3(0f, 0.06f, -0.25f);
+            Get(VehicleClass.Quad).saddle = new Vector3(0f, 0.18f, -0.25f);
+            Get(VehicleClass.GolfCart).saddle = new Vector3(-0.3f, 0.0f, -0.15f);
+            Get(VehicleClass.Forklift).saddle = new Vector3(0f, 0.55f, -0.35f);
+            Get(VehicleClass.Bicycle).riderLean = 28f;
+            Get(VehicleClass.MountainBike).riderLean = 18f;
+            Get(VehicleClass.DirtBike).riderLean = 16f;
+            Get(VehicleClass.Scooter).riderLean = 2f;
+            Get(VehicleClass.GolfCart).riderLean = 0f;
+            Get(VehicleClass.Forklift).riderLean = 0f;
         }
 
         public static VehicleSpec Get(VehicleClass c) => All[(int)c];
@@ -131,20 +203,30 @@ namespace PalmCity
         }
 
         static readonly Dictionary<CityArea, List<VehicleClass>> s_bags = new Dictionary<CityArea, List<VehicleClass>>();
+        static readonly Dictionary<CityArea, List<VehicleClass>> s_parkedBags = new Dictionary<CityArea, List<VehicleClass>>();
 
         /// <summary>
         /// The next class to put on the street here. Classes come out of a shuffled bag filled by
         /// their weights, so a dozen cars always show a good mix, and rarer ones still turn up.
         /// </summary>
-        public static VehicleSpec PickForStreet(Vector3 position)
+        public static VehicleSpec PickForStreet(Vector3 position) => PickForStreet(position, true);
+
+        /// <summary>
+        /// As above. <paramref name="moving"/> = false picks for a parked spot, where bikes, quads and carts may
+        /// stand too; moving traffic only gets vehicles whose driver is hidden in a cab.
+        /// </summary>
+        public static VehicleSpec PickForStreet(Vector3 position, bool moving)
         {
             CityArea area = AreaAt(position);
-            if (!s_bags.TryGetValue(area, out List<VehicleClass> bag))
-                s_bags[area] = bag = new List<VehicleClass>();
+            var bags = moving ? s_bags : s_parkedBags;
+            if (!bags.TryGetValue(area, out List<VehicleClass> bag))
+                bags[area] = bag = new List<VehicleClass>();
             if (bag.Count == 0)
             {
                 foreach (VehicleSpec spec in All)
                 {
+                    if (moving && !spec.inTraffic)
+                        continue;
                     float w = area == CityArea.Downtown ? spec.downtownWeight : spec.outskirtsWeight;
                     int copies = Mathf.RoundToInt(w * 2f);
                     for (int i = 0; i < copies; i++)

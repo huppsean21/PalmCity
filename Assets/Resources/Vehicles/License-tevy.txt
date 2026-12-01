@@ -20,3 +20,14 @@ Credit is not required, but given gladly. Converted for this game by Blender/veh
   Lifeline.fbx       ambulance            https://tevy.dev/models/ambulance
   Hornet.fbx         sport-motorcycle     https://tevy.dev/models/sport-motorcycle
   Nomad.fbx          cruiser-motorcycle   https://tevy.dev/models/cruiser-motorcycle
+  Furrow.fbx         farm-tractor         https://tevy.dev/models/farm-tractor
+  Reaper.fbx         combine-harvester    https://tevy.dev/models/combine-harvester
+  Spoke.fbx          road-bicycle         https://tevy.dev/models/road-bicycle
+  Promenade.fbx      city-bicycle         https://tevy.dev/models/city-bicycle
+  Ridgeline.fbx      mountain-bicycle     https://tevy.dev/models/mountain-bicycle
+  Mudlark.fbx        dirt-bike            https://tevy.dev/models/dirt-bike
+  Burrow.fbx         quad-bike            https://tevy.dev/models/quad-bike
+  Caddie.fbx         golf-cart            https://tevy.dev/models/golf-cart
+  Liftmaster.fbx     forklift             https://tevy.dev/models/forklift
+  Zipper.fbx         motor-scooter        https://tevy.dev/models/motor-scooter
+  Wrecker.fbx        tow-truck            https://tevy.dev/models/tow-truck

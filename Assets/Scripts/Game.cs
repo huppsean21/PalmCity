@@ -133,9 +133,9 @@ namespace PalmCity
             {
                 var sp = City.CarSpawns[i];
                 // the first car by the player is always something quick; the rest suit the part of town they are in
-                VehicleSpec spec = i == 0 ? Vehicles.Get(VehicleClass.Sports) : Vehicles.PickForStreet(sp.position);
-                if (spec.twoWheeler || spec.cls == VehicleClass.BoxTruck || spec.cls == VehicleClass.Ambulance)
-                    spec = Vehicles.Get(VehicleClass.Sedan);   // parking bays are car-sized
+                VehicleSpec spec = i == 0 ? Vehicles.Get(VehicleClass.Sports) : Vehicles.PickForStreet(sp.position, false);
+                if (spec.oversize)
+                    spec = Vehicles.Get(VehicleClass.Sedan);   // parking bays are car-sized; bikes and quads fit
                 Car.Spawn(spec, sp.position, sp.rotation, i == 0 ? 0 : -1);
             }
 

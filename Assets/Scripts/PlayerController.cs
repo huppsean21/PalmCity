@@ -81,8 +81,16 @@ namespace PalmCity
 
             if (CurrentCar != null)
             {
-                // ride along with the car
-                transform.position = CurrentCar.transform.position;
+                // ride along with the car; on a bike or quad, sit on the saddle in plain view
+                VehicleSpec ride = CurrentCar.Spec;
+                if (ride != null && ride.riderVisible)
+                {
+                    transform.SetPositionAndRotation(CurrentCar.RiderSeatPosition, CurrentCar.RiderRotation);
+                    Body.SetRide(1f, CurrentCar.PedalPhase, ride.pedal ? 1f : 0f, ride.riderLean);
+                    Body.SetRideTargets(CurrentCar.AnchorSeat, CurrentCar.AnchorFootL, CurrentCar.AnchorFootR, CurrentCar.AnchorGripL, CurrentCar.AnchorGripR);
+                }
+                else
+                    transform.position = CurrentCar.transform.position;
                 if (GameInput.EnterExitDown)
                     BeginExit();
                 return;
@@ -236,8 +244,11 @@ namespace PalmCity
                 Sfx.Play(Sfx.Door, 0.5f);
                 yield return new WaitForSeconds(0.3f);
 
-                // swing in and sit
-                Body.SetSeated(1f);
+                // swing in and sit (or swing a leg over the saddle)
+                if (car.Spec != null && car.Spec.riderVisible)
+                    Body.SetRide(1f, 0f, 0f, car.Spec.riderLean);
+                else
+                    Body.SetSeated(1f);
                 yield return Glide(() => car.SeatPosition, () => car.transform.rotation, 0.42f);
 
                 EnterCar(car);
@@ -267,6 +278,8 @@ namespace PalmCity
             transform.SetPositionAndRotation(car.SeatPosition, car.transform.rotation);
             m_visual.gameObject.SetActive(true);
             Body.SetSeated(0f);
+            Body.SetRide(0f);
+            Body.SetRideTargets(null, null, null, null, null);
             Body.SetMotion(2f, true);
             yield return Glide(() => car.ExitPosition, () => Quaternion.LookRotation(-car.transform.right), 0.45f);
             Body.SetMotion(0f, true);
@@ -304,8 +317,36 @@ namespace PalmCity
             car.SetDriver(this);
             Sfx.Play(Sfx.Door, 0.7f);
             m_controller.enabled = false;
-            m_visual.gameObject.SetActive(false);
+            bool astride = car.Spec != null && car.Spec.riderVisible;
+            m_visual.gameObject.SetActive(astride);
+            if (astride)
+            {
+                Body.SetSeated(0f);
+                Body.SetRide(1f, 0f, car.Spec.pedal ? 1f : 0f, car.Spec.riderLean);
+            }
         }
+
+        /// <summary>Thrown off a bike or quad by a crash: lands beside it, hurt, on foot.</summary>
+        public void ThrowOff(Car car, float impact)
+        {
+            if (CurrentCar != car)
+                return;
+            CurrentCar = null;
+            car.SetDriver(null);
+            Body.SetRide(0f);
+            Body.SetRideTargets(null, null, null, null, null);
+            Body.SetSeated(0f);
+            m_visual.gameObject.SetActive(true);
+            health -= Mathf.Min(60f, impact * 2f);
+            Sfx.Play(Sfx.Crash, 0.6f);
+            Vector3 side = -car.transform.right * (car.Spec != null ? car.Spec.size.x * 0.5f + 0.9f : 1.5f);
+            Teleport(car.transform.position + side + Vector3.up * 0.6f, Quaternion.LookRotation(Vector3.ProjectOnPlane(car.transform.forward, Vector3.up)));
+            m_verticalSpeed = 2f;
+            ThrownAt = Time.time;
+        }
+
+        /// <summary>When the player was last thrown off a bike (for the HUD and tests).</summary>
+        public float ThrownAt { get; private set; } = -100f;
 
         public void ExitCar()
         {
@@ -317,6 +358,8 @@ namespace PalmCity
             car.SetDriver(null);
             Sfx.Play(Sfx.Door, 0.7f);
             Body.SetSeated(0f);
+            Body.SetRide(0f);
+            Body.SetRideTargets(null, null, null, null, null);
 
             Teleport(car.ExitPosition, car.transform.rotation);
             m_visual.gameObject.SetActive(true);
