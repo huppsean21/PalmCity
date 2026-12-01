@@ -12,7 +12,7 @@ namespace PalmCity
                 for (int bz = 0; bz < g.BlocksZ; bz++)
                 {
                     Rect r = g.BlockRect(bx, bz);
-                    Pavement(r, g.curb, ConcreteC, Surface.Concrete);
+                    Yard(r, g.curb, 7f, YardC, Surface.Asphalt);
                     BlockLamps(r, g.curb, false);
                     if (bx > 0 && bz > 0 && bz % 2 == 0) Crossings(g, bx, bz);
                     Rect inner = Inset(r, 7f);
@@ -151,7 +151,7 @@ namespace PalmCity
             {
                 // the hotel side, facing the strip
                 Rect r = g.BlockRect(0, bz);
-                Pavement(r, g.curb, WalkC, Surface.Concrete);
+                Yard(r, g.curb, 7f, LawnC, Surface.Grass);
                 BlockLamps(r, g.curb, true);
                 if (bz > 0) Crossings(g, 1, bz);
                 Rect inner = Inset(r, 7f);
@@ -170,7 +170,7 @@ namespace PalmCity
 
                 // the beach side: cafes and clubs facing the strip, car parks, palms
                 Rect e = g.BlockRect(1, bz);
-                Pavement(e, g.curb, WalkC, Surface.Concrete);
+                Yard(e, g.curb, 7f, DryC, Surface.Grass);
                 BlockLamps(e, g.curb, false);
                 Rect ei = Inset(e, 7f);
                 int eh = H(bz, 1, 1313);
@@ -220,7 +220,10 @@ namespace PalmCity
                 Vector3 p = new Vector3(F(752f, 785f), 0f, F(-960f, 960f));
                 p.y = Sea.GroundAt(p);
                 Cyl("Umbrella Pole", p + Vector3.up * 1.2f, new Vector3(0.06f, 1.2f, 0.06f), Color.white);
-                Cyl("Umbrella", p + Vector3.up * 2.35f, new Vector3(2.6f, 0.08f, 2.6f), cloth[I(cloth.Length)], false, Surface.Awning);
+                // a canvas umbrella: a shallow eight-panel cone, not a flat disc
+                Color canvas = cloth[I(cloth.Length)];
+                MeshBuilder.Part("Umbrella", R, Roof(2.7f, 2.7f, 0.6f), Prims.Mat(canvas, Surface.Awning), p + Vector3.up * 2.05f);
+                Cyl("Umbrella Underside", p + Vector3.up * 2.04f, new Vector3(3.6f, 0.01f, 3.6f), Color.Lerp(canvas, Color.black, 0.2f), false, Surface.Awning);
                 Vector3 towel = p + new Vector3(1.4f, 0f, 0f);
                 towel.y = Sea.GroundAt(towel);
                 Box("Towel", towel + Vector3.up * 0.015f, new Vector3(0.9f, 0.02f, 1.9f), cloth[I(cloth.Length)], false, Surface.Awning);
