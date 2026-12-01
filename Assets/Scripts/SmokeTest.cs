@@ -763,7 +763,7 @@ namespace PalmCity
                 if (n > most && Vector3.Distance(a.transform.position, downtown) < 110f) { most = n; crowd = a.transform.position; }
             }
             Vector3 toCrowd = crowd - downtown; toCrowd.y = 0f;
-            Vector3 eye = crowd - (toCrowd.sqrMagnitude > 1f ? toCrowd.normalized : Vector3.forward) * 16f + Vector3.up * 5f;
+            Vector3 eye = crowd - (toCrowd.sqrMagnitude > 1f ? toCrowd.normalized : Vector3.forward) * 13f + Vector3.up * 8f;   // from above the junction side
             Debug.Log($"SMOKE INFO: density picture of the busiest pavement: {most} people within 18 m");
             Snapshot("density_busy_pavement", eye, crowd + Vector3.up);
             Snapshot("density_busy_street", downtown + new Vector3(-6f, 7f, -14f), downtown + new Vector3(10f, 0f, 40f));
