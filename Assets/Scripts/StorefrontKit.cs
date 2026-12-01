@@ -74,13 +74,40 @@ namespace PalmCity
 
         static readonly Dictionary<string, Material> s_mats = new Dictionary<string, Material>();
 
+        static Material s_glass;
+        /// <summary>Shop-window glass you can see through: premultiplied transparent Standard, so the sky and street still
+        /// reflect at full strength on top while the lit, stocked interior shows behind it (the old shared glass was an
+        /// opaque near-metal mirror that hid the interior behind a flat dark-blue panel).</summary>
+        public static Material Glass
+        {
+            get
+            {
+                if (s_glass != null) return s_glass;
+                var m = new Material(Shader.Find("Standard")) { name = "Shopfront Glass" };
+                m.color = new Color(0.62f, 0.70f, 0.74f, GlassAlpha);
+                m.SetFloat("_Mode", 3f);
+                m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                m.SetInt("_ZWrite", 0);
+                m.DisableKeyword("_ALPHATEST_ON");
+                m.DisableKeyword("_ALPHABLEND_ON");
+                m.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                m.SetFloat("_Glossiness", 0.95f);
+                m.SetFloat("_Metallic", 0f);
+                m.enableInstancing = true;
+                return s_glass = m;
+            }
+        }
+        public const float GlassAlpha = 0.16f;
+
         static Material Remap(Material imported)
         {
             string n = imported.name.Replace(" (Instance)", "");
             if (s_mats.TryGetValue(n, out Material m)) return m;
             Color tint = imported.HasProperty("_Color") ? imported.color : Color.white;
             tint.a = 1f;
-            if (n.Contains("Glass")) m = Prims.Mat(new Color(0.55f, 0.62f, 0.66f), Surface.Glass);
+            if (n.Contains("Glass")) m = Glass;
             // masonry gets the game's own weathered surfaces (the Blender previews' mixed textures do not survive FBX)
             else if (n.StartsWith("Wall_")) m = Prims.Mat(tint, n.Contains("brick") ? Surface.FacadeBrick : n.Contains("concrete") ? Surface.Concrete : Surface.Stucco);
             else if (n.StartsWith("BaseTile")) m = Prims.Mat(new Color(0.75f, 0.6f, 0.55f), Surface.FacadeBrick);

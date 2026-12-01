@@ -454,6 +454,29 @@ namespace PalmCity
                 Vector3 fc = StorefrontKit.FrontCentres[0], ff = StorefrontKit.FrontFacings[0];
                 Vector3 along = Vector3.Cross(Vector3.up, ff);
                 Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
+                // shop windows: the same straight-on view with the real glass and with that glass made opaque (how it used
+                // to look). If the interior does not show through, the two pictures are the same and this fails.
+                Vector3 gEye = fc + ff * 6.5f + Vector3.up * 1.6f, gAt = fc - ff * 2f + Vector3.up * 1.5f;
+                Material glass = StorefrontKit.Glass;
+                Color glassCol = glass.color;
+                Color[] seeThrough = RenderPixels(gEye, gAt, 320, 180);
+                glass.color = new Color(glassCol.r * 0.35f, glassCol.g * 0.35f, glassCol.b * 0.4f, 1f);
+                glass.SetFloat("_Metallic", 0.9f);
+                Color[] opaque = RenderPixels(gEye, gAt, 320, 180);
+                glass.color = glassCol; glass.SetFloat("_Metallic", 0f);
+                float gDiff = 0f; int gChanged = 0, gN = 0;
+                for (int y = 18; y < 162; y++)
+                    for (int x = 32; x < 288; x++)
+                    {
+                        Color a = seeThrough[y * 320 + x], b = opaque[y * 320 + x];
+                        float d = (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f;
+                        gDiff += d; gN++; if (d > 0.06f) gChanged++;
+                    }
+                gDiff /= Mathf.Max(1, gN);
+                float gFrac = gChanged / (float)Mathf.Max(1, gN);
+                Snapshot("world_shop_glass", gEye, gAt);
+                Check("you can see into the shops through their windows (interior shows vs opaque glass)",
+                    StorefrontKit.Placed > 0 && gDiff >= 0.03f && gFrac >= 0.08f, $"mean diff={gDiff:F3} changed={gFrac:P0} shops={StorefrontKit.Placed}");
             }
             skip_world_props: ;
             if (!Sec("world.light")) goto skip_world_light;
