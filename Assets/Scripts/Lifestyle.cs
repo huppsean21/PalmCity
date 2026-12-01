@@ -1087,7 +1087,7 @@ namespace PalmCity
             m_player.Teleport(spot, Quaternion.LookRotation(to.normalized));
             p.transform.rotation = Quaternion.LookRotation(-to.normalized);
             p.Embrace(m_player.transform, 5.5f);
-            if (m_player.Body != null) m_player.Body.SetHug(1f);
+            if (m_player.Body != null) m_player.Body.SetHug(1f, p.transform);
             p.SayLine("Voice/AcceptF");
             yield return new WaitForSeconds(1.4f);
             for (int i = 0; i < 2; i++)

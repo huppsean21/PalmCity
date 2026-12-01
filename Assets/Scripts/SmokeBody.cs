@@ -519,6 +519,8 @@ namespace PalmCity
                     bool yes = life.Flirt(her, 0.3f);
                     yield return new WaitForSeconds(1.2f);
                     float gap = Vector3.Distance(player.transform.position, her.transform.position);
+                    Check("his arms wrap round her back (hands behind her, not sticking out over her)", player.Body.HugHandsReach < 0.16f
+                        && player.Body.PalmL.y < her.transform.position.y + her.targetHeight * 0.85f, $"hands from her back={player.Body.HugHandsReach:F2}m");
                     Check("she stands for the hug (standing idle, feet down)", her.IdleClip != null && !her.IdleClip.ToLower().Contains("sit")
                         && Mathf.Abs(her.Bone("LeftFoot").position.y - her.Bone("RightFoot").position.y) < 0.12f, her.IdleClip);
                     Check("a fit player gets a yes and a hug on screen", yes && life.InDate && her.Embracing && player.Body.Hugging > 0.9f && gap < 0.6f

@@ -480,7 +480,20 @@ namespace PalmCity
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
         float m_hug, m_hugTarget;
         /// <summary>Arms round someone in front (a hug or a kiss): upper arms forward and in, forearms wrapped.</summary>
-        public void SetHug(float amount) { m_hugTarget = Mathf.Clamp01(amount); }
+        public void SetHug(float amount) { m_hugTarget = Mathf.Clamp01(amount); if (amount <= 0f) m_hugPartner = null; }
+        /// <summary>Hug someone: both arms go round their back (they face the player).</summary>
+        public void SetHug(float amount, Transform partner) { m_hugTarget = Mathf.Clamp01(amount); m_hugPartner = amount > 0f ? partner : null; }
+        Transform m_hugPartner;
+        /// <summary>Where the hands meet behind the partner's back (chest height on them).</summary>
+        public Vector3 HugBackPoint => m_hugPartner != null ? m_hugPartner.position - m_hugPartner.forward * 0.13f + Vector3.up * HugChest(m_hugPartner) : Vector3.zero;
+        /// <summary>Farthest of the two hands from the partner's back, in metres (for tests).</summary>
+        public float HugHandsReach => m_hugPartner == null ? 99f : Mathf.Max(Vector3.Distance(PalmL, HugBackPoint + transform.right * -0.07f), Vector3.Distance(PalmR, HugBackPoint + transform.right * 0.07f));
+        static float HugChest(Transform partner)
+        {
+            Pedestrian p = partner.GetComponent<Pedestrian>();
+            float h = p != null && p.targetHeight > 0f ? p.targetHeight : 1.7f;
+            return h * 0.70f;
+        }
         public float Hugging => m_hug;
         float m_lie, m_lieTarget, m_lieRep;
         /// <summary>Lying on a bench on the back, knees bent, feet on the floor; rep 0 = bar at the chest, 1 = arms locked out.</summary>
@@ -820,6 +833,20 @@ namespace PalmCity
                 m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-72f, 0f, -28f), m_hug);
                 m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, Quaternion.Euler(-30f, 0f, 55f), m_hug);
                 m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, Quaternion.Euler(-30f, 0f, -55f), m_hug);
+                if (m_hugPartner != null && m_hug > 0.98f)
+                {
+                    // wrap her: elbows past her sides, hands meeting low across her back
+                    Vector3 back = HugBackPoint, right = transform.right;
+                    Vector3 side = m_hugPartner.position + Vector3.up * (HugChest(m_hugPartner) + 0.04f);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float sgn = i == 0 ? -1f : 1f;
+                        Transform arm = i == 0 ? m_armL : m_armR, fore = i == 0 ? m_foreL : m_foreR;
+                        Vector3 hugElbow = side + right * sgn * 0.24f - m_hugPartner.forward * -0.02f;
+                        AimJoint(arm, fore.position, hugElbow);
+                        AimJoint(fore, i == 0 ? PalmL : PalmR, back + right * sgn * 0.07f);
+                    }
+                }
             }
 
             // aiming a gun: right arm straight out in front
