@@ -170,7 +170,7 @@ namespace PalmCity
 
                 // the beach side: cafes and clubs facing the strip, car parks, palms
                 Rect e = g.BlockRect(1, bz);
-                Yard(e, g.curb, 7f, DryC, Surface.Grass);
+                Yard(e, g.curb, 7f, ScrubC, Surface.Grass);
                 BlockLamps(e, g.curb, false);
                 Rect ei = Inset(e, 7f);
                 int eh = H(bz, 1, 1313);

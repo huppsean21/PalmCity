@@ -13,7 +13,7 @@ namespace PalmCity
                 for (int bz = 0; bz < g.BlocksZ; bz++)
                 {
                     Rect r = g.BlockRect(bx, bz);
-                    Yard(r, g.curb, 7f, DryC, Surface.Grass);
+                    Yard(r, g.curb, 7f, ScrubC, Surface.Grass);
                     BlockLamps(r, g.curb, false);
                     Rect inner = Inset(r, 7f);
                     float y = g.curb;
