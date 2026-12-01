@@ -366,7 +366,7 @@ namespace PalmCity
 
             // SA-style: two in five go on the street the player is on, both pavements, walking either way, a few blocks
             // up and down it; just beyond the no-pop-in distance where the camera looks (28 m), from 12 m where it does not
-            if (Random.value < 0.4f && PlaceOnPlayersStreet(p, centre, cbx, cbz))
+            if (Random.value < 0.5f && PlaceOnPlayersStreet(p, centre, cbx, cbz))
                 return;
 
             // mostly the blocks round the player; close in (12 m) where the camera is not looking, further (28 m) where it is,
@@ -432,7 +432,7 @@ namespace PalmCity
             for (int attempt = 0; attempt < 16; attempt++)
             {
                 bool across = Random.value < 0.5f;
-                if (mode < 0.35f)
+                if (mode < 0.35f && attempt < 10)
                 {
                     // walk-past: just behind the camera on this street, heading the way the camera looks, so they
                     // stroll past the player into view (nobody appears in front of the camera)
@@ -446,7 +446,7 @@ namespace PalmCity
                         return true;
                     continue;
                 }
-                if (mode < 0.6f)
+                if (mode < 0.6f && attempt < 10)   // (after 10 misses, an ordinary place on the street)
                 {
                     // side-street entry: on a cross street, heading for the corner where it meets the player's street,
                     // where they turn onto it
@@ -675,18 +675,23 @@ namespace PalmCity
         Transform m_footBoneL, m_footBoneR;
         Vector3 m_lastFootL, m_lastFootR;
         bool m_footSeeded;
-        float m_runTrim = 1f;
+        float m_runTrim = 1f, m_footFloor = 9f;
         void TrimRunToFeet(float speed, float dt)
         {
             if (m_footBoneL == null) { m_footBoneL = Bone("LeftFoot"); m_footBoneR = Bone("RightFoot"); m_footSeeded = false; }
             if (m_footBoneL == null || m_footBoneR == null || dt <= 0f) return;
             Vector3 l = m_footBoneL.position, r = m_footBoneR.position;
-            if (m_footSeeded && speed > 0.5f)
+            // only while the lower foot is actually on the ground: in the flight phase both feet are up and moving
+            // with the body, and counting those frames drove the rate up until he skated worse (body14: 0.63)
+            float low = Mathf.Min(l.y, r.y) - transform.position.y;
+            m_footFloor = Mathf.Min(m_footFloor + 0.05f * dt, low);
+            bool planted = low <= m_footFloor + 0.035f * transform.lossyScale.y && Mathf.Abs(l.y - r.y) > 0.01f;
+            if (m_footSeeded && speed > 0.5f && planted)
             {
                 Vector3 fv = (l.y < r.y ? l - m_lastFootL : r - m_lastFootR) / dt; fv.y = 0f;
                 Vector3 fwd = transform.forward; fwd.y = 0f;
                 float creep = Vector3.Dot(fv, fwd.normalized) / speed;   // + foot creeping forward (clip slow), - sliding back (clip fast)
-                m_runTrim = Mathf.Clamp(m_runTrim + Mathf.Clamp(creep, -1f, 1f) * 1.5f * dt, 0.6f, 1.6f);
+                m_runTrim = Mathf.Clamp(m_runTrim + Mathf.Clamp(creep, -1f, 1f) * 1.0f * dt, 0.8f, 1.3f);
             }
             m_lastFootL = l; m_lastFootR = r; m_footSeeded = true;
         }
