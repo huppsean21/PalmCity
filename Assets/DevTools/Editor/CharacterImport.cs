@@ -31,7 +31,7 @@ namespace PalmCity.DevTools
         /// <summary>Playback rate of each gait in the speed blend, measured (SmokeTest gait checks: the clip's ground
         /// speed at 1x against its threshold).</summary>
         static readonly Dictionary<string, float> ClipRate = new Dictionary<string, float>
-            { { "Walk", 1.6f / 0.9494f }, { "Run", 5.7f / 5.4348f }, { "Sprint", 6.7f / 7.037f } };
+            { { "Walk", 1.6f / 0.9494f }, { "Run", 5.7f / 5.97f }, { "Sprint", 6.7f / 7.037f } };
         // (thresholds over each clip's own ground speed at 1x, as measured by the SmokeTest gait checks)
 
         /// <summary>San Andreas's fight timings (ped.ifp, standard fist style): each move's state plays in this many seconds.</summary>
