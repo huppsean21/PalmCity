@@ -1,0 +1,291 @@
+{
+  "ads": [
+    {
+      "id": "ad_chomp",
+      "voice": "amy",
+      "text": "Hungry? Get your teeth around a Big Chomp Burger. Two patties, one bun, zero regrets. If you can finish a Swamp Stack, we put your picture on the wall. And then we take it down, because that wall was getting weird."
+    },
+    {
+      "id": "ad_gator",
+      "voice": "lessac",
+      "text": "Gator Bites from the stand by the park. Five of them in a paper tray, hot enough to start a small legal dispute. You know you want them. Your arteries already filed a complaint."
+    },
+    {
+      "id": "ad_spray",
+      "voice": "ryan",
+      "text": "Spray Garage. You wrecked it, we paint over it. Hundred bucks, any colour, no questions, unless the cops are standing there, in which case we have several questions and also a back door."
+    },
+    {
+      "id": "ad_gym",
+      "voice": "joe",
+      "text": "The Iron Grotto. Lift it, run it, or sit on a bench and lie to yourself. First week is free. The second week we start counting, and so does your pride."
+    },
+    {
+      "id": "ad_cab",
+      "voice": "alan",
+      "text": "Palm Cab. We will get you there. Eventually. Our drivers know every shortcut, every back alley, and at least three outstanding warrants. Tip in cash. Please."
+    },
+    {
+      "id": "ad_fizz",
+      "voice": "amy",
+      "text": "Fizz Pop. The official soft drink of bad decisions. Fourteen flavours, all of them too sweet, one of them legally a dare. If it glows in the dark, that's the good batch."
+    },
+    {
+      "id": "ad_sunbleach",
+      "voice": "lessac",
+      "text": "Sunbleach sunblock. For the Palm City beach, the Palm City hood, and the Palm City rooftop you shouldn't have been on. SPF fifty. Will not protect you from the cops, your ex, or the truth."
+    },
+    {
+      "id": "ad_mutual",
+      "voice": "alan",
+      "text": "Palm Mutual Insurance. Crashes, fires, floods, and whatever you did last Thursday. We cover it, so long as you didn't do it on purpose, and even then, call us, we'll talk."
+    },
+    {
+      "id": "ad_cutlass",
+      "voice": "joe",
+      "text": "Cutlass threads. Hoodies, tees, and caps that say you were here, even if you were just asleep on the bus. Look sharp. Stay alive. In that order, if you can manage it."
+    },
+    {
+      "id": "ad_wax",
+      "voice": "ryan",
+      "text": "Gold Wax. The only carnauba that makes a Cruzado look like you actually care. Buff it, park it, and watch people steal it anyway. That's love, baby."
+    }
+  ],
+  "stations": {
+    "cutlass": {
+      "voice": "joe",
+      "ids": [
+        "Cutlass ninety three point five. Palm City in the mix. This is Big Cee, and if you ain't rolling, you ain't listening.",
+        "You are locked on Cutlass ninety three five. West side, east side, down by the docks. Big Cee still here. Don't touch that dial, it doesn't even come off."
+      ],
+      "intros": [
+        "Big Cee in the booth. This next one slaps so hard your rear view's gonna fall off.",
+        "Hold up, hold up. Fresh off the blacktop. Let this ride.",
+        "If you're stuck at the light, turn it up and act like you meant to be there.",
+        "Palm City, this is the one your neighbours will bang on the wall about. Good."
+      ],
+      "outros": [
+        "That's how we do it on the Cutlass. Stay dangerous, stay shining.",
+        "Big Cee, out the way for a minute. Don't go nowhere, we got more coming."
+      ]
+    },
+    "goldsoul": {
+      "voice": "amy",
+      "ids": [
+        "Gold Soul ninety eight. Lady Silk on the ones and twos, keeping Palm City smooth whether you like it or not.",
+        "This is Gold Soul ninety eight point one. Funk, soul, and whatever you've been pretending not to dance to."
+      ],
+      "intros": [
+        "Lady Silk here. Kick your shoes off. Or don't. I'm not your mother.",
+        "This one goes out to everybody who said they were only going out for a minute.",
+        "Let the bass walk you home. I'll still be here when you get there.",
+        "If this groove doesn't move you, check your pulse, then check your taste."
+      ],
+      "outros": [
+        "Silk out. Don't you dare change the station, I just did my hair.",
+        "Gold Soul ninety eight. We don't do fillers. We do this."
+      ]
+    },
+    "faultline": {
+      "voice": "ryan",
+      "ids": [
+        "Fault Line F M, one oh four point two. Crash Dillon. If the windows aren't rattling, turn it up.",
+        "You're on Fault Line. Rock radio for a city that already shakes on its own."
+      ],
+      "intros": [
+        "Crash Dillon. This next riff could start a small fire. I'm fine with that.",
+        "Guarantees on Fault Line: guitars, volume, and at least one bad decision.",
+        "If your boss hates this song, you're in the right car.",
+        "Here's a loud one. Tell the neighbours I said hello, and also go to hell."
+      ],
+      "outros": [
+        "That's how the ground moves. Crash Dillon, Fault Line, still not sorry.",
+        "We'll be back after these words from people who want your money. Stay tuned anyway."
+      ]
+    },
+    "cactus": {
+      "voice": "alan",
+      "ids": [
+        "Cactus Country, ninety seven point three. Dusty Ray, coming to you from a porch that may or may not still have a railing.",
+        "This is Cactus Country. Trucks, heartbreak, and the kind of truth you only say after the second beer."
+      ],
+      "intros": [
+        "Dusty Ray here. This one's for anyone who left town and then came right back, because of course you did.",
+        "Pour one out for the tailgate, the dog, and the speeding ticket you deserved.",
+        "If this fiddle doesn't get you, I don't know what will, and I have tried worse things.",
+        "Sit back, crickets optional, regrets included."
+      ],
+      "outros": [
+        "Dusty Ray. We'll be here till the sun comes up, or till the truck won't start, whichever's first.",
+        "Cactus Country. Where the songs are long and the stories are longer."
+      ]
+    },
+    "warehouse": {
+      "voice": "lessac",
+      "ids": [
+        "Warehouse one oh one. D J Pulse. The doors don't close and the night doesn't end.",
+        "This is Warehouse one oh one. House, disco, and the reason you missed work."
+      ],
+      "intros": [
+        "Pulse on the decks. Don't blink, this one doesn't have a speed limit.",
+        "If you're still in the parking lot, stay there. This is better than where you were going.",
+        "Hands up, windows down, neighbours furious. That's the show.",
+        "Four on the floor, Palm City. Try to keep up."
+      ],
+      "outros": [
+        "Pulse out. Hydrate, or don't, I'm not a doctor, I just work here.",
+        "Warehouse one oh one. We'll drop another one before you find your keys."
+      ]
+    },
+    "ironpalms": {
+      "voice": "joe",
+      "ids": [
+        "Iron Palms, eighty eight point seven. Rox Hammer. If it isn't heavy, it isn't on this station.",
+        "You are listening to Iron Palms. Metal for a city that already sounds like a crash."
+      ],
+      "intros": [
+        "Rox Hammer. Turn this up until the dash starts rattling, then a little more.",
+        "This one bites. If your mother can still hear the lyrics, it isn't loud enough.",
+        "Palm City, put your fists up, or at least your coffee. Here we go.",
+        "Incoming. No ballads, no apologies."
+      ],
+      "outros": [
+        "That's the sound of the city tearing itself a new one. Rox Hammer, still standing.",
+        "Iron Palms. We'll be back, louder, because that's the only setting we have."
+      ]
+    },
+    "reefrock": {
+      "voice": "joe",
+      "ids": [
+        "Reef Rock, one oh five point nine. Irie Mo in the booth, taking it slow because rushing is how you end up in the bay.",
+        "This is Reef Rock. Reggae, dub, and a breeze that may or may not be legal."
+      ],
+      "intros": [
+        "Irie Mo. Sit back. The island isn't far, you just forgot to look.",
+        "This riddim will walk you down to the water. Don't fall in, I already did that once.",
+        "Easy now. If the day was rough, this one's for you. If it wasn't, it will be.",
+        "Let the bass breathe. We have time. Allegedly."
+      ],
+      "outros": [
+        "Irie Mo, easing out. Stay cool, stay kind, and stay off the hood of that police car.",
+        "Reef Rock. We'll be right here when the tide comes back."
+      ]
+    },
+    "callepalma": {
+      "voice": "ryan",
+      "ids": [
+        "Calle Palma, ninety six point six. D J Sol. The whole city dancing whether it planned to or not.",
+        "This is Calle Palma. Cumbia, salsa, merengue, and whatever your auntie told you not to play so loud."
+      ],
+      "intros": [
+        "D J Sol. If you're sitting still, that's on you, not on me.",
+        "This next one was born for an open window and a bad idea.",
+        "Palm City, move your feet. The light is long and so is this groove.",
+        "Turn it up. The block already knows the words, even if you don't."
+      ],
+      "outros": [
+        "Sol, stepping back. Don't you change that station, the night just got started.",
+        "Calle Palma. We'll keep the floor going. You just keep the car on the road."
+      ]
+    },
+    "bluehour": {
+      "voice": "alan",
+      "ids": [
+        "Blue Hour Jazz, ninety point three. Miles Evening, with the late notes and the early drinks.",
+        "You're on Blue Hour. Soft lights, sharp horns, and conversations you shouldn't repeat."
+      ],
+      "intros": [
+        "Miles Evening. Dim the dash lights. This one likes the dark.",
+        "A little something for the long red light and the longer night.",
+        "If you've been waiting on a sign, this saxophone will have to do.",
+        "Lean back. The city can wait one more song."
+      ],
+      "outros": [
+        "Miles Evening. We'll be here till close, and close is a rumour.",
+        "Blue Hour Jazz. Same time, same frequency, same excuses."
+      ]
+    },
+    "palmpop": {
+      "voice": "amy",
+      "ids": [
+        "Palm Pop one oh seven. Jackie Bright, serving hooks so sticky you'll need a napkin.",
+        "This is Palm Pop one oh seven point three. The shiny stuff. The guilty stuff. Your new favourite, sorry."
+      ],
+      "intros": [
+        "Jackie Bright. If this chorus gets stuck in your head, you can bill me, I won't pay.",
+        "Windows down, volume up, dignity optional.",
+        "This one's sweet, it's dumb, and you'll pretend you hated it later.",
+        "Palm City, smile for no reason. That's the whole business model."
+      ],
+      "outros": [
+        "Jackie Bright, signing off for a second. Don't go to talk radio, you'll get sad.",
+        "Palm Pop one oh seven. More hooks after these, I promise, I always do."
+      ]
+    }
+  },
+  "talk": {
+    "host_voice": "lessac",
+    "bits": [
+      {
+        "id": "open",
+        "voice": "lessac",
+        "text": "It's Night Desk A M, one thousand ninety, I'm Howard Shade, and yes, I am still awake. Tonight: traffic that isn't moving, a mayor who isn't talking, and callers who should have gone to bed. If you're driving, keep it on the road. If you're not, congratulations, you're the smart one."
+      },
+      {
+        "id": "traffic",
+        "voice": "lessac",
+        "text": "Traffic now, and I use the word loosely. Downtown is a parking lot that thinks it's a freeway. The dock road is fine if you like sitting behind a truck that has never heard of a turn signal. And out in the suburbs, someone is mowing a lawn at this hour. I hope you're proud of yourself."
+      },
+      {
+        "id": "caller1",
+        "voice": "joe",
+        "text": "Howard, it's Eddie from the hood. I seen a cop car follow a guy for six blocks, then buy a burger, then go the other way. That's not law, that's lunch. When do we get cops that can finish a sandwich and a chase at the same time?"
+      },
+      {
+        "id": "host_reply1",
+        "voice": "lessac",
+        "text": "Eddie, if I had an answer that wouldn't get this station fined, I'd give it to you. Stay safe, and maybe don't describe the officer's lunch order on live radio."
+      },
+      {
+        "id": "caller2",
+        "voice": "amy",
+        "text": "Hi, this is Rina, I live near the beach, and I want to talk about the seagulls. They have a union now. I swear to god, they wait until you unwrap the food. This is coordinated. Somebody needs to look into this."
+      },
+      {
+        "id": "host_reply2",
+        "voice": "lessac",
+        "text": "Rina, I have looked into the seagulls. They are winning. Next caller, preferably with a problem I can pretend to solve."
+      },
+      {
+        "id": "news",
+        "voice": "lessac",
+        "text": "In the news they don't want you to hear, or at least the news they didn't return my call about: the city council voted to study a study about the downtown lights. That's it. That's the news. Meanwhile a sinkhole on fourth ate a news-stand and two folding chairs, and they called it a landscaping feature. Night Desk, still not impressed."
+      },
+      {
+        "id": "conspiracy",
+        "voice": "lessac",
+        "text": "Don't hang up, I'm going to say the quiet part. The parking meters downtown are in a better mood after ten. Coincidence? Maybe. Or maybe somebody out there is feeding them. I don't know who. I don't know with what. I just know my quarter went further on a Tuesday, and I want answers, or at least another quarter."
+      },
+      {
+        "id": "caller3",
+        "voice": "ryan",
+        "text": "Yeah Howard, it's Dex, I drive a cab. Fare tried to pay me in mixed tapes. I said this isn't nineteen ninety five. He said inflation. I said get out. Then he gave me a twenty and a mixed tape anyway. The tape slaps, I'm not gonna lie."
+      },
+      {
+        "id": "host_reply3",
+        "voice": "lessac",
+        "text": "Dex, play it on your radio, not mine. We have a license, a lawyer, and a very tired engineer. Thanks for the call."
+      },
+      {
+        "id": "rant",
+        "voice": "lessac",
+        "text": "Let me speak freely, because that's the only perk of this job besides the coffee, which is a crime. You can buy a Big Chomp at two in the morning, you can get a respray with no questions, but you cannot get a straight answer from city hall about the buses. The buses, people. They exist. I have seen one. It was empty, it was late, and it was proud of both."
+      },
+      {
+        "id": "close",
+        "voice": "lessac",
+        "text": "That's a slice of the Night Desk. I'm Howard Shade. We'll be here all night, which is to say we'll be here until someone tells us to go home, and nobody has, which should worry you. Keep your hands on the wheel, your money in your pocket, and your opinions coming. One thousand ninety A M. Don't touch that dial, it hates that."
+      }
+    ]
+  }
+}

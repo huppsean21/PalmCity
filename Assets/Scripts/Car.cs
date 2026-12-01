@@ -97,6 +97,8 @@ namespace PalmCity
 
         /// <summary>A locked car: the handle rattles but the door stays shut (police cars and a few others).</summary>
         public bool Locked { get; set; }
+        /// <summary>Tuned radio station index, or -1 if this car still uses its class default.</summary>
+        public int RadioStation = -1;
 
         /// <summary>Swings the driver's door open or shut.</summary>
         public void SetDoor(bool open) => SetDoor(DriverSide, open);
