@@ -19,6 +19,14 @@ namespace PalmCity
 
         Animator m_anim;
         float m_hips, m_ankle = -1f;
+        // foot locking: a foot that touches down stays where it landed until it lifts (no skating)
+        readonly float[] m_lowest = { 1f, 1f }, m_lockW = new float[2];
+        readonly bool[] m_locked = new bool[2];
+        readonly Vector3[] m_lockAt = new Vector3[2];
+        Vector3 m_lastRoot;
+        /// <summary>Feet held where they landed this frame (tests).</summary>
+        public int LockedFeet => (m_lockW[0] > 0.5f ? 1 : 0) + (m_lockW[1] > 0.5f ? 1 : 0);
+        public const float LockBand = 0.025f, LockSlack = 0.16f;
         /// <summary>Tests: how much the last frame lowered the hips.</summary>
         public float HipDrop => m_hips;
 
@@ -73,9 +81,33 @@ namespace PalmCity
                 ok[i] = true;
                 drop = Mathf.Min(drop, targets[i].y - p.y);
             }
-            // on flat ground the clip's own feet are already right: leave them alone (the IK solve would nudge the
-            // planted foot about and read as sliding)
-            bool flat = true;
+            // lock a planted foot in place while the body moves over it (on foot, moving, base locomotion only)
+            float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+            Vector3 mv = root.position - m_lastRoot; mv.y = 0f;
+            m_lastRoot = root.position;
+            bool moving = st.IsName("Locomotion") && !m_anim.IsInTransition(0) && mv.magnitude / dt > 0.6f && mv.magnitude / dt < 12f;
+            bool anyLock = false;
+            for (int i = 0; i < 2; i++)
+            {
+                if (!ok[i]) { m_locked[i] = false; m_lockW[i] = 0f; continue; }
+                Vector3 anim = m_anim.GetIKPosition(goals[i]);
+                float h = anim.y - floor;
+                m_lowest[i] = Mathf.Min(m_lowest[i] + dt * 0.05f, h);   // the clip's own floor for this foot, drifting up slowly
+                bool down = moving && h < m_lowest[i] + LockBand;
+                Vector3 flatAnim = new Vector3(anim.x, 0f, anim.z);
+                if (down && !m_locked[i]) { m_locked[i] = true; m_lockAt[i] = flatAnim; }
+                if (!down || (flatAnim - m_lockAt[i]).magnitude > LockSlack) m_locked[i] = false;
+                m_lockW[i] = Mathf.MoveTowards(m_lockW[i], m_locked[i] ? 1f : 0f, dt * (m_locked[i] ? 30f : 12f));
+                if (m_lockW[i] > 0f)
+                {
+                    Vector3 held = Vector3.Lerp(flatAnim, m_lockAt[i], m_lockW[i]);
+                    targets[i] = new Vector3(held.x, targets[i].y, held.z);
+                    anyLock = true;
+                }
+            }
+
+            // on flat ground with no foot held, the clip's own feet are already right: leave them alone
+            bool flat = !anyLock;
             for (int i = 0; i < 2; i++)
                 if (ok[i] && Mathf.Abs(targets[i].y - m_anim.GetIKPosition(goals[i]).y) > 0.015f) flat = false;
             if (flat && Mathf.Abs(m_hips) < 0.005f)
