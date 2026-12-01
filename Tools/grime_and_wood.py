@@ -21,9 +21,9 @@ c=cell(0); d=ImageDraw.Draw(c)
 def crack(x,y,a,L,w):
     if L<8 or w<1: return
     for s in range(int(L/6)):
-        nx=x+6*math.cos(a); ny=y+6*math.sin(a); g=random.randint(44,66); d.line([x,y,nx,ny],fill=(g,g-4,g-8,255),width=max(1,int(w))); x,y=nx,ny; a+=random.uniform(-0.35,0.35)
-        if random.random()<0.07: crack(x,y,a+random.choice([-1,1])*random.uniform(0.5,1.1),L*0.5,w*0.7)
-crack(30,260,0,520,6); crack(250,30,1.5,400,5); crack(60,60,0.8,260,4)
+        nx=x+6*math.cos(a); ny=y+6*math.sin(a); g=random.randint(78,98); d.line([x,y,nx,ny],fill=(g,g-4,g-8,255),width=max(1,int(w))); x,y=nx,ny; a+=random.uniform(-0.16,0.16)
+        if random.random()<0.03: crack(x,y,a+random.choice([-1,1])*random.uniform(0.5,1.1),L*0.5,w*0.7)
+crack(20,250,0.05,560,5); crack(250,20,1.55,420,4)
 A.paste(c,(0,0))
 # oil stain: a soaked-in smear -- dark core fading to a ragged, lighter rim, plus drips
 import numpy as np

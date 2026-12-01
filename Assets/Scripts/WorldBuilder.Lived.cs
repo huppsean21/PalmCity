@@ -232,8 +232,8 @@ namespace PalmCity
                     float x = alongX ? along : (side == 2 ? r.xMin + inset : r.xMax - inset);
                     float z = alongX ? (side == 0 ? r.yMin + inset : r.yMax - inset) : along;
                     int roll = (h >> 15) % 10;
-                    int kind = roll < 4 ? 0 : (roll < 7 ? 1 : 2);
-                    float size = (kind == 0 ? 3.2f : 2.4f) + ((h >> 19) % 10) * 0.14f;
+                    int kind = roll < 3 ? 0 : (roll < 8 ? 1 : 2);
+                    float size = (kind == 0 ? 3.2f : kind == 1 ? 2.6f : 2.4f) + ((h >> 19) % 10) * (kind == 1 ? 0.22f : 0.14f);
                     Decal(new Vector3(x, curb + 0.02f + (spot % 8) * 0.0006f, z), kind, size, (h >> 7) % 360);
                 }
             }
