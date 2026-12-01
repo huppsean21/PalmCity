@@ -80,8 +80,10 @@ namespace PalmCity
             var ratios = new List<float>();
             Vector3 lastBody = p.transform.position, lastL = footL.position, lastR = footR.position;
             yield return null;
+            result[5] = 0f;
             for (float t = 0f; t < seconds && p != null && !p.Dead; t += Time.deltaTime)
             {
+                if (p.state != Pedestrian.State.Walk) { result[5] = 1f; yield break; }   // it broke into a flee or a fight: not a walk any more
                 Vector3 body = p.transform.position, l = footL.position, r = footR.position;
                 float dt = Mathf.Max(1e-4f, Time.deltaTime);
                 float dl = armL.position.y - handL.position.y, dr = armR.position.y - handR.position.y;
@@ -103,12 +105,12 @@ namespace PalmCity
             result[4] = drops.Count > 0 ? drops[drops.Count / 2] : -1f;
         }
 
-        Pedestrian NearestWalker(Pedestrians people, Vector3 at, bool female)
+        Pedestrian NearestWalker(Pedestrians people, Vector3 at, bool female, List<Pedestrian> skip = null)
         {
             Pedestrian best = null; float bestD = 1e9f;
             foreach (Pedestrian p in people.All)
             {
-                if (p == null || p.Dead || p.female != female || p.state != Pedestrian.State.Walk || p.Embracing) continue;
+                if (p == null || p.Dead || p.female != female || p.state != Pedestrian.State.Walk || p.Embracing || (skip != null && skip.Contains(p))) continue;
                 float d = (p.transform.position - at).sqrMagnitude;
                 if (d < bestD) { bestD = d; best = p; }
             }
@@ -419,14 +421,23 @@ namespace PalmCity
             // walking bodies: hands hang well below the shoulders (no T-pose) and the planted foot does not skate
             foreach (bool female in new[] { true, false })
             {
-                Pedestrian walker = NearestWalker(people, player.transform.position, female);
-                float[] r = new float[5];
-                if (walker != null) yield return StartCoroutine(WatchWalk(walker, 3f, r));
+                Pedestrian walker = null;
+                float[] r = new float[6];
+                int tries = 0;
+                var watched = new List<Pedestrian>();
+                while (true)
+                {
+                    Pedestrian w = NearestWalker(people, player.transform.position, female, watched);
+                    if (w == null) break;
+                    walker = w; watched.Add(w); tries++;
+                    yield return StartCoroutine(WatchWalk(walker, 3f, r));
+                    if (r[5] == 0f || tries >= 4) break;   // a full 3 s of walking watched (a walker who starts to flee is swapped for another)
+                }
                 float h = walker != null ? walker.transform.lossyScale.y : 1f;
                 string who = female ? "women" : "men";
                 Check($"{who} walk with arms down (not a T-pose)", walker != null && r[4] > 0.25f * r[3] && r[0] > 0.12f * r[3],
                     $"hands hang {r[4]:F2}m below the shoulders on average and never rise above {r[0]:F2}m below (head height {r[3]:F2}m; a T-pose is 0)");
-                Check($"{who}' planted feet do not slide", walker != null && r[2] >= 30 && r[1] < 0.35f, $"median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames");
+                Check($"{who}' planted feet do not slide", walker != null && r[2] >= 30 && r[1] < 0.35f, $"median planted-foot/body speed={r[1]:F2} over {r[2]:F0} frames (walkers watched={tries}{(r[5] != 0f ? ", last one stopped walking" : "")})");
             }
 
             // picture: a street with both
