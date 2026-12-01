@@ -7,7 +7,8 @@ using UnityEngine;
 namespace PalmCity
 {
     /// <summary>
-    /// Starts the game: builds the city, spawns the player and cars, and owns money and saving.
+    /// Starts the game: builds the city, spawns the player and cars, and owns saving.
+    /// Money and the wanted level live on each player (<see cref="PlayerState"/>).
     /// Everything is created from code, so the scene file stays empty.
     /// </summary>
     public class Game : MonoBehaviour
@@ -15,8 +16,8 @@ namespace PalmCity
         public static Game Instance { get; private set; }
 
         public const int CitySeed = 1986;
-        public const int StartingMoney = 5000;
-        public const int MaxMoney = 999999999;
+        public const int StartingMoney = PlayerState.StartingMoney;
+        public const int MaxMoney = PlayerState.MaxMoney;
 
         public PlayerController Player { get; private set; }
         public CityBuilder City { get; private set; }
@@ -29,7 +30,8 @@ namespace PalmCity
         public Weapons Arms { get; private set; }
         public Pedestrians People { get; private set; }
 
-        public int Money { get; private set; } = StartingMoney;
+        /// <summary>The local player's money, wanted level and counters. Change them only through its methods.</summary>
+        public PlayerState Me { get; private set; }
         public bool Paused { get; private set; }
 
         public float autosaveInterval = 30f;
@@ -68,11 +70,17 @@ namespace PalmCity
 
         public static string SavePath => Path.Combine(Application.persistentDataPath, "save.json");
 
+        public const int SaveVersion = 2;
+
         [Serializable]
         class SaveData
         {
-            public int version = 1;
+            /// <summary>1: the first format. 2: adds the wanted level (stars, heat) and times busted.</summary>
+            public int version = SaveVersion;
             public int money;
+            public int stars;
+            public float heat = 1f;
+            public int timesBusted;
             public float health;
             public Vector3 position;
             public float yaw;
@@ -118,6 +126,8 @@ namespace PalmCity
             gameObject.AddComponent<GrassRenderer>();
 
             Player = PlayerController.Create(City.PlayerSpawn);
+            Me = Player.gameObject.AddComponent<PlayerState>();
+            Me.MakeLocal();
 
             for (int i = 0; i < City.CarSpawns.Count; i++)
             {
@@ -220,7 +230,7 @@ if (parts.Length >= 12
                     && float.TryParse(parts[11], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bz2))
                     Player.Teleport(new Vector3(bx2, 0.3f, bz2), Quaternion.Euler(0f, byaw, 0f));
                 if (parts.Length >= 13 && int.TryParse(parts[12], out int bstars))
-                    Heat.SetStars(bstars);
+                    Me.SetStars(bstars);
                 if (parts.Length >= 14)
                     StartCoroutine(GatherPeople(byaw));
                                 Rig.yaw = byaw; Rig.pitch = 6f; Rig.fixedDistance = bdist; Rig.fixedHeight = bdist < 1.5f ? 1.66f : 1.05f;
@@ -371,8 +381,7 @@ if (parts.Length >= 12
         {
             if (Player.CurrentCar != null)
                 Player.ExitCar();
-            Money = StartingMoney;
-            Heat.Clear();
+            Me.ResetToNew();
             Heat.DismissAll();
             Arms.SetAmmo(null);
             Life.SetStats(0f, 0f, 0f, false);
@@ -392,22 +401,6 @@ if (parts.Length >= 12
             Hud.Toast(message);
         }
 
-        // ---------- money ----------
-
-        public void AddMoney(int amount)
-        {
-            long value = (long)Money + amount;
-            Money = (int)Math.Max(0, Math.Min(MaxMoney, value));
-        }
-
-        public bool TrySpend(int amount)
-        {
-            if (amount < 0 || Money < amount)
-                return false;
-            Money -= amount;
-            return true;
-        }
-
         // ---------- saving ----------
 
         public void Save()
@@ -416,7 +409,10 @@ if (parts.Length >= 12
             {
                 var data = new SaveData
                 {
-                    money = Money,
+                    money = Me.Money,
+                    stars = Me.Stars,
+                    heat = Me.Heat,
+                    timesBusted = Me.TimesBusted,
                     health = Player.health,
                     position = Player.CurrentCar != null ? Player.CurrentCar.ExitPosition : Player.transform.position,
                     yaw = Player.transform.eulerAngles.y,
@@ -449,7 +445,9 @@ if (parts.Length >= 12
                 if (data == null)
                     return false;
 
-                Money = Mathf.Clamp(data.money, 0, MaxMoney);
+                // version 1 saves have no wanted level: they load with none
+                bool hasWanted = data.version >= 2;
+                Me.Restore(data.money, hasWanted ? data.stars : 0, hasWanted ? data.heat : 1f, hasWanted ? data.timesBusted : 0);
                 Clock.SetHour(data.hour);
                 Life.SetStats(data.muscle, data.fat, data.stamina, false);
                 Life.SetLook(data.look);

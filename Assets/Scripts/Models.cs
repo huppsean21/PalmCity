@@ -128,88 +128,51 @@ namespace PalmCity
     }
 
     /// <summary>
-    /// The player's body: a jointed figure with shaped torso, limbs, head and clothes, moved by
-    /// a walk and run cycle driven from how fast the player is actually going.
+    /// The player's body: Quaternius's Ultimate Modular Men "Casual" character (CC0) on a Humanoid rig,
+    /// animated by the shared Animator controller (idle, walk, run and sprint by speed, jump, driving,
+    /// punch, aim and shoot). Clothes and hair can be recoloured, five haircuts and a beard switched on
+    /// and off, and muscle and fat reshape the arms and belly.
     /// </summary>
     public class CharacterAnimator : MonoBehaviour
     {
-        Transform m_hips, m_chest, m_head;
-        Transform m_thighL, m_thighR, m_shinL, m_shinR, m_footL, m_footR;
-        Transform m_armL, m_armR, m_foreL, m_foreR;
+        public static readonly string[] HairNames = { "Short", "Afro", "Mohawk", "Flat top", "Long", "Bald" };
+        static readonly string[] HairParts = { "Hair", "HairAfro", "HairMohawk", "HairFlat", "HairLong" };
 
-        float m_phase, m_blend, m_air, m_seat, m_seatTarget;
-
-        /// <summary>0 = standing, 1 = sitting in a car seat. The body eases between the two.</summary>
-        public void SetSeated(float amount) { m_seatTarget = Mathf.Clamp01(amount); }
+        /// <summary>The Animator that plays the body's clips.</summary>
+        public Animator Anim { get; private set; }
+        /// <summary>True when the body is the downloaded character model rather than nothing at all.</summary>
+        public bool Modelled { get; private set; }
+        public int HairStyle { get; private set; }
+        public bool HasBeard { get; private set; }
+        public int HairStylesAvailable { get; private set; }
+        public float Muscle => m_muscle;
+        public float Fat => m_fat;
         public float Seated => m_seat;
-        float m_speed;
-        bool m_grounded = true;
-
-        const float HipHeight = 0.95f;
-
-        static Mesh s_pelvis, s_torso, s_neck, s_head, s_hair, s_upperArm, s_forearm, s_hand, s_thigh, s_shin, s_shoe, s_sole;
-
-        static void EnsureMeshes()
-        {
-            if (s_torso != null)
-                return;
-
-            s_pelvis = MeshBuilder.Lathe("Pelvis", new[] { -0.10f, -0.04f, 0.04f, 0.12f, 0.17f },
-                new[] { 0.10f, 0.165f, 0.172f, 0.160f, 0.150f }, new[] { 0.07f, 0.115f, 0.118f, 0.108f, 0.100f });
-            s_torso = MeshBuilder.Lathe("Torso", new[] { 0.14f, 0.22f, 0.34f, 0.46f, 0.55f, 0.60f, 0.63f },
-                new[] { 0.150f, 0.146f, 0.170f, 0.190f, 0.200f, 0.150f, 0.060f },
-                new[] { 0.100f, 0.098f, 0.118f, 0.125f, 0.112f, 0.090f, 0.055f }, 14);
-            s_neck = MeshBuilder.Lathe("Neck", new[] { 0f, 0.05f, 0.10f }, new[] { 0.055f, 0.048f, 0.050f }, new[] { 0.055f, 0.050f, 0.052f }, 10);
-            s_head = MeshBuilder.Lathe("Head", new[] { 0f, 0.02f, 0.06f, 0.11f, 0.16f, 0.20f, 0.235f, 0.25f },
-                new[] { 0.020f, 0.050f, 0.074f, 0.086f, 0.090f, 0.080f, 0.050f, 0.004f },
-                new[] { 0.024f, 0.062f, 0.090f, 0.102f, 0.106f, 0.095f, 0.060f, 0.004f }, 14);
-            s_hair = MeshBuilder.Lathe("Hair", new[] { 0.135f, 0.17f, 0.21f, 0.245f, 0.262f },
-                new[] { 0.094f, 0.096f, 0.086f, 0.055f, 0.004f }, new[] { 0.110f, 0.112f, 0.101f, 0.066f, 0.004f }, 14);
-
-            // limbs hang down from their joint
-            s_upperArm = MeshBuilder.Lathe("Upper Arm", new[] { 0.03f, 0f, -0.10f, -0.22f, -0.31f },
-                new[] { 0.030f, 0.054f, 0.052f, 0.044f, 0.038f }, new[] { 0.030f, 0.056f, 0.054f, 0.045f, 0.038f }, 10);
-            s_forearm = MeshBuilder.Lathe("Forearm", new[] { 0.02f, -0.02f, -0.10f, -0.20f, -0.27f },
-                new[] { 0.034f, 0.042f, 0.041f, 0.032f, 0.027f }, new[] { 0.034f, 0.042f, 0.040f, 0.030f, 0.024f }, 10);
-            s_hand = MeshBuilder.Lathe("Hand", new[] { 0.01f, -0.02f, -0.07f, -0.11f, -0.13f },
-                new[] { 0.020f, 0.034f, 0.040f, 0.030f, 0.004f }, new[] { 0.012f, 0.018f, 0.020f, 0.016f, 0.004f }, 8);
-            s_thigh = MeshBuilder.Lathe("Thigh", new[] { 0.05f, 0f, -0.12f, -0.30f, -0.45f },
-                new[] { 0.060f, 0.088f, 0.086f, 0.070f, 0.058f }, new[] { 0.070f, 0.094f, 0.092f, 0.074f, 0.060f }, 10);
-            s_shin = MeshBuilder.Lathe("Shin", new[] { 0.03f, -0.03f, -0.14f, -0.32f, -0.44f },
-                new[] { 0.050f, 0.060f, 0.058f, 0.044f, 0.046f }, new[] { 0.052f, 0.062f, 0.064f, 0.046f, 0.048f }, 10);
-
-            // shoe: a rounded wedge, longer toward the toe
-            s_shoe = MeshBuilder.Lathe("Shoe", new[] { -0.075f, -0.05f, 0f, 0.03f },
-                new[] { 0.050f, 0.054f, 0.052f, 0.040f }, new[] { 0.120f, 0.128f, 0.105f, 0.060f }, 10);
-            s_sole = MeshBuilder.Lathe("Sole", new[] { -0.095f, -0.075f, -0.070f },
-                new[] { 0.050f, 0.056f, 0.052f }, new[] { 0.126f, 0.132f, 0.124f }, 10);
-        }
-
-        static Transform Joint(string name, Transform parent, Vector3 localPos)
-        {
-            Transform joint = new GameObject(name).transform;
-            joint.SetParent(parent, false);
-            joint.localPosition = localPos;
-            return joint;
-        }
-
-        // ---------- body made in Blender (Assets/Resources/Models/Character.fbx) ----------
-
-        readonly Dictionary<Transform, Vector3> m_baseScale = new Dictionary<Transform, Vector3>();
-        Transform m_torsoVis, m_bellyVis, m_pelvisVis;
-        readonly Transform[] m_upperVis = new Transform[2], m_lowerVis = new Transform[2], m_thighVis = new Transform[2], m_shinVis = new Transform[2];
-        float m_muscle, m_fat, m_lift, m_liftTarget, m_rep;
+        /// <summary>How fast the body is being told it moves, in metres a second.</summary>
+        public float Speed => m_speed;
 
         struct Slot { public Renderer renderer; public int index; public string key; }
         readonly List<Slot> m_slots = new List<Slot>();
         readonly Transform[] m_hair = new Transform[5];
         Transform m_beard;
 
-        public static readonly string[] HairNames = { "Short", "Afro", "Mohawk", "Flat top", "Long", "Bald" };
-        static readonly string[] HairParts = { "Hair", "HairAfro", "HairMohawk", "HairFlat", "HairLong" };
-        public int HairStyle { get; private set; }
-        public bool HasBeard { get; private set; }
-        public int HairStylesAvailable { get; private set; }
+        Transform m_upperL, m_upperR, m_lowerL, m_lowerR, m_handL, m_handR, m_spine, m_thighL, m_thighR, m_kneeL, m_kneeR;
+        Transform m_gunMount;
+        float m_phase, m_speed, m_seat, m_seatTarget, m_aim, m_aimTarget, m_lift, m_liftTarget, m_rep, m_muscle, m_fat, m_punchUntil;
+        bool m_grounded = true;
+        float m_airTime;
+        float m_armScale = 1f, m_belly = 1f;
+
+        // bone scaling for muscle and fat: each bone's own scale, kept in its own axes
+        readonly Dictionary<Transform, Vector3> m_scale = new Dictionary<Transform, Vector3>();
+        readonly Dictionary<Transform, int> m_lengthAxis = new Dictionary<Transform, int>();
+
+        // material names in Player.fbx and the colour keys the shops use
+        static readonly Dictionary<string, string> SlotKeys = new Dictionary<string, string>
+        {
+            { "Skin", "skin" }, { "Shirt", "shirt" }, { "Jeans", "jeans" }, { "Shoe", "shoe" }, { "Sole", "dark" }, { "Hair", "hair" },
+            { "Eyebrows", "brows" }, { "Eye", "eye" },
+        };
 
         /// <summary>Picks a haircut (an index into HairNames) and whether to wear a beard.</summary>
         public void SetHair(int style, bool beard)
@@ -217,10 +180,7 @@ namespace PalmCity
             HairStyle = Mathf.Clamp(style, 0, HairNames.Length - 1);
             HasBeard = beard;
             for (int i = 0; i < m_hair.Length; i++)
-            {
-                if (m_hair[i] != null)
-                    m_hair[i].gameObject.SetActive(i == HairStyle);
-            }
+                if (m_hair[i] != null) m_hair[i].gameObject.SetActive(i == HairStyle);
             if (m_beard != null)
                 m_beard.gameObject.SetActive(beard);
         }
@@ -250,215 +210,78 @@ namespace PalmCity
             return Color.clear;
         }
 
-        /// <summary>True when the body is the sculpted Blender model rather than the simple built-in one.</summary>
-        public bool Modelled { get; private set; }
-        public float Muscle => m_muscle;
-        public float Fat => m_fat;
         /// <summary>How wide the upper arms and the belly currently are, for tests.</summary>
-        public float ArmWidth => m_upperVis[0] != null ? Mathf.Abs(m_upperVis[0].localScale.x) : 1f;
-        public float BellyDepth => m_bellyVis != null ? m_bellyVis.localScale.z : 0f;
+        public float ArmWidth => m_armScale;
+        public float BellyDepth => m_belly;
 
-        float m_aim, m_aimTarget;
-        /// <summary>The right forearm, where a gun is held.</summary>
-        public Transform RightHand => m_foreR;
-        /// <summary>1 = right arm raised to aim a gun.</summary>
+        /// <summary>Where a gun is held: a point in the right hand whose -Y runs along the barrel.</summary>
+        public Transform RightHand => m_gunMount;
+        /// <summary>The right hand bone itself (the gun mount hangs under it).</summary>
+        public Transform HandBone => m_handR;
+
+        // foot sliding: while walking, the feet are sampled every frame; a foot counts as planted while it is
+        // within 4 cm of its lowest point in the window, and then it should not travel along the ground
+        struct FootSample { public Vector3 left, right, body; public Quaternion facing; public float dt; }
+        readonly List<FootSample> m_feet = new List<FootSample>();
+        /// <summary>Starts a new foot-slide measurement.</summary>
+        public void ResetFootSlide() { m_feet.Clear(); }
+
+        /// <summary>
+        /// Since ResetFootSlide: how fast the planted foot slides forward or back along the ground, over the
+        /// body's speed (for tests). Near 0 when the steps match the ground speed, near 1 when the feet skate
+        /// with the body. -1 if there was nothing to measure.
+        /// </summary>
+        public float FootSlide => MeasureFeet(out _);
+        /// <summary>The same measurement in words, with the sideways drift (for test details).</summary>
+        public string FootSlideDetail { get { MeasureFeet(out string d); return d; } }
+
+        float MeasureFeet(out string detail)
+        {
+            detail = "nothing measured";
+            if (m_feet.Count < 10) return -1f;
+            float lowL = float.MaxValue, lowR = float.MaxValue;
+            foreach (FootSample f in m_feet) { lowL = Mathf.Min(lowL, f.left.y - f.body.y); lowR = Mathf.Min(lowR, f.right.y - f.body.y); }
+            Vector3 foot = Vector3.zero, body = Vector3.zero;
+            float planted = 0f, total = 0f;
+            for (int i = 1; i < m_feet.Count; i++)
+            {
+                FootSample p = m_feet[i - 1], n = m_feet[i];
+                Quaternion toLocal = Quaternion.Inverse(n.facing);
+                Vector3 b = toLocal * (n.body - p.body);
+                total += n.dt;
+                if (n.left.y - n.body.y < lowL + 0.04f && p.left.y - p.body.y < lowL + 0.04f) { foot += toLocal * (n.left - p.left); body += b; planted += n.dt; }
+                if (n.right.y - n.body.y < lowR + 0.04f && p.right.y - p.body.y < lowR + 0.04f) { foot += toLocal * (n.right - p.right); body += b; planted += n.dt; }
+            }
+            if (planted < 0.02f || body.z < 0.05f) return -1f;
+            Vector3 fv = foot / planted, bv = body / planted;
+            detail = $"planted foot forward={fv.z:F2} sideways={fv.x:F2} m/s, body={bv.z:F2} m/s, planted {planted / Mathf.Max(total, 1e-4f) * 100f:F0}%, animSpeed={(Anim != null ? Anim.speed : 0f):F2}";
+            return Mathf.Abs(fv.z) / bv.z;
+        }
+
+        void TrackFeet()
+        {
+            Transform fl = Anim.GetBoneTransform(HumanBodyBones.LeftFoot), fr = Anim.GetBoneTransform(HumanBodyBones.RightFoot);
+            if (fl == null || fr == null) return;
+            if (m_grounded && m_seatTarget < 0.5f && m_speed > 0.5f && m_feet.Count < 600)
+                m_feet.Add(new FootSample { left = fl.position, right = fr.position, body = transform.position, facing = transform.rotation, dt = Time.deltaTime });
+        }
+
+        /// <summary>0 = standing, 1 = sitting in a car seat.</summary>
+        public void SetSeated(float amount) { m_seatTarget = Mathf.Clamp01(amount); }
+        /// <summary>1 = arms raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
-
         /// <summary>Holding a barbell: amount 0..1 raises the arms, rep 0..1 curls them.</summary>
         public void SetLift(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); }
-
-        Transform Visual(Transform source, string name, Transform parent, Vector3 pos, bool mirror, bool copy,
-            Quaternion fix, float scale, Dictionary<string, Material> materials)
+        /// <summary>Throws a punch.</summary>
+        public void PlayPunch()
         {
-            Transform child = source.Find(name);
-            if (child == null)
-                return null;
-
-            Transform holder = new GameObject(name).transform;
-            holder.SetParent(parent, false);
-            holder.localPosition = pos;
-            holder.localRotation = fix;
-            holder.localScale = new Vector3(mirror ? -scale : scale, scale, scale);
-            m_baseScale[holder] = holder.localScale;
-
-            Transform part = copy ? Instantiate(child) : child;
-            part.SetParent(holder, false);
-            part.localPosition = Vector3.zero;
-
-            foreach (Renderer r in part.GetComponentsInChildren<Renderer>())
-            {
-                Material[] mats = r.sharedMaterials;
-                for (int i = 0; i < mats.Length; i++)
-                {
-                    string key = mats[i] != null ? mats[i].name.ToLowerInvariant() : "";
-                    foreach (var pair in materials)
-                    {
-                        if (key.StartsWith(pair.Key)) { mats[i] = pair.Value; m_slots.Add(new Slot { renderer = r, index = i, key = pair.Key }); break; }
-                    }
-                }
-                r.sharedMaterials = mats;
-            }
-            return holder;
+            m_punchUntil = Time.time + 0.45f;
+            if (Anim != null) Anim.SetTrigger(CharacterKit.PunchId);
         }
-
-        void Grow(Transform holder, float x, float y, float z)
+        /// <summary>Recoil from firing a gun.</summary>
+        public void PlayShoot()
         {
-            if (holder == null || !m_baseScale.TryGetValue(holder, out Vector3 b))
-                return;
-            holder.localScale = new Vector3(b.x * x, b.y * y, b.z * z);
-        }
-
-        /// <summary>Reshapes the body: muscle and fat both run from 0 to 1.</summary>
-        public void SetBuild(float muscle, float fat)
-        {
-            m_muscle = Mathf.Clamp01(muscle);
-            m_fat = Mathf.Clamp01(fat);
-            if (!Modelled)
-                return;
-
-            float m = m_muscle, f = m_fat;
-            float chest = 1f + 0.10f * m + 0.14f * f;
-            Grow(m_torsoVis, chest, 1f, 1f + 0.08f * m + 0.22f * f);
-            Grow(m_bellyVis, 0.95f + 0.30f * f, 1f, 0.55f + 1.15f * f);
-            Grow(m_pelvisVis, 1f + 0.04f * m + 0.18f * f, 1f, 1f + 0.25f * f);
-            for (int i = 0; i < 2; i++)
-            {
-                float arm = 1f + 0.42f * m + 0.22f * f, fore = 1f + 0.28f * m + 0.15f * f;
-                float thigh = 1f + 0.14f * m + 0.24f * f, shin = 1f + 0.08f * m + 0.12f * f;
-                Grow(m_upperVis[i], arm, 1f, arm);
-                Grow(m_lowerVis[i], fore, 1f, fore);
-                Grow(m_thighVis[i], thigh, 1f, thigh);
-                Grow(m_shinVis[i], shin, 1f, shin);
-            }
-            m_armL.localPosition = new Vector3(-0.225f * chest - 0.012f * m, 0.545f, 0f);
-            m_armR.localPosition = new Vector3(0.225f * chest + 0.012f * m, 0.545f, 0f);
-            m_thighL.localPosition = new Vector3(-0.092f * (1f + 0.2f * f), -0.02f, 0f);
-            m_thighR.localPosition = new Vector3(0.092f * (1f + 0.2f * f), -0.02f, 0f);
-        }
-
-        public static CharacterAnimator Build(Transform parent)
-        {
-            var materials = new Dictionary<string, Material>
-            {
-                { "skin", Prims.Mat(new Color(0.50f, 0.36f, 0.27f)) },
-                { "shirt", Prims.Mat(new Color(0.93f, 0.93f, 0.91f)) },
-                { "jeans", Prims.Mat(new Color(0.19f, 0.27f, 0.45f)) },
-                { "shoe", Prims.Mat(new Color(0.92f, 0.92f, 0.90f)) },
-                { "dark", Prims.Mat(new Color(0.07f, 0.06f, 0.05f)) },
-                { "hair", Prims.Mat(new Color(0.07f, 0.06f, 0.05f)) },
-                { "eyewhite", Prims.Mat(new Color(0.95f, 0.95f, 0.93f)) },
-                { "lips", Prims.Mat(new Color(0.42f, 0.25f, 0.21f)) },
-                { "belt", Prims.Mat(new Color(0.10f, 0.08f, 0.06f)) },
-            };
-            Material skin = materials["skin"], shirt = materials["shirt"], jeans = materials["jeans"], shoe = materials["shoe"], dark = materials["dark"];
-
-            var root = new GameObject("Body");
-            root.transform.SetParent(parent, false);
-            var anim = root.AddComponent<CharacterAnimator>();
-
-            // the sculpted body, if it has been exported from Blender
-            GameObject prefab = Resources.Load<GameObject>("Models/Character");
-            Transform source = null;
-            Quaternion fix = Quaternion.identity;
-            float scale = 1f;
-            if (prefab != null)
-            {
-                source = Instantiate(prefab).transform;
-                source.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-                Transform thighProbe = source.Find("Thigh"), shoeProbe = source.Find("Shoe");
-                Renderer tr = thighProbe != null ? thighProbe.GetComponentInChildren<Renderer>() : null;
-                Renderer sr = shoeProbe != null ? shoeProbe.GetComponentInChildren<Renderer>() : null;
-                if (tr == null || sr == null || source.Find("Torso") == null || source.Find("Head") == null)
-                {
-                    Destroy(source.gameObject);
-                    source = null;
-                }
-                else
-                {
-                    scale = 0.546f / Mathf.Max(0.0001f, tr.bounds.size.y);
-                    if (scale > 0.9f && scale < 1.1f) scale = 1f;
-                    if (sr.bounds.center.z < 0f) fix = Quaternion.Euler(0f, 180f, 0f);   // toes must point forward
-                    Debug.Log($"CHARACTER model: thigh height={tr.bounds.size.y:F3} shoe centre z={sr.bounds.center.z:F3} scale={scale:F2}");
-                }
-            }
-            bool modelled = source != null;
-            anim.Modelled = modelled;
-            if (!modelled)
-                EnsureMeshes();
-
-            anim.m_hips = Joint("Hips", root.transform, new Vector3(0f, HipHeight, 0f));
-            anim.m_chest = Joint("Chest", anim.m_hips, Vector3.zero);
-            anim.m_head = Joint("Head", anim.m_chest, new Vector3(0f, modelled ? 0.635f : 0.68f, 0.01f));
-
-            if (modelled)
-            {
-                anim.m_pelvisVis = anim.Visual(source, "Pelvis", anim.m_hips, Vector3.zero, false, false, fix, scale, materials);
-                anim.m_torsoVis = anim.Visual(source, "Torso", anim.m_chest, Vector3.zero, false, false, fix, scale, materials);
-                anim.m_bellyVis = anim.Visual(source, "Belly", anim.m_chest, Vector3.zero, false, false, fix, scale, materials);
-                foreach (string face in new[] { "Head", "EyeWhite", "EyeDark", "Lips" })
-                    anim.Visual(source, face, anim.m_head, Vector3.zero, false, false, fix, scale, materials);
-                for (int i = 0; i < HairParts.Length; i++)
-                {
-                    anim.m_hair[i] = anim.Visual(source, HairParts[i], anim.m_head, Vector3.zero, false, false, fix, scale, materials);
-                    if (anim.m_hair[i] != null) anim.HairStylesAvailable++;
-                }
-                anim.m_beard = anim.Visual(source, "Beard", anim.m_head, Vector3.zero, false, false, fix, scale, materials);
-            }
-            else
-            {
-                MeshBuilder.Part("Pelvis", anim.m_hips, s_pelvis, jeans, Vector3.zero);
-                MeshBuilder.Part("Belt", anim.m_hips, s_neck, dark, new Vector3(0f, 0.10f, 0f)).transform.localScale = new Vector3(2.85f, 0.45f, 1.95f);
-                MeshBuilder.Part("Torso", anim.m_chest, s_torso, shirt, Vector3.zero);
-                MeshBuilder.Part("Neck", anim.m_chest, s_neck, skin, new Vector3(0f, 0.60f, 0f));
-                MeshBuilder.Part("Skull", anim.m_head, s_head, skin, Vector3.zero);
-                MeshBuilder.Part("Hair", anim.m_head, s_hair, dark, new Vector3(0f, 0f, -0.006f));
-                Prims.Make(PrimitiveType.Sphere, "EyeL", anim.m_head, new Vector3(-0.034f, 0.135f, 0.094f), new Vector3(0.022f, 0.014f, 0.012f), new Color(0.05f, 0.04f, 0.04f), false);
-                Prims.Make(PrimitiveType.Sphere, "EyeR", anim.m_head, new Vector3(0.034f, 0.135f, 0.094f), new Vector3(0.022f, 0.014f, 0.012f), new Color(0.05f, 0.04f, 0.04f), false);
-                Prims.Make(PrimitiveType.Sphere, "Nose", anim.m_head, new Vector3(0f, 0.105f, 0.106f), new Vector3(0.026f, 0.04f, 0.03f), new Color(0.50f, 0.36f, 0.27f), false);
-            }
-
-            for (int side = -1; side <= 1; side += 2)
-            {
-                int i = side < 0 ? 0 : 1;
-                bool mirror = side < 0;
-                Transform arm = Joint(side < 0 ? "ArmL" : "ArmR", anim.m_chest, new Vector3(side * 0.225f, 0.545f, 0f));
-                Transform fore = Joint("Forearm", arm, new Vector3(0f, -0.30f, 0f));
-                Transform thigh = Joint(side < 0 ? "LegL" : "LegR", anim.m_hips, new Vector3(side * 0.092f, -0.02f, 0f));
-                Transform shin = Joint("Shin", thigh, new Vector3(0f, -0.44f, 0f));
-                Transform foot = Joint("Foot", shin, new Vector3(0f, -0.40f, 0f));
-
-                if (modelled)
-                {
-                    anim.m_upperVis[i] = anim.Visual(source, "UpperArm", arm, Vector3.zero, mirror, true, fix, scale, materials);
-                    anim.m_lowerVis[i] = anim.Visual(source, "Forearm", fore, Vector3.zero, mirror, true, fix, scale, materials);
-                    anim.Visual(source, "Hand", fore, new Vector3(0f, -0.27f, 0f), mirror, true, fix, scale, materials);
-                    anim.m_thighVis[i] = anim.Visual(source, "Thigh", thigh, Vector3.zero, mirror, true, fix, scale, materials);
-                    anim.m_shinVis[i] = anim.Visual(source, "Shin", shin, Vector3.zero, mirror, true, fix, scale, materials);
-                    anim.Visual(source, "Shoe", foot, Vector3.zero, mirror, true, fix, scale, materials);
-                    anim.Visual(source, "Sole", foot, Vector3.zero, mirror, true, fix, scale, materials);
-                }
-                else
-                {
-                    MeshBuilder.Part("Upper", arm, s_upperArm, skin, Vector3.zero);
-                    MeshBuilder.Part("Lower", fore, s_forearm, skin, Vector3.zero);
-                    MeshBuilder.Part("Hand", fore, s_hand, skin, new Vector3(0f, -0.27f, 0f));
-                    MeshBuilder.Part("Thigh", thigh, s_thigh, jeans, Vector3.zero);
-                    MeshBuilder.Part("Lower", shin, s_shin, jeans, Vector3.zero);
-                    MeshBuilder.Part("Shoe", foot, s_shoe, shoe, new Vector3(0f, 0f, 0.05f));
-                    MeshBuilder.Part("Sole", foot, s_sole, dark, new Vector3(0f, 0f, 0.05f));
-                }
-
-                if (side < 0) { anim.m_armL = arm; anim.m_foreL = fore; anim.m_thighL = thigh; anim.m_shinL = shin; anim.m_footL = foot; }
-                else { anim.m_armR = arm; anim.m_foreR = fore; anim.m_thighR = thigh; anim.m_shinR = shin; anim.m_footR = foot; }
-            }
-
-            if (source != null)
-                Destroy(source.gameObject);
-
-            anim.SetBuild(0f, 0f);
-            anim.SetHair(0, false);
-            anim.Pose(0f);
-            return anim;
+            if (Anim != null) Anim.SetTrigger(CharacterKit.ShootId);
         }
 
         /// <summary>Tells the body how the player is moving this frame.</summary>
@@ -470,87 +293,268 @@ namespace PalmCity
 
         /// <summary>How far through a stride the legs are, for tests.</summary>
         public float Phase => m_phase;
-        public float LegSwing => m_thighL != null ? Mathf.Abs(Mathf.DeltaAngle(0f, m_thighL.localEulerAngles.x)) : 0f;
+        /// <summary>The angle between the thighs: wide mid-stride, small standing still.</summary>
+        public float LegSwing => m_thighL != null && m_kneeL != null && m_thighR != null && m_kneeR != null
+            ? Vector3.Angle(m_kneeL.position - m_thighL.position, m_kneeR.position - m_thighR.position) : 0f;
+
+        /// <summary>True when the head is drawn where the head bone is (for tests: catches a culled or missing head).</summary>
+        public bool HeadVisible
+        {
+            get
+            {
+                if (Anim == null || !Anim.isHuman) return false;
+                Transform bone = Anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform mesh = Deep(Anim.transform, "Player_Head");
+                Renderer r = mesh != null ? mesh.GetComponent<Renderer>() : null;
+                return bone != null && r != null && r.enabled && r.gameObject.activeInHierarchy && r.bounds.Contains(bone.position + bone.up * 0.08f);
+            }
+        }
+
+        /// <summary>How far, in degrees, the head leans away from the body's up (for tests: a bad avatar once bent it 90 back).</summary>
+        public float HeadTilt
+        {
+            get
+            {
+                if (Anim == null || !Anim.isHuman) return 180f;
+                Transform neck = Anim.GetBoneTransform(HumanBodyBones.Neck), head = Anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform mesh = Deep(Anim.transform, "Player_Head");
+                Renderer r = mesh != null ? mesh.GetComponent<Renderer>() : null;
+                if (neck == null || head == null || r == null) return 180f;
+                // the drawn head should sit straight above the neck, whatever the bones say
+                return Vector3.Angle(r.bounds.center - neck.position, transform.up);
+            }
+        }
+
+        /// <summary>The clip with the most weight on the legs right now (for tests): Idle, Walk, Run, Sprint...</summary>
+        public string MainClip
+        {
+            get
+            {
+                if (Anim == null || !Anim.isActiveAndEnabled) return "";
+                var infos = Anim.GetCurrentAnimatorClipInfo(0);
+                string best = ""; float weight = -1f;
+                foreach (var info in infos)
+                    if (info.weight > weight && info.clip != null) { weight = info.weight; best = info.clip.name; }
+                return best;
+            }
+        }
+
+        public static CharacterAnimator Build(Transform parent)
+        {
+            var root = new GameObject("Body");
+            root.transform.SetParent(parent, false);
+            var body = root.AddComponent<CharacterAnimator>();
+
+            GameObject prefab = Resources.Load<GameObject>(CharacterKit.PlayerPath);
+            if (prefab == null || CharacterKit.Controller == null)
+            {
+                Debug.LogError("CHARACTER player model or animator controller missing from Resources/Characters");
+                return body;
+            }
+
+            var colours = new Dictionary<string, Color>
+            {
+                { "Skin", new Color(0.50f, 0.36f, 0.27f) }, { "Shirt", new Color(0.93f, 0.93f, 0.91f) }, { "Jeans", new Color(0.19f, 0.27f, 0.45f) },
+                { "Shoe", new Color(0.92f, 0.92f, 0.90f) }, { "Sole", new Color(0.07f, 0.06f, 0.05f) }, { "Hair", new Color(0.07f, 0.06f, 0.05f) },
+                { "Eyebrows", new Color(0.07f, 0.06f, 0.05f) }, { "Eye", new Color(0.05f, 0.04f, 0.04f) },
+            };
+            Animator anim = CharacterKit.Spawn(prefab, root.transform, "Player", colours);
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            // the camera is always on the player: keep the skinned bounds exact so no part is culled by mistake
+            foreach (SkinnedMeshRenderer smr in anim.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                smr.updateWhenOffscreen = true;
+            body.Anim = anim;
+            body.Modelled = anim.avatar != null && anim.avatar.isValid && anim.isHuman;
+
+            // remember which material slot is which, so the shops can recolour them
+            var originals = new Dictionary<string, Material[]>();
+            foreach (Renderer r in prefab.GetComponentsInChildren<Renderer>(true))
+                originals[r.name] = r.sharedMaterials;
+            foreach (Renderer r in anim.GetComponentsInChildren<Renderer>(true))
+            {
+                Material[] mats = r.sharedMaterials;
+                originals.TryGetValue(r.name, out Material[] original);
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    string name = original != null && i < original.Length ? CharacterKit.BaseName(original[i]) : "";
+                    if (SlotKeys.TryGetValue(name, out string key))
+                        body.m_slots.Add(new Slot { renderer = r, index = i, key = key });
+                }
+            }
+
+            for (int i = 0; i < HairParts.Length; i++)
+            {
+                body.m_hair[i] = Deep(anim.transform, HairParts[i]);
+                if (body.m_hair[i] != null) body.HairStylesAvailable++;
+            }
+            body.m_beard = Deep(anim.transform, "Beard");
+
+            if (body.Modelled)
+            {
+                body.m_upperL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                body.m_upperR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                body.m_lowerL = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                body.m_lowerR = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                body.m_handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                body.m_handR = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                body.m_spine = anim.GetBoneTransform(HumanBodyBones.Spine);
+                body.m_thighL = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                body.m_thighR = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                body.m_kneeL = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                body.m_kneeR = anim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                foreach (Transform b in new[] { body.m_upperL, body.m_upperR, body.m_lowerL, body.m_lowerR, body.m_spine })
+                    body.Prepare(b);
+
+                anim.gameObject.AddComponent<AimIK>().Body = body.transform;
+                body.m_gunMount = new GameObject("Gun Mount").transform;
+                body.m_gunMount.SetParent(body.m_handR != null ? body.m_handR : root.transform, false);
+            }
+
+            body.SetBuild(0f, 0f);
+            body.SetHair(0, false);
+            return body;
+        }
+
+        static Transform Deep(Transform root, string name)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name) return t;
+            return null;
+        }
+
+        /// <summary>Works out which local axis runs along a bone (towards its first child).</summary>
+        void Prepare(Transform bone)
+        {
+            if (bone == null || m_lengthAxis.ContainsKey(bone))
+                return;
+            Vector3 d = bone.childCount > 0 ? bone.InverseTransformPoint(bone.GetChild(0).position) : Vector3.up;
+            Vector3 a = new Vector3(Mathf.Abs(d.x), Mathf.Abs(d.y), Mathf.Abs(d.z));
+            m_lengthAxis[bone] = a.x >= a.y && a.x >= a.z ? 0 : a.y >= a.z ? 1 : 2;
+            m_scale[bone] = Vector3.one;
+        }
+
+        static Vector3 Thick(int lengthAxis, float s)
+        {
+            Vector3 v = new Vector3(s, s, s);
+            v[lengthAxis] = 1f;
+            return v;
+        }
+
+        /// <summary>Reshapes the body: muscle and fat both run from 0 to 1.</summary>
+        public void SetBuild(float muscle, float fat)
+        {
+            m_muscle = Mathf.Clamp01(muscle);
+            m_fat = Mathf.Clamp01(fat);
+            float m = m_muscle, f = m_fat;
+            m_armScale = 1f + 0.38f * m + 0.18f * f;
+            float fore = 1f + 0.24f * m + 0.12f * f;
+            m_belly = 1f + 0.05f * m + 0.34f * f;
+            foreach (Transform b in new[] { m_upperL, m_upperR })
+                if (b != null) m_scale[b] = Thick(m_lengthAxis[b], m_armScale);
+            foreach (Transform b in new[] { m_lowerL, m_lowerR })
+                if (b != null) m_scale[b] = Thick(m_lengthAxis[b], fore);
+            if (m_spine != null) m_scale[m_spine] = Thick(m_lengthAxis[m_spine], m_belly);
+            ApplyScales();
+        }
+
+        /// <summary>
+        /// Sets each scaled bone, and undoes its parent's scale on the bones below it, so a thick upper
+        /// arm does not also make the hand or the head bigger.
+        /// </summary>
+        void ApplyScales()
+        {
+            foreach (var pair in m_scale)
+            {
+                Transform bone = pair.Key;
+                if (bone == null) continue;
+                Vector3 own = pair.Value;
+                Transform parent = bone.parent;
+                Vector3 inherited = parent != null && m_scale.TryGetValue(parent, out Vector3 ps) ? Undo(parent, bone, ps) : Vector3.one;
+                bone.localScale = Vector3.Scale(own, inherited);
+                for (int i = 0; i < bone.childCount; i++)
+                {
+                    Transform child = bone.GetChild(i);
+                    if (!m_scale.ContainsKey(child) && child != m_gunMount)
+                        child.localScale = Undo(bone, child, own);
+                }
+            }
+        }
+
+        /// <summary>The scale on child that cancels parentScale (given in the parent's axes).</summary>
+        static Vector3 Undo(Transform parent, Transform child, Vector3 parentScale)
+        {
+            Vector3 r = Vector3.one;
+            Quaternion rel = child.localRotation;
+            for (int k = 0; k < 3; k++)
+            {
+                Vector3 axis = Vector3.zero; axis[k] = 1f;
+                Vector3 inParent = rel * axis;
+                int j = Mathf.Abs(inParent.x) >= Mathf.Abs(inParent.y) && Mathf.Abs(inParent.x) >= Mathf.Abs(inParent.z) ? 0
+                    : Mathf.Abs(inParent.y) >= Mathf.Abs(inParent.z) ? 1 : 2;
+                r[k] = 1f / Mathf.Max(0.01f, parentScale[j]);
+            }
+            return r;
+        }
 
         void Update()
         {
-            Pose(Time.deltaTime);
-        }
-
-        void Pose(float dt)
-        {
+            float dt = Time.deltaTime;
             float moving = Mathf.Clamp01(m_speed / 1.2f);
-            float run = Mathf.InverseLerp(5.5f, 9.5f, m_speed);
-
-            m_blend = Mathf.MoveTowards(m_blend, moving, dt * 6f);
-            m_air = Mathf.MoveTowards(m_air, m_grounded ? 0f : 1f, dt * 8f);
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
+            m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
+            m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
 
             // stride rate follows ground speed, so feet don't skate
             float stridesPerSecond = Mathf.Lerp(1.5f, 2.9f, Mathf.InverseLerp(1f, 9.5f, m_speed));
             m_phase += dt * stridesPerSecond * Mathf.PI * 2f * moving;
 
-            float s = Mathf.Sin(m_phase), c = Mathf.Cos(m_phase);
-            float legSwing = Mathf.Lerp(30f, 46f, run) * m_blend;
-            float armSwing = Mathf.Lerp(26f, 48f, run) * m_blend;
-            float breathe = Mathf.Sin(Time.time * 1.6f);
+            if (Anim == null)
+                return;
+            Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.08f, dt);
+            // a character controller can lose touch with the ground for a frame or two: only a real fall counts
+            m_airTime = m_grounded ? 0f : m_airTime + dt;
+            bool airborne = m_airTime > 0.2f && m_seatTarget < 0.5f;
+            Anim.SetBool(CharacterKit.GroundedId, !airborne);
+            Anim.SetBool(CharacterKit.SeatedId, m_seatTarget > 0.5f);
+            Anim.SetLayerWeight(1, m_aim * (1f - m_lift));
+            // the blend tree thresholds are the clips' own ground speeds, so between walk and sprint the blend
+            // already matches; only past a full sprint does the clip need to play faster
+            float clipSpeed = m_speed > CharacterKit.SprintClipSpeed ? m_speed / CharacterKit.SprintClipSpeed : 1f;
+            Anim.speed = m_seatTarget > 0.5f || airborne ? 1f : Mathf.Clamp(clipSpeed, 0.6f, 1.6f);
+        }
 
-            // legs: a negative X turn swings a limb forward, a positive turn bends the knee back
-            float thighL = -s * legSwing, thighR = s * legSwing;
-            float kneeL = (8f + Mathf.Lerp(48f, 78f, run) * Mathf.Max(0f, -c)) * m_blend;
-            float kneeR = (8f + Mathf.Lerp(48f, 78f, run) * Mathf.Max(0f, c)) * m_blend;
-
-            // in the air: knees tucked a little, arms out
-            thighL = Mathf.Lerp(thighL, -22f, m_air); thighR = Mathf.Lerp(thighR, 8f, m_air);
-            kneeL = Mathf.Lerp(kneeL, 42f, m_air); kneeR = Mathf.Lerp(kneeR, 26f, m_air);
-
-            // sitting: thighs forward, knees bent, hips dropped to seat height
-            thighL = Mathf.Lerp(thighL, -82f, m_seat); thighR = Mathf.Lerp(thighR, -82f, m_seat);
-            kneeL = Mathf.Lerp(kneeL, 80f, m_seat); kneeR = Mathf.Lerp(kneeR, 80f, m_seat);
-
-            m_thighL.localRotation = Quaternion.Euler(thighL, 0f, 0f);
-            m_thighR.localRotation = Quaternion.Euler(thighR, 0f, 0f);
-            m_shinL.localRotation = Quaternion.Euler(kneeL, 0f, 0f);
-            m_shinR.localRotation = Quaternion.Euler(kneeR, 0f, 0f);
-            m_footL.localRotation = Quaternion.Euler(-(thighL + kneeL) * 0.35f, 0f, 0f);
-            m_footR.localRotation = Quaternion.Euler(-(thighR + kneeR) * 0.35f, 0f, 0f);
-
-            // arms swing opposite the legs, elbows bent more when running
-            float elbow = -(10f + Mathf.Lerp(18f, 72f, run) * m_blend) - 35f * m_seat;
-            armSwing *= 1f - m_seat;
-            float spread = 5f + 28f * m_air;
-            float reach = -48f * m_seat;   // hands toward the wheel
-            m_armL.localRotation = Quaternion.Euler(s * armSwing + breathe * 1.2f + reach, 0f, -spread);
-            m_armR.localRotation = Quaternion.Euler(-s * armSwing + breathe * 1.2f + reach, 0f, spread);
-            m_foreL.localRotation = Quaternion.Euler(elbow - Mathf.Max(0f, -s) * 14f * m_blend, 0f, 0f);
-            m_foreR.localRotation = Quaternion.Euler(elbow - Mathf.Max(0f, s) * 14f * m_blend, 0f, 0f);
-
+        void LateUpdate()
+        {
+            if (Anim == null || !Modelled)
+                return;
+            ApplyScales();
             // lifting a barbell: upper arms a little forward, forearms curl up with each rep
-            m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             if (m_lift > 0.001f)
             {
-                Quaternion upper = Quaternion.Euler(-12f - 14f * m_rep, 0f, 0f);
-                Quaternion lower = Quaternion.Euler(-18f - 112f * m_rep, 0f, 0f);
-                m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, upper * Quaternion.Euler(0f, 0f, -6f), m_lift);
-                m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, upper * Quaternion.Euler(0f, 0f, 6f), m_lift);
-                m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, lower, m_lift);
-                m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, lower, m_lift);
+                Vector3 fwd = transform.forward, down = -transform.up;
+                Vector3 upperDir = Vector3.Slerp(down, fwd, 0.25f + 0.1f * m_rep);
+                Vector3 foreDir = Vector3.Slerp(Vector3.Slerp(down, fwd, 0.6f), transform.up, m_rep * 0.85f);
+                Point(m_upperL, m_lowerL, upperDir, m_lift);
+                Point(m_upperR, m_lowerR, upperDir, m_lift);
+                Point(m_lowerL, m_handL, foreDir, m_lift);
+                Point(m_lowerR, m_handR, foreDir, m_lift);
             }
 
-            // aiming a gun: right arm straight out in front
-            m_aim = Mathf.MoveTowards(m_aim, m_aimTarget, dt * 9f);
-            if (m_aim > 0.001f)
-            {
-                m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, Quaternion.Euler(-86f, 0f, 0f), m_aim);
-                m_foreR.localRotation = Quaternion.Slerp(m_foreR.localRotation, Quaternion.Euler(-4f, 0f, 0f), m_aim);
-            }
+            // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
+            CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
+            TrackFeet();
+        }
 
-            // body: bob twice per stride, lean into the run, shoulders counter-rotate
-            float bob = Mathf.Abs(c) * Mathf.Lerp(0.025f, 0.05f, run) * m_blend;
-            m_hips.localPosition = new Vector3(0f, HipHeight - 0.03f * m_blend + bob - 0.42f * m_seat, 0f);
-            m_hips.localRotation = Quaternion.Euler(Mathf.Lerp(3f, 11f, run) * m_blend, -s * 5f * m_blend, 0f);
-            m_chest.localRotation = Quaternion.Euler(breathe * 0.8f, s * 10f * m_blend, 0f);
-            m_head.localRotation = Quaternion.Euler(-Mathf.Lerp(2f, 8f, run) * m_blend, -s * 5f * m_blend, 0f);
+        /// <summary>Turns a bone so the line to its child points along dir, blended by weight.</summary>
+        static void Point(Transform bone, Transform child, Vector3 dir, float weight)
+        {
+            if (bone == null || child == null)
+                return;
+            Vector3 now = child.position - bone.position;
+            if (now.sqrMagnitude < 1e-6f)
+                return;
+            Quaternion turn = Quaternion.FromToRotation(now.normalized, dir.normalized);
+            bone.rotation = Quaternion.Slerp(Quaternion.identity, turn, weight) * bone.rotation;
         }
     }
 
