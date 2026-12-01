@@ -124,7 +124,9 @@ namespace PalmCity
                 GameInput.overrideEnabled = false;
                 yield break;
             }
-            if (Only != null)
+            // the lane modes (trav, mvreel, pedhit, gait, fight, cover, motion) have their own runners below
+            bool laneMode = OnlyTrav || OnlyReel || OnlyPedHit || OnlyGait || OnlyFight || OnlyCover || OnlyMotion;
+            if (Only != null && !laneMode)
             {
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
@@ -173,6 +175,8 @@ namespace PalmCity
             {
                 yield return StartCoroutine(TravelChecks(game, player));
                 if (OnlyPedHit) yield return StartCoroutine(CarHitPedestrianChecks(game, player));
+                // trav + gait: also the stride and arm-swing checks the new poses could disturb
+                if (OnlyGait) { yield return StartCoroutine(GaitChecks(game, player)); yield return StartCoroutine(ArmChecks(game, player)); }
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
                 GameInput.overrideEnabled = false;
                 yield break;
@@ -1664,12 +1668,14 @@ namespace PalmCity
             // people are held off the streets until a test asks for them
             int pedTargetBefore = people.target;
             bool pedFrozenBefore = people.frozen;
-            if (people.All.Count < 1) { people.target = 22; people.frozen = false; }
-            for (float wait = 0f; wait < 12f && people.All.Count < 1; wait += Time.deltaTime)
-                yield return null;
+            // (pooled people can be in the list but switched off: wait for a live one, spawning if need be)
             Pedestrian ped = null;
-            foreach (Pedestrian p in people.All)
-                if (p != null && p.gameObject.activeInHierarchy) { ped = p; break; }
+            for (float wait = 0f; wait < 12f && ped == null; wait += Time.deltaTime)
+            {
+                foreach (Pedestrian p in people.All)
+                    if (p != null && p.gameObject.activeInHierarchy) { ped = p; break; }
+                if (ped == null) { people.target = Mathf.Max(people.target, 22); people.frozen = false; yield return null; }
+            }
             if (ped == null)
             {
                 Check("a car hitting a pedestrian is tested (a pedestrian is available)", false);
