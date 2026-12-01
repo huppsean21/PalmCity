@@ -238,7 +238,8 @@ namespace PalmCity
             LastEvent = id;
             LastSource = src;
             Heard.Add(id);
-            if (g == Group.Voice)
+            // a voice ducks the street only when you can actually hear it (a passer-by 300 m away does not)
+            if (g == Group.Voice && (src.spatialBlend < 0.5f || Vector3.Distance(Ear, src.transform.position) < src.maxDistance))
                 Duck(0.55f, clip.length / Mathf.Max(0.5f, src.pitch));
         }
 
@@ -363,7 +364,10 @@ namespace PalmCity
         // ---- ducking: voices and sirens pull the street bed and music down for a moment ----
 
         static DuckDriver s_duckHost;
-        static float s_duckUntil, s_duckDepth;
+        // every duck request keeps its own depth and end time; the mix follows the deepest one still running.
+        // (One shared depth used to stick at its deepest value for as long as any voice kept talking, so a chatty
+        // crowd held the street bed at the scene-depth -10 dB forever.)
+        static readonly List<Vector2> s_ducks = new List<Vector2>();   // x = level, y = until (unscaled time)
         /// <summary>Current ambience/music level from ducking (1 = not ducked).</summary>
         public static float DuckLevel { get; private set; } = 1f;
         public static float MixerVolumeDb(string param) => Mixer != null && Mixer.GetFloat(param, out float v) ? v : float.NaN;
@@ -371,16 +375,20 @@ namespace PalmCity
         /// <summary>Pulls ambience and music down to this level (0..1) for a while, then lets them back up.</summary>
         public static void Duck(float level, float seconds)
         {
-            if (Time.unscaledTime + seconds > s_duckUntil) s_duckUntil = Time.unscaledTime + seconds;
-            if (s_duckDepth == 0f || level < s_duckDepth) s_duckDepth = level;
+            s_ducks.Add(new Vector2(Mathf.Clamp01(level), Time.unscaledTime + seconds));
+            if (s_ducks.Count > 64) s_ducks.RemoveAt(0);
         }
 
         class DuckDriver : MonoBehaviour
         {
             void LateUpdate()
             {
-                float target = Time.unscaledTime < s_duckUntil ? s_duckDepth : 1f;
-                if (Time.unscaledTime >= s_duckUntil) s_duckDepth = 0f;
+                float target = 1f;
+                for (int i = s_ducks.Count - 1; i >= 0; i--)
+                {
+                    if (Time.unscaledTime >= s_ducks[i].y) { s_ducks.RemoveAt(i); continue; }
+                    target = Mathf.Min(target, s_ducks[i].x);
+                }
                 // fast down, slow back up, as a sidechain compressor would
                 float rate = target < DuckLevel ? 6f : 1.2f;
                 DuckLevel = Mathf.MoveTowards(DuckLevel, target, rate * Time.unscaledDeltaTime);
