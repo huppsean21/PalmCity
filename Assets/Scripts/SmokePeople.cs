@@ -264,6 +264,39 @@ namespace PalmCity
             PedMature.SetEnabled(wasMature);
             if (game.Life != null) game.Life.SetClothes(ClothesLayer.Street);
 
+            // Shared-skeleton body variants: adult only, district-weighted, gym sliders write the same keys.
+            {
+                PedBody.AgeCounts.Clear();
+                PedBody.Picked = PedBody.Applied = 0;
+                int old = 0;
+                for (int i = 0; i < 80; i++)
+                {
+                    PedBuild b = PedBody.Pick(PedDistrict.Suburbs, PedLook.Elderly);
+                    if (b.Age == BodyAge.Old) old++;
+                    Check("every body variant is an adult (no child age enum)", b.Age == BodyAge.Young || b.Age == BodyAge.Middle || b.Age == BodyAge.Old, "age=" + b.Age);
+                }
+                Check("elderly looks almost always pick the old-adult body", old >= 60, "old=" + old + "/80");
+                float jogMus = 0f, oldMus = 0f;
+                for (int i = 0; i < 60; i++)
+                {
+                    jogMus += PedBody.Pick(PedDistrict.Midtown, PedLook.Jogger).Muscle;
+                    oldMus += PedBody.Pick(PedDistrict.Suburbs, PedLook.Elderly).Muscle;
+                }
+                jogMus /= 60f; oldMus /= 60f;
+                Check("joggers read more muscled than frail elderly", jogMus > oldMus + 0.15f, "jog=" + jogMus.ToString("0.00") + " old=" + oldMus.ToString("0.00"));
+                int beachOld = 0, subOld = 0;
+                for (int i = 0; i < 80; i++)
+                {
+                    if (PedBody.Pick(PedDistrict.Beach, PedLook.Beach).Age == BodyAge.Old) beachOld++;
+                    if (PedBody.Pick(PedDistrict.Suburbs, PedLook.Civilian).Age == BodyAge.Old) subOld++;
+                }
+                Check("beach crowds skew younger than the suburbs", beachOld < subOld, "beachOld=" + beachOld + " suburbOld=" + subOld);
+                PedBuild fromGym = PedBody.FromStats(100f, 0f, BodyAge.Young);
+                Check("a max-muscle gym body is muscled and not fat", fromGym.Muscle >= 0.99f && fromGym.Weight <= 0.01f, "m=" + fromGym.Muscle + " w=" + fromGym.Weight);
+                PedBuild fromFood = PedBody.FromStats(0f, 100f, BodyAge.Middle);
+                Check("a max-fat food body is fat and not muscled", fromFood.Weight >= 0.99f && fromFood.Muscle <= 0.01f, "m=" + fromFood.Muscle + " w=" + fromFood.Weight);
+            }
+
             // pictures of the mixed street, for the San Andreas comparison
             if (Camera.main != null)
             {

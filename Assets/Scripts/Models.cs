@@ -580,6 +580,13 @@ namespace PalmCity
                 return;
 
             float m = m_muscle, f = m_fat;
+            // MPFB2 shared-skeleton meshes: gym and food sliders write the same keys the peds use.
+            // The procedural player still uses the older "Muscle" shape plus scale.
+            if (PedBody.HasKeys(this))
+            {
+                PedBody.Apply(this, PedBody.FromStats(m_muscle * 100f, m_fat * 100f));
+                return;
+            }
             // max muscle is San Andreas's built CJ: the smooth "Muscle" shape on the torso and limbs (capped delts,
             // peaked biceps, pecs, lats, traps, quads) does the sculpting; a light overall scale adds the frame
             SetMuscleShape(m);

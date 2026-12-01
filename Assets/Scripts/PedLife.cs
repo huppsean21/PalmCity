@@ -27,6 +27,8 @@ namespace PalmCity
         public ClothesLayer Clothes = ClothesLayer.Street;
         /// <summary>Every current pedestrian is an adult. Child archetypes, if added later, must set this false and never undress.</summary>
         public bool IsAdult = true;
+        /// <summary>Age / weight / muscle of this same person, picked at dress time and applied as MPFB2 shapekeys when the mesh has them.</summary>
+        public PedBuild Build = PedBuild.Average;
 
         public static int Dressed;
         public static int LastCower, LastCallCops, LastPoint, LastNearMiss, LastBump, LastShove, LastGangHostile, LastTurfLine, LastSnubLine, LastChat;
@@ -164,10 +166,12 @@ namespace PalmCity
                      || life.Look == PedLook.Beach || life.Look == PedLook.Dock || life.Look == PedLook.Tourist || life.Look == PedLook.Gang)
                 p.SetJogger(false);
             if (life.Look == PedLook.Elderly)
-                p.SetPace(Random.Range(0.85f, 1.15f));
+                p.SetPace(Random.Range(0.48f, 0.62f)); // elderly shuffle; not a normal walk
 
             life.IsAdult = true;
             life.Clothes = PedMature.PickNpcClothes(life, p.female);
+            life.Build = PedBody.Pick(life.District, life.Look);
+            PedBody.Apply(p, life.Build);
             ApplyLook(p, life);
             AttachProps(p, life);
             Count(s_looks, life.Look);
