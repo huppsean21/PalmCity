@@ -1971,13 +1971,17 @@ namespace PalmCity
             if (swimming > 0)
             {
                 swimmersAt /= swimming;
-                // the swimmer nearest the shore, seen from the sand at the water's edge with the bathers behind
+                // the beach crowd: from the sand at the water's edge looking along the shore, swimmers on one side and
+                // sunbathers and walkers on the other; then a closer look at the nearest swimmers
+                float cx = 0f; int nb = 0;
+                foreach (BeachLife.Bather b in beach.All) if (b.body != null) { cx += b.body.position.x; nb++; }
+                cx /= Mathf.Max(1, nb);
                 Vector3 near = swimmersAt; float best = float.MaxValue;
                 foreach (BeachLife.Bather b in beach.All)
                     if (b.body != null && b.swimming && Mathf.Abs(b.body.position.z + edge) < best) { best = Mathf.Abs(b.body.position.z + edge); near = b.body.position; }
-                Vector3 eye = new Vector3(near.x + 7f, 1.4f, -(edge - 1.5f));
-                Snapshot("beach_swimmers", eye, new Vector3(near.x, Water.SeaLevel + 0.2f, near.z));
-                Snapshot("beach_sand", new Vector3(near.x, 2.2f, -(edge + 6f)), new Vector3(near.x, 0f, -(edge - 14f)));
+                Snapshot("beach_sand", new Vector3(cx + 30f, 1.8f, -(edge - 6f)), new Vector3(cx - 5f, 0f, -(edge - 1f)));
+                Vector3 eye = new Vector3(near.x + 3.5f, 1.2f, -(edge - 1.0f));
+                Snapshot("beach_swimmers", eye, new Vector3(near.x, Water.SeaLevel + 0.1f, near.z));
             }
             ToTrack(game, player);
             yield return null;
