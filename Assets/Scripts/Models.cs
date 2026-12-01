@@ -658,13 +658,15 @@ namespace PalmCity
 
         /// <summary>Name of the downloaded model used for the last car built, or null if it was built from code.</summary>
         public static string LastModelName { get; private set; }
+        /// <summary>The body of the last downloaded model built (wheels hang outside it), or null.</summary>
+        public static Transform LastModelRoot { get; private set; }
 
         /// <summary>
         /// Dresses the car in a downloaded model (CC0 pack by rgsdev, in Resources/Vehicles),
         /// if one is available. Its wheels are separate parts, so they are hung on pivots that
         /// spin and steer; its main body colour is swapped for this car's paint.
         /// </summary>
-        static bool BuildFromModel(Transform t, CarType type, Color paint, Vector3 size, int variant, out Transform[] spin, out Transform[] steer,
+        static bool BuildFromModel(Transform t, CarType type, Color paint, Vector3 size, int variant, string model, bool repaint, out Transform[] spin, out Transform[] steer,
             out float wheelRadius, out Vector3 seat, out Vector3 stand)
         {
             spin = new Transform[0];
@@ -677,7 +679,7 @@ namespace PalmCity
             string[] names = type == CarType.Sports ? new[] { "Sports", "Roadster", "Muscle" }
                 : type == CarType.Truck ? new[] { "Pickup", "Van" }
                 : new[] { "Sedan", "Hatchback", "SUV", "Taxi", "Muscle2" };
-            string name = ForceModel ?? names[Mathf.Abs(variant) % names.Length];
+            string name = ForceModel ?? model ?? names[Mathf.Abs(variant) % names.Length];
 
             GameObject prefab = Resources.Load<GameObject>("Vehicles/" + name);
             if (prefab == null)
@@ -685,19 +687,21 @@ namespace PalmCity
 
             // the pack's cars are a little oversized; this brings a sedan to about 4.3 m long
             const float scale = 0.87f;
-            GameObject model = Object.Instantiate(prefab, t);
-            model.name = "Model " + name;
-            model.transform.localPosition = Vector3.zero;
-            model.transform.localRotation = Quaternion.identity;
-            model.transform.localScale = Vector3.one * scale;
+            GameObject body = Object.Instantiate(prefab, t);
+            body.name = "Model " + name;
+            body.transform.localPosition = Vector3.zero;
+            body.transform.localRotation = Quaternion.identity;
+            body.transform.localScale = Vector3.one * scale;
 
             var wheels = new List<Transform>();
-            foreach (Transform child in model.transform)
+            foreach (Transform child in body.transform)
                 if (child.name.ToLowerInvariant().Contains("wheel"))
                     wheels.Add(child);
-            if (wheels.Count == 0)
+            // a motorbike's wheels are part of its single mesh, so it alone may have none
+            bool twoWheeler = name == "Hornet";
+            if (wheels.Count == 0 && !twoWheeler)
             {
-                Object.Destroy(model);
+                Object.Destroy(body);
                 return false;
             }
 
@@ -721,7 +725,7 @@ namespace PalmCity
             }
 
             // our own glass, rubber and paint, so the car matches the rest of the game and can be resprayed
-            bool repaint = name != "Taxi";
+            repaint = repaint && name != "Taxi" && name != "PalmCab";
             foreach (MeshRenderer r in t.GetComponentsInChildren<MeshRenderer>())
             {
                 Material[] mats = r.sharedMaterials;
@@ -748,6 +752,7 @@ namespace PalmCity
             spin = spinList.ToArray();
             steer = steerList.ToArray();
             LastModelName = name;
+            LastModelRoot = body.transform;
             return true;
         }
 
@@ -757,9 +762,10 @@ namespace PalmCity
         /// A tank has none of these.
         /// </summary>
         public static void Build(Transform t, CarType type, Color paint, Vector3 size, out Transform[] spin, out Transform[] steer,
-            out float wheelRadius, out Transform driverDoor, out Vector3 seat, out Vector3 stand, int variant = 0)
+            out float wheelRadius, out Transform driverDoor, out Vector3 seat, out Vector3 stand, int variant = 0, string model = null, bool repaint = true)
         {
-            if (type != CarType.Tank && BuildFromModel(t, type, paint, size, variant, out spin, out steer, out wheelRadius, out seat, out stand))
+            LastModelRoot = null;
+            if (type != CarType.Tank && BuildFromModel(t, type, paint, size, variant, model, repaint, out spin, out steer, out wheelRadius, out seat, out stand))
             {
                 driverDoor = null;   // downloaded models have no separate door parts yet
                 return;

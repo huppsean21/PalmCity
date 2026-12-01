@@ -13,7 +13,7 @@ namespace PalmCity
     /// Assets folder. It plays the game through code and logs PASS or FAIL for each check,
     /// so a regression shows up without anyone having to play.
     /// </summary>
-    public class SmokeTest : MonoBehaviour
+    public partial class SmokeTest : MonoBehaviour
     {
         /// <summary>True for the whole session when this run is an automated test.</summary>
         public static bool IsRequested { get; private set; }
@@ -473,6 +473,9 @@ namespace PalmCity
 
             // money and the wanted level per player
             yield return StartCoroutine(PlayerStateChecks(game, player));
+
+            // the vehicle roster: classes, models, handling, traffic mix, and pictures of them all
+            yield return StartCoroutine(VehicleChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

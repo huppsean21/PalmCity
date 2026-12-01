@@ -132,8 +132,11 @@ namespace PalmCity
             for (int i = 0; i < City.CarSpawns.Count; i++)
             {
                 var sp = City.CarSpawns[i];
-                CarType type = i == 0 ? CarType.Sports : (i % 7 == 3 ? CarType.Truck : (i % 5 == 2 ? CarType.Sports : CarType.Sedan));
-                Car.Spawn(type, sp.position, sp.rotation, i);
+                // the first car by the player is always something quick; the rest suit the part of town they are in
+                VehicleSpec spec = i == 0 ? Vehicles.Get(VehicleClass.Sports) : Vehicles.PickForStreet(sp.position);
+                if (spec.twoWheeler || spec.cls == VehicleClass.BoxTruck)
+                    spec = Vehicles.Get(VehicleClass.Sedan);   // parking bays are car-sized
+                Car.Spawn(spec, sp.position, sp.rotation, i == 0 ? 0 : -1);
             }
 
             Roads = gameObject.AddComponent<Traffic>();
@@ -522,7 +525,7 @@ if (parts.Length >= 12
             if (car != null)
             {
                 target = car.transform.position + Vector3.up * 1.6f;
-                wantedDistance = car.type == CarType.Tank ? 13f : 9f;
+                wantedDistance = car.type == CarType.Tank ? 13f : car.Spec != null ? car.Spec.cameraDistance : 9f;
 
                 // drift behind the car while it moves and the mouse (and right stick) is still
                 if (!paused && GameInput.Look.sqrMagnitude < 0.0001f && Mathf.Abs(car.Speed) > 3f)

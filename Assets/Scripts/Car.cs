@@ -15,6 +15,8 @@ namespace PalmCity
         public static readonly List<Car> All = new List<Car>();
 
         public CarType type;
+        /// <summary>The vehicle class this car belongs to (handling, size, model); null for the tank.</summary>
+        public VehicleSpec Spec { get; private set; }
         public float maxSpeed = 32f;
         public float acceleration = 12f;
         public float turnRate = 110f;
@@ -116,27 +118,66 @@ namespace PalmCity
         {
             new Color(0.85f, 0.1f, 0.1f), new Color(0.1f, 0.3f, 0.8f), new Color(0.95f, 0.95f, 0.95f),
             new Color(0.1f, 0.1f, 0.1f), new Color(0.95f, 0.75f, 0.1f), new Color(0.1f, 0.6f, 0.35f),
-            new Color(0.95f, 0.45f, 0.7f), new Color(0.2f, 0.75f, 0.8f),
+            new Color(0.95f, 0.45f, 0.7f), new Color(0.2f, 0.75f, 0.8f), new Color(0.70f, 0.72f, 0.74f),
+            new Color(0.95f, 0.42f, 0.08f), new Color(0.74f, 0.64f, 0.46f), new Color(0.42f, 0.07f, 0.09f),
         };
 
         public static Car Spawn(CarType type, Vector3 position, Quaternion rotation, int paintIndex = -1)
         {
+            VehicleSpec spec = Vehicles.ForType(type);
+            if (spec != null)
+                return Spawn(spec, position, rotation, paintIndex);
+
             var go = new GameObject("Car " + type);
             go.transform.SetPositionAndRotation(position + Vector3.up * 0.4f, rotation);
 
             Car car = go.AddComponent<Car>();
             car.type = type;
-            car.Setup(paintIndex < 0 ? Random.Range(0, Paints.Length) : paintIndex % Paints.Length);
+            car.Setup(paintIndex < 0 ? Random.Range(0, Paints.Length) : paintIndex % Paints.Length, null);
             return car;
         }
 
-        void Setup(int paintIndex)
+        /// <summary>
+        /// Spawns a vehicle of a class. paintIndex: a palette colour, or -1 for one that suits the class.
+        /// model: one of the class's models, or null to pick one at random.
+        /// </summary>
+        public static Car Spawn(VehicleSpec spec, Vector3 position, Quaternion rotation, int paintIndex = -1, string model = null)
+        {
+            var go = new GameObject(spec.name);
+            go.transform.SetPositionAndRotation(position + Vector3.up * 0.4f, rotation);
+
+            Car car = go.AddComponent<Car>();
+            car.type = spec.body;
+            car.Spec = spec;
+            if (paintIndex < 0)
+                paintIndex = Vehicles.PickPaint(spec);
+            car.Setup(((paintIndex % Paints.Length) + Paints.Length) % Paints.Length, model ?? spec.models[Random.Range(0, spec.models.Length)]);
+            return car;
+        }
+
+        public static Car Spawn(VehicleClass cls, Vector3 position, Quaternion rotation, int paintIndex = -1, string model = null)
+            => Spawn(Vehicles.Get(cls), position, rotation, paintIndex, model);
+
+        Transform m_bodyModel;
+        Vector3 m_bodyRest, m_lastVelocity, m_accel;
+        float m_roll, m_pitch;
+
+        /// <summary>How far the body leans sideways right now, in degrees (suspension roll, or a motorbike's lean).</summary>
+        public float BodyRoll => m_roll;
+
+        void Setup(int paintIndex, string model)
         {
             Color paint = Paints[paintIndex];
             float mass = 1200f;
             m_size = new Vector3(2f, 0.7f, 4.4f);
 
-            switch (type)
+            if (Spec != null)
+            {
+                VehicleSpec s = Spec;
+                mass = s.mass; maxSpeed = s.maxSpeed; acceleration = s.acceleration; turnRate = s.turnRate; grip = s.grip;
+                m_size = s.size; m_enginePitchScale = s.enginePitch; maxHealth = health = s.health;
+            }
+            else switch (type)
             {
                 case CarType.Sports:
                     m_enginePitchScale = 1.2f;
@@ -169,7 +210,7 @@ namespace PalmCity
 
             Body = GetComponent<Rigidbody>();
             Body.mass = mass;
-            Body.centerOfMass = new Vector3(0f, clearance, 0f);
+            Body.centerOfMass = new Vector3(0f, Spec != null ? Spec.centreOfMass : clearance, 0f);
             Body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
             Body.interpolation = RigidbodyInterpolation.Interpolate;
             Body.collisionDetectionMode = CollisionDetectionMode.Continuous;
@@ -189,9 +230,21 @@ namespace PalmCity
 
             // the visible car
             CarModel.Build(transform, type, paint, m_size, out m_spinWheels, out m_steerWheels, out m_wheelRadius,
-                out m_door, out m_seatLocal, out m_standLocal, paintIndex);
+                out m_door, out m_seatLocal, out m_standLocal, paintIndex, model, Spec == null || Spec.paintable || Spec.cls == VehicleClass.Police);
             m_paint = paint;
             ModelName = CarModel.LastModelName;
+            m_bodyModel = CarModel.LastModelRoot;
+            if (m_bodyModel != null && Spec != null)
+            {
+                m_bodyModel.localPosition += Vector3.up * Spec.rideHeight;
+                m_bodyRest = m_bodyModel.localPosition;
+                if (Spec.twoWheeler)
+                {
+                    // astride the bike rather than beside it
+                    m_seatLocal = new Vector3(0f, 0.25f, -0.2f);
+                    m_standLocal = new Vector3(-1.1f, 0.3f, -0.2f);
+                }
+            }
             m_renderers = GetComponentsInChildren<MeshRenderer>();
             m_nextDetailCheck = Random.value * 0.5f;
         }
@@ -250,6 +303,37 @@ namespace PalmCity
                 m_headlights.enabled = wanted;
         }
 
+        /// <summary>
+        /// Suspension you can see: the body leans out of corners and dips under braking, more on soft
+        /// trucks and lowriders than on a stiff supercar. A motorbike leans into the turn instead.
+        /// </summary>
+        void UpdateBodyMotion()
+        {
+            if (m_bodyModel == null || Spec == null || Body == null || Time.deltaTime <= 0f)
+                return;
+            Vector3 v = Body.linearVelocity;
+            Vector3 accel = (v - m_lastVelocity) / Time.deltaTime;
+            m_lastVelocity = v;
+            m_accel = Vector3.Lerp(m_accel, accel, 1f - Mathf.Exp(-6f * Time.deltaTime));
+            float side = Vector3.Dot(m_accel, transform.right), along = Vector3.Dot(m_accel, transform.forward);
+
+            float roll, pitch;
+            if (Spec.twoWheeler)
+            {
+                roll = -Mathf.Clamp(side * 2.4f, -35f, 35f);
+                pitch = 0f;
+            }
+            else
+            {
+                roll = Mathf.Clamp(side * Spec.bodyRoll, -7f, 7f);
+                pitch = Mathf.Clamp(-along * Spec.bodyRoll * 0.5f, -4f, 4f);
+            }
+            m_roll = Mathf.Lerp(m_roll, roll, 1f - Mathf.Exp(-8f * Time.deltaTime));
+            m_pitch = Mathf.Lerp(m_pitch, pitch, 1f - Mathf.Exp(-8f * Time.deltaTime));
+            m_bodyModel.localRotation = Quaternion.Euler(m_pitch, 0f, m_roll);
+            m_bodyModel.localPosition = m_bodyRest;
+        }
+
         void UpdateWheels()
         {
             if (m_spinWheels.Length == 0 || Body == null)
@@ -274,6 +358,7 @@ namespace PalmCity
             UpdateHeadlights();
             UpdateWheels();
             UpdateDoor();
+            UpdateBodyMotion();
 
             if (Driver == null || m_engine == null)
                 return;
@@ -449,8 +534,10 @@ namespace PalmCity
             {
                 bool braking = Mathf.Sign(move.y) != Mathf.Sign(forwardSpeed) && Mathf.Abs(forwardSpeed) > 1f;
                 float limit = move.y > 0f ? maxSpeed : maxSpeed * 0.35f;
+                // the torque curve: plenty of push off the line, less as the car nears its top speed
+                float push = braking ? 2.2f : Vehicles.Torque(Spec, Mathf.Abs(forwardSpeed) / maxSpeed);
                 if (braking || Mathf.Abs(forwardSpeed) < limit)
-                    Body.AddForce(fwd * (move.y * acceleration * (braking ? 2.2f : 1f)), ForceMode.Acceleration);
+                    Body.AddForce(fwd * (move.y * acceleration * push), ForceMode.Acceleration);
             }
             else
             {
@@ -462,14 +549,14 @@ namespace PalmCity
                 Body.AddForce(-fwd * forwardSpeed * 3.5f, ForceMode.Acceleration);
 
             // tyres resist sliding sideways; less so on the handbrake
-            float g = handbrake && Driver != null ? grip * 0.35f : grip;
+            float g = handbrake && Driver != null ? grip * (Spec != null ? Spec.drift : 0.35f) : grip;
             Body.AddForce(-right * sideSpeed * g / Time.fixedDeltaTime, ForceMode.Acceleration);
 
             // steering only works while rolling, and flips in reverse
             float steerFactor = Mathf.Clamp(forwardSpeed / 6f, -1f, 1f);
             float yawRate = move.x * turnRate * steerFactor * Mathf.Deg2Rad;
             Vector3 av = Body.angularVelocity;
-            av.y = Mathf.Lerp(av.y, yawRate, 0.25f);
+            av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
             Body.angularVelocity = av;
         }
     }
