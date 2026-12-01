@@ -619,7 +619,7 @@ namespace PalmCity
             road.y = 0.4f;
 
             Car atk = Car.Spawn(VehicleClass.Muscle, road, face, 3);
-            Car parked = Car.Spawn(VehicleClass.Sedan, road + ahead * 16f, face, 0);
+            Car parked = Car.Spawn(VehicleClass.Sedan, road + ahead * 11f, face, 0);
             yield return new WaitForSeconds(0.35f);
             if (player.CurrentCar != atk)
             {
@@ -634,39 +634,40 @@ namespace PalmCity
             GameInput.overrideHandbrake = false;
             GameInput.overrideMove = new Vector2(0f, 1f);
             PlaceCar(atk, road, face, ahead * 13.9f);
-            PlaceCar(parked, road + ahead * 16f, face, Vector3.zero);
+            PlaceCar(parked, road + ahead * 11f, face, Vector3.zero);
 
             Time.captureFramerate = 15;
             Camera cam = Camera.main;
             int frame = 0;
             // 1) ram the parked car (~3.5 s)
-            for (int i = 0; i < 52; i++)
+            // one frame per physics step (0.02 s) is already slow motion; the camera is fixed beside the impact point
+            Vector3 hit1 = road + ahead * 11f;
+            Vector3 eye1 = hit1 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f;
+            for (int i = 0; i < 70; i++)
             {
                 yield return new WaitForFixedUpdate();
                 if (atk == null) break;
-                Vector3 mid = parked != null ? (atk.transform.position + parked.transform.position) * 0.5f : atk.transform.position;
-                Vector3 eye = mid - ahead * 8f + Vector3.up * 3.2f - atk.transform.right * 3.5f;
-                frame = WriteCrashFrame(dir, frame, cam, eye, mid + Vector3.up * 0.6f);
+                frame = WriteCrashFrame(dir, frame, cam, eye1, hit1 + ahead * 1.5f + Vector3.up * 0.6f);
             }
             float parkedDent = parked != null && parked.Deform != null ? parked.Deform.Dent : 0f;
             bool parkedOverlap = parked != null && CarsInterpenetrate(atk, parked, 0.35f);
 
             // 2) ram a moving car (~3.5 s)
             if (parked != null) Object.Destroy(parked.gameObject);
-            Vector3 atk2 = road + ahead * 8f;
-            Vector3 movAt = road + ahead * 28f;
+            Vector3 atk2 = road + ahead * 14f;
+            Vector3 movAt = road + ahead * 24f;
             Car moving = Car.Spawn(VehicleClass.Sedan, movAt, face, 2);
             yield return new WaitForSeconds(0.2f);
             PlaceCar(atk, atk2, face, ahead * 13.9f);
             PlaceCar(moving, movAt, face, ahead * 2.5f);
             GameInput.overrideMove = new Vector2(0f, 1f);
-            for (int i = 0; i < 52; i++)
+            Vector3 hit2 = road + ahead * 25f;
+            Vector3 eye2 = hit2 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f;
+            for (int i = 0; i < 70; i++)
             {
                 yield return new WaitForFixedUpdate();
                 if (atk == null) break;
-                Vector3 mid = moving != null ? (atk.transform.position + moving.transform.position) * 0.5f : atk.transform.position;
-                Vector3 eye = mid - ahead * 8f + Vector3.up * 3.2f - atk.transform.right * 3.5f;
-                frame = WriteCrashFrame(dir, frame, cam, eye, mid + Vector3.up * 0.6f);
+                frame = WriteCrashFrame(dir, frame, cam, eye2, hit2 + ahead * 1.5f + Vector3.up * 0.6f);
             }
             float movingDent = moving != null && moving.Deform != null ? moving.Deform.Dent : 0f;
             bool movingOverlap = moving != null && CarsInterpenetrate(atk, moving, 0.35f);
@@ -698,7 +699,7 @@ namespace PalmCity
                 game.Rig.pitch = 8f;
             }
             yield return new WaitForSeconds(0.4f);
-            for (int i = 0; i < 45; i++)
+            for (int i = 0; i < 30; i++)
             {
                 yield return new WaitForFixedUpdate();
                 Vector3 mid = street + ahead * 8f;
@@ -716,7 +717,7 @@ namespace PalmCity
             while (player.Busy && waitOut < 4f) { yield return null; waitOut += Time.unscaledDeltaTime; }
             GameInput.overrideMove = new Vector2(0f, 1f);
             PlaceCar(nightCar, street, face, ahead * 12f);
-            for (int i = 0; i < 70; i++)
+            for (int i = 0; i < 45; i++)
             {
                 yield return new WaitForFixedUpdate();
                 if (nightCar == null) break;
