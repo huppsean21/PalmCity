@@ -46,7 +46,7 @@ namespace PalmCity
             return st.IsName("Locomotion");
         }
 
-        public const float SprintLean = 10f, SprintFrom = 6.0f, SprintPace = 6.7f;
+        public const float SprintLean = 6f, SprintFrom = 6.0f, SprintPace = 6.7f;
         float m_lean;
 
         void LateUpdate()

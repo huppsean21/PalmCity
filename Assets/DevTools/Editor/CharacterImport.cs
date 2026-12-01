@@ -397,6 +397,8 @@ namespace PalmCity.DevTools
                 // the trunk turning. Keep the arms and trunk turn, take the legs and hip drop most of the way back to standing.
                 if (clips.TryGetValue("PunchCross", out AnimationClip crossSrc) && crossSrc != null)
                     clips["PunchCross"] = Upright(crossSrc, idle, 0.35f);
+                if (clips.TryGetValue("Hook", out AnimationClip hookSrc) && hookSrc != null)
+                    clips["Hook"] = Upright(hookSrc, idle, 0.35f);
                 clips["HandRelaxed"] = Author("HandRelaxed", null, rig, 1f, true, Hands(new[] { 0.14f, 0.19f, 0.24f, 0.3f }, 0.12f));
                 clips["HandGrip"] = Author("HandGrip", null, rig, 1f, true, Hands(new[] { 0.9f, 0.92f, 0.94f, 0.95f }, 0.7f));
             }

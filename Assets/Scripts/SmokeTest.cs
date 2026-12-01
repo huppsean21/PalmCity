@@ -1217,6 +1217,7 @@ namespace PalmCity
         }
 
         float m_gapBody, m_gapHips, m_hipsLow;
+        readonly System.Collections.Generic.Dictionary<string, float> m_hipsBy = new System.Collections.Generic.Dictionary<string, float>();
 
         /// <summary>How close the attacker's hips, chest, knees and feet come to the target's hips and chest (fists left out).</summary>
         IEnumerator SampleGap(Animator me, Animator foe, float seconds)
@@ -1228,7 +1229,14 @@ namespace PalmCity
             while (Time.time < end)
             {
                 Transform mh = me.GetBoneTransform(HumanBodyBones.Hips), fh = foe.GetBoneTransform(HumanBodyBones.Hips);
-                if (mh != null) m_hipsLow = Mathf.Min(m_hipsLow, mh.position.y - me.transform.position.y);
+                if (mh != null)
+                {
+                    float hy = mh.position.y - me.transform.position.y;
+                    m_hipsLow = Mathf.Min(m_hipsLow, hy);
+                    Melee mf = me.GetComponentInParent<Melee>();
+                    string mv = mf != null ? mf.Current.ToString() : "?";
+                    if (!m_hipsBy.TryGetValue(mv, out float was) || hy < was) m_hipsBy[mv] = hy;
+                }
                 if (mh != null && fh != null) m_gapHips = Mathf.Min(m_gapHips, Vector3.Distance(mh.position, fh.position));
                 foreach (HumanBodyBones a in mine)
                 {
@@ -1312,6 +1320,7 @@ namespace PalmCity
             float h0 = a.health;
             int hits0 = fists.HitsLanded;
             m_gapBody = m_gapHips = m_hipsLow = float.MaxValue;
+            m_hipsBy.Clear();
             Transform hipsStand = player.Body.Anim.GetBoneTransform(HumanBodyBones.Hips);
             float standHips = hipsStand != null ? hipsStand.position.y - player.Body.Anim.transform.position.y : 0f;
             StartCoroutine(SampleGap(player.Body.Anim, a.GetComponentInChildren<Animator>(), 1.6f));
@@ -1347,7 +1356,7 @@ namespace PalmCity
             Check("the fighters' bodies don't pass into each other during the combo (only the fists reach the target)",
                 m_gapHips >= 0.6f && m_gapBody >= 0.3f, $"closest hips {m_gapHips:F2} m (want >= 0.6), closest attacker leg or body to the target trunk {m_gapBody:F2} m (want >= 0.3)");
             Check("the punches stay upright like San Andreas's (the hips drop under 15% of standing height in the combo)",
-                standHips > 0.5f && m_hipsLow > standHips * 0.85f, $"hips {standHips:F2} m standing, lowest {m_hipsLow:F2} m ({(standHips > 0f ? m_hipsLow / standHips * 100f : 0f):F0}%)");
+                standHips > 0.5f && m_hipsLow > standHips * 0.85f, $"hips {standHips:F2} m standing, lowest {m_hipsLow:F2} m ({(standHips > 0f ? m_hipsLow / standHips * 100f : 0f):F0}%), by move: {string.Join(" ", System.Linq.Enumerable.Select(m_hipsBy, kv => kv.Key + "=" + kv.Value.ToString("F2")))}");
             Check("the combo plays its moves on the body", jabState == "Jab" && crossState == "Cross" && (hookState == "Hook" || hookState == "HookRec"),
                 $"{jabState} {crossState} {hookState}");
             Check("each hit registers its damage (9, 13.5, 22.5) and the hook knocks down", Mathf.Abs(afterJab - 9f) < 0.01f && Mathf.Abs(combo - 45f) < 0.01f
@@ -1672,11 +1681,12 @@ namespace PalmCity
                 Check($"{name}: the arms swing opposite the legs, elbows bent near a right angle, hands passing back by the hips",
                     cl < -0.6f && cr < -0.6f && rangeL > minRange && rangeR > minRange && eMean > 75f && eMean < 105f && eMin > 60f && eMax < 125f && behind < -0.02f,
                     $"arm/leg same side corr L={cl:F2} R={cr:F2}, swing L={rangeL:F0} R={rangeR:F0} deg (want > {minRange}), elbow {eMin:F0}-{eMax:F0} mean {eMean:F0}, hand back to {behind:F2} m");
-                lean = lean / Mathf.Max(1, nl) - stand;
+                lean = lean / Mathf.Max(1, nl);
+                // (hips to neck, so the spine's own forward curve counts: about 10 degrees jogging upright)
                 if (mode == 2)
-                    Check("sprint: the trunk leans into the run like San Andreas (8-25 degrees past standing)", lean > 8f && lean < 25f, $"lean {lean:F1} deg past standing ({stand:F1} standing)");
+                    Check("sprint: the trunk leans into the run like San Andreas (hips to neck 15-32 degrees forward)", lean > 15f && lean < 32f, $"lean {lean:F1} deg ({stand:F1} standing)");
                 else
-                    Check("jog: the trunk stays fairly upright (under 15 degrees past standing)", lean > -3f && lean < 15f, $"lean {lean:F1} deg past standing ({stand:F1} standing)");
+                    Check("jog: the trunk stays fairly upright (hips to neck under 15 degrees)", lean > -3f && lean < 15f, $"lean {lean:F1} deg ({stand:F1} standing)");
                 yield return new WaitForSeconds(0.5f);
             }
             TrafficBack(game);
