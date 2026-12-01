@@ -42,6 +42,46 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Worn rubber floor tiles: 1 m interlocking tiles with dark seams, fleck and scuffs. halfSize = the floor's half extents (m).</summary>
+        public static Material RubberFloor(Vector2 halfSize)
+        {
+            const int N = 512;   // two tiles across the texture
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { name = "Gym Rubber Tiles", wrapMode = TextureWrapMode.Repeat, anisoLevel = 4 };
+            var px = new Color[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float u = x / (float)N, v = y / (float)N;
+                    float tu = Mathf.Repeat(u * 2f, 1f), tv = Mathf.Repeat(v * 2f, 1f);
+                    float edge = Mathf.Min(Mathf.Min(tu, 1f - tu), Mathf.Min(tv, 1f - tv));
+                    // a jigsaw-ish join: the seam wobbles a little
+                    float wob = 0.006f * Mathf.Sin((tu + tv) * 6.283f * 6f);
+                    float seam = Mathf.SmoothStep(0.004f, 0.012f, edge + wob);
+                    float fleck = TexNoise.Hash(x, y, 91) > 0.93f ? 0.06f : 0f;          // coloured EPDM fleck
+                    float scuff = TexNoise.Fbm(u, v, 6, 4, 92);
+                    float tileShade = 0.9f + 0.1f * TexNoise.Hash(Mathf.FloorToInt(u * 2f), Mathf.FloorToInt(v * 2f), 93);
+                    float g = (0.20f + 0.05f * TexNoise.Fbm(u, v, 48, 2, 94)) * tileShade;
+                    g += 0.07f * Mathf.SmoothStep(0.55f, 0.8f, scuff);                  // chalky, worn patches
+                    g = g * Mathf.Lerp(0.35f, 1f, seam) + fleck;
+                    px[y * N + x] = new Color(g * 0.98f, g, g * 1.04f, 1f);
+                }
+            tex.SetPixels(px); tex.Apply(true);
+            var m = new Material(Shader.Find("Standard")) { name = "Gym Rubber Floor" };
+            m.mainTexture = tex;
+            m.mainTextureScale = new Vector2(halfSize.x, halfSize.y);   // box top face spans the floor: halfSize repeats = 1 m tiles
+            m.SetFloat("_Glossiness", 0.18f);
+            return m;
+        }
+
+        /// <summary>A vinyl training mat in a colour, with the wear texture.</summary>
+        public static Material MatMaterial(Color c)
+        {
+            var m = new Material(Shader.Find("Standard")) { name = "Gym Training Mat" };
+            m.color = c; m.mainTexture = Wear; m.mainTextureScale = new Vector2(1.5f, 0.8f);
+            m.SetFloat("_Glossiness", 0.35f);
+            return m;
+        }
+
         static Material MatFor(string name)
         {
             if (s_mats.TryGetValue(name, out Material m)) return m;

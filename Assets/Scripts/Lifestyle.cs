@@ -568,7 +568,7 @@ namespace PalmCity
         {
             Transform room = new GameObject("Gym Room").transform;
             room.SetParent(gym, false);
-            Color wall = new Color(0.78f, 0.75f, 0.68f), trim = new Color(0.12f, 0.12f, 0.13f), ceiling = new Color(0.82f, 0.82f, 0.80f);
+            Color wall = new Color(0.78f, 0.75f, 0.68f), trim = new Color(0.12f, 0.12f, 0.13f), ceiling = new Color(0.50f, 0.50f, 0.48f);
             float t = 0.2f, h = GymWallHeight, hx = GymHalfX, hz = GymHalfZ;
             Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Concrete, 1.5f, 1f);
             Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 1.5f, 1f);
@@ -612,8 +612,10 @@ namespace PalmCity
             if (mr != null)
             {
                 Material m = new Material(mr.sharedMaterial);
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 1f);
-                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.97f);
+                // silvered glass: mostly the reflection, but a pale base so it never reads as a black wall
+                m.color = new Color(0.72f, 0.76f, 0.78f);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.7f);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.96f);
                 mr.sharedMaterial = m;
             }
             var probeGo = new GameObject("Gym Reflections");
@@ -626,27 +628,36 @@ namespace PalmCity
             probe.boxProjection = true;
             probe.resolution = 128;
 
-            // strip lights on the ceiling, each a glowing panel with a real light under it
+            // fluorescent fixtures like SA's gyms: a metal housing with two warm tubes in each, two rows of three, and a
+            // warm, dim light under each (the old bright panels against a white ceiling blew out to white)
             GymLights = 0;
-            for (int i = -1; i <= 1; i++)
-            {
-                GameObject panel = Prims.Box("Strip Light", room, new Vector3(0f, h - 0.05f, i * 2.8f), new Vector3(2.6f, 0.05f, 0.3f), new Color(1f, 0.98f, 0.92f), false);
-                Renderer pr = panel.GetComponent<Renderer>();
-                if (pr != null)
+            Color housing = new Color(0.32f, 0.33f, 0.34f);
+            for (int row = -1; row <= 1; row += 2)
+                for (int i = -1; i <= 1; i++)
                 {
-                    Material m = new Material(pr.sharedMaterial);
-                    m.EnableKeyword("_EMISSION");
-                    m.SetColor("_EmissionColor", new Color(1f, 0.97f, 0.9f) * 2.2f);
-                    pr.sharedMaterial = m;
+                    Vector3 at = new Vector3(row * 2.0f, h - 0.09f, i * 3.6f);
+                    Prims.Box("Light Housing", room, at + Vector3.up * 0.04f, new Vector3(0.36f, 0.08f, 1.9f), housing, false, Surface.Paint);
+                    for (int tube = -1; tube <= 1; tube += 2)
+                    {
+                        GameObject tb = Prims.Make(PrimitiveType.Cylinder, "Fluorescent Tube", room, at + new Vector3(tube * 0.08f, -0.03f, 0f), new Vector3(0.045f, 0.88f, 0.045f), new Color(1f, 0.97f, 0.9f), false);
+                        tb.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                        Renderer tr = tb.GetComponent<Renderer>();
+                        if (tr != null)
+                        {
+                            Material m = new Material(tr.sharedMaterial);
+                            m.EnableKeyword("_EMISSION");
+                            m.SetColor("_EmissionColor", new Color(1f, 0.93f, 0.8f) * 0.9f);
+                            tr.sharedMaterial = m;
+                        }
+                    }
+                    var lightGo = new GameObject("Gym Light");
+                    lightGo.transform.SetParent(room, false);
+                    lightGo.transform.localPosition = at + Vector3.down * 0.45f;
+                    Light l = lightGo.AddComponent<Light>();
+                    l.type = LightType.Point; l.range = 6.5f; l.intensity = 0.75f; l.color = new Color(1f, 0.88f, 0.72f);
+                    l.shadows = LightShadows.None;
+                    GymLights++;
                 }
-                var lightGo = new GameObject("Gym Light");
-                lightGo.transform.SetParent(room, false);
-                lightGo.transform.localPosition = new Vector3(0f, h - 0.35f, i * 2.8f);
-                Light l = lightGo.AddComponent<Light>();
-                l.type = LightType.Point; l.range = 7.5f; l.intensity = 1.6f; l.color = new Color(1f, 0.96f, 0.88f);
-                l.shadows = LightShadows.None;
-                GymLights++;
-            }
 
             // (a sign's picture faces away from its rotation's forward, so forward points into the wall)
             // posters: the gym's own name inside over the mirror, and pump-up posters round the walls
@@ -765,6 +776,34 @@ namespace PalmCity
             GymKit.Put("standing_fan", gym, new Vector3(4.45f, 0f, 3.75f), -120f);
             GymKit.Put("wall_clock", gym, new Vector3(4.86f, 2.95f, 2.0f), -90f, 1f, false);
             GymKit.Put("barbell_loaded", gym, new Vector3(-3.25f, 1.35f - 0.225f * 0.72f, 4.45f), 0f, 0.72f, false);   // racked in the power rack
+            // the floor: worn interlocking rubber tiles (1 m, seams, speckle, scuffs) instead of plain black
+            Transform floor = gym.Find("Mat");
+            if (floor != null)
+            {
+                Renderer fr = floor.GetComponent<Renderer>();
+                fr.SetPropertyBlock(null);
+                fr.sharedMaterial = GymKit.RubberFloor(new Vector2(GymHalfX - 0.1f, GymHalfZ - 0.1f));
+            }
+            // blue training mats in the middle like SA's gym floor: 2 x 1 m panels with seams between them
+            Material blue = GymKit.MatMaterial(new Color(0.13f, 0.27f, 0.58f));
+            for (int mx = 0; mx < 2; mx++)
+                for (int mz = 0; mz < 3; mz++)
+                {
+                    GameObject panel = Prims.Box("Blue Mat", gym, new Vector3(-0.0f + mx * 2.02f, 0.078f, -1.55f + mz * 1.04f), new Vector3(1.99f, 0.035f, 1.01f), Color.white, false);
+                    panel.GetComponent<Renderer>().SetPropertyBlock(null);
+                    panel.GetComponent<Renderer>().sharedMaterial = blue;
+                }
+            GymKit.Put("battle_ropes", gym, new Vector3(3.75f, 0.06f, -0.35f), 0f, 1f, false);
+            GymKit.Put("plyo_box", gym, new Vector3(2.55f, 0.095f, -1.25f), 20f);
+            GymKit.Put("plyo_box", gym, new Vector3(1.75f, 0.095f, -1.45f), -10f, 0.8f);
+            GymKit.Put("bumper_plate_stack", gym, new Vector3(-0.75f, 0.095f, -1.6f), 0f, 1f, false);
+            GymKit.Put("foam_roller", gym, new Vector3(-0.65f, 0.095f, 0.85f), 70f, 1f, false);
+            GymKit.Put("yoga_mat_rolled", gym, new Vector3(-0.3f, 0.095f, 1.05f), 15f, 1f, false);
+            GymKit.Put("towel_folded", gym, new Vector3(-1.9f, 0.47f, -1.85f), 10f, 1f, false);
+            GymKit.Put("towel_folded", gym, new Vector3(0.2f, 0.47f, 4.75f), -5f, 1f, false);
+            GymKit.Put("water_bottle", gym, new Vector3(-0.85f, 0.06f, 2.0f), 0f, 1f, false);
+            GymKit.Put("water_bottle", gym, new Vector3(1.85f, 0.06f, 1.95f), 0f, 1f, false);
+            GymKit.Put("water_bottle", gym, new Vector3(1.0f, 0.06f, -2.7f), 0f, 1f, false);
             GymKit.Put("dumbbell_single", gym, new Vector3(-2.6f, 0.06f, -0.9f), 30f, 1f, false);
             GymKit.Put("dumbbell_single", gym, new Vector3(-2.45f, 0.06f, -0.55f), 75f, 1f, false);
         }
