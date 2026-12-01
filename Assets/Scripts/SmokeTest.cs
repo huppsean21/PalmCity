@@ -2010,6 +2010,16 @@ namespace PalmCity
             Snapshot("swim_under", p + new Vector3(3.2f, 0.6f, -1.5f), p);
             {
                 Debug.Log("SMOKE INFO: see-through or glowing near the diver: " + Glowing(p, 6f));
+                {
+                    // the same picture without the finishing effects (bloom etc), to tell a bloom flood from real geometry
+                    float withFx = m_lastWhite;
+                    PostFX fx = Camera.main != null ? Camera.main.GetComponent<PostFX>() : null;
+                    if (fx != null) fx.enabled = false;
+                    Snapshot("swim_under_nofx", p + new Vector3(3.2f, 0.6f, -1.5f), p);
+                    if (fx != null) fx.enabled = true;
+                    Debug.Log($"SMOKE INFO: under-water near-white with post effects {withFx * 100f:F1}%, without {m_lastWhite * 100f:F1}% (post effects on camera: {fx != null})");
+                    m_lastWhite = withFx;
+                }
 #if UNITY_EDITOR
                 Check("under water nothing glows blown-out white round the swimmer (San Andreas murk has no white blobs): near-white under 3% of the picture",
                     m_lastWhite >= 0f && m_lastWhite < 0.03f, $"near-white {m_lastWhite * 100f:F1}% of swim_under");
