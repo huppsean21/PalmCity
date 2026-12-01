@@ -1954,6 +1954,35 @@ namespace PalmCity
             GameInput.overrideMove = Vector2.zero;
             Debug.Log($"SMOKE INFO: video swim {clip3:F1}-{Time.time:F1}s, surfaced {(swim != null ? swim.Surfaced : 0)}x");
             rec.End();
+            {
+                // dark-line hunt: the first surfacing frame's view (1.8 m down, looking a little down, portrait),
+                // normal / without the underside sheet / without post effects / with the near plane pulled in
+                Vector3 dp = player.transform.position;
+                float? dsy = Water.Surface(dp);
+                if (dsy.HasValue)
+                {
+                    Vector3 dl = new Vector3(dp.x + 2.6f, dsy.Value - 1.8f, dp.z), dat = new Vector3(dp.x, dsy.Value - 1.9f, dp.z);
+                    GameObject dUnder = GameObject.Find("Water Underside");
+                    PostFX dfx = Camera.main != null ? Camera.main.GetComponent<PostFX>() : null;
+                    Snapshot("dark_a_normal", dl, dat, 480, 640);
+                    Debug.Log($"SMOKE INFO: dark line a normal: top {m_lastTopLum:F3} bottom {m_lastBottomLum:F3}");
+                    if (dUnder != null) dUnder.SetActive(false);
+                    Snapshot("dark_b_nosheet", dl, dat, 480, 640);
+                    Debug.Log($"SMOKE INFO: dark line b no sheet: top {m_lastTopLum:F3}");
+                    if (dUnder != null) dUnder.SetActive(true);
+                    if (dfx != null) dfx.enabled = false;
+                    Snapshot("dark_c_nofx", dl, dat, 480, 640);
+                    Debug.Log($"SMOKE INFO: dark line c no post fx (had {dfx != null}): top {m_lastTopLum:F3}");
+                    if (dfx != null) dfx.enabled = true;
+                    float dnear = Camera.main.nearClipPlane;
+                    Camera.main.nearClipPlane = 0.02f;
+                    Snapshot("dark_d_near", dl, dat, 480, 640);
+                    Camera.main.nearClipPlane = dnear;
+                    Debug.Log($"SMOKE INFO: dark line d near 0.02: top {m_lastTopLum:F3}");
+                    Snapshot("dark_e_land", dl, dat, 1280, 720);
+                    Debug.Log($"SMOKE INFO: dark line e landscape: top {m_lastTopLum:F3}");
+                }
+            }
             Debug.Log($"SMOKE INFO: video {rec.Frames} frames at {rec.fps} fps ({rec.Frames / (float)rec.fps:F1} s)");
             game.Heat.calm = wasCalm;
         }
