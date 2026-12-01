@@ -47,10 +47,7 @@ Shader "Hidden/PalmCity/PostFX"
         half3 c = Box(i.uv, 1.0);
         // a NaN or infinite pixel (a bad normal, a zero-length vector in some shader) would otherwise flood the
         // whole bloom chain and come out as big white blobs round it: such pixels add no glow
-        // (tested on the bit pattern too: fast-math compilers may fold isnan away)
-        float3 cf = c;
-        uint3 bits = asuint(cf) & 0x7f800000;
-        if (any(bits == 0x7f800000) || any(isnan(cf)) || any(cf < 0.0)) c = half3(0.0, 0.0, 0.0);
+        if (any(isnan(c)) || any(isinf(c)) || any(c < 0.0)) c = half3(0.0, 0.0, 0.0);
         half brightness = max(c.r, max(c.g, c.b));
         half keep = max(0.0, brightness - _Threshold) / max(brightness, 0.0001);
         return half4(min(c * keep, 20.0), 1.0);
