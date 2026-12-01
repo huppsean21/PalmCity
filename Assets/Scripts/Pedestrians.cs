@@ -15,7 +15,17 @@ namespace PalmCity
         public static Pedestrians Instance { get; private set; }
 
         public readonly List<Pedestrian> All = new List<Pedestrian>();
-        public int target = 22;
+        /// <summary>How many people to keep around; below zero, follow the density setting (see Density).</summary>
+        public int target = -1;
+        /// <summary>The number the streets are filling towards right now.</summary>
+        public int TargetNow { get; private set; }
+        /// <summary>Bodies ever built, and how many are waiting in the pool. Nobody is ever destroyed:
+        /// people who leave the ring go back in the pool and come out again somewhere else.</summary>
+        public int Created { get; private set; }
+        public int Pooled => m_pool.Count;
+        public int Recycled { get; private set; }
+        readonly Stack<Pedestrian> m_pool = new Stack<Pedestrian>();
+        readonly List<Vector3> m_centres = new List<Vector3>();
         /// <summary>Tests keep the streets empty until they ask for people.</summary>
         public bool frozen;
         public bool Ready { get; private set; }
@@ -63,27 +73,58 @@ namespace PalmCity
         void Update()
         {
             Game game = Game.Instance;
-            if (!Ready || frozen || game == null || game.Player == null)
+            if (!Ready || frozen || game == null || game.Player == null || !Density.HostSpawns)
                 return;
 
-            Vector3 centre = game.Player.transform.position;
+            Density.Centres(m_centres);
             All.RemoveAll(p => p == null);
+            TargetNow = target >= 0 ? target : Density.Total(m_centres, Density.PeopleNear);
 
-            // people far behind the player are moved to somewhere nearer
-            foreach (Pedestrian p in All)
+            // people who have left the ring (or lie dead long enough) go back in the pool; with too many
+            // about (night falling, density lowered), the furthest unseen ones go first
+            int excess = All.Count - TargetNow;
+            for (int i = All.Count - 1; i >= 0; i--)
             {
-                if (!p.Dead && Vector3.Distance(p.transform.position, centre) > 185f)
-                    Place(p, centre);
+                Pedestrian p = All[i];
+                float d = Density.Nearest(m_centres, p.transform.position);
+                bool gone = p.Dead ? p.DeadFor > 18f && (d > 40f || !Density.InView(p.transform.position))
+                    : d > Density.PeopleDespawn || (d > Density.PeopleUnseen && !Density.InView(p.transform.position))
+                    || (excess > 0 && d > 60f && !Density.InView(p.transform.position));
+                if (gone)
+                {
+                    Despawn(p);
+                    excess--;
+                }
             }
 
-            if (All.Count < target && Time.time >= m_nextSpawn)
+            // fill up quickly when the street is empty (a new game, a teleport), steadily otherwise
+            int missing = TargetNow - All.Count;
+            if (missing > 0 && Time.time >= m_nextSpawn)
             {
-                m_nextSpawn = Time.time + 0.15f;
-                Spawn(centre);
+                m_nextSpawn = Time.time + (missing > 15 ? 0f : 0.12f);
+                for (int n = Mathf.Min(missing, missing > 15 ? 4 : 1); n > 0; n--)
+                    Spawn(m_centres[Random.Range(0, m_centres.Count)]);
             }
         }
 
+        void Despawn(Pedestrian p)
+        {
+            All.Remove(p);
+            p.gameObject.SetActive(false);
+            m_pool.Push(p);
+            Recycled++;
+        }
+
         void Spawn(Vector3 centre)
+        {
+            Pedestrian p = m_pool.Count > 0 ? m_pool.Pop() : Build();
+            p.gameObject.SetActive(true);
+            p.Revive();
+            All.Add(p);
+            Place(p, centre);
+        }
+
+        Pedestrian Build()
         {
             // take the models in turn, so the street always shows a mix
             int v = m_spawned++ % m_variants.Length;
@@ -112,8 +153,8 @@ namespace PalmCity
 
             Pedestrian p = go.AddComponent<Pedestrian>();
             p.Init(this, anim, prefab.name);
-            All.Add(p);
-            Place(p, centre);
+            Created++;
+            return p;
         }
 
         /// <summary>Puts a person on a pavement somewhere around the player, not too close.</summary>
@@ -123,14 +164,16 @@ namespace PalmCity
             int cbx = Mathf.Clamp(Mathf.FloorToInt((centre.x - CityBuilder.BlockOrigin(0, 0).x + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
             int cbz = Mathf.Clamp(Mathf.FloorToInt((centre.z - CityBuilder.BlockOrigin(0, 0).z + step * 0.5f) / step), 0, CityBuilder.Blocks - 1);
 
-            for (int attempt = 0; attempt < 20; attempt++)
+            for (int attempt = 0; attempt < 24; attempt++)
             {
                 int bx = Mathf.Clamp(cbx + Random.Range(-2, 3), 0, CityBuilder.Blocks - 1);
                 int bz = Mathf.Clamp(cbz + Random.Range(-2, 3), 0, CityBuilder.Blocks - 1);
                 int from = Random.Range(0, 4), dir = Random.value < 0.5f ? 1 : -1;
                 p.SetRoute(bx, bz, from, dir, Random.value);
                 float d = Vector3.Distance(p.transform.position, centre);
-                if (d > 30f && d < 170f)
+                // in the ring, and out of sight unless far off (people don't pop up in front of you)
+                bool hidden = d > 80f || !Density.InView(p.transform.position);
+                if (d > Density.PeopleSpawnMin && d < Density.PeopleSpawnMax && (hidden || attempt > 16))
                     return;
             }
         }
@@ -146,6 +189,15 @@ namespace PalmCity
         }
 
         public void NoteKilled() { Killed++; }
+
+        /// <summary>How many people are on each level of animation detail (0 full, 1 reduced, 2 distant).</summary>
+        public int AtDetail(int tier)
+        {
+            int n = 0;
+            foreach (Pedestrian p in All)
+                if (p != null && p.Detail == tier) n++;
+            return n;
+        }
 
         /// <summary>The nearest living person in front of a point, within reach.</summary>
         public Pedestrian InFront(Vector3 from, Vector3 forward, float reach)
@@ -169,8 +221,8 @@ namespace PalmCity
 
         public void Clear()
         {
-            foreach (Pedestrian p in All)
-                if (p != null) Destroy(p.gameObject);
+            for (int i = All.Count - 1; i >= 0; i--)
+                if (All[i] != null) Despawn(All[i]);
             All.Clear();
         }
     }
@@ -188,26 +240,58 @@ namespace PalmCity
 
         Pedestrians m_owner;
         Animator m_anim;
-        const string m_walk = "Walk", m_run = "Run", m_idle = "Idle", m_punch = "Punch", m_death = "Death";
+        const string m_punch = "Punch", m_death = "Death";
         string m_playing;
         /// <summary>Which body model this person wears.</summary>
         public string Variant { get; private set; }
         int m_bx, m_bz, m_from, m_to, m_dir;
         float m_lane, m_speed, m_stateUntil, m_nextPunch, m_pause, m_deadAt;
         bool m_jogger;
+        /// <summary>True for people who jog instead of walking.</summary>
+        public bool Jogger => m_jogger;
+        /// <summary>Tests: keep walking steadily (no stopping for a moment).</summary>
+        public bool HoldPace;
+        const string m_locomotion = "Locomotion";
 
         static readonly int[] Sx = { -1, 1, 1, -1 }, Sz = { -1, -1, 1, 1 };
+
+        /// <summary>Animation detail by distance from the camera: full close up, a few updates a second further
+        /// out (no shadows, two bones per vertex), very few far away.</summary>
+        public const float NearDetail = 40f, MidDetail = 100f;
+        public int Detail { get; private set; } = -1;
+        public float DeadFor => Dead ? Time.time - m_deadAt : 0f;
+        SkinnedMeshRenderer[] m_skins = new SkinnedMeshRenderer[0];
+        float m_lodTime;
+        int m_lodSlot;
 
         public void Init(Pedestrians owner, Animator anim, string variant)
         {
             m_owner = owner;
             m_anim = anim;
             Variant = variant;
+            m_skins = GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            m_lodSlot = Random.Range(0, 24);
+            Revive();
+        }
+
+        /// <summary>Fresh out of the pool: a new temperament and pace.</summary>
+        public void Revive()
+        {
+            m_playing = null;
+            m_pause = 0f;
+            HoldPace = false;
+            Detail = -1;
 
             float roll = Random.value;
             mood = roll < 0.5f ? Mood.Calm : roll < 0.8f ? Mood.Nervous : Mood.Aggressive;
             m_jogger = Random.value < 0.12f;
             m_speed = m_jogger ? Random.Range(3.0f, 3.6f) : Random.Range(1.2f, 1.8f);
+            if (m_anim != null)
+            {
+                m_anim.enabled = true;
+                m_anim.SetBool(CharacterKit.GroundedId, true);
+                m_anim.SetBool(CharacterKit.SeatedId, false);
+            }
         }
 
         Vector3 Corner(int bx, int bz, int k)
@@ -230,7 +314,19 @@ namespace PalmCity
             state = State.Walk;
             health = 100f;
             GetComponent<Collider>().enabled = true;
-            Play(m_jogger ? m_run : m_walk, 1f);
+            Move(m_speed);
+        }
+
+        /// <summary>
+        /// Walking and running go through the animator's speed blend (the same one the player uses), whose
+        /// thresholds are the clips' own ground speeds, so steps match the pace at any speed.
+        /// </summary>
+        void Move(float speed)
+        {
+            if (m_anim == null)
+                return;
+            m_anim.SetFloat(CharacterKit.SpeedId, speed);
+            Play(m_locomotion, speed > CharacterKit.SprintClipSpeed ? speed / CharacterKit.SprintClipSpeed : 1f);
         }
 
         void Play(string clip, float speed)
@@ -254,19 +350,16 @@ namespace PalmCity
 
             if (state == State.Dead)
             {
-                if (Time.time - m_deadAt > 18f)
-                    m_owner.Place(this, player.transform.position);
                 return;
             }
 
-            // out of sight: no animation work
             float toPlayer = Vector3.Distance(transform.position, player.transform.position);
-            if (m_anim != null)
-                m_anim.enabled = toPlayer < 110f;
+            Camera cam = Camera.main;
+            UpdateDetail(cam != null ? Vector3.Distance(transform.position, cam.transform.position) : toPlayer, dt);
 
             if (m_owner.frozen)
             {
-                Play(m_idle, 1f);
+                Move(0f);
                 return;
             }
 
@@ -290,7 +383,7 @@ namespace PalmCity
                 else if (toPlayer > 1.25f)
                 {
                     MoveTowards(player.transform.position, 4.6f, dt);
-                    Play(m_run, 1.0f);
+                    Move(4.6f);
                     return;
                 }
                 else
@@ -311,10 +404,10 @@ namespace PalmCity
             if (m_pause > 0f)
             {
                 m_pause -= dt;
-                Play(m_idle, 1f);
+                Move(0f);
                 return;
             }
-            if (state == State.Walk && !m_jogger && Random.value < dt * 0.02f)
+            if (state == State.Walk && !m_jogger && !HoldPace && Random.value < dt * 0.02f)
                 m_pause = Random.Range(2f, 6f);
 
             bool fleeing = state == State.Flee;
@@ -323,7 +416,37 @@ namespace PalmCity
             goal.y = transform.position.y;
             if (MoveTowards(goal, speed, dt))
                 NextCorner();
-            Play(fleeing || m_jogger ? m_run : m_walk, fleeing ? 1.1f : (m_jogger ? m_speed / 4.2f : m_speed / 1.5f));
+            Move(speed);
+        }
+
+        void UpdateDetail(float distance, float dt)
+        {
+            if (m_anim == null)
+                return;
+            int tier = distance < NearDetail || m_anim.cullingMode == AnimatorCullingMode.AlwaysAnimate ? 0 : distance < MidDetail ? 1 : 2;
+            if (tier != Detail)
+            {
+                Detail = tier;
+                m_anim.enabled = tier == 0;
+                m_lodTime = 0f;
+                foreach (SkinnedMeshRenderer r in m_skins)
+                {
+                    if (r == null) continue;
+                    r.shadowCastingMode = tier == 0 ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.quality = tier == 0 ? SkinQuality.Bone4 : tier == 1 ? SkinQuality.Bone2 : SkinQuality.Bone1;
+                }
+            }
+            if (tier == 0)
+                return;
+
+            // by hand, every few frames, with the time saved up (so the stride still matches the pace)
+            m_lodTime += dt;
+            int every = tier == 1 ? 3 : 8;
+            if ((Time.frameCount + m_lodSlot) % every == 0)
+            {
+                m_anim.Update(m_lodTime);
+                m_lodTime = 0f;
+            }
         }
 
         void NextCorner()
@@ -468,6 +591,7 @@ namespace PalmCity
             health = 0f;
             GetComponent<Collider>().enabled = false;
             if (m_anim != null) m_anim.enabled = true;
+            Detail = 0;
             m_playing = null;
             Play(m_death, 1f);
             m_owner.NoteKilled();

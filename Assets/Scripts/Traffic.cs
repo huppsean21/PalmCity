@@ -14,7 +14,16 @@ namespace PalmCity
         public static Traffic Instance { get; private set; }
 
         public readonly List<TrafficCar> Cars = new List<TrafficCar>();
-        public int target = 16;
+        /// <summary>How many cars to keep driving; below zero, follow the density setting (see Density).</summary>
+        public int target = -1;
+        public int TargetNow { get; private set; }
+        /// <summary>Cars ever built and cars waiting in the pool. Cars that leave the ring go back in the pool
+        /// and are reused somewhere else; only a car that turns into a normal car is gone for good.</summary>
+        public int Created { get; private set; }
+        public int Pooled => m_pool.Count;
+        public int Recycled { get; private set; }
+        readonly List<TrafficCar> m_pool = new List<TrafficCar>();
+        readonly List<Vector3> m_centres = new List<Vector3>();
         /// <summary>Tests hold the traffic still so it cannot get in the way.</summary>
         public bool frozen;
         public float minSpawnDistance = 60f;
@@ -36,11 +45,35 @@ namespace PalmCity
         void Update()
         {
             Cars.RemoveAll(c => c == null);
+            Density.Centres(m_centres);
+            if (m_centres.Count == 0)
+                m_centres.Add(Vector3.zero);
 
-            if (Cars.Count < target && Time.time >= m_nextSpawn)
+            if (Density.HostSpawns)
             {
-                m_nextSpawn = Time.time + (Time.timeSinceLevelLoad < 2f ? 0f : 1.5f);
-                TrySpawn();
+                TargetNow = target >= 0 ? target : Density.Total(m_centres, Density.CarsNear);
+
+                // cars that have left the ring go back in the pool (the furthest unseen first when there are too many)
+                int excess = Cars.Count - TargetNow;
+                for (int i = Cars.Count - 1; i >= 0; i--)
+                {
+                    TrafficCar car = Cars[i];
+                    float d = Density.Nearest(m_centres, car.transform.position);
+                    if (d > Density.CarsDespawn || (excess > 0 && d > 130f && !Density.InView(car.transform.position)))
+                    {
+                        Despawn(car);
+                        excess--;
+                    }
+                }
+
+                int missing = TargetNow - Cars.Count;
+                if (missing > 0 && Time.time >= m_nextSpawn)
+                {
+                    bool filling = Time.timeSinceLevelLoad < 2f || missing > 10;
+                    m_nextSpawn = Time.time + (filling ? 0f : 0.4f);
+                    for (int n = filling ? Mathf.Min(missing, 3) : 1; n > 0; n--)
+                        TrySpawn(m_centres[Random.Range(0, m_centres.Count)]);
+                }
             }
 
             // far cars cast no shadows; very far ones are not drawn
@@ -53,26 +86,61 @@ namespace PalmCity
             }
         }
 
-        void TrySpawn()
+        void Despawn(TrafficCar car)
         {
-            Game game = Game.Instance;
-            Vector3 avoid = game != null && game.Player != null ? game.Player.transform.position : Vector3.zero;
+            Cars.Remove(car);
+            car.gameObject.SetActive(false);
+            m_pool.Add(car);
+            Recycled++;
+        }
 
-            for (int attempt = 0; attempt < 12; attempt++)
+        /// <summary>Puts every car back in the pool (tests, a new game).</summary>
+        public void Clear()
+        {
+            for (int i = Cars.Count - 1; i >= 0; i--)
+                if (Cars[i] != null) Despawn(Cars[i]);
+            Cars.Clear();
+        }
+
+        void TrySpawn(Vector3 centre)
+        {
+            float step = CityBuilder.BlockSize + CityBuilder.RoadWidth;
+            int ci = Mathf.RoundToInt((centre.x - CityBuilder.RoadCentre(0)) / step), cj = Mathf.RoundToInt((centre.z - CityBuilder.RoadCentre(0)) / step);
+            float near = Mathf.Max(minSpawnDistance, Density.CarsSpawnMin);
+
+            for (int attempt = 0; attempt < 16; attempt++)
             {
-                int i = Random.Range(0, CityBuilder.Blocks + 1), j = Random.Range(0, CityBuilder.Blocks + 1), dir = Random.Range(0, 4);
+                int i = Mathf.Clamp(ci + Random.Range(-3, 4), 0, CityBuilder.Blocks), j = Mathf.Clamp(cj + Random.Range(-3, 4), 0, CityBuilder.Blocks), dir = Random.Range(0, 4);
                 int ni = NextI(i, dir), nj = NextJ(j, dir);
                 if (!Valid(ni, nj))
                     continue;
 
                 Vector3 pos = Vector3.Lerp(Node(i, j), Node(ni, nj), Random.Range(0.25f, 0.75f)) + Right(dir) * LaneOffset;
-                if (Vector3.Distance(pos, avoid) < minSpawnDistance)
+                float d = Density.Nearest(m_centres, pos);
+                if (d < near || d > Density.CarsSpawnMax)
+                    continue;
+                if (d < 140f && attempt < 12 && Density.InView(pos))
                     continue;
                 if (Physics.CheckBox(pos + Vector3.up * 1.2f, new Vector3(2.6f, 0.7f, 2.6f)))
                     continue;
 
                 CarType type = Random.value < 0.2f ? CarType.Sports : (Random.value < 0.2f ? CarType.Truck : CarType.Sedan);
-                Cars.Add(TrafficCar.Create(this, type, Random.Range(0, 40), pos, dir, ni, nj));
+                TrafficCar car = null;
+                for (int k = m_pool.Count - 1; k >= 0; k--)
+                {
+                    if (m_pool[k] == null) { m_pool.RemoveAt(k); continue; }
+                    if (m_pool[k].type == type || k == 0) { car = m_pool[k]; m_pool.RemoveAt(k); break; }
+                }
+                if (car != null)
+                {
+                    car.Reuse(pos, dir, ni, nj);
+                }
+                else
+                {
+                    car = TrafficCar.Create(this, type, Random.Range(0, 40), pos, dir, ni, nj);
+                    Created++;
+                }
+                Cars.Add(car);
                 return;
             }
         }
@@ -143,6 +211,30 @@ namespace PalmCity
 
             car.m_goal = car.ExitPoint();
             return car;
+        }
+
+        /// <summary>Back out of the pool: a new place on the road, ready to drive.</summary>
+        public void Reuse(Vector3 position, int dir, int ni, int nj)
+        {
+            Vector3 at = new Vector3(position.x, 0.03f, position.z);
+            Quaternion rotation = Quaternion.LookRotation(Traffic.Forward(dir));
+            transform.SetPositionAndRotation(at, rotation);
+            m_dir = dir; m_ni = ni; m_nj = nj;
+            m_yaw = rotation.eulerAngles.y;
+            m_cruise = Random.Range(9f, 13f);
+            Speed = 0f;
+            m_turning = false;
+            m_gone = false;
+            m_blocked = 0f;
+            m_ignoreUntil = 0f;
+            m_detail = -1;
+            m_goal = ExitPoint();
+            gameObject.SetActive(true);
+            if (m_body != null)
+            {
+                m_body.position = at;
+                m_body.rotation = rotation;
+            }
         }
 
         Vector3 ExitPoint() => Traffic.Node(m_ni, m_nj) - Traffic.Forward(m_dir) * 10f + Traffic.Right(m_dir) * Traffic.LaneOffset;
