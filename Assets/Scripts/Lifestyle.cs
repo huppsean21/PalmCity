@@ -399,6 +399,63 @@ namespace PalmCity
             AddPlace(root, Kind.Weights, "lift weights", new Vector3(-8.3f, y, 0.55f), 180f);
             AddPlace(root, Kind.Treadmill, "run on the treadmill", new Vector3(-8.3f, y + 0.2f, 2.7f), 0f);
 
+            // the gym's name over the east side, facing the park centre: Iron Grotto (a parody, not a real gym)
+            for (int side = -1; side <= 1; side += 2)
+                Prims.Box("Sign Post", gym, new Vector3(3.6f, 1.75f, side * 3.1f), new Vector3(0.14f, 3.5f, 0.14f), steel);
+            Sign(gym, "gym_sign", new Vector3(3.62f, 3.55f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector2(6.4f, 1.6f));
+
+            // exercise bike: frame, saddle, cranks that turn, bars
+            Transform bike = new GameObject("Exercise Bike").transform;
+            bike.SetParent(gym, false);
+            bike.localPosition = new Vector3(2.3f, 0f, 2.4f);
+            Prims.Box("Base", bike, new Vector3(0f, 0.05f, 0f), new Vector3(0.5f, 0.1f, 1.1f), black, true, Surface.Rubber);
+            Prims.Box("Flywheel Housing", bike, new Vector3(0f, 0.38f, 0.32f), new Vector3(0.14f, 0.55f, 0.55f), red, true, Surface.Paint);
+            GameObject post = Prims.Box("Seat Post", bike, new Vector3(0f, 0.5f, -0.25f), new Vector3(0.07f, 0.9f, 0.07f), steel, false);
+            post.transform.localRotation = Quaternion.Euler(-12f, 0f, 0f);
+            Prims.Box("Saddle", bike, new Vector3(0f, 0.95f, -0.32f), new Vector3(0.2f, 0.07f, 0.3f), black, false);
+            Prims.Box("Bar Post", bike, new Vector3(0f, 0.75f, 0.42f), new Vector3(0.07f, 0.8f, 0.07f), steel, false);
+            Prims.Box("Bars", bike, new Vector3(0f, 1.15f, 0.42f), new Vector3(0.55f, 0.05f, 0.05f), black, false);
+            Prims.Box("Console", bike, new Vector3(0f, 1.22f, 0.46f), new Vector3(0.2f, 0.12f, 0.04f), new Color(0.2f, 0.7f, 0.9f), false, Surface.Glass);
+            m_crank = new GameObject("Crank").transform;
+            m_crank.SetParent(bike, false);
+            m_crank.localPosition = new Vector3(0f, 0.36f, 0.05f);
+            m_bikePedals = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -0.17f : 0.17f, phase = i == 0 ? 0f : 180f;
+                Transform arm = new GameObject("Crank Arm").transform;
+                arm.SetParent(m_crank, false);
+                arm.localRotation = Quaternion.Euler(phase, 0f, 0f);
+                Prims.Box("Arm", arm, new Vector3(sx * 0.7f, -0.085f, 0f), new Vector3(0.03f, 0.17f, 0.03f), steel, false);
+                Transform pedal = new GameObject(i == 0 ? "pedal left" : "pedal right").transform;
+                pedal.SetParent(arm, false);
+                pedal.localPosition = new Vector3(sx, -0.17f, 0f);
+                Prims.Box("Pedal", pedal, Vector3.zero, new Vector3(0.1f, 0.025f, 0.07f), black, false);
+                m_bikePedals[i] = pedal;
+            }
+            m_bikeSeat = new GameObject("anchor seat").transform;
+            m_bikeSeat.SetParent(bike, false);
+            m_bikeSeat.localPosition = new Vector3(0f, 0.99f, -0.32f);
+            m_bikeGrips = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                m_bikeGrips[i] = new GameObject(i == 0 ? "grip left" : "grip right").transform;
+                m_bikeGrips[i].SetParent(bike, false);
+                m_bikeGrips[i].localPosition = new Vector3(i == 0 ? -0.24f : 0.24f, 1.15f, 0.42f);
+            }
+            m_bike = bike;
+            AddPlace(root, Kind.Bike, "ride the exercise bike", gym.TransformPoint(new Vector3(2.3f, 0f, 1.45f)) - root.position, 0f);
+
+            // the bench: seated dumbbell press
+            m_benchBells = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                m_benchBells[i] = Barbell(gym, new Vector3(-2.15f + i * 0.5f, 0.56f, -2.0f), steel, black, 0.07f, 0.28f);
+                m_benchBells[i].name = "Dumbbell";
+            }
+            m_benchRest = new[] { m_benchBells[0].localPosition, m_benchBells[1].localPosition };
+            AddPlace(root, Kind.Bench, "press on the bench", gym.TransformPoint(new Vector3(-1.9f, 0f, -1.95f)) - root.position, 0f);
+
             // --- burger stand, east of the spawn point ---
             Transform stand = new GameObject("Burger Stand").transform;
             stand.SetParent(root, false);
@@ -431,6 +488,14 @@ namespace PalmCity
             Prims.Box("Table Leg", stand, new Vector3(-2.9f, 0.37f, 3.2f), new Vector3(0.08f, 0.74f, 1.5f), black, false);
 
             AddPlace(root, Kind.Food, "order food", new Vector3(7.0f, y, 0f), 90f);
+
+            // --- Pluckin' Belle, the fried chicken shack on the south side ---
+            Transform chicken = Hut(root, "Pluckin' Belle", new Vector3(6.5f, y, -22.5f), new Color(0.96f, 0.93f, 0.86f), red);
+            chicken.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            Sign(chicken, "chicken_sign", new Vector3(0f, 4.15f, -1.0f), Quaternion.identity, new Vector2(6.0f, 1.5f));
+            for (int side = -1; side <= 1; side += 2)
+                Prims.Box("Sign Leg", chicken, new Vector3(side * 2.6f, 3.6f, -1.0f), new Vector3(0.12f, 0.8f, 0.12f), steel, false);
+            AddPlace(root, Kind.Food, "order chicken", new Vector3(6.5f, y, -18.6f), 180f).menu = ChickenMenu;
 
             // --- barber and clothes shop on the north side of the park ---
             Transform barber = Hut(root, "Barber", new Vector3(-16f, y, 22.5f), new Color(0.90f, 0.88f, 0.84f), new Color(0.15f, 0.25f, 0.55f));
@@ -486,6 +551,32 @@ namespace PalmCity
             ApplyToPlayer();
             ApplyLook();
         }
+
+        /// <summary>A flat painted sign board (its picture under Resources/City/Signs) facing local -z, turned by rot.</summary>
+        static void Sign(Transform parent, string picture, Vector3 pos, Quaternion rot, Vector2 size)
+        {
+            Texture2D tex = Resources.Load<Texture2D>("City/Signs/" + picture);
+            GameObject board = Prims.Box("Sign Board", parent, pos, new Vector3(size.x + 0.12f, size.y + 0.12f, 0.08f), new Color(0.1f, 0.1f, 0.11f), false);
+            board.transform.localRotation = rot;
+            GameObject face = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            face.name = "Sign " + picture;
+            Object.Destroy(face.GetComponent<Collider>());
+            face.transform.SetParent(board.transform, false);
+            // the quad faces -z; it sits just in front of the board's front face, in board space (unit cube scaled by size)
+            face.transform.localPosition = new Vector3(0f, 0f, -0.51f);
+            face.transform.localScale = new Vector3(size.x / (size.x + 0.12f), size.y / (size.y + 0.12f), 1f);
+            var mat = new Material(Shader.Find("Standard"));
+            mat.mainTexture = tex;
+            mat.SetFloat("_Glossiness", 0.25f);
+            mat.EnableKeyword("_EMISSION");
+            mat.SetTexture("_EmissionMap", tex);
+            mat.SetColor("_EmissionColor", new Color(0.25f, 0.25f, 0.25f));
+            face.GetComponent<Renderer>().sharedMaterial = mat;
+            SignsBuilt += tex != null ? 1 : 0;
+        }
+
+        /// <summary>Sign boards built with their pictures (for tests).</summary>
+        public static int SignsBuilt { get; private set; }
 
         /// <summary>A small shop: walls, a glass front facing the park centre (-z), an awning and a flat roof.</summary>
         static Transform Hut(Transform root, string name, Vector3 pos, Color wall, Color accent)
@@ -600,6 +691,12 @@ namespace PalmCity
         }
 
         AudioSource m_belt;
+        Transform m_bike, m_crank, m_bikeSeat;
+        Transform[] m_bikePedals, m_bikeGrips, m_benchBells;
+        Vector3[] m_benchRest;
+        float m_crankAngle;
+        /// <summary>Exercise bike crank angle in degrees (turns while pedalling).</summary>
+        public float CrankAngle => m_crankAngle;
 
         void FinishRep()
         {

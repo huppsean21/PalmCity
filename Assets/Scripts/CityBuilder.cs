@@ -623,7 +623,7 @@ namespace PalmCity
         // park ground kept free for the gym, burger stand, barber, clothes shop and spray garage (x min, x max, z min, z max)
         static readonly float[,] s_reserved =
         {
-            { -13.5f, -4f, -6.5f, 6.5f }, { 4.5f, 13.5f, -6.5f, 6.5f }, { -21f, -11f, 16f, 27f }, { 11f, 21f, 16f, 27f }, { 15.5f, 30f, -23.5f, -12.5f }, { -21f, -11f, -27f, -16f },
+            { -13.5f, -4f, -6.5f, 6.5f }, { 4.5f, 13.5f, -6.5f, 6.5f }, { -21f, -11f, 16f, 27f }, { 11f, 21f, 16f, 27f }, { 15.5f, 30f, -23.5f, -12.5f }, { -21f, -11f, -27f, -16f }, { 2f, 11f, -27f, -16f },
         };
 
         static bool Reserved(Vector3 p)

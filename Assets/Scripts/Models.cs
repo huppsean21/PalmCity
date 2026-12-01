@@ -479,7 +479,11 @@ namespace PalmCity
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
 
         /// <summary>Holding a barbell: amount 0..1 raises the arms, rep 0..1 curls them.</summary>
-        public void SetLift(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); }
+        public void SetLift(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); m_press = false; }
+        /// <summary>Overhead press on the bench (seated): dumbbells from the shoulders to straight up with each rep.</summary>
+        public void SetPress(float amount, float rep) { m_liftTarget = Mathf.Clamp01(amount); m_rep = Mathf.Clamp01(rep); m_press = true; }
+        public bool Pressing => m_press && m_lift > 0.5f;
+        bool m_press;
 
         Transform Visual(Transform source, string name, Transform parent, Vector3 pos, bool mirror, bool copy,
             Quaternion fix, float scale, Dictionary<string, Material> materials)
@@ -753,8 +757,8 @@ namespace PalmCity
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             if (m_lift > 0.001f)
             {
-                Quaternion upper = Quaternion.Euler(-12f - 14f * m_rep, 0f, 0f);
-                Quaternion lower = Quaternion.Euler(-18f - 112f * m_rep, 0f, 0f);
+                Quaternion upper = m_press ? Quaternion.Euler(-105f - 65f * m_rep, 0f, 0f) : Quaternion.Euler(-12f - 14f * m_rep, 0f, 0f);
+                Quaternion lower = m_press ? Quaternion.Euler(-95f + 88f * m_rep, 0f, 0f) : Quaternion.Euler(-18f - 112f * m_rep, 0f, 0f);
                 m_armL.localRotation = Quaternion.Slerp(m_armL.localRotation, upper * Quaternion.Euler(0f, 0f, -6f), m_lift);
                 m_armR.localRotation = Quaternion.Slerp(m_armR.localRotation, upper * Quaternion.Euler(0f, 0f, 6f), m_lift);
                 m_foreL.localRotation = Quaternion.Slerp(m_foreL.localRotation, lower, m_lift);
