@@ -315,6 +315,13 @@ namespace PalmCity
                 Rect hr = hg.BlockRect(2, 3);
                 player.Teleport(new Vector3(hr.xMin + 4f, hg.curb + 0.1f, hr.yMin + 3f), Quaternion.LookRotation(Vector3.right));
                 yield return new WaitForSeconds(0.5f);
+                Snapshot("world_grime_above", new Vector3(hr.xMin + 12f, hg.curb + 14f, hr.yMin - 2f), new Vector3(hr.xMin + 12.5f, hg.curb, hr.yMin + 3f));
+                int near = 0;
+                foreach (MeshFilter mf in WorldBuilder.Root.GetComponentsInChildren<MeshFilter>())
+                    if (mf.name.StartsWith("Merged") && mf.GetComponent<Renderer>() != null && mf.GetComponent<Renderer>().sharedMaterial != null
+                        && mf.GetComponent<Renderer>().sharedMaterial.name.StartsWith("Grime") && mf.GetComponent<Renderer>().bounds.Intersects(new Bounds(new Vector3(hr.center.x, 0f, hr.center.y), new Vector3(80f, 10f, 80f))))
+                        near++;
+                Debug.Log($"SMOKE INFO: grime meshes near the grime shot: {near}");
                 Snapshot("world_close_grime", new Vector3(hr.xMin - 1f, hg.curb + 1.6f, hr.yMin - 4f), new Vector3(hr.xMin + 14f, hg.curb, hr.yMin + 1f));
             }
             {
