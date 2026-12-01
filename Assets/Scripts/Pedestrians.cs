@@ -502,8 +502,8 @@ namespace PalmCity
                         Vector3 w = want - ca; w.y = 0f;
                         float tt = Vector3.Dot(w, e) / e.sqrMagnitude;
                         if (tt < 0.02f || tt > 0.98f) continue;
-                        int from = toward ? fb : fa, to = toward ? fa : fb;
-                        p.SetRoute(sbx, sbz, from, ((to - from + 4) % 4) == 1 ? 1 : -1, toward ? 1f - tt : tt);
+                        int fromA = toward ? fb : fa, toA = toward ? fa : fb;
+                        p.SetRoute(sbx, sbz, fromA, ((toA - fromA + 4) % 4) == 1 ? 1 : -1, toward ? 1f - tt : tt);
                         float dd = Vector3.Distance(p.transform.position, centre);
                         if (InView(p.transform.position) && dd > 16f && dd < 44f)
                             return true;
