@@ -36,6 +36,11 @@ namespace PalmCity
             return IsRequested;
         }
 
+        /// <summary>A targeted run: PC_ONLY (from the environment the smoke script starts Unity in, comma list such as
+        /// "body") runs only those sections after the quick world checks; unset runs everything (the full pre-PR smoke).</summary>
+        static readonly string s_only = System.Environment.GetEnvironmentVariable("PC_ONLY");
+        static bool Only(string section) => string.IsNullOrEmpty(s_only) || System.Array.IndexOf(s_only.Split(','), section) >= 0;
+
         int m_pass, m_fail;
         float m_startYaw;
 
@@ -57,6 +62,7 @@ namespace PalmCity
             int moneyAtStart = game.Me.Money;
 
             yield return new WaitForSeconds(1.5f);
+            if (!string.IsNullOrEmpty(s_only)) Debug.Log($"SMOKE INFO: targeted run PC_ONLY={s_only} (not the full smoke)");
 
             // world
             Check("city built", GameObject.Find("City") != null && GameObject.Find("City").transform.childCount > 40);
@@ -466,28 +472,28 @@ namespace PalmCity
                 "count=" + TrafficSignals.Count);
             Check("clouds and sea shaders work", GameObject.Find("Clouds") != null && Resources.Load<Shader>("Shaders/Water").isSupported);
 
-            yield return StartCoroutine(ContactShadowCheck());
+            if (Only("shadow")) yield return StartCoroutine(ContactShadowCheck());
 
             // gamepad and the keyboard mappings behind it
-            yield return StartCoroutine(InputChecks(game, player));
+            if (Only("input")) yield return StartCoroutine(InputChecks(game, player));
 
             // money and the wanted level per player
-            yield return StartCoroutine(PlayerStateChecks(game, player));
+            if (Only("state")) yield return StartCoroutine(PlayerStateChecks(game, player));
 
             // the vehicle roster: classes, models, handling, traffic mix, and pictures of them all
-            yield return StartCoroutine(VehicleChecks(game, player));
+            if (Only("vehicles")) yield return StartCoroutine(VehicleChecks(game, player));
 
             // riding: every bike, quad and work vehicle through the keyboard and a gamepad
-            yield return StartCoroutine(RideChecks(game, player));
+            if (Only("rides")) yield return StartCoroutine(RideChecks(game, player));
 
             // car doors on hinges, getting in and out, carjacking
-            yield return StartCoroutine(DoorChecks(game, player));
-            yield return StartCoroutine(CarjackChecks(game, player));
-            yield return StartCoroutine(DriverChecks(game, player));
-            yield return StartCoroutine(SoundChecks(game, player));
+            if (Only("doors")) yield return StartCoroutine(DoorChecks(game, player));
+            if (Only("carjack")) yield return StartCoroutine(CarjackChecks(game, player));
+            if (Only("drivers")) yield return StartCoroutine(DriverChecks(game, player));
+            if (Only("sound")) yield return StartCoroutine(SoundChecks(game, player));
 
             // body stats, gym, chicken, women on the street, sex appeal
-            yield return StartCoroutine(BodyChecks(game, player));
+            if (Only("body")) yield return StartCoroutine(BodyChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

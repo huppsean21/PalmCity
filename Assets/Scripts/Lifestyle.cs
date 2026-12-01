@@ -1172,10 +1172,11 @@ namespace PalmCity
                 m_repTime += Time.deltaTime;
                 float dur = Active.kind == Kind.Bench ? BenchRepSeconds : RepSeconds;
                 float k = Mathf.Clamp01(m_repTime / dur);
-                // the bench press moves like a real lift: a slow controlled lowering to the chest, a short pause,
-                // then a firmer press back up, easing in and out at both ends (a plain sine started and stopped with a jolt)
+                // the bench press moves like a real lift (rep 0 = bar on the chest, 1 = arms locked out): a firm press up
+                // (0.65 s), a short hold at lockout, then a slower controlled lowering back to the chest (about 1 s), easing in
+                // and out at both ends (a plain sine started and stopped with a jolt and went up and down at the same speed)
                 rep = Active.kind == Kind.Bench
-                    ? (k < 0.52f ? Mathf.SmoothStep(0f, 1f, k / 0.52f) : k < 0.6f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (k - 0.6f) / 0.4f))
+                    ? (k < 0.36f ? Mathf.SmoothStep(0f, 1f, k / 0.36f) : k < 0.46f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (k - 0.46f) / 0.54f))
                     : Mathf.Sin(k * Mathf.PI);
                 if (m_repTime >= dur)
                 {

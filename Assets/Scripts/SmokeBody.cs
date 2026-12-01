@@ -279,6 +279,35 @@ namespace PalmCity
                 {
                     Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(4.2f, 1.75f, -0.6f)), gymT.TransformPoint(new Vector3(-3.0f, 0.9f, 1.4f)), 62f, 1280, 720);
                     SaveBodyShot(t, "gym_floor.png");
+                    // the rubber floor reads in the gym's own light: measured on this picture, only on pixels whose view ray
+                    // lands on the open rubber floor (not the blue mats, not hidden behind equipment); bright enough not to
+                    // read as black, and with visible pattern (seams, fleck, scuffs) rather than one flat tone
+                    {
+                        Transform floorT = gymT.Find("Mat");
+                        Vector3 eye = gymT.TransformPoint(new Vector3(4.2f, 1.75f, -0.6f));
+                        Quaternion rot = Quaternion.LookRotation(gymT.TransformPoint(new Vector3(-3.0f, 0.9f, 1.4f)) - eye);
+                        float floorY = floorT != null ? floorT.GetComponent<Renderer>().bounds.max.y : 0f;
+                        float th = Mathf.Tan(62f * 0.5f * Mathf.Deg2Rad), aspect = 1280f / 720f;
+                        var lum = new List<float>();
+                        for (int py = 2; py < 720 && floorT != null; py += 4)
+                            for (int px = 2; px < 1280; px += 4)
+                            {
+                                Vector3 dir = rot * new Vector3((px / 1280f * 2f - 1f) * th * aspect, (py / 720f * 2f - 1f) * th, 1f).normalized;
+                                if (dir.y > -0.02f) continue;
+                                float dist = (eye.y - floorY) / -dir.y;
+                                Vector3 hitP = eye + dir * dist, lp = gymT.InverseTransformPoint(hitP);
+                                if (Mathf.Abs(lp.x) > Lifestyle.GymHalfX - 0.15f || Mathf.Abs(lp.z) > Lifestyle.GymHalfZ - 0.15f) continue;
+                                if (lp.x > -1.1f && lp.x < 3.1f && lp.z > -2.15f && lp.z < 1.15f) continue;   // the blue mats
+                                if (Physics.Raycast(eye, dir, dist - 0.05f, ~0, QueryTriggerInteraction.Ignore)) continue;   // equipment in the way
+                                Color c = t.GetPixel(px, py);
+                                lum.Add(0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
+                            }
+                        lum.Sort();
+                        float mean = 0f; foreach (float l in lum) mean += l; mean /= Mathf.Max(1, lum.Count);
+                        float p10 = lum.Count > 0 ? lum[lum.Count / 10] : 0f, p90 = lum.Count > 0 ? lum[lum.Count * 9 / 10] : 0f;
+                        Check("the gym's rubber floor tiles read in the room's own light (not black, seams and wear visible)",
+                            lum.Count >= 3000 && mean >= 0.13f && p90 - p10 >= 0.07f, $"floor pixels={lum.Count} mean luma={mean:F3} p10={p10:F3} p90={p90:F3} spread={p90 - p10:F3}");
+                    }
                     Object.Destroy(t);
                     t = RenderView(cam, gymT.TransformPoint(new Vector3(-0.5f, 1.7f, 0.6f)), gymT.TransformPoint(new Vector3(2.5f, 0.9f, -4.5f)), 62f, 1280, 720);
                     SaveBodyShot(t, "gym_bag_corner.png");
@@ -318,6 +347,38 @@ namespace PalmCity
                 SaveBodyShot(t, "bench_press.png");
                 Object.Destroy(t);
                 yield return new WaitForSeconds(0.6f);
+            }
+            {
+                // the bar moves like a lift, measured off the bar itself over one rep: a firm press, a hold at lockout, a
+                // slower lowering than the press, eased starts and stops (no jolt), and the whole rep at least 1.4 s
+                yield return new WaitForSeconds(2f);   // any rep still going has finished; the bar rests on the chest
+                float y0 = life.BenchBar.position.y;
+                var ts = new List<float>(); var ys = new List<float>();
+                life.Rep();
+                for (float tt = 0f; tt < 2.3f; tt += Time.deltaTime) { ts.Add(tt); ys.Add(life.BenchBar.position.y - y0); yield return null; }
+                float top = 0f; foreach (float y in ys) top = Mathf.Max(top, y);
+                float tStart = -1f, tUp = -1f, tHold = -1f, tEnd = -1f, peakV = 0f;
+                for (int i = 0; i < ys.Count; i++)
+                {
+                    if (tStart < 0f && ys[i] > 0.01f) tStart = ts[i];
+                    if (tUp < 0f && ys[i] > top - 0.01f) tUp = ts[i];
+                    if (ys[i] > top - 0.01f) tHold = ts[i];
+                    if (tHold >= 0f && tEnd < 0f && ts[i] > tHold && ys[i] <= 0.01f) tEnd = ts[i];
+                    if (i > 0) peakV = Mathf.Max(peakV, Mathf.Abs(ys[i] - ys[i - 1]) / Mathf.Max(1e-4f, ts[i] - ts[i - 1]));
+                }
+                // speed just after it sets off and just before it lands back on the chest
+                float vIn = 0f, vOut = 0f;
+                for (int i = 1; i < ys.Count; i++)
+                {
+                    float v = Mathf.Abs(ys[i] - ys[i - 1]) / Mathf.Max(1e-4f, ts[i] - ts[i - 1]);
+                    if (tStart >= 0f && ts[i] >= tStart && ts[i] < tStart + 0.06f) vIn = Mathf.Max(vIn, v);
+                    if (tEnd >= 0f && ts[i] > tEnd - 0.06f && ts[i] <= tEnd) vOut = Mathf.Max(vOut, v);
+                }
+                float press = tUp - tStart, hold = tHold - tUp, lower = tEnd - tHold;
+                Check("the bench-press bar moves like a lift (firm press, hold at lockout, slower lowering, eased ends, 1.4 s+)",
+                    tStart >= 0f && tEnd > 0f && top > 0.3f && hold >= 0.08f && lower > press * 1.2f && tEnd - tStart >= 1.4f
+                    && vIn < 0.5f * peakV && vOut < 0.5f * peakV,
+                    $"press={press:F2}s hold={hold:F2}s lower={lower:F2}s rep={tEnd - tStart:F2}s travel={top:F2} m peak={peakV:F2} m/s start={vIn:F2} end={vOut:F2}");
             }
             yield return StartCoroutine(Workout(life, 6));
             Check("the bench builds muscle and strength", life.Muscle > 4f && life.Strength > life.Muscle, $"muscle={life.Muscle:F1} strength={life.Strength:F1}");
