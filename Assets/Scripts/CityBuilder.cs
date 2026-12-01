@@ -35,7 +35,7 @@ namespace PalmCity
 
         static readonly Color Asphalt = new Color(0.27f, 0.27f, 0.28f);
         static readonly Color Sidewalk = new Color(0.80f, 0.78f, 0.73f);
-        static readonly Color Sand = new Color(0.98f, 0.90f, 0.74f);
+        static readonly Color Sand = new Color(0.90f, 0.82f, 0.66f);
         static readonly Color Water = new Color(0.04f, 0.22f, 0.30f);
         static readonly Color Grass = new Color(0.74f, 0.78f, 0.56f);
         static readonly Color Line = new Color(0.90f, 0.74f, 0.20f);
@@ -92,7 +92,8 @@ namespace PalmCity
             Shader waterShader = Resources.Load<Shader>("Shaders/Water");
             if (waterShader != null && waterShader.isSupported)
                 sea.GetComponent<Renderer>().sharedMaterial = new Material(waterShader) { name = "Sea", color = Water };
-            Prims.Box("Beach", root, new Vector3(0f, -1.05f, 0f), new Vector3(island, 2f, island), Sand, true, Surface.Sand, island / 6f, island / 6f);
+            GameObject beach = Prims.Box("Beach", root, new Vector3(0f, -1.05f, 0f), new Vector3(island, 2f, island), Sand, true, Surface.Sand, island / 6f, island / 6f);
+            Scenery.DressBeach(root, beach, island, Sand);
             Prims.Box("Asphalt", root, new Vector3(0f, -0.5f, 0f), new Vector3(size, 1f, size), Asphalt, true, Surface.Asphalt, size / 5f, size / 5f);
 
             // dry hills across the water fade into the smog (own random numbers)

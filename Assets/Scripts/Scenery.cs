@@ -65,10 +65,94 @@ namespace PalmCity
             Hills.transform.SetParent(parent, false);
             Hills.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = Hills.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = Prims.Mat(new Color(0.70f, 0.66f, 0.52f), Surface.Grass);
+            var hillMat = new Material(Prims.Mat(new Color(0.70f, 0.66f, 0.52f), Surface.Grass)) { name = "Hills" };
+            AddMacro(hillMat, 0.06f);
+            mr.sharedMaterial = hillMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             return Hills;
+        }
+    
+
+        static Texture2D macro;
+
+        /// <summary>
+        /// Big soft patches of dry scrub, darker dirt and bleached sand, laid over a ground material as a
+        /// Standard-shader detail map on the raw mesh UVs, so wide ground stops reading as one flat colour
+        /// and the photo texture's repeat is broken up from the air. 0.5 grey is neutral (detail x2).
+        /// </summary>
+        public static Texture2D MacroTexture
+        {
+            get
+            {
+                if (macro != null) return macro;
+                const int n = 256;
+                macro = new Texture2D(n, n, TextureFormat.RGB24, true) { name = "Ground Macro", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 2 };
+                var px = new Color[n * n];
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float u = x / (float)n, v = y / (float)n;
+                        float a = Tile(u, v, 4, 11) * 0.6f + Tile(u, v, 9, 23) * 0.3f + Tile(u, v, 23, 5) * 0.1f;
+                        float b = Tile(u, v, 6, 41) * 0.7f + Tile(u, v, 17, 3) * 0.3f;
+                        Color c = new Color(0.5f, 0.5f, 0.5f);
+                        float scrub = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 0.75f, a));          // dry brush
+                        float dirt = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.58f, 0.78f, b));           // trodden darker dirt
+                        float pale = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.40f, 0.22f, a));           // bleached
+                        c = Color.Lerp(c, new Color(0.36f, 0.38f, 0.27f), scrub * 0.85f);
+                        c = Color.Lerp(c, new Color(0.40f, 0.36f, 0.30f), dirt * 0.6f);
+                        c = Color.Lerp(c, new Color(0.56f, 0.55f, 0.52f), pale * 0.6f);
+                        px[y * n + x] = c;
+                    }
+                macro.SetPixels(px);
+                macro.Apply(true);
+                return macro;
+            }
+        }
+
+        // smooth value noise that wraps every 1 unit of uv
+        static float Tile(float u, float v, int cells, int seed)
+        {
+            float x = u * cells, y = v * cells;
+            int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+            float fx = x - x0, fy = y - y0;
+            fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy);
+            float h(int i, int j) => TexNoise.Hash(((i % cells) + cells) % cells, ((j % cells) + cells) % cells, seed);
+            return Mathf.Lerp(Mathf.Lerp(h(x0, y0), h(x0 + 1, y0), fx), Mathf.Lerp(h(x0, y0 + 1), h(x0 + 1, y0 + 1), fx), fy);
+        }
+
+        public static void AddMacro(Material m, float tiling)
+        {
+            if (m == null || !m.HasProperty("_DetailAlbedoMap")) return;
+            m.SetTexture("_DetailAlbedoMap", MacroTexture);
+            m.SetTextureScale("_DetailAlbedoMap", new Vector2(tiling, tiling));
+            m.SetFloat("_UVSec", 0f);
+            m.EnableKeyword("_DETAIL_MULX2");
+        }
+
+        /// <summary>
+        /// The beach: its own material with the macro patches, and a band of darker damp sand at the waterline.
+        /// </summary>
+        public static void DressBeach(Transform parent, GameObject beach, float island, Color sand)
+        {
+            var r = beach.GetComponent<Renderer>();
+            var m = new Material(r.sharedMaterial) { name = "Beach Sand" };
+            AddMacro(m, 3f);
+            r.sharedMaterial = m;
+
+            Color damp = new Color(sand.r * 0.72f, sand.g * 0.68f, sand.b * 0.60f);
+            const float w = 14f;
+            float h = island / 2f - w / 2f;
+            for (int i = 0; i < 4; i++)
+            {
+                bool alongX = i < 2;
+                float sgn = i % 2 == 0 ? 1f : -1f;
+                Vector3 pos = alongX ? new Vector3(0f, -0.04f, sgn * h) : new Vector3(sgn * h, -0.04f, 0f);
+                Vector3 size = alongX ? new Vector3(island, 0.02f, w) : new Vector3(w, 0.02f, island - 2f * w);
+                var strip = Prims.Box("Damp Sand", parent, pos, size, damp, false, Surface.Sand, size.x / 6f, size.z / 6f);
+                var sr = strip.GetComponent<Renderer>();
+                sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
     }
 }

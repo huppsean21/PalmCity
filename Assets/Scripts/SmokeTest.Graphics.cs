@@ -81,6 +81,10 @@ namespace PalmCity
             // --- sky and colour ---
             Check("photographed sky in use", RenderSettings.skybox != null && RenderSettings.skybox.shader.name == "PalmCity/Sky");
             Check("colour grade LUT built", PostFX.Instance != null && PostFX.Instance.Lut != null && PostFX.Instance.Lut.width == 1024);
+            Check("distant hills ring the bay", Scenery.Hills != null && Scenery.Hills.GetComponent<MeshFilter>().sharedMesh.vertexCount > 5000);
+            GameObject beachGo = GameObject.Find("Beach");
+            Material beachMat = beachGo != null ? beachGo.GetComponent<Renderer>().sharedMaterial : null;
+            Check("beach has scrub and dirt patches", beachMat != null && beachMat.GetTexture("_DetailAlbedoMap") != null && beachMat.IsKeywordEnabled("_DETAIL_MULX2"));
 
             // pictures from the fixed spots in clear weather
             foreach (var spot in GfxSpots)
