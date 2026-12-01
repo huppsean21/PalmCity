@@ -1,0 +1,68 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Joggers' feet (PC_ONLY=jog): men and women jogging the pavements at the slow and fast ends of the joggers'
+    /// pace, measured with the same planted-foot meter and the same 10% limit as the player's run.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        IEnumerator JoggerChecks(Game game, PlayerController player)
+        {
+            Pedestrians people = game.People;
+            bool wasFrozen = people.frozen;
+            int oldTarget = people.target;
+            people.target = 24;
+            people.frozen = false;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(3f);
+            // two men and two women, set jogging at 3.6 and 4.3 m/s (the joggers' range)
+            var picked = new List<Pedestrian>();
+            foreach (bool woman in new[] { false, true })
+            {
+                int n = 0;
+                foreach (Pedestrian p in people.All)
+                {
+                    if (p == null || p.Dead || p.state != Pedestrian.State.Walk || picked.Contains(p)) continue;
+                    bool isWoman = p.Variant != null && p.Variant.StartsWith("Woman");
+                    if (isWoman != woman) continue;
+                    p.MakeJogger(n == 0 ? 3.6f : 4.3f);
+                    picked.Add(p);
+                    if (++n == 2) break;
+                }
+            }
+            var meters = new List<GaitMeter>();
+            foreach (Pedestrian p in picked)
+            {
+                p.FullDetail = true;
+                p.HoldPace = true;
+                GaitMeter m = p.gameObject.AddComponent<GaitMeter>();
+                m.Anim = p.GetComponentInChildren<Animator>(); m.Body = p.transform;
+                meters.Add(m);
+            }
+            yield return new WaitForSeconds(0.6f);
+            foreach (GaitMeter m in meters) m.Restart();
+            yield return new WaitForSeconds(3f);
+            float worst = picked.Count > 0 ? 0f : -1f;
+            string slides = "";
+            for (int i = 0; i < picked.Count; i++)
+            {
+                Pedestrian p = picked[i];
+                string detail = "";
+                float slide = p != null && p.state == Pedestrian.State.Walk ? meters[i].Measure(out detail, out _, out _) : -1f;
+                Debug.Log($"SMOKE INFO: gait jogger ({(p != null ? p.Variant : "gone")}, stride factor {(p != null ? p.StrideFactor : 0f):F2}): slide={slide:F2} | {detail}");
+                worst = slide < 0f ? 9f : Mathf.Max(worst, slide);
+                slides += $"{(p != null ? p.Variant : "gone")}={slide:F2} ";
+                if (p != null) { p.HoldPace = false; p.FullDetail = false; Destroy(meters[i]); }
+            }
+            Check("joggers' planted feet do not slide, men and women, slow and fast (under 10%, as the player's run)", picked.Count == 4 && worst >= 0f && worst < 0.10f,
+                $"joggers={picked.Count} {slides}");
+            people.target = oldTarget;
+            people.frozen = wasFrozen;
+            if (wasFrozen) people.Clear();
+        }
+    }
+}

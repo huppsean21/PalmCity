@@ -392,6 +392,8 @@ namespace PalmCity
         bool m_jogger;
         /// <summary>True for people who jog instead of walking.</summary>
         public bool Jogger => m_jogger;
+        /// <summary>Tests: sets this person jogging at a pace (m/s).</summary>
+        public void MakeJogger(float pace) { m_jogger = true; m_speed = pace; m_pause = 0f; }
         /// <summary>Tests: keep walking steadily (no stopping for a moment).</summary>
         public bool HoldPace;
         const string m_locomotion = "Locomotion";
