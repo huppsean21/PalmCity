@@ -1583,9 +1583,12 @@ namespace PalmCity
                 // San Andreas's peds give way to where the blow came from (HIT_front/back/L/R); ours bend away from the fist
                 HitReact[] hrAll = FindObjectsByType<HitReact>(FindObjectsSortMode.None);
                 int hrN = 0; float hrMin = 9f;
-                foreach (HitReact hr in hrAll) if (hr.Reactions > 0) { hrN++; hrMin = Mathf.Min(hrMin, hr.AwayShiftPeak); }
+                float hrShove = 9f;
+                foreach (HitReact hr in hrAll) if (hr.Reactions > 0) { hrN++; hrMin = Mathf.Min(hrMin, hr.AwayShiftPeak); hrShove = Mathf.Min(hrShove, hr.Shoved); }
                 Check("a punched body gives way away from the fist (directional hit reactions, like San Andreas)",
                     hrN > 0 && hrMin > 0.04f, $"{hrN} struck, smallest head shift away from the fist {(hrN > 0 ? hrMin : 0f):F3} m (want > 0.04)");
+                Check("a blow knocks the body back a stumbling step (Euphoria-style give, GTA V)",
+                    hrN > 0 && hrShove > 0.12f && hrShove < 0.6f, $"smallest push back {(hrN > 0 ? hrShove : 0f):F2} m (want 0.12-0.6)");
             }
 
             // too late: after the hook and a pause the next press starts over with a jab

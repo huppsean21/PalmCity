@@ -15,6 +15,9 @@ namespace PalmCity
         float m_at = -10f, m_power;
         /// <summary>Reactions played, and the biggest measured shift of the head away from the fist in the last one (m).</summary>
         public int Reactions { get; private set; }
+        /// <summary>How far the last blow has pushed the body back along the ground so far (m).</summary>
+        public float Shoved { get; private set; }
+        float m_shoveTotal, m_shoveDone;
         public float AwayShiftPeak { get; private set; }
 
         public void Struck(Animator anim, Vector3 from, Melee.Move move)
@@ -24,6 +27,10 @@ namespace PalmCity
             m_away = m_away.sqrMagnitude > 0.0001f ? m_away.normalized : -transform.forward;
             m_power = move == Melee.Move.Hook ? 1.3f : move == Melee.Move.Cross ? 1.1f : 0.9f;
             m_at = Time.time;
+            // Euphoria-style give: the blow knocks the body back a stumbling step or so, more for heavier moves
+            m_shoveTotal = move == Melee.Move.Hook ? 0.42f : move == Melee.Move.Cross ? 0.28f : move == Melee.Move.Kick ? 0.5f : 0.16f;
+            m_shoveDone = 0f;
+            Shoved = 0f;
             Reactions++;
             AwayShiftPeak = 0f;
         }
@@ -43,6 +50,19 @@ namespace PalmCity
             Bend(HumanBodyBones.Neck, axis, 10f * env * m_power);
             float after = Vector3.Dot(head.position - hips.position, m_away);
             AwayShiftPeak = Mathf.Max(AwayShiftPeak, after - before);
+            // the stumble back: fast at first, done by 0.3 s, and the arms come out a little for balance
+            float want = m_shoveTotal * (1f - Mathf.Pow(1f - Mathf.Clamp01(t / 0.3f), 3f));
+            float step = want - m_shoveDone;
+            if (step > 0f)
+            {
+                Vector3 delta = m_away * step;
+                var cc = GetComponent<CharacterController>();
+                if (cc != null && cc.enabled) cc.Move(delta); else transform.position += delta;
+                m_shoveDone = want;
+                Shoved = m_shoveDone;
+            }
+            Bend(HumanBodyBones.LeftUpperArm, transform.forward, 16f * env * m_power);
+            Bend(HumanBodyBones.RightUpperArm, transform.forward, -16f * env * m_power);
         }
 
         void Bend(HumanBodyBones b, Vector3 axis, float deg)
