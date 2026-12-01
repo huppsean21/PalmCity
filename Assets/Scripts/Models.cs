@@ -232,7 +232,7 @@ namespace PalmCity
         /// target, with the middle joint bent toward <paramref name="hint"/>. Works on any rig (only positions are used).
         /// Returns how far <paramref name="c"/> still misses.
         /// </summary>
-        static float TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 hint)
+        public static float TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 hint)
         {
             if (a == null || b == null || c == null) return 0f;
             float la = Vector3.Distance(a.position, b.position), lb = Vector3.Distance(b.position, c.position);
@@ -747,7 +747,171 @@ namespace PalmCity
 
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
             ApplyRidePose();
+            ApplyLiePose();
+            ApplyHugPose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
+        }
+
+        // ---------- lying bench press (the gym): flat on the back on the pad, feet on the floor, the bar in both palms ----------
+        float m_lie, m_lieTarget, m_lieRep;
+        Transform m_tPad, m_lieBar;
+        float m_lieFloor;
+        bool m_liePosed;
+        /// <summary>Hip joint above the bench pad when lying on it (the buttock's thickness).</summary>
+        public const float LieHipClearance = 0.11f;
+        /// <summary>0 = not lying, 1 = flat on the bench.</summary>
+        public float Lying => m_lie;
+        /// <summary>Last pose: the palms' miss from the bar grips, the feet's from the floor spots, the hips' from the pad (metres).</summary>
+        public float LieHandError { get; private set; }
+        public float LieFootError { get; private set; }
+        public float LieHipError { get; private set; }
+        /// <summary>Last pose: how high the bar is above the shoulders, as a share of a straight arm (0 = on the chest, 1 = locked out).</summary>
+        public float LieBarHeight { get; private set; }
+
+        /// <summary>
+        /// Lies the body on its back on a bench: <paramref name="pad"/> sits on the pad's top where the hips go, its forward
+        /// toward the head end and its up out of the pad; floorY is the floor the feet go on. rep 0..1 is the press (0 = bar
+        /// on the chest, 1 = arms locked out). The bar transform (if given) is carried in the palms.
+        /// </summary>
+        public void SetLie(float amount, float rep, Transform pad = null, float floorY = 0f, Transform bar = null)
+        {
+            m_lieTarget = Mathf.Clamp01(amount);
+            m_lieRep = Mathf.Clamp01(rep);
+            if (pad != null) { m_tPad = pad; m_lieFloor = floorY; m_lieBar = bar; }
+            if (amount <= 0f) { m_lieBar = null; }
+        }
+
+        void ApplyLiePose()
+        {
+            m_lie = Mathf.MoveTowards(m_lie, m_lieTarget, Time.deltaTime * 5f);
+            Transform hips = Hips;
+            if (m_tPad == null || m_lie < 0.5f || hips == null)
+            {
+                if (m_liePosed && m_lieTarget <= 0f)
+                {
+                    transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    m_liePosed = false;
+                    m_tPad = null;
+                }
+                return;
+            }
+            m_liePosed = true;
+            Vector3 up = m_tPad.up, head = m_tPad.forward;
+            // on the back: the body's head end along the bench, its face to the ceiling
+            transform.rotation = Quaternion.LookRotation(up, head);
+            transform.position += m_tPad.position + up * LieHipClearance - hips.position;
+            Vector3 side = transform.right;
+
+            // feet flat on the floor either side of the bench's foot end, knees up
+            Transform footL = FootL, footR = FootR;
+            Vector3 floorL = m_tPad.position - head * 0.58f - side * 0.27f, floorR = m_tPad.position - head * 0.58f + side * 0.27f;
+            floorL.y = floorR.y = m_lieFloor;
+            Vector3 knee = hips.position - head * 0.35f + up * 0.55f;
+            float fl = TwoBone(m_thighL, m_kneeL, footL, floorL + Vector3.up * AnkleHeight, knee - side * 0.15f);
+            float fr = TwoBone(m_thighR, m_kneeR, footR, floorR + Vector3.up * AnkleHeight, knee + side * 0.15f);
+            if (footL != null) footL.rotation = Quaternion.FromToRotation(footL.rotation * Vector3.up, Vector3.up) * footL.rotation;
+            if (footR != null) footR.rotation = Quaternion.FromToRotation(footR.rotation * Vector3.up, Vector3.up) * footR.rotation;
+            LieFootError = Mathf.Max(fl, fr);
+
+            // the press: the bar travels straight up from the lower chest to arms' length over the shoulders
+            if (m_upperL != null && m_upperR != null && m_lowerL != null && m_handL != null && m_lowerR != null && m_handR != null)
+            {
+                Vector3 shoulders = (m_upperL.position + m_upperR.position) * 0.5f;
+                float arm = Vector3.Distance(m_upperL.position, m_lowerL.position) + Vector3.Distance(m_lowerL.position, m_handL.position) + PalmDrop;
+                float halfGrip = Vector3.Distance(m_upperL.position, m_upperR.position) * 0.5f + 0.14f;
+                Vector3 chest = shoulders - head * 0.09f + up * 0.15f;
+                Vector3 locked = shoulders + up * arm * 0.96f;
+                Vector3 mid = Vector3.Lerp(chest, locked, m_lieRep);
+                Vector3 gripL = mid - side * halfGrip, gripR = mid + side * halfGrip;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    // elbows out and down below the bench line at the bottom, as a real press
+                    TwoBone(m_upperL, m_lowerL, m_handL, gripL - (PalmL - m_handL.position), m_upperL.position - up * 0.35f - side * 0.3f - head * 0.1f);
+                    TwoBone(m_upperR, m_lowerR, m_handR, gripR - (PalmR - m_handR.position), m_upperR.position - up * 0.35f + side * 0.3f - head * 0.1f);
+                }
+                LieHandError = Mathf.Max(Vector3.Distance(PalmL, gripL), Vector3.Distance(PalmR, gripR));
+                Vector3 palms = (PalmL + PalmR) * 0.5f;
+                LieBarHeight = Vector3.Dot(palms - shoulders, up) / Mathf.Max(0.1f, arm);
+                if (m_lieBar != null)
+                    m_lieBar.SetPositionAndRotation(palms, Quaternion.LookRotation(Vector3.Cross(side, up), up));
+            }
+            LieHipError = Vector3.Distance(hips.position, m_tPad.position + up * LieHipClearance);
+        }
+
+        // ---------- the hug: arms round her back, under her arms; knees bend for a short partner ----------
+        float m_hug, m_hugTarget;
+        Animator m_hugPartner;
+        Vector3 m_hugFootL, m_hugFootR;
+        bool m_hugFeetSet;
+        /// <summary>0..1 in a hug.</summary>
+        public float Hugging => m_hug;
+        /// <summary>Last pose: the palms' miss from her back, how far behind her spine they are, how far the elbows sit
+        /// under her shoulders (+ = below), how far his hips dropped (knees bent) and how far his feet slid (metres).</summary>
+        public float HugHandError { get; private set; }
+        public float HugBehindSpine { get; private set; }
+        public float HugElbowBelow { get; private set; }
+        public float HugKneeDrop { get; private set; }
+        public float HugFootSlide { get; private set; }
+        public Vector3 HugPalmL => PalmL;
+        public Vector3 HugPalmR => PalmR;
+
+        /// <summary>Holds someone: amount 0..1, partner the other person's animator (null lets go).</summary>
+        public void SetHug(float amount, Animator partner = null)
+        {
+            m_hugTarget = Mathf.Clamp01(amount);
+            if (partner != null) { m_hugPartner = partner; m_hugFeetSet = false; }
+        }
+
+        void ApplyHugPose()
+        {
+            m_hug = Mathf.MoveTowards(m_hug, m_hugTarget, Time.deltaTime * 4f);
+            if (m_hugPartner == null || m_hug < 0.01f || !m_hugPartner.isHuman)
+            {
+                if (m_hugTarget <= 0f && m_hug <= 0f) { m_hugPartner = null; if (HugKneeDrop > 0f) { transform.localPosition = Vector3.zero; HugKneeDrop = 0f; } }
+                return;
+            }
+            Transform hips = Hips, pHips = m_hugPartner.GetBoneTransform(HumanBodyBones.Hips);
+            Transform pChest = m_hugPartner.GetBoneTransform(HumanBodyBones.UpperChest) ?? m_hugPartner.GetBoneTransform(HumanBodyBones.Chest);
+            Transform pShL = m_hugPartner.GetBoneTransform(HumanBodyBones.LeftUpperArm), pShR = m_hugPartner.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            if (hips == null || pHips == null || pChest == null || pShL == null || pShR == null || m_upperL == null || m_upperR == null) return;
+            Vector3 up = Vector3.up, fwd = transform.forward, side = transform.right;
+            Vector3 herBack = -m_hugPartner.transform.forward;
+            float herShoulderY = (pShL.position.y + pShR.position.y) * 0.5f;
+
+            // a short partner: bend the knees (feet stay planted) until his shoulders are no more than 12 cm over hers, up to 18 cm
+            Transform footL = FootL, footR = FootR;
+            if (!m_hugFeetSet && footL != null && footR != null) { m_hugFootL = footL.position; m_hugFootR = footR.position; m_hugFeetSet = true; }
+            float myShoulderY = (m_upperL.position.y + m_upperR.position.y) * 0.5f;
+            float drop = Mathf.Clamp(myShoulderY - herShoulderY - 0.12f, 0f, 0.18f) * m_hug;
+            if (drop > 0.001f && m_hugFeetSet)
+            {
+                transform.position -= up * drop;
+                Vector3 kneeHint = hips.position + fwd * 0.6f;
+                TwoBone(m_thighL, m_kneeL, footL, m_hugFootL, kneeHint - side * 0.1f);
+                TwoBone(m_thighR, m_kneeR, footR, m_hugFootR, kneeHint + side * 0.1f);
+            }
+            HugKneeDrop = drop;
+            HugFootSlide = m_hugFeetSet && footL != null && footR != null ? Mathf.Max(Vector3.Distance(footL.position, m_hugFootL), Vector3.Distance(footR.position, m_hugFootR)) : 0f;
+
+            // lean in a little from the chest
+            Transform chest = Bone(HumanBodyBones.Chest) ?? m_spine;
+            if (chest != null) chest.rotation = Quaternion.AngleAxis(10f * m_hug, side) * chest.rotation;
+
+            // palms on her back between the hips and the shoulder blades, just behind her spine; elbows low and out (under her arms)
+            float h = Mathf.Lerp(pHips.position.y, herShoulderY, 0.62f);
+            Vector3 spine = Vector3.Lerp(pHips.position, pChest.position, 0.6f); spine.y = h;
+            Vector3 back = spine + herBack * 0.11f;
+            Vector3 tL = back - side * 0.08f + up * 0.05f, tR = back + side * 0.08f - up * 0.05f;
+            tL = Vector3.Lerp(PalmL, tL, m_hug); tR = Vector3.Lerp(PalmR, tR, m_hug);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                TwoBone(m_upperL, m_lowerL, m_handL, tL - (PalmL - m_handL.position), m_upperL.position + fwd * 0.15f - up * 0.4f - side * 0.3f);
+                TwoBone(m_upperR, m_lowerR, m_handR, tR - (PalmR - m_handR.position), m_upperR.position + fwd * 0.15f - up * 0.4f + side * 0.3f);
+            }
+            HugHandError = Mathf.Max(Vector3.Distance(PalmL, tL), Vector3.Distance(PalmR, tR));
+            Vector3 spineFlat = new Vector3(spine.x, 0f, spine.z);
+            HugBehindSpine = Mathf.Min(Vector3.Dot(new Vector3(PalmL.x, 0f, PalmL.z) - spineFlat, herBack), Vector3.Dot(new Vector3(PalmR.x, 0f, PalmR.z) - spineFlat, herBack));
+            HugElbowBelow = Mathf.Min(herShoulderY - m_lowerL.position.y, herShoulderY - m_lowerR.position.y);
         }
 
         /// <summary>Turns a bone so the line to its child points along dir, blended by weight.</summary>

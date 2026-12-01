@@ -417,6 +417,8 @@ namespace PalmCity
             m_anim = anim;
             Variant = variant;
             m_skins = GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            // the women's bodies speak in women's voices (the "F" banks)
+            female = variant != null && variant.StartsWith("Woman");
             if (m_anim != null)
             {
                 // a disabled animator (the cheap levels) keeps its last pose and state instead of snapping to a T-pose
@@ -640,6 +642,14 @@ namespace PalmCity
                 }
             }
 
+            // in the player's arms: stand, face him (the arms are posed in LateUpdate)
+            if (Embracing)
+            {
+                Face(m_partner.position, dt);
+                Move(0f);
+                return;
+            }
+
             // now and then someone stops for a moment
             if (m_pause > 0f && !HoldPace)
             {
@@ -656,7 +666,87 @@ namespace PalmCity
             goal.y = transform.position.y;
             if (MoveTowards(goal, speed, dt))
                 NextCorner();
+            if (!fleeing) StepAroundHugs(dt);
             Move(speed);
+        }
+
+        // ---------- a hug with the player ----------
+        float m_embraceUntil;
+        Transform m_partner;
+        Animator m_partnerAnim;
+        /// <summary>In the player's arms right now.</summary>
+        public bool Embracing => !Dead && m_partner != null && Time.time < m_embraceUntil;
+        public Transform EmbracePartner => m_partner;
+        public Animator Anim => m_anim;
+
+        /// <summary>Holds her in a hug for a while: she stops, faces him and puts her arms round his shoulders.</summary>
+        public void Embrace(Transform partner, float seconds)
+        {
+            m_partner = partner;
+            m_partnerAnim = partner != null ? partner.GetComponentInChildren<Animator>() : null;
+            m_embraceUntil = Time.time + seconds;
+            m_pause = 0f;
+            FullDetail = true;
+        }
+
+        public void EndEmbrace() { m_embraceUntil = 0f; m_partner = null; m_partnerAnim = null; FullDetail = false; }
+
+        /// <summary>How likely she is to say yes to the player's advances, 0..1, from his sex appeal and her temperament.</summary>
+        public float Willingness(float appeal)
+        {
+            float t = Mathf.Clamp01((appeal - 35f) / 45f);
+            return t * (mood == Mood.Calm ? 1f : mood == Mood.Nervous ? 0.75f : 0.55f);
+        }
+
+        /// <summary>A line from one of the reply banks (Voice/AcceptF, Voice/RefuseF), whatever the chatter timer.</summary>
+        public void SayLine(string id)
+        {
+            LinesSpoken++;
+            LastLine = id;
+            if (Sfx.Ready) Sfx.PlayAt(id, transform.position + Vector3.up * 1.6f, 0.9f);
+        }
+
+        /// <summary>Last pose: her palms' miss from the back of his shoulders (metres).</summary>
+        public float HugHandError { get; private set; }
+
+        void LateUpdate()
+        {
+            if (!Embracing || m_anim == null || !m_anim.isHuman || m_partnerAnim == null || !m_partnerAnim.isHuman)
+                return;
+            // her arms round his shoulders: hands on his upper back, either side of his neck
+            Transform neck = m_partnerAnim.GetBoneTransform(HumanBodyBones.Neck);
+            if (neck == null) return;
+            Vector3 hisBack = -m_partner.forward, right = transform.right;
+            Vector3 at = neck.position + hisBack * 0.09f - Vector3.up * 0.06f;
+            Transform ua = m_anim.GetBoneTransform(HumanBodyBones.LeftUpperArm), la = m_anim.GetBoneTransform(HumanBodyBones.LeftLowerArm), ha = m_anim.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform ub = m_anim.GetBoneTransform(HumanBodyBones.RightUpperArm), lb = m_anim.GetBoneTransform(HumanBodyBones.RightLowerArm), hb = m_anim.GetBoneTransform(HumanBodyBones.RightHand);
+            if (ua == null || la == null || ha == null || ub == null || lb == null || hb == null) return;
+            Vector3 tL = at - right * 0.08f, tR = at + right * 0.08f;
+            float eL = CharacterAnimator.TwoBone(ua, la, ha, tL, ua.position - right * 0.35f + transform.forward * 0.1f);
+            float eR = CharacterAnimator.TwoBone(ub, lb, hb, tR, ub.position + right * 0.35f + transform.forward * 0.1f);
+            HugHandError = Mathf.Max(eL, eR);
+        }
+
+        /// <summary>Walkers step round a couple in a hug instead of walking through them.</summary>
+        void StepAroundHugs(float dt)
+        {
+            if (m_owner == null) return;
+            Vector3 pos = transform.position, fwd = transform.forward; fwd.y = 0f;
+            if (fwd.sqrMagnitude < 1e-4f) return;
+            fwd.Normalize();
+            Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
+            bool moved = false;
+            foreach (Pedestrian h in m_owner.All)
+            {
+                if (h == null || h == this || !h.Embracing) continue;
+                Vector3 c = (h.transform.position + h.m_partner.position) * 0.5f - pos; c.y = 0f;
+                float ahead = Vector3.Dot(c, fwd), sideways = Vector3.Dot(c, right);
+                if (ahead < -0.6f || ahead > 3.5f || Mathf.Abs(sideways) > 1.1f) continue;
+                float push = (1.1f - Mathf.Abs(sideways)) * Mathf.Clamp01(1.4f - ahead / 3.5f) * 3f;
+                pos -= right * (sideways >= 0f ? 1f : -1f) * Mathf.Min(push * dt, 0.08f);
+                moved = true;
+            }
+            if (moved) transform.position = pos;
         }
 
         void UpdateDetail(float distance, float dt)
