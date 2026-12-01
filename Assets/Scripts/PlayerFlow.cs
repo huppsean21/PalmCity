@@ -89,7 +89,25 @@ namespace PalmCity
             Terminals++;
             LastTerminal = kind + ":" + reason;
             Set(kind);
+            ClearWantedOnTerminal(kind);
             return true;
+        }
+
+        /// <summary>
+        /// San Andreas: Wasted and Busted both end the wanted level, and the units after this player stand down.
+        /// Done once per terminal event (its own event ID, so a repeated call is a no-op) and only where this player's
+        /// state is authoritative (the host/server in multiplayer).
+        /// </summary>
+        void ClearWantedOnTerminal(PlayerMode kind)
+        {
+            if (m_state == null) m_state = GetComponent<PlayerState>();
+            if (m_state == null || !m_state.HasAuthority)
+                return;
+            if (!GameEvents.TryProcess("clearwanted:" + m_id + ":" + Life))
+                return;
+            m_state.ClearWanted();
+            if (Wanted.Instance != null) Wanted.Instance.Dismiss(m_state);
+            Debug.Log($"PLAYERFLOW: {kind} cleared the wanted level of player {m_id} (life {Life})");
         }
 
         /// <summary>Called by Game.Respawn once the player is back on their feet: a new life begins.</summary>
