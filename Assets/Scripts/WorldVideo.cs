@@ -49,25 +49,8 @@ namespace PalmCity
             string notes = "";
 
             // ---------- 1. drive past the shopfronts ----------
-            Vector3 centre = Vector3.zero, facing = Vector3.back;
-            int bestCount = -1;
-            for (int i = 0; i < StorefrontKit.FrontCentres.Count; i++)
-            {
-                // the run whose street has the most other runs on the same face line within 90 m
-                Vector3 c = StorefrontKit.FrontCentres[i], f = StorefrontKit.FrontFacings[i];
-                if (c.magnitude > 400f) continue;
-                int n = 0;
-                for (int j = 0; j < StorefrontKit.FrontCentres.Count; j++)
-                {
-                    Vector3 d = StorefrontKit.FrontCentres[j] - c;
-                    if (Vector3.Dot(StorefrontKit.FrontFacings[j], f) > 0.9f && Mathf.Abs(Vector3.Dot(d, f)) < 2f && d.magnitude < 90f) n++;
-                }
-                if (n > bestCount) { bestCount = n; centre = c; facing = f; }
-            }
+            int bestCount = DriveStreet(out Vector3 centre, out Vector3 facing, out Vector3 along, out Vector3 lane);
             notes += $"shop runs on street={bestCount} ";
-            Vector3 along = Vector3.Cross(Vector3.up, facing).normalized;
-            Vector3 lane = centre + facing * 8.5f;   // pavement then the near lane, driving with the shops on the right
-            lane.y = 0f;
             game.Clock.SetHour(16.5f);
             player.Teleport(centre + facing * 3f + Vector3.up * 0.3f, Quaternion.LookRotation(-along));
             var carT = new GameObject("Video Car").transform;
@@ -78,13 +61,9 @@ namespace PalmCity
             for (int i = 0; i < driveFrames; i++)
             {
                 float t = i / (float)driveFrames;
-                Vector3 carPos = lane + along * Mathf.Lerp(-75f, 75f, t);
-                carT.SetPositionAndRotation(carPos + Vector3.up * 0.03f, Quaternion.LookRotation(along));
                 // chase camera, swinging a little toward the shop side mid-run so the windows read
-                float swing = Mathf.Sin(t * Mathf.PI) * 22f;
-                Vector3 back = Quaternion.AngleAxis(-swing, Vector3.up) * along;
-                Vector3 eye = carPos - back * 7f + Vector3.up * 2.6f;
-                Vector3 look = carPos + along * 6f + Vector3.up * 1.2f - facing * (swing * 0.12f);
+                DriveCamera(lane, along, facing, t, out Vector3 carPos, out Vector3 eye, out Vector3 look);
+                carT.SetPositionAndRotation(carPos + Vector3.up * 0.03f, Quaternion.LookRotation(along));
                 yield return null;   // WaitForEndOfFrame never fires in -batchmode; we render by hand anyway
                 Grab(cam, eye, look, rt, tex, frame++);
             }
@@ -163,6 +142,40 @@ namespace PalmCity
             Object.Destroy(rt);
             Object.Destroy(tex);
             Debug.Log($"WORLD VIDEO frames={FramesWritten} dir={FrameFolder} {notes}");
+        }
+
+        /// <summary>The street the drive shot uses: the shop run with the most other runs on the same face line within
+        /// 90 m. lane is the near lane (pavement then road), driving with the shops on the right.</summary>
+        public static int DriveStreet(out Vector3 centre, out Vector3 facing, out Vector3 along, out Vector3 lane)
+        {
+            centre = Vector3.zero; facing = Vector3.back;
+            int bestCount = -1;
+            for (int i = 0; i < StorefrontKit.FrontCentres.Count; i++)
+            {
+                Vector3 c = StorefrontKit.FrontCentres[i], f = StorefrontKit.FrontFacings[i];
+                if (c.magnitude > 400f) continue;
+                int n = 0;
+                for (int j = 0; j < StorefrontKit.FrontCentres.Count; j++)
+                {
+                    Vector3 d = StorefrontKit.FrontCentres[j] - c;
+                    if (Vector3.Dot(StorefrontKit.FrontFacings[j], f) > 0.9f && Mathf.Abs(Vector3.Dot(d, f)) < 2f && d.magnitude < 90f) n++;
+                }
+                if (n > bestCount) { bestCount = n; centre = c; facing = f; }
+            }
+            along = Vector3.Cross(Vector3.up, facing).normalized;
+            lane = centre + facing * 8.5f;
+            lane.y = 0f;
+            return bestCount;
+        }
+
+        /// <summary>The drive shot's chase camera at t (0..1) along the street: eye and look point.</summary>
+        public static void DriveCamera(Vector3 lane, Vector3 along, Vector3 facing, float t, out Vector3 carPos, out Vector3 eye, out Vector3 look)
+        {
+            carPos = lane + along * Mathf.Lerp(-75f, 75f, t);
+            float swing = Mathf.Sin(t * Mathf.PI) * 22f;
+            Vector3 back = Quaternion.AngleAxis(-swing, Vector3.up) * along;
+            eye = carPos - back * 7f + Vector3.up * 2.6f;
+            look = carPos + along * 6f + Vector3.up * 1.2f - facing * (swing * 0.12f);
         }
 
         static void Grab(Camera cam, Vector3 eye, Vector3 look, RenderTexture rt, Texture2D tex, int index)

@@ -522,6 +522,38 @@ namespace PalmCity
                     fWhy + $"({facadeParts.Count} renderers)");
             }
             skip_world_facades: ;
+            if (!Sec("world.flicker")) goto skip_world_flicker;
+            if (StorefrontKit.FrontCentres.Count > 0)
+            {
+                // the city_drive street: walls must not flicker as the camera moves (Michael saw building sides glitching in
+                // and out). 1) Pixel stability: render each spot of the drive with the camera 1 cm behind, on and 1 cm ahead;
+                // real motion that small is smooth (the middle picture is the average of the outer two), z-fighting is not.
+                WorldVideo.DriveStreet(out Vector3 dc, out Vector3 df, out Vector3 dAlong, out Vector3 dLane);
+                game.Clock.SetHour(16.5f); Weather.Instance?.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                float worstFlip = 0f; string flipWhy = ""; int flipSpots = 0;
+                for (int k = 1; k <= 9; k++)
+                {
+                    WorldVideo.DriveCamera(dLane, dAlong, df, k / 10f, out _, out Vector3 e, out Vector3 l);
+                    Vector3 step = dAlong * 0.01f;
+                    Color[] a = RenderPixels(e - step, l - step, 480, 270), b = RenderPixels(e, l, 480, 270), c = RenderPixels(e + step, l + step, 480, 270);
+                    int flips = 0;
+                    for (int i = 0; i < b.Length; i++)
+                    {
+                        float la = a[i].grayscale, lb = b[i].grayscale, lc = c[i].grayscale;
+                        if (Mathf.Abs(lb - (la + lc) * 0.5f) > 0.2f && Mathf.Abs(la - lc) < 0.1f) flips++;
+                    }
+                    float frac = flips / (float)b.Length;
+                    if (frac > worstFlip) { worstFlip = frac; flipWhy = $"worst at drive t={k / 10f:F1}"; }
+                    if (frac > 0.001f) { flipSpots++; Snapshot($"world_flicker_t{k}", e, l); }
+                }
+                Check("walls along the drive street do not flicker (z-fighting): under 0.1% of pixels jump with a 1 cm camera move",
+                    worstFlip < 0.001f, $"worst={worstFlip:P2} {flipWhy} spots over={flipSpots}");
+
+                // 2) Geometry: no two different surfaces share the same wall plane and overlap (the cause of that flicker)
+                int pairs = ZFightPairs(dc, 95f, out string zWhy);
+                Check("no overlapping coplanar wall faces on the drive street (nothing to z-fight)", pairs == 0, $"pairs={pairs} {zWhy}");
+            }
+            skip_world_flicker: ;
             if (!Sec("world.light")) goto skip_world_light;
             if (Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
             {
@@ -694,6 +726,64 @@ namespace PalmCity
         }
 
 #endif
+        /// <summary>Counts pairs of vertical triangles from different renderers or materials that lie in the same plane (to
+        /// 3 mm) and overlap by more than 0.05 m2, within radius of centre: surfaces that z-fight. Names the worst ten.</summary>
+        static int ZFightPairs(Vector3 centre, float radius, out string why)
+        {
+            var planes = new Dictionary<(int, int, int, int), List<(int owner, Vector2 min, Vector2 max, string name)>>();
+            int owner = 0;
+            foreach (MeshRenderer mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                if (!mr.enabled || mr.sharedMaterial == null) continue;
+                if ((mr.bounds.ClosestPoint(centre) - centre).sqrMagnitude > radius * radius) continue;
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+                if (mr.sharedMaterial.renderQueue >= 2450) continue;   // cut-out leaves and transparent glass do not z-fight the same way
+                Mesh m = mf.sharedMesh;
+                Vector3[] v = m.vertices; int[] tri = m.triangles;
+                Matrix4x4 w = mr.localToWorldMatrix;
+                string name = mr.name + " [" + mr.sharedMaterial.name + "]";
+                owner++;
+                for (int i = 0; i + 2 < tri.Length; i += 3)
+                {
+                    Vector3 p0 = w.MultiplyPoint3x4(v[tri[i]]), p1 = w.MultiplyPoint3x4(v[tri[i + 1]]), p2 = w.MultiplyPoint3x4(v[tri[i + 2]]);
+                    Vector3 cen = (p0 + p1 + p2) / 3f;
+                    if ((cen - centre).sqrMagnitude > radius * radius) continue;
+                    Vector3 n = Vector3.Cross(p1 - p0, p2 - p0);
+                    float area = n.magnitude * 0.5f;
+                    if (area < 0.02f) continue;
+                    n /= area * 2f;
+                    if (Mathf.Abs(n.y) > 0.1f) continue;   // walls only
+                    var key = (Mathf.RoundToInt(n.x * 200f), Mathf.RoundToInt(n.y * 200f), Mathf.RoundToInt(n.z * 200f), Mathf.RoundToInt(Vector3.Dot(n, p0) / 0.003f));
+                    Vector3 u = Vector3.Cross(Vector3.up, n).normalized;
+                    Vector2 q0 = new Vector2(Vector3.Dot(p0, u), p0.y), q1 = new Vector2(Vector3.Dot(p1, u), p1.y), q2 = new Vector2(Vector3.Dot(p2, u), p2.y);
+                    if (!planes.TryGetValue(key, out var list)) planes[key] = list = new List<(int, Vector2, Vector2, string)>();
+                    list.Add((owner, Vector2.Min(q0, Vector2.Min(q1, q2)), Vector2.Max(q0, Vector2.Max(q1, q2)), name));
+                }
+            }
+            int pairs = 0;
+            var worst = new List<(float area, string what)>();
+            foreach (var list in planes.Values)
+            {
+                if (list.Count < 2 || list.Count > 4000) continue;
+                for (int i = 0; i < list.Count; i++)
+                    for (int j = i + 1; j < list.Count; j++)
+                    {
+                        if (list[i].owner == list[j].owner) continue;
+                        Vector2 lo = Vector2.Max(list[i].min, list[j].min), hi = Vector2.Min(list[i].max, list[j].max);
+                        float ov = Mathf.Max(0f, hi.x - lo.x) * Mathf.Max(0f, hi.y - lo.y);
+                        if (ov < 0.05f) continue;
+                        pairs++;
+                        if (worst.Count < 40) worst.Add((ov, $"{list[i].name} x {list[j].name} {ov:F1}m2 at u={lo.x:F1} y={lo.y:F1}"));
+                    }
+            }
+            worst.Sort((x, y) => y.area.CompareTo(x.area));
+            why = "";
+            for (int i = 0; i < Mathf.Min(10, worst.Count); i++) why += " | " + worst[i].what;
+            if (pairs > 0) Debug.Log("SMOKE INFO: z-fight pairs on the drive street:" + why);
+            return pairs;
+        }
+
         /// <summary>One rendered view (post effects included) as pixels, bottom row first.</summary>
         Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H)
         {
