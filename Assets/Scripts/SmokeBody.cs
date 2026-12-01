@@ -715,6 +715,24 @@ namespace PalmCity
                         SaveBodyShot(t, "hug.png");
                         Object.Destroy(t);
                     }
+                    {
+                        // passers-by walk round the couple, not through them (body14's hug shot had a man walk through her)
+                        float closest = 99f; int near = 0; var seen = new HashSet<Pedestrian>();
+                        for (float tw = 0f; tw < 1.5f && her.Embracing; tw += Time.deltaTime)
+                        {
+                            Vector3 mid = (player.transform.position + her.transform.position) * 0.5f;
+                            foreach (Pedestrian w in people.All)
+                            {
+                                if (w == null || w == her || w.Dead) continue;
+                                Vector3 dw = w.transform.position - mid; dw.y = 0f;
+                                if (dw.magnitude < 3f && seen.Add(w)) near++;
+                                closest = Mathf.Min(closest, dw.magnitude);
+                            }
+                            yield return null;
+                        }
+                        Check("passers-by walk round a couple in a hug, not through them", closest > 0.5f,
+                            $"closest passer-by={closest:F2} m from the hug's middle, people within 3 m={near}");
+                    }
                     float limit = Time.time + 8f;
                     while (!life.PrivateOffered && Time.time < limit) yield return null;
                     Check("with high appeal and the car near, she suggests somewhere private", life.PrivateOffered && her.LastLine != null && her.LastLine.Contains("PrivateF"), her.LastLine);

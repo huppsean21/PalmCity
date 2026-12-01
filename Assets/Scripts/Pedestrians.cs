@@ -937,6 +937,7 @@ namespace PalmCity
             goal.y = transform.position.y;
             if (MoveTowards(goal, speed, dt))
                 NextCorner();
+            if (!fleeing) StepAroundHugs(dt);
             bool running = fleeing || m_jogger;
             Play(running ? m_run : m_walk, Rate(running, speed, fleeing ? 1.3f : (m_jogger ? 1f : m_speed / 1.5f)) * (running ? m_runTrim : 1f));
             if (running) TrimRunToFeet(speed, dt);
@@ -962,6 +963,41 @@ namespace PalmCity
                 m_from = m_to;
                 m_to = ((m_to + m_dir) % 4 + 4) % 4;
             }
+        }
+
+        /// <summary>
+        /// People walk round a couple in a hug instead of through them (body14 had a passer-by walk straight through):
+        /// a hug in the walker's path within 3.5 m pushes them sideways to pass at least 1.1 m from its middle.
+        /// </summary>
+        void StepAroundHugs(float dt)
+        {
+            if (m_owner == null) return;
+            Vector3 pos = transform.position, fwd = transform.forward; fwd.y = 0f;
+            if (fwd.sqrMagnitude < 1e-4f) return;
+            fwd.Normalize();
+            Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
+            foreach (Pedestrian h in m_owner.All)
+            {
+                if (h == null || h == this || !h.Embracing || h.m_partner == null) continue;
+                Vector3 c = (h.transform.position + h.m_partner.position) * 0.5f - pos; c.y = 0f;
+                float ahead = Vector3.Dot(c, fwd), side = Vector3.Dot(c, right);
+                if (ahead < -0.6f || ahead > 3.5f || Mathf.Abs(side) > 1.1f) continue;
+                float push = (1.1f - Mathf.Abs(side)) * Mathf.Clamp01(1.4f - ahead / 3.5f) * 3f;
+                pos -= right * (side >= 0f ? 1f : -1f) * Mathf.Min(push * dt, 0.08f);
+            }
+            transform.position = pos;
+        }
+        /// <summary>How far a point is from the middle of the nearest couple in a hug (99 if none).</summary>
+        public static float NearestHug(Pedestrians owner, Vector3 at)
+        {
+            float best = 99f;
+            foreach (Pedestrian h in owner.All)
+            {
+                if (h == null || !h.Embracing || h.m_partner == null) continue;
+                Vector3 c = (h.transform.position + h.m_partner.position) * 0.5f - at; c.y = 0f;
+                best = Mathf.Min(best, c.magnitude);
+            }
+            return best;
         }
 
         /// <summary>Walks toward a point. Returns true on arrival.</summary>
