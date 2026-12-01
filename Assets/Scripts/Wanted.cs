@@ -213,7 +213,7 @@ namespace PalmCity
     /// <summary>A police car that drives itself after one wanted player (its Target) along the road grid.</summary>
     public class PoliceCar : MonoBehaviour
     {
-        static readonly string[] Models = { "PoliceSedan", "PoliceSUV", "PoliceMuscle", "PoliceSports" };
+        static readonly string[] Models = Vehicles.Get(VehicleClass.Police).models;
 
         public Car Car { get; private set; }
         /// <summary>True once the player has driven off in it.</summary>
@@ -234,9 +234,7 @@ namespace PalmCity
         /// <summary>Spawns a police car after a player (the local player if none is given). model: one of ModelNames, or random.</summary>
         public static PoliceCar Create(Vector3 position, Quaternion rotation, PlayerState target = null, string model = null)
         {
-            CarModel.ForceModel = model ?? Models[Random.Range(0, Models.Length)];
-            Car car = Car.Spawn(CarType.Sports, position, rotation, 2);
-            CarModel.ForceModel = null;
+            Car car = Car.Spawn(VehicleClass.Police, position, rotation, 2, model ?? Models[Random.Range(0, Models.Length)]);
             car.name = "Police Car";
             car.ai = true;
             car.maxSpeed = 38f;
