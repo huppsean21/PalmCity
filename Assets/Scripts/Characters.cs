@@ -478,7 +478,7 @@ namespace PalmCity
             }
             else
             {
-                MeleeReactions.Flinch(Anim);
+                MeleeReactions.Flinch(Anim, transform, hit.from, hit.move);
                 m_reelUntil = Time.time + MeleeReactions.ReelSeconds;
             }
         }
