@@ -45,6 +45,9 @@ Shader "Hidden/PalmCity/PostFX"
     half4 fragPrefilter (v2f i) : SV_Target
     {
         half3 c = Box(i.uv, 1.0);
+        // a NaN or infinite pixel (a bad normal, a zero-length vector in some shader) would otherwise flood the
+        // whole bloom chain and come out as big white blobs round it: such pixels add no glow
+        if (any(isnan(c)) || any(isinf(c)) || any(c < 0.0)) c = half3(0.0, 0.0, 0.0);
         half brightness = max(c.r, max(c.g, c.b));
         half keep = max(0.0, brightness - _Threshold) / max(brightness, 0.0001);
         return half4(min(c * keep, 20.0), 1.0);
