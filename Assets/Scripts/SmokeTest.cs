@@ -482,6 +482,7 @@ namespace PalmCity
 
             // car doors on hinges, getting in and out, carjacking
             yield return StartCoroutine(DoorChecks(game, player));
+            yield return StartCoroutine(CarjackChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

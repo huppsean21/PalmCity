@@ -30,6 +30,12 @@ namespace PalmCity
         public bool aiHandbrake;
 
         public PlayerController Driver { get; private set; }
+        /// <summary>A computer-controlled person in the driver's seat (a traffic driver, a police officer), or null.</summary>
+        public Occupant NpcDriver { get; set; }
+        /// <summary>The car's size (width, height, length).</summary>
+        public Vector3 Size => m_size;
+        /// <summary>Until this time an empty car rolls on instead of holding still (after someone dives out).</summary>
+        public float CoastUntil { get; set; }
         public Rigidbody Body { get; private set; }
         public float Speed => Body != null ? Vector3.Dot(Body.linearVelocity, transform.forward) : 0f;
 
@@ -693,7 +699,7 @@ namespace PalmCity
         void FixedUpdate()
         {
             Vector2 move = Vector2.zero;
-            bool handbrake = true; // a parked car holds still
+            bool handbrake = Time.time >= CoastUntil; // a parked car holds still (one just bailed out of rolls on)
 
             if (Driver != null)
             {

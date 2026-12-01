@@ -307,6 +307,8 @@ namespace PalmCity
                 : Car.Spawn(type, transform.position + Vector3.down * 0.36f, transform.rotation, paintIndex);
             if (car.Body != null)
                 car.Body.linearVelocity = velocity;
+            // whoever was driving is still in the seat (and can be dragged out of it)
+            Occupant.SeatIn(car, Occupant.RoleFor(Spec));
             if (m_traffic != null)
                 m_traffic.NoteConverted(this);
             gameObject.SetActive(false);

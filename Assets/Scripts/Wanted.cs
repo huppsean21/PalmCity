@@ -157,6 +157,11 @@ namespace PalmCity
                 if (d < 55f) seen = true;
                 if (d < 6f && cop.Target == p) close = true;
             }
+            // an officer on foot who has caught up makes the arrest too
+            foreach (Occupant officer in Occupant.All)
+                if (officer != null && officer.role == Occupant.Role.Cop && officer.OnFootChase && officer.phase == Occupant.Phase.OnFoot
+                    && Vector3.Distance(officer.transform.position, target) < 2.2f)
+                    close = true;
 
             // out of sight for long enough: one star fades at a time
             if (p.TickWanted(Time.deltaTime, seen) && p.Stars == 0 && p == PlayerState.Local)
@@ -218,6 +223,11 @@ namespace PalmCity
         public Car Car { get; private set; }
         /// <summary>True once the player has driven off in it.</summary>
         public bool Taken { get; private set; }
+        /// <summary>The officer at the wheel: gets out to chase a suspect on foot and back in to drive.</summary>
+        public Occupant Officer { get; private set; }
+        /// <summary>Times the officer has got out to chase on foot.</summary>
+        public int FootChases { get; private set; }
+        float m_nextFootChase;
         public float IdleFor { get; private set; }
         public float Driven { get; private set; }
         /// <summary>The player this car is after. Online, every police car is assigned to one player.</summary>
@@ -244,6 +254,7 @@ namespace PalmCity
             var cop = car.gameObject.AddComponent<PoliceCar>();
             cop.Car = car;
             cop.Target = target != null ? target : PlayerState.Local;
+            cop.Officer = Occupant.SeatIn(car, Occupant.Role.Cop);
 
             var lampObject = new GameObject("Siren Light");
             lampObject.transform.SetParent(car.transform, false);
@@ -297,6 +308,26 @@ namespace PalmCity
             m_lamp.enabled = chasing;
             if (chasing)
                 m_lamp.color = Mathf.Repeat(Time.time * 3f, 1f) < 0.5f ? new Color(1f, 0.1f, 0.1f) : new Color(0.15f, 0.3f, 1f);
+
+            // the officer is out of the car (chasing on foot, or dragged out): the car waits
+            if (Officer != null && !Officer.Seated)
+            {
+                Car.aiMove = Vector2.zero;
+                Car.aiHandbrake = true;
+                return;
+            }
+            // pulled up by a suspect on foot: get out and give chase
+            if (Officer != null && chasing && suspect.Controller != null && suspect.Controller.CurrentCar == null && !suspect.Controller.Busy
+                && Time.time >= m_nextFootChase && Mathf.Abs(Car.Speed) < 1.5f && !Officer.Busy
+                && Vector3.Distance(transform.position, suspect.Controller.transform.position) < 14f)
+            {
+                m_nextFootChase = Time.time + 8f;
+                FootChases++;
+                Officer.ChaseOnFoot(suspect.Controller, this);
+                Car.aiMove = Vector2.zero;
+                Car.aiHandbrake = true;
+                return;
+            }
 
             if (!chasing)
             {
