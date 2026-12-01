@@ -27,7 +27,7 @@ namespace PalmCity
             var sh = ps.shape;
             sh.shapeType = ParticleSystemShapeType.Cone;
             sh.angle = 35f;
-            var col = go.AddComponent<ParticleSystemRenderer>();
+            var col = go.GetComponent<ParticleSystemRenderer>();
             col.material = Unlit(new Color(1f, 0.8f, 0.3f));
             Object.Destroy(go, 1.2f);
         }
