@@ -85,6 +85,7 @@ namespace PalmCity
             m_speed = Mathf.Lerp(m_speed, d.magnitude / dt, 1f - Mathf.Exp(-dt * 6f));
             float? s = Water.Surface(p);
             if (s.HasValue && m_plane != null) m_plane.SetPositionAndRotation(new Vector3(p.x, s.Value - 0.02f, p.z), Quaternion.identity);
+            if (s.HasValue) Sink(s.Value);
             Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
             // only at the surface with the head out (not diving or under, where white water would hang in the murk)
             bool surfaceSwim = m_swimmer == null || m_swimmer.Current == Swimmer.Mode.Surface;
@@ -111,6 +112,24 @@ namespace PalmCity
                     Emit(at, new Vector3(Random.Range(-0.2f, 0.2f), Random.Range(0.1f, 0.5f), Random.Range(-0.2f, 0.2f)), 0.6f);
                 }
             }
+        }
+
+        ParticleSystem.Particle[] m_buf;
+        /// <summary>Particles under the surface now (tests: spray must not sink and hang in the murk).</summary>
+        public int Sunk { get; private set; }
+
+        /// <summary>Spray that has fallen back into the water is gone: it never hangs under the surface.</summary>
+        void Sink(float surface)
+        {
+            int n = m_ps.particleCount;
+            if (n == 0) { Sunk = 0; return; }
+            if (m_buf == null || m_buf.Length < m_ps.main.maxParticles) m_buf = new ParticleSystem.Particle[m_ps.main.maxParticles];
+            n = m_ps.GetParticles(m_buf);
+            int sunk = 0;
+            for (int i = 0; i < n; i++)
+                if (m_buf[i].position.y < surface - 0.02f && m_buf[i].remainingLifetime > 0f) { m_buf[i].remainingLifetime = 0f; sunk++; }
+            if (sunk > 0) m_ps.SetParticles(m_buf, n);
+            Sunk = sunk;
         }
 
         void Hand(HumanBodyBones bone, ref Vector3 last, float surface, float dt)

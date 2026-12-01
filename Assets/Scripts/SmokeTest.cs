@@ -934,7 +934,18 @@ namespace PalmCity
             var sb = new System.Text.StringBuilder();
             foreach (ParticleSystem ps in FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None))
                 if (ps.particleCount > 0 && Vector3.Distance(ps.transform.position, at) < radius * 4f)
-                    sb.Append($"particles {ps.transform.root.name}/{ps.name}={ps.particleCount}; ");
+                {
+                    var buf = new ParticleSystem.Particle[ps.particleCount];
+                    int n = ps.GetParticles(buf), under = 0;
+                    float lo = float.MaxValue;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float? s = Water.Surface(buf[i].position);
+                        if (s.HasValue && buf[i].position.y < s.Value - 0.1f) under++;
+                        lo = Mathf.Min(lo, buf[i].position.y);
+                    }
+                    sb.Append($"particles {ps.transform.root.name}/{ps.name}={n} ({under} under the surface, lowest y {lo:F1}, {Vector3.Distance(ps.transform.position, at):F0} m away); ");
+                }
             foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
                 if (!r.enabled || !r.gameObject.activeInHierarchy || r is ParticleSystemRenderer) continue;
