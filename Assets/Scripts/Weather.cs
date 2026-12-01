@@ -25,7 +25,7 @@ namespace PalmCity
 
         /// <summary>Haze thins with height: the ground-level murk stays, but from a plane or a rooftop the far city
         /// and the mountains stay readable instead of washing out (fog density is scaled by this).</summary>
-        public static float AltitudeFog(float y) => Mathf.Lerp(1f, 0.4f, Mathf.InverseLerp(40f, 400f, y));
+        public static float AltitudeFog(float y) => Mathf.Lerp(1f, 0.3f, Mathf.InverseLerp(15f, 250f, y));
 
         // smoothed state, 0..1
         public float Cloud { get; private set; }
