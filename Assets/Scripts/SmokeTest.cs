@@ -120,6 +120,7 @@ namespace PalmCity
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
                 if (Sec("graphics")) yield return StartCoroutine(GraphicsChecks(game, player));
+                if (Only.Contains("soak")) yield return StartCoroutine(SoakChecks(game, player));   // INT-S1 10-minute soak alone
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
@@ -824,6 +825,8 @@ namespace PalmCity
                 yield return StartCoroutine(AuditChecks(game, player));
             if (SmokeWant(only, "integration"))
                 yield return StartCoroutine(IntegrationChecks(game, player));
+            if (SmokeWant(only, "soak"))
+                yield return StartCoroutine(SoakChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

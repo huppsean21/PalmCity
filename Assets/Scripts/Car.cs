@@ -720,6 +720,10 @@ namespace PalmCity
         public const float ThrowOffSpeed = 9f;
         public int CrashSounds { get; private set; }
         public const float DriverHurtFrom = 12f, DriverHurtMax = 45f;
+        /// <summary>Speed into the ground that destroys a car: about a 13 m fall.</summary>
+        public const float LongDropLanding = 16f;
+        /// <summary>Why the car last blew up (death log, tests).</summary>
+        public string LastExplodeReason { get; private set; } = "";
         float m_lastDriverHurt = -10f;
         /// <summary>Health the driver lost in the last hard crash (tests).</summary>
         public float LastDriverHurt { get; private set; }
@@ -764,9 +768,16 @@ namespace PalmCity
                 Driver.health = Mathf.Max(1f, Driver.health - LastDriverHurt);
                 if (Game.Instance != null && Game.Instance.Rig != null) Game.Instance.Rig.Jolt(Mathf.Clamp(impact / 12f, 0.5f, 3f));
             }
-            // a long drop (tests lift the car; kerbs never reach this)
-            if (!Exploded && kerb && (impact > 22f || PeakHeight - transform.position.y > 12f))
+            // a long drop (tests lift the car; kerbs never reach this). Only the speed INTO the ground counts:
+            // the full closing speed also holds the forward speed, so any ground contact above 80 km/h (a ramp,
+            // a kerb top, a seam between road pieces) blew the car up and killed the driver (the "random deaths", Dec 1)
+            float landing = collision.contactCount > 0 ? -Vector3.Dot(collision.relativeVelocity, collision.GetContact(0).normal) : 0f;
+            landing = Mathf.Abs(landing);
+            if (!Exploded && kerb && (landing > LongDropLanding || PeakHeight - transform.position.y > 12f))
+            {
+                LastExplodeReason = $"long drop: landing {landing:F1} m/s, fell {PeakHeight - transform.position.y:F1} m (closing {impact:F1} m/s)";
                 Explode();
+            }
             if (impact < 5f || Time.time - m_lastCrashTime < 0.25f)
                 return;
 
@@ -830,6 +841,8 @@ namespace PalmCity
         {
             if (Exploded) return;
             Exploded = true;
+            if (string.IsNullOrEmpty(LastExplodeReason)) LastExplodeReason = health <= 0f ? "wrecked (health 0)" : "blown up";
+            Debug.Log($"CAR EXPLODED: {name} ({LastExplodeReason}) driver={(Driver != null ? Driver.name : "none")}");
             EngineDead = true;
             if (!Wrecked) Wreck();
             // whoever is inside does not survive a blast (one death, through the player's state machine)
@@ -1094,7 +1107,10 @@ namespace PalmCity
 
             // a long drop also blows the car up here if the landing collision was missed
             if (!Exploded && grounded && m_wasAirborne && PeakHeight - transform.position.y > 12f)
+            {
+                LastExplodeReason = $"long drop: fell {PeakHeight - transform.position.y:F1} m";
                 Explode();
+            }
             m_wasAirborne = !grounded;
 
             // curb hops: only clip a pop while the wheels are on almost-flat ground (a kerb top is flat).
