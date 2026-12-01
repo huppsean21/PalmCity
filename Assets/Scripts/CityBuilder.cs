@@ -95,6 +95,9 @@ namespace PalmCity
             Prims.Box("Beach", root, new Vector3(0f, -1.05f, 0f), new Vector3(island, 2f, island), Sand, true, Surface.Sand, island / 6f, island / 6f);
             Prims.Box("Asphalt", root, new Vector3(0f, -0.5f, 0f), new Vector3(size, 1f, size), Asphalt, true, Surface.Asphalt, size / 5f, size / 5f);
 
+            // dry hills across the water fade into the smog (own random numbers)
+            Scenery.BuildHills(root, seed);
+
             BuildRoads(root);
 
             int mid = Blocks / 2;

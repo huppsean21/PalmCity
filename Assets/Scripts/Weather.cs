@@ -31,6 +31,8 @@ namespace PalmCity
         public float StormAmount { get; private set; }
         public float Wetness { get; private set; }
         public float Flash { get; private set; }
+        /// <summary>Sun intensity after this frame's weather (read in LateUpdate order).</summary>
+        public float SunAfterWeather { get; private set; }
         public int LightningStrikes { get; private set; }
         public int RainParticles => m_rain != null ? m_rain.particleCount : 0;
         /// <summary>When set, rain falls around this instead of the main camera (pictures from fixed spots).</summary>
@@ -140,6 +142,7 @@ namespace PalmCity
                     sun.intensity += Flash * 2.2f;
                     sun.color = Color.Lerp(sun.color, new Color(0.78f, 0.84f, 1f), Flash);
                 }
+                SunAfterWeather = sun.intensity;
             }
 
             // haze: smog by default, grey under cloud and rain, thick in fog, a hot pale shimmer on haze days

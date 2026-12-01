@@ -69,7 +69,7 @@ namespace PalmCity
         public static Texture2D BuildGradeLut()
         {
             const int n = 32;
-            var tex = new Texture2D(n * n, n, TextureFormat.RGBA32, false, true) { name = "Grade LUT", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var tex = new Texture2D(n * n, n, TextureFormat.RGBA32, false, true) { name = "Grade LUT", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, anisoLevel = 0 };
             var px = new Color[n * n * n];
             for (int b = 0; b < n; b++)
                 for (int g = 0; g < n; g++)

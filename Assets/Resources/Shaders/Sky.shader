@@ -29,6 +29,7 @@ Shader "PalmCity/Sky"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma target 3.0
             #include "UnityCG.cginc"
 
             sampler2D _Day, _Dusk, _Night, _Overcast;

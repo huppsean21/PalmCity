@@ -28,8 +28,9 @@ Shader "Hidden/PalmCity/PostFX"
         c = saturate(c) * 31.0;
         float b0 = floor(c.b), b1 = min(b0 + 1.0, 31.0);
         float2 uv = float2((c.r + 0.5) / 1024.0, (c.g + 0.5) / 32.0);
-        half3 a = tex2D(_LutTex, uv + float2(b0 / 32.0, 0)).rgb;
-        half3 b = tex2D(_LutTex, uv + float2(b1 / 32.0, 0)).rgb;
+        // explicit level: neighbouring pixels jump around the strip, so normal (anisotropic) sampling would smear tiles
+        half3 a = tex2Dlod(_LutTex, float4(uv + float2(b0 / 32.0, 0), 0, 0)).rgb;
+        half3 b = tex2Dlod(_LutTex, float4(uv + float2(b1 / 32.0, 0), 0, 0)).rgb;
         return lerp(a, b, c.b - b0);
     }
 
@@ -186,6 +187,7 @@ Shader "Hidden/PalmCity/PostFX"
         Pass { CGPROGRAM
             #pragma vertex vert
             #pragma fragment fragFinal
+            #pragma target 3.0
             ENDCG }
 
         Pass { CGPROGRAM

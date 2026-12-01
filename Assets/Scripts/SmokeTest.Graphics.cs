@@ -150,12 +150,12 @@ namespace PalmCity
                 yield return new WaitForSeconds(2.2f);
                 bool autoStrike = weather.LightningStrikes > strikes;
                 yield return new WaitForSeconds(0.4f);
-                yield return new WaitForEndOfFrame();   // after the weather has dimmed the sun this frame
-                float dark = game.Clock.sun.intensity;
+                // WaitForEndOfFrame never resumes in batch mode, so read the value the weather left last LateUpdate
+                float dark = weather.SunAfterWeather;
                 weather.Strike();
                 yield return null;
-                yield return new WaitForEndOfFrame();
-                float lit = game.Clock.sun.intensity;
+                yield return null;
+                float lit = weather.SunAfterWeather;
                 Check("a lightning flash happens in a storm", autoStrike && weather.Flash > 0.5f && lit > dark + 1f,
                     $"auto={autoStrike} flash={weather.Flash:F2} sun {dark:F2}->{lit:F2}");
                 Snapshot("gfx_storm_flash", GfxSpots[1].from, GfxSpots[1].at);
