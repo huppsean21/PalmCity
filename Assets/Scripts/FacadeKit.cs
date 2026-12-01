@@ -61,7 +61,7 @@ namespace PalmCity
 
             Color dark = col * 0.52f; dark.a = 1f;
             if (plinth)
-                Part("Facade Plinth", parent, basePos + Vector3.up * 0.55f, new Vector3(w + 0.18f, 1.1f, d + 0.18f), dark, Surface.Concrete, (w + d) / 4f, 0.4f);
+                Part("Facade Plinth", parent, basePos + Vector3.up * 0.8f, new Vector3(w + 0.24f, 1.6f, d + 0.24f), dark, Surface.Concrete, (w + d) / 4f, 0.4f);
 
             if (!glass)
             {
@@ -71,7 +71,7 @@ namespace PalmCity
                 Color ledge = new Color(Mathf.Clamp01(col.r * shade), Mathf.Clamp01(col.g * shade), Mathf.Clamp01(col.b * shade), 1f);
                 int n = 0;
                 for (float y = firstFloor + Floor * every; y < bodyH - 1.2f && n < 9; y += Floor * every, n++)
-                    Part("Facade Ledge", parent, basePos + Vector3.up * (y - 0.1f), new Vector3(w + 0.3f, 0.2f, d + 0.3f), ledge, Surface.Concrete, (w + d) / 4f, 0.2f);
+                    Part("Facade Ledge", parent, basePos + Vector3.up * (y - 0.17f), new Vector3(w + 0.55f, 0.34f, d + 0.55f), ledge, Surface.Concrete, (w + d) / 4f, 0.2f);
                 Ledges += n;
 
                 // window AC units on the street face and one side: about one window in eight, never on the ground floor
@@ -85,13 +85,13 @@ namespace PalmCity
                     Vector3 axis = alongX ? Vector3.right : Vector3.forward;
                     int cols = Mathf.Max(1, Mathf.RoundToInt(span / 3.4f));
                     int floors = Mathf.FloorToInt((bodyH - firstFloor) / Floor);
-                    for (int f = 1; f < floors && placed < 10; f++)
-                        for (int c = 0; c < cols && placed < 10; c++)
+                    for (int f = 1; f < floors && placed < 14; f++)
+                        for (int c = 0; c < cols && placed < 14; c++)
                         {
-                            if (H(hash, 100 + f * 37 + c * 11 + (alongX ? 0 : 5000)) % 8u != 0u) continue;
+                            if (H(hash, 100 + f * 37 + c * 11 + (alongX ? 0 : 5000)) % 5u != 0u) continue;
                             float x = ((c + 0.5f) / cols - 0.5f) * span;
-                            Vector3 p = basePos + axis * x + o * (half + 0.28f) + Vector3.up * (firstFloor + f * Floor + 0.55f);
-                            Vector3 size = alongX ? new Vector3(0.78f, 0.5f, 0.56f) : new Vector3(0.56f, 0.5f, 0.78f);
+                            Vector3 p = basePos + axis * x + o * (half + 0.33f) + Vector3.up * (firstFloor + f * Floor + 0.55f);
+                            Vector3 size = alongX ? new Vector3(0.9f, 0.6f, 0.66f) : new Vector3(0.66f, 0.6f, 0.9f);
                             Part("Window AC", parent, p, size, metal, Surface.Paint);
                             placed++;
                         }

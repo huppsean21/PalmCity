@@ -59,7 +59,7 @@ Shader "PalmCity/Clouds"
                 // cumulus domes: the denser the coverage, the taller the cloud; a flat base and rounded top, so seen
                 // from below at an angle they are heaps, not vertical columns smeared toward the horizon
                 float cover = saturate((shape - _Cover * 0.9) * 3.0);
-                float d = saturate((cover - h * 1.05) * 4.0) * saturate(h * 12.0);
+                float d = saturate((cover - h * 1.05) * 9.0) * saturate(h * 12.0);
                 if (d <= 0.0) return 0.0;
                 float2 dq = (p.xz + wind * 1.6) * 0.0021 + p.y * 0.0013;
                 float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.65 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.35;
@@ -91,9 +91,10 @@ Shader "PalmCity/Clouds"
                 float hg = (1 - g * g) / pow(1 + g * g - 2 * g * cosA, 1.5) * 0.0796;
                 float phase = 0.7 + hg * 2.2;
 
-                const int STEPS = 40;
+                const int STEPS = 56;
                 float stepLen = span / STEPS;
-                float jitter = frac(sin(dot(i.pos.xy, float2(12.9898, 78.233))) * 43758.5453);
+                // interleaved gradient noise: a fine, even dither that the eye reads as smooth, not white-noise speckle
+                float jitter = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
                 float trans = 1.0;
                 float3 light = 0;
                 float3 sunCol = _Color.rgb * (0.45 + 0.75 * _LightColor0.rgb);

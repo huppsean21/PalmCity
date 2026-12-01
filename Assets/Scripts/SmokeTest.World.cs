@@ -572,6 +572,14 @@ namespace PalmCity
                 // golden hour: the sun about 5 degrees up, shortly before sunset
                 game.Clock.SetHour(19.45f); yield return null; yield return null;
                 Color dusk = MeanColour(eye, look, out float duskSat);
+                {
+                    // does the grade reach the picture? the same view with the mood gain forced neutral
+                    Color keepGain = PostFX.Instance.moodGain;
+                    PostFX.Instance.moodGain = Color.white;
+                    Color duskNeutral = MeanColour(eye, look, out _);
+                    PostFX.Instance.moodGain = keepGain;
+                    Debug.Log($"SMOKE INFO: dusk mean rgb={dusk} with neutral gain rgb={duskNeutral} (ratio {dusk.r / Mathf.Max(0.01f, dusk.b):F2} vs {duskNeutral.r / Mathf.Max(0.01f, duskNeutral.b):F2})");
+                }
                 Debug.Log($"SMOKE INFO: dusk grade Dusk01={game.Clock.Dusk01:F2} Night01={game.Clock.Night01:F2} gain={PostFX.Instance.moodGain} sun={(game.Clock.sun != null ? game.Clock.sun.color.ToString() : "-")}");
                 Snapshot("world_mood_dusk", eye, look);
                 float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
@@ -623,10 +631,10 @@ namespace PalmCity
                 // cloud quality, measured on a sky-only view: crisp billowed outlines and real shading (bright tops, grey
                 // bellies), not smeared white blobs. Edge = gradient across cloud outlines / cloud-sky contrast.
                 WeatherKind wk = Weather.Instance.Current; float wh = game.Clock.hour;
-                // the everyday clear-noon sky the player sees, from high enough (260 m, pitched up 38 degrees) that no
-                // tower reaches into the frame
+                // the everyday clear-noon sky as the player sees it: from street height out at sea level beyond the
+                // beach (no towers in frame), pitched up 30 degrees
                 game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
-                Vector3 skyEye = new Vector3(0f, 260f, -300f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(38f * Mathf.Deg2Rad), 1f) * 100f;
+                Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(30f * Mathf.Deg2Rad), -1f) * 100f;
                 Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
                 Snapshot("world_clouds_sky", skyEye, skyAt);
                 CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);

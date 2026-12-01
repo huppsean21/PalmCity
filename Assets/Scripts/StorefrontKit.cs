@@ -66,6 +66,17 @@ namespace PalmCity
                     if (kit.parts.Count == 0) continue;
                     // the interior (6.4 m deep) is the long side of the bounds; the awning only reaches 1.7 m the other way
                     kit.interiorPlusZ = bounds.center.z > 0f;
+                    // more reliable: the shop floor lies behind the glass, on the interior side (the overall bounds can be
+                    // pulled the wrong way by the awning, sign and base; a reversed kit stands its interior out on the
+                    // pavement, which is the tan wall and flicker seen in city_drive)
+                    float floorZ = float.NaN, glassZ = float.NaN;
+                    foreach (var part in kit.parts)
+                    {
+                        if (part.name.StartsWith("ShopFloor")) floorZ = part.mesh.bounds.center.z;
+                        else if (part.name == "Glass" || part.name.StartsWith("Glass")) glassZ = part.mesh.bounds.center.z;
+                    }
+                    if (!float.IsNaN(floorZ) && !float.IsNaN(glassZ)) kit.interiorPlusZ = floorZ > glassZ;
+                    Debug.Log($"STOREFRONT {model.name} interiorPlusZ={kit.interiorPlusZ} bounds z={bounds.center.z:F2} floor z={floorZ:F2} glass z={glassZ:F2} size={bounds.size}");
                     s_kits.Add(kit);
                 }
                 return s_kits;

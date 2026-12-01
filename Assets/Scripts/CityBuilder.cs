@@ -663,7 +663,7 @@ namespace PalmCity
                     // street level: shop fronts with awnings
                     float bays = Mathf.Max(2f, Mathf.Round((w + d) * 0.5f / 4.5f));
                     // with Blender shopfronts the flat shop band only wraps the other three sides
-                    float cut = shopLot ? StorefrontKit.InteriorDepth + 0.25f : 0f;
+                    float cut = shopLot ? StorefrontKit.InteriorDepth + 0.55f : 0f;   // its front face sits 0.3 m behind the ground core's (they used to share a plane and z-fight)
                     GameObject shops = Prims.Box("Shops", block, new Vector3(cx, baseY + 2.1f, cz - streetSide * cut * 0.5f), new Vector3(w + 0.5f, 4.2f, d + 0.5f - cut),
                         Color.white, false, Surface.Storefront, bays, 1f);
                     if (shopLot)
