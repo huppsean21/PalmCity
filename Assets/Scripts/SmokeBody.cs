@@ -493,7 +493,7 @@ namespace PalmCity
                             float d = (p.transform.position - player.transform.position).sqrMagnitude;
                             if (d < best) { best = d; jog = p; }
                         }
-                    if (jog != null) { people.MakeJogger(jog); forced = true; yield return new WaitForSeconds(0.5f); }
+                    if (jog != null) { people.MakeJogger(jog); forced = true; yield return new WaitForSeconds(3f); }   // into his stride first
                 }
                 best = 1e9f;
                 if (jog == null) foreach (Pedestrian p in people.All)

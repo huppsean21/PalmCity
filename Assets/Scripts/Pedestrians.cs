@@ -426,9 +426,43 @@ namespace PalmCity
                 if (d.x < 0f) { a = 0; b = 3; nbx = cbx - 1; na = 1; nb = 2; }
                 else { a = 1; b = 2; nbx = cbx + 1; na = 0; nb = 3; }
             }
+            Camera camM = Camera.main;
+            Vector3 look = camM != null ? camM.transform.forward : Vector3.forward; look.y = 0f; look.Normalize();
+            float mode = Random.value;
             for (int attempt = 0; attempt < 16; attempt++)
             {
                 bool across = Random.value < 0.5f;
+                if (mode < 0.35f)
+                {
+                    // walk-past: just behind the camera on this street, heading the way the camera looks, so they
+                    // stroll past the player into view (nobody appears in front of the camera)
+                    int sbx = across ? nbx : cbx, sbz = across ? nbz : cbz;
+                    int fa = across ? na : a, fb = across ? nb : b;
+                    Vector3 ca = Corner2(sbx, sbz, fa), cb = Corner2(sbx, sbz, fb);
+                    if (Vector3.Dot((cb - ca).normalized, look) < 0f) { int t = fa; fa = fb; fb = t; }
+                    p.SetRoute(sbx, sbz, fa, ((fb - fa + 4) % 4) == 1 ? 1 : -1, Random.value);
+                    float dd = Vector3.Distance(p.transform.position, centre);
+                    if (!InView(p.transform.position) && Behind(p.transform.position) && dd > 6f && dd < 26f)
+                        return true;
+                    continue;
+                }
+                if (mode < 0.6f)
+                {
+                    // side-street entry: on a cross street, heading for the corner where it meets the player's street,
+                    // where they turn onto it
+                    int shiftS = Random.Range(-1, 2);
+                    int sbx = (across ? nbx : cbx) + (alongX ? shiftS : 0), sbz = (across ? nbz : cbz) + (alongX ? 0 : shiftS);
+                    if (sbx < 0 || sbz < 0 || sbx >= CityBuilder.Blocks || sbz >= CityBuilder.Blocks) continue;
+                    if (sbx == CityBuilder.Blocks / 2 && sbz == CityBuilder.Blocks / 2) continue;
+                    int sa = across ? na : a, sb = across ? nb : b;
+                    int e = Random.value < 0.5f ? sa : sb, partner = e == sa ? sb : sa;
+                    int o1 = (e + 1) % 4, o2 = (e + 3) % 4, o = o1 == partner ? o2 : o1;   // the corner up the cross street
+                    p.SetRoute(sbx, sbz, o, ((e - o + 4) % 4) == 1 ? 1 : -1, Random.Range(0.2f, 0.85f));
+                    float ds = Vector3.Distance(p.transform.position, centre);
+                    if (ds > (InView(p.transform.position) ? 28f : 12f) && ds < 70f)
+                        return true;
+                    continue;
+                }
                 int shift = Random.Range(-1, 2);   // this block's stretch of the street or the next one up or down it
                 int bx = (across ? nbx : cbx) + (alongX ? shift : 0), bz = (across ? nbz : cbz) + (alongX ? 0 : shift);
                 if (bx < 0 || bz < 0 || bx >= CityBuilder.Blocks || bz >= CityBuilder.Blocks) continue;
@@ -442,6 +476,13 @@ namespace PalmCity
                     return true;
             }
             return false;
+        }
+
+        static Vector3 Corner2(int bx, int bz, int k)
+        {
+            Vector3 c = CityBuilder.BlockOrigin(bx, bz) + new Vector3(CityBuilder.BlockSize * 0.5f, 0f, CityBuilder.BlockSize * 0.5f);
+            int[] sx = { -1, 1, 1, -1 }, sz = { -1, -1, 1, 1 };
+            return new Vector3(c.x + sx[k] * 25.5f, 0f, c.z + sz[k] * 25.5f);
         }
 
         /// <summary>A person whose running cycle is being checked: out for a run at a jogging pace, on their own.</summary>
@@ -628,6 +669,28 @@ namespace PalmCity
         /// <summary>The bones the street checks look at.</summary>
         public Transform Bone(string name) => Pedestrians.FindBone(transform, name);
 
+        // ---- foot lock for the run cycle: the planted foot should stand still on the ground. If it creeps forward the
+        // clip is playing too slowly for the pace, if it slides back too fast; nudge the clip rate until it holds.
+        // (The run clip's measured stride is a model reading and was a few percent off for the men's run.)
+        Transform m_footBoneL, m_footBoneR;
+        Vector3 m_lastFootL, m_lastFootR;
+        bool m_footSeeded;
+        float m_runTrim = 1f;
+        void TrimRunToFeet(float speed, float dt)
+        {
+            if (m_footBoneL == null) { m_footBoneL = Bone("LeftFoot"); m_footBoneR = Bone("RightFoot"); m_footSeeded = false; }
+            if (m_footBoneL == null || m_footBoneR == null || dt <= 0f) return;
+            Vector3 l = m_footBoneL.position, r = m_footBoneR.position;
+            if (m_footSeeded && speed > 0.5f)
+            {
+                Vector3 fv = (l.y < r.y ? l - m_lastFootL : r - m_lastFootR) / dt; fv.y = 0f;
+                Vector3 fwd = transform.forward; fwd.y = 0f;
+                float creep = Vector3.Dot(fv, fwd.normalized) / speed;   // + foot creeping forward (clip slow), - sliding back (clip fast)
+                m_runTrim = Mathf.Clamp(m_runTrim + Mathf.Clamp(creep, -1f, 1f) * 1.5f * dt, 0.6f, 1.6f);
+            }
+            m_lastFootL = l; m_lastFootR = r; m_footSeeded = true;
+        }
+
         /// <summary>Clip speed that makes the feet keep pace with the ground at this travel speed.</summary>
         float Rate(bool run, float speed, float fallback)
         {
@@ -812,7 +875,8 @@ namespace PalmCity
             if (MoveTowards(goal, speed, dt))
                 NextCorner();
             bool running = fleeing || m_jogger;
-            Play(running ? m_run : m_walk, Rate(running, speed, fleeing ? 1.3f : (m_jogger ? 1f : m_speed / 1.5f)));
+            Play(running ? m_run : m_walk, Rate(running, speed, fleeing ? 1.3f : (m_jogger ? 1f : m_speed / 1.5f)) * (running ? m_runTrim : 1f));
+            if (running) TrimRunToFeet(speed, dt);
         }
 
         void NextCorner()
