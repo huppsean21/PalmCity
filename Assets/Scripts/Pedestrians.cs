@@ -13,7 +13,7 @@ namespace PalmCity
         public static Pedestrians Instance { get; private set; }
 
         public readonly List<Pedestrian> All = new List<Pedestrian>();
-        public int target = 40;   // SA-like: most of them kept within a block or two of the player (see Place)
+        public int target = 60;   // SA-like: most of them kept within a block or two of the player (see Place)
         /// <summary>Tests keep the streets empty until they ask for people.</summary>
         public bool frozen;
         public bool Ready { get; private set; }
@@ -367,10 +367,10 @@ namespace PalmCity
             // so nobody pops into view
             for (int attempt = 0; attempt < 30; attempt++)
             {
-                // half on the player's own block or the next one the camera looks towards, most of the rest one block away
+                // two in three on the player's own block or the next one the camera looks towards, most of the rest one block away
                 int bx, bz;
                 Camera cam = Camera.main;
-                if (Random.value < 0.5f)
+                if (Random.value < 0.65f)
                 {
                     Vector3 look = cam != null ? cam.transform.forward : Vector3.forward;
                     bool ahead = Random.value < 0.5f;
