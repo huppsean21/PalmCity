@@ -9,6 +9,8 @@ namespace PalmCity
         public static int AvenueTrees { get; private set; }
         /// <summary>Trees in the belts that frame the districts (edges of town, along the highways, between lots).</summary>
         public static int TreeLineTrees { get; private set; }
+        public static int BeltGrass { get; private set; }
+        public static int BeltShrubs { get; private set; }
 
         /// <summary>
         /// The benchmark's streets are framed by greenery: palm rows down the avenues, shade trees along the
@@ -18,7 +20,7 @@ namespace PalmCity
         /// </summary>
         static void Greenery(params StreetGrid[] grids)
         {
-            AvenueTrees = TreeLineTrees = 0;
+            AvenueTrees = TreeLineTrees = BeltGrass = BeltShrubs = 0;
             Physics.SyncTransforms();
             var rng = new System.Random(0x61eaf);
             var group = new GameObject("Greenery").transform;
@@ -60,12 +62,25 @@ namespace PalmCity
                         {
                             Vector2 p = edge + outward * VF(rng, 9f, 34f) + new Vector2(VF(rng, -4f, 4f), VF(rng, -4f, 4f));
                             if (PlantAt(group, new Vector3(p.x, 0f, p.y), rng, g.district == District.Countryside ? 1.25f : VF(rng, 0.95f, 1.35f), false, 2.2f))
+                            {
                                 TreeLineTrees++;
+                                // undergrowth: long grass and a shrub or two round the trunk, so the belt reads as a thicket
+                                if (k == 0 && BeltGrass < 500)
+                                {
+                                    GrassRenderer.AddArea(new Vector3(p.x, -0.03f, p.y), 9f, 9f, 0.6f, 0.5f);
+                                    BeltGrass++;
+                                }
+                                if (rng.Next(100) < 55)
+                                {
+                                    Vector3 bp = new Vector3(p.x + VF(rng, -3f, 3f), 0f, p.y + VF(rng, -3f, 3f));
+                                    if (WorldMap.OnLand(bp) && !WorldMap.OnAnyRoad(bp)) { Foliage.CreateBush(group, group.InverseTransformPoint(bp), rng); BeltShrubs++; }
+                                }
+                            }
                         }
                     }
                 }
             }
-            Debug.Log($"WORLD greenery avenue={AvenueTrees} treeLines={TreeLineTrees}");
+            Debug.Log($"WORLD greenery avenue={AvenueTrees} treeLines={TreeLineTrees} grass={BeltGrass} shrubs={BeltShrubs}");
         }
 
         static void AvenueRow(Transform group, StreetGrid g, System.Random rng, Vector2 a, Vector2 b, float spacing, bool palms)

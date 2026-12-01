@@ -156,7 +156,8 @@ namespace PalmCity
                 WorldBuilder.KerbCars >= 250 && WorldBuilder.RepairScenes >= 8, $"kerbCars={WorldBuilder.KerbCars} repairs={WorldBuilder.RepairScenes}");
             Check("roads are worn: patched asphalt and tar-sealed cracks on streets and highways", WorldBuilder.RoadPatches >= 800, "patches=" + WorldBuilder.RoadPatches);
             Check("greenery frames the streets: tree and palm rows on the avenues, tree belts round the districts",
-                WorldBuilder.AvenueTrees >= 600 && WorldBuilder.TreeLineTrees >= 250, $"avenue={WorldBuilder.AvenueTrees} treeLines={WorldBuilder.TreeLineTrees}");
+                WorldBuilder.AvenueTrees >= 600 && WorldBuilder.TreeLineTrees >= 250 && WorldBuilder.BeltGrass >= 100 && WorldBuilder.BeltShrubs >= 100,
+                $"avenue={WorldBuilder.AvenueTrees} treeLines={WorldBuilder.TreeLineTrees} undergrowth grass={WorldBuilder.BeltGrass} shrubs={WorldBuilder.BeltShrubs}");
             Check("the hood and docks carry graffiti, alleys and yard junk; suburbs mailboxes", WorldBuilder.GraffitiPlaced >= 150 && WorldBuilder.JunkPlaced >= 150,
                 $"tags={WorldBuilder.GraffitiPlaced} junk={WorldBuilder.JunkPlaced}");
 
