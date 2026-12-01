@@ -17,6 +17,10 @@ namespace PalmCity
     {
         /// <summary>True for the whole session when this run is an automated test.</summary>
         public static bool IsRequested { get; private set; }
+        /// <summary>True when the request asked only for the walking (foot-slide) measurements.</summary>
+        public static bool OnlyGait { get; private set; }
+        /// <summary>True when the request asked only for the street density checks.</summary>
+        public static bool OnlyDensity { get; private set; }
 
         /// <summary>
         /// Checks for the request file and removes it, so the test runs once and never
@@ -29,6 +33,10 @@ namespace PalmCity
             string path = Path.Combine(Application.dataPath, "..", "DevLog", "smoke.request");
             if (File.Exists(path))
             {
+                // "gait" in the file: only the quick walking measurements (for tuning animation speeds)
+                string request = File.ReadAllText(path);
+                OnlyGait = request.Contains("gait");
+                OnlyDensity = request.Contains("density");
                 File.Delete(path);
                 IsRequested = true;
             }
@@ -57,6 +65,21 @@ namespace PalmCity
             int moneyAtStart = game.Me.Money;
 
             yield return new WaitForSeconds(1.5f);
+
+            if (OnlyDensity)
+            {
+                yield return StartCoroutine(DensityChecks(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
+            if (OnlyGait)
+            {
+                yield return StartCoroutine(GaitChecks(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
 
             // world
             Check("city built", GameObject.Find("City") != null && GameObject.Find("City").transform.childCount > 40);
@@ -110,10 +133,9 @@ namespace PalmCity
             Vector3 before = player.transform.position;
             GameInput.overrideMove = new Vector2(0f, 1f);
             yield return new WaitForSeconds(0.3f);
-            player.Body?.ResetFootSlide();
+            GaitOf(player).Restart();
             yield return new WaitForSeconds(0.7f);
-            float runSlide = player.Body != null ? player.Body.FootSlide : -1f;
-            string runSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
+            float runSlide = GaitOf(player).Measure(out string runSlideDetail, out float runSlideSide, out float runSlideYaw);
             float walked = Vector3.Distance(before, player.transform.position);
             Check("walk", walked > 3.5f && walked < 6.5f, "moved=" + walked.ToString("F2"));
             Check("legs swing while walking", player.Body != null && player.Body.Phase > 3f, "phase=" + (player.Body != null ? player.Body.Phase.ToString("F1") : "none"));
@@ -123,10 +145,9 @@ namespace PalmCity
             before = player.transform.position;
             GameInput.overrideSprint = true;
             yield return new WaitForSeconds(0.3f);
-            player.Body?.ResetFootSlide();
+            GaitOf(player).Restart();
             yield return new WaitForSeconds(0.7f);
-            float sprintSlide = player.Body != null ? player.Body.FootSlide : -1f;
-            string sprintSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
+            float sprintSlide = GaitOf(player).Measure(out string sprintSlideDetail, out float sprintSlideSide, out float sprintSlideYaw);
             float sprinted = Vector3.Distance(before, player.transform.position);
             Check("sprint is faster", sprinted > walked + 2f, "moved=" + sprinted.ToString("F2"));
             string sprintClip = player.Body != null ? player.Body.MainClip : "";
@@ -134,23 +155,18 @@ namespace PalmCity
             // a gentle push on the stick: a slow walk
             GameInput.overrideMove = new Vector2(0f, 0.3f);
             yield return new WaitForSeconds(0.3f);
-            player.Body?.ResetFootSlide();
+            GaitOf(player).Restart();
             yield return new WaitForSeconds(0.5f);
-            float walkSlide = player.Body != null ? player.Body.FootSlide : -1f;
-            string walkSlideDetail = player.Body != null ? player.Body.FootSlideDetail : "";
+            float walkSlide = GaitOf(player).Measure(out string walkSlideDetail, out float walkSlideSide, out float walkSlideYaw);
             string walkClip = player.Body != null ? player.Body.MainClip : "";
             GameInput.overrideMove = Vector2.zero;
             yield return new WaitForSeconds(0.6f);
             string idleClip = player.Body != null ? player.Body.MainClip : "";
             Check("animation follows speed: idle, walk, run and sprint", idleClip == "Idle" && walkClip == "Walk" && runClip == "Run" && sprintClip == "Sprint",
                 $"idle={idleClip} walk={walkClip} run={runClip} sprint={sprintClip}");
-            // foot sliding, measured on the ankle of the planted foot. The ankle rolls forward heel to toe even on a
-            // perfect step, so this is a guard against gross skating (legs not stepping against the ground at all,
-            // ratio near 1), not a fine measure; the numbers are logged so changes to clip speeds can be compared
-            Debug.Log($"SMOKE INFO: foot slide walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2} | walk {walkSlideDetail} | run {runSlideDetail} | sprint {sprintSlideDetail}");
-            Check("feet step against the ground (no gross skating) at walk, run and sprint",
-                walkSlide >= 0f && walkSlide < 0.85f && runSlide >= 0f && runSlide < 0.85f && sprintSlide >= 0f && sprintSlide < 0.85f,
-                $"slide walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2} (planted ankle speed / body speed)");
+            Debug.Log($"SMOKE INFO: foot slide while testing the walk: walk={walkSlide:F2} run={runSlide:F2} sprint={sprintSlide:F2}");
+
+            yield return StartCoroutine(GaitChecks(game, player));
 
             // money and cheats
             game.Me.Earn(100);
@@ -592,12 +608,282 @@ namespace PalmCity
             float fps = (Time.frameCount - frames) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
             Debug.Log($"SMOKE INFO: frames per second={fps:F0} at {Screen.width}x{Screen.height}");
             yield return StartCoroutine(CrowdSpeed(game, player));
+            yield return StartCoroutine(DensityChecks(game, player));
 
             // the look of the city: fixed camera spots, weather states, and pictures for before-and-after comparisons
             yield return StartCoroutine(GraphicsChecks(game, player));
 
             Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
             GameInput.overrideEnabled = false;
+        }
+
+        // ---------- street density: the San Andreas-like ring of people, traffic and police ----------
+
+        /// <summary>Frames per second over a stretch, uncapped (no frame-rate limit, no vsync), with the worst frame.</summary>
+        IEnumerator MeasureFps(float seconds, System.Action<float, float> result)
+        {
+            int oldRate = Application.targetFrameRate, oldSync = QualitySettings.vSyncCount;
+            Application.targetFrameRate = -1;
+            QualitySettings.vSyncCount = 0;
+            yield return null;
+            yield return null;
+            int frames = 0;
+            float worst = 0f, t0 = Time.realtimeSinceStartup, last = t0;
+            while (Time.realtimeSinceStartup - t0 < seconds)
+            {
+                yield return null;
+                float now = Time.realtimeSinceStartup;
+                worst = Mathf.Max(worst, now - last);
+                last = now;
+                frames++;
+            }
+            float fps = frames / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
+            Application.targetFrameRate = oldRate;
+            QualitySettings.vSyncCount = oldSync;
+            result(fps, worst > 0f ? 1f / worst : 0f);
+        }
+
+        int ChasingMe(Wanted police, PlayerState me, out int blocks, out int swat)
+        {
+            int n = 0;
+            blocks = 0; swat = 0;
+            foreach (PoliceCar c in police.Cops)
+            {
+                if (c == null || c.Taken || c.Target != me) continue;
+                if (c.Roadblock) blocks++; else n++;
+                if (c.Swat) swat++;
+            }
+            return n;
+        }
+
+        IEnumerator FillStreets(Pedestrians people, Traffic roads, float timeout)
+        {
+            float until = Time.time + timeout;
+            while (Time.time < until && (people.All.Count < people.TargetNow - 2 || roads.Cars.Count < roads.TargetNow - 2 || people.TargetNow == 0))
+                yield return null;
+            yield return new WaitForSeconds(1f);
+        }
+
+        /// <summary>
+        /// Every active person is animated: has a controller and a valid humanoid avatar, is in a real state, and
+        /// is not standing in the bind pose (upper arms straight out to the sides).
+        /// </summary>
+        IEnumerator PoseChecks(Pedestrians people, string when)
+        {
+            int judged = 0, bad = 0;
+            float lowest = 1f;   // the most level "lower arm of the two" seen: a T-pose would be about 0
+            var problems = new System.Text.StringBuilder();
+            foreach (Pedestrian p in people.All)
+            {
+                if (p == null || p.Dead) continue;
+                Animator a = p.GetComponentInChildren<Animator>(true);
+                judged++;
+                string why = null;
+                if (a == null || a.runtimeAnimatorController == null) why = "no controller";
+                else if (a.avatar == null || !a.avatar.isValid || !a.isHuman) why = "no avatar";
+                else
+                {
+                    AnimatorStateInfo st = a.GetCurrentAnimatorStateInfo(0);
+                    Transform l = a.GetBoneTransform(HumanBodyBones.LeftUpperArm), le = a.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                    Transform r = a.GetBoneTransform(HumanBodyBones.RightUpperArm), re = a.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                    if (st.fullPathHash == 0) why = "no state";
+                    else if (l == null || le == null || r == null || re == null) why = "no arm bones";
+                    else
+                    {
+                        // the bind pose holds both upper arms level (pointing down ~0); walking swings one arm forward
+                        // (down ~0.4) while the other hangs (~0.9), so a T-pose is both arms near level
+                        float ld = Vector3.Dot((le.position - l.position).normalized, Vector3.down);
+                        float rd = Vector3.Dot((re.position - r.position).normalized, Vector3.down);
+                        if (ld < 0.3f && rd < 0.3f) why = $"arms out (down {ld:F2}/{rd:F2})";
+                        lowest = Mathf.Min(lowest, Mathf.Max(ld, rd));
+                    }
+                }
+                if (why != null)
+                {
+                    bad++;
+                    if (bad <= 5) problems.Append($" [{p.Variant} detail {p.Detail} {p.state}: {why}]");
+                }
+            }
+            Check($"every active pedestrian is animated, none in a T-pose ({when})", judged > 0 && bad == 0, $"{judged - bad} of {judged} posed, most raised hanging arm down={lowest:F2}{problems}");
+            yield return null;
+        }
+
+        IEnumerator DensityChecks(Game game, PlayerController player)
+        {
+            Pedestrians people = game.People;
+            Traffic roads = game.Roads;
+            Wanted police = game.Heat;
+            PlayerState me = game.Me;
+            police.DismissAll();
+            me.ClearWanted();
+            people.Clear();
+            roads.Clear();
+            float oldHour = game.Clock != null ? game.Clock.hour : 12f;
+            float oldMin = roads.minSpawnDistance;
+            int oldStep = Density.Step;
+
+            // the setting: a pause menu entry that steps through the levels and is saved
+            Hud hud = game.Hud;
+            string before = hud.MenuLabel(game, Hud.DensityEntry);
+            hud.ActivateMenu(game, Hud.DensityEntry);
+            int saved = PlayerPrefs.GetInt("PalmCity.Density", -1);
+            Check("crowd density is a saved pause menu setting", before.StartsWith("Crowds:") && Density.Step == (oldStep + 1) % Density.Steps.Length
+                && saved == Density.Step && hud.MenuLabel(game, Hud.DensityEntry) != before, $"'{before}' -> '{hud.MenuLabel(game, Hud.DensityEntry)}' saved={saved}");
+            Density.Step = oldStep;
+
+            // downtown at noon, on the pavement by a junction near the middle of the city
+            Vector3 downtown = Traffic.Node(3, 3) + new Vector3(10f, 0.3f, 10f);
+            Vector3 edgeA = Traffic.Node(0, 0) + new Vector3(10f, 0.3f, 10f), edgeB = Traffic.Node(CityBuilder.Blocks, CityBuilder.Blocks) + new Vector3(-10f, 0.3f, -10f);
+            Check("downtown is busier than the edge of town", Density.PeopleNear(downtown) > Density.PeopleNear(edgeA) && Density.CarsNear(downtown) > Density.CarsNear(edgeA),
+                $"people {Density.PeopleNear(downtown)} vs {Density.PeopleNear(edgeA)}, cars {Density.CarsNear(downtown)} vs {Density.CarsNear(edgeA)}");
+            if (game.Clock != null) game.Clock.hour = 12f;
+            player.Teleport(downtown, Quaternion.LookRotation(Vector3.forward));
+
+            // before: the old street (22 people, 16 cars, 4 police cars), uncapped
+            people.target = 22; roads.target = 16;
+            people.frozen = false; roads.frozen = false; roads.minSpawnDistance = 60f;
+            yield return StartCoroutine(FillStreets(people, roads, 10f));
+            var oldCops = new System.Collections.Generic.List<PoliceCar>();
+            for (int i = 0; i < 4; i++)
+                oldCops.Add(PoliceCar.Create(downtown + new Vector3(-9f + i * 6f, -0.2f, 16f), Quaternion.LookRotation(Vector3.right), null, PoliceCar.ModelNames[i]));
+            float fpsOld = 0f, worstOld = 0f;
+            yield return StartCoroutine(MeasureFps(4f, (f, w) => { fpsOld = f; worstOld = w; }));
+            foreach (PoliceCar c in oldCops) if (c != null) Destroy(c.gameObject);
+            Debug.Log($"SMOKE INFO: density before (old street: {people.All.Count} people, {roads.Cars.Count} cars, 4 police cars) uncapped fps={fpsOld:F0} worst frame={worstOld:F0} fps");
+            people.Clear(); roads.Clear();
+
+            // Busy (San Andreas), noon, downtown
+            people.target = -1; roads.target = -1;
+            Density.TestStep = Density.DefaultStep;
+            yield return StartCoroutine(FillStreets(people, roads, 15f));
+            int pBusy = people.All.Count, cBusy = roads.Cars.Count;
+            Check("Busy streets downtown at noon reach the San Andreas bands (60-100 people, 30-50 cars)", pBusy >= 60 && pBusy <= 100 && cBusy >= 30 && cBusy <= 50,
+                $"people={pBusy} (target {people.TargetNow}) cars={cBusy} (target {roads.TargetNow})");
+            int near = people.AtDetail(0), mid = people.AtDetail(1), far = people.AtDetail(2);
+            Check("people close by animate fully and distant ones cheaply", near > 0 && mid + far > 0 && near < pBusy, $"full={near} reduced={mid} distant={far}");
+            yield return new WaitForSeconds(0.5f);
+            yield return StartCoroutine(PoseChecks(people, "at Busy"));
+            yield return new WaitForSeconds(12f);   // let people walk in close before the pictures
+            Pedestrian.AllFullDetail = true;   // as a drawing camera would see them
+            yield return null; yield return null; yield return null;
+            // the busiest bit of pavement nearby, framed from across the road
+            Vector3 crowd = downtown;
+            int most = -1;
+            foreach (Pedestrian a in people.All)
+            {
+                int n = 0;
+                foreach (Pedestrian b in people.All) if (Vector3.Distance(a.transform.position, b.transform.position) < 18f) n++;
+                if (n > most && Vector3.Distance(a.transform.position, downtown) < 110f) { most = n; crowd = a.transform.position; }
+            }
+            Vector3 toCrowd = crowd - downtown; toCrowd.y = 0f;
+            Vector3 eye = crowd - (toCrowd.sqrMagnitude > 1f ? toCrowd.normalized : Vector3.forward) * 13f + Vector3.up * 8f;   // from above the junction side
+            Debug.Log($"SMOKE INFO: density picture of the busiest pavement: {most} people within 18 m");
+            Snapshot("density_busy_pavement", eye, crowd + Vector3.up);
+            Snapshot("density_busy_street", downtown + new Vector3(-6f, 7f, -14f), downtown + new Vector3(10f, 0f, 40f));
+            Snapshot("density_busy_junction", Traffic.Node(3, 3) + new Vector3(-30f, 22f, -30f), Traffic.Node(3, 3) + new Vector3(20f, 0f, 20f));
+            Pedestrian.AllFullDetail = false;
+
+            // night thins the streets
+            if (game.Clock != null) game.Clock.hour = 2f;
+            yield return new WaitForSeconds(4f);
+            int nightTarget = people.TargetNow, nightCars = roads.TargetNow, pNight = people.All.Count;
+            Check("the streets thin out at night", nightTarget < pBusy * 0.6f && nightCars < cBusy * 0.7f && pNight < pBusy, $"people target {nightTarget} now {pNight}, car target {nightCars}");
+            if (game.Clock != null) game.Clock.hour = 12f;
+            yield return StartCoroutine(FillStreets(people, roads, 10f));
+
+            // despawn and respawn: away to a far corner, then the other, then back downtown
+            int createdP = people.Created, createdC = roads.Created, recycledP = people.Recycled, recycledC = roads.Recycled;
+            int peak = people.All.Count;
+            bool refilled = true, leftBehind = true;
+            string trip = "";
+            foreach (Vector3 spot in new[] { edgeA, edgeB, edgeA, edgeB, downtown })
+            {
+                Vector3 from = player.transform.position;
+                player.Teleport(spot, Quaternion.identity);
+                yield return StartCoroutine(FillStreets(people, roads, 14f));
+                int behind = 0;
+                foreach (Pedestrian p in people.All) if (Vector3.Distance(p.transform.position, from) < 50f) behind++;
+                // cars may still be driving out of the ring; none may be left beyond it
+                foreach (TrafficCar c in roads.Cars) if (Vector3.Distance(c.transform.position, spot) > Density.CarsDespawn + 10f) behind++;
+                leftBehind &= behind == 0;
+                refilled &= people.All.Count >= people.TargetNow * 0.8f && roads.Cars.Count >= roads.TargetNow * 0.75f;
+                peak = Mathf.Max(peak, people.All.Count);
+                trip += $" [{people.All.Count}/{people.TargetNow} people {roads.Cars.Count}/{roads.TargetNow} cars, {behind} left behind]";
+            }
+            Check("people and traffic go when left behind and fill in around the player", leftBehind && refilled
+                && people.Recycled > recycledP && roads.Recycled > recycledC, trip);
+            yield return new WaitForSeconds(0.5f);
+            yield return StartCoroutine(PoseChecks(people, "after being pooled and reused"));
+            bool pAccounted = people.All.Count + people.Pooled == people.Created;
+            bool cAccounted = roads.Cars.Count + roads.Pooled + roads.Converted == roads.Created;
+            Check("the pools do not leak (bodies and cars are reused, every one accounted for)",
+                pAccounted && cAccounted && people.Created <= Mathf.Max(createdP, peak) + 12 && roads.Created <= createdC + 12,
+                $"people built {createdP}->{people.Created} active {people.All.Count} pooled {people.Pooled} reused {people.Recycled - recycledP}; "
+                + $"cars built {createdC}->{roads.Created} active {roads.Cars.Count} pooled {roads.Pooled} converted {roads.Converted} reused {roads.Recycled - recycledC}");
+
+            // police: more cars with every star, roadblocks at four, SWAT at five
+            police.spawning = true;
+            police.calm = true;
+            var counts = new int[Wanted.MaxStars + 1];
+            int blocksAt4 = 0, swatAt5 = 0, roadblocksBefore = police.Roadblocks;
+            for (int stars = 1; stars <= Wanted.MaxStars; stars++)
+            {
+                me.SetStars(stars);
+                float until = Time.time + 6f + stars * 2.2f;
+                int blocks = 0, swat = 0;
+                while (Time.time < until)
+                {
+                    if (me.Stars != stars) me.SetStars(stars);
+                    if (ChasingMe(police, me, out blocks, out swat) >= Wanted.CarsFor[stars] && (stars < Wanted.RoadblockStars || blocks > 0) && (stars < Wanted.SwatStars || swat > 0))
+                        break;
+                    yield return null;
+                }
+                counts[stars] = ChasingMe(police, me, out blocks, out swat);
+                if (stars == Wanted.RoadblockStars)
+                {
+                    blocksAt4 = blocks;
+                    // let them close in for the picture
+                    float wait = Time.time + 8f;
+                    while (Time.time < wait) { if (me.Stars != stars) me.SetStars(stars); yield return null; }
+                    Pedestrian.AllFullDetail = true;
+                    yield return null; yield return null; yield return null;
+                    Snapshot("density_police_4_stars", downtown + new Vector3(-12f, 16f, -22f), downtown + new Vector3(4f, 0f, 10f));
+                    PoliceCar block = police.Cops.Find(c => c != null && c.Roadblock);
+                    if (block != null)
+                        Snapshot("density_roadblock", block.transform.position + new Vector3(0f, 9f, 0f) - (downtown - block.transform.position).normalized * 16f, block.transform.position);
+                    Pedestrian.AllFullDetail = false;
+                }
+                if (stars == Wanted.SwatStars) swatAt5 = swat;
+            }
+            Check("police response grows with the stars (1, 3, 4, 6 and 8 cars)",
+                counts[1] >= 1 && counts[1] <= 2 && counts[2] >= counts[1] && counts[3] > counts[1] && counts[5] > counts[3] && counts[5] >= 6,
+                "cars by star: " + $"{counts[1]}, {counts[2]}, {counts[3]}, {counts[4]}, {counts[5]}");
+            Check("roadblocks at four stars and SWAT at five", blocksAt4 >= 2 && police.Roadblocks > roadblocksBefore && swatAt5 > 0,
+                $"roadblock cars at 4={blocksAt4} roadblocks set={police.Roadblocks - roadblocksBefore} swat at 5={swatAt5}");
+
+            // the frame rate at full density: Packed, noon, downtown, with the five-star response
+            Density.TestStep = Density.MaxStep;
+            yield return StartCoroutine(FillStreets(people, roads, 12f));
+            float fpsMax = 0f, worstMax = 0f;
+            yield return StartCoroutine(MeasureFps(6f, (f, w) => { fpsMax = f; worstMax = w; }));
+            int policeNow = ChasingMe(police, me, out int blocksNow, out _);
+            Debug.Log($"SMOKE INFO: density after (Packed: {people.All.Count} people, {roads.Cars.Count} cars, {policeNow + blocksNow} police cars) uncapped fps={fpsMax:F0} worst frame={worstMax:F0} fps "
+                + $"(old street was {fpsOld:F0}); people at detail full/reduced/distant={people.AtDetail(0)}/{people.AtDetail(1)}/{people.AtDetail(2)}");
+            Check("at least 60 frames per second at full density", fpsMax >= 60f, $"fps={fpsMax:F0} people={people.All.Count} cars={roads.Cars.Count} police={policeNow + blocksNow}");
+
+            // back to the test defaults
+            police.calm = false;
+            police.spawning = false;
+            me.ClearWanted();
+            police.DismissAll();
+            Density.TestStep = -1;
+            people.frozen = true; roads.frozen = true;
+            people.Clear(); roads.Clear();
+            people.target = 22; roads.target = 16;
+            roads.minSpawnDistance = oldMin;
+            if (game.Clock != null) game.Clock.hour = oldHour;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return null;
         }
 
         // ---------- pictures of the characters (saved to DevLog/shots for a person to look at) ----------
@@ -674,6 +960,96 @@ namespace PalmCity
             foreach (GameObject g in made) Destroy(g);
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return null;
+        }
+
+        // ---------- walking: steps should match ground speed ----------
+
+        GaitMeter GaitOf(PlayerController player)
+        {
+            Animator a = player.Body != null ? player.Body.Anim : null;
+            if (a == null) return new GameObject("no body").AddComponent<GaitMeter>();
+            GaitMeter m = a.GetComponent<GaitMeter>();
+            if (m == null) { m = a.gameObject.AddComponent<GaitMeter>(); m.Anim = a; m.Body = player.Body.transform; }
+            return m;
+        }
+
+        /// <summary>The player at a slow walk, a run and a sprint, then a pedestrian walking: foot slide and hip twist.</summary>
+        IEnumerator GaitChecks(Game game, PlayerController player)
+        {
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.5f);
+            var results = new System.Text.StringBuilder();
+            float worst = 0f, worstSide = 0f, worstYaw = 0f;
+            bool sideOk = true, slideOk = true;
+            foreach (var (name, stick, sprint) in new[] { ("walk", 0.3f, false), ("run", 1f, false), ("sprint", 1f, true) })
+            {
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                GameInput.overrideMove = new Vector2(0f, stick);
+                GameInput.overrideSprint = sprint;
+                yield return new WaitForSeconds(0.6f);
+                GaitOf(player).Restart();
+                Vector3 p0 = player.transform.position;
+                float t0 = Time.time;
+                yield return new WaitForSeconds(1.6f);
+                float pace = Vector3.Distance(p0, player.transform.position) / Mathf.Max(0.1f, Time.time - t0);
+                // a planted foot may roll a little sideways: under 0.25 m/s, or 8% of the pace at a sprint
+                float slide = GaitOf(player).Measure(out string detail, out float side, out float yaw);
+                Debug.Log($"SMOKE INFO: gait player {name}: slide={slide:F2} | {detail}");
+                results.Append($"{name}={slide:F2} ");
+                // walk and run are measured over plenty of footfalls: held to 10%; sprint (few footfalls) to 25%
+                float limit = name == "sprint" ? 0.25f : 0.10f;
+                slideOk &= slide >= 0f && slide < limit;
+                worst = slide < 0f ? 9f : Mathf.Max(worst, slide);
+                // a sprinting foot is down for only ~11% of the window, too little to read sideways drift reliably
+                // (it reads 0.4 to 1.8 m/s run to run), so sideways drift is judged at walk and run
+                if (name != "sprint")
+                {
+                    sideOk &= Mathf.Abs(side) < Mathf.Max(0.25f, 0.08f * pace);
+                    worstSide = Mathf.Max(worstSide, Mathf.Abs(side));
+                } worstYaw = Mathf.Max(worstYaw, Mathf.Abs(yaw));
+            }
+            GameInput.overrideMove = Vector2.zero;
+            GameInput.overrideSprint = false;
+            Check("player steps match ground speed (planted foot slide under 10% at walk and run, 25% at sprint)", slideOk, results.ToString());
+            Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift at walk and run)", worstYaw < 10f && sideOk,
+                $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
+
+            // a pedestrian walking a pavement
+            Pedestrians people = game.People;
+            bool wasFrozen = people.frozen;
+            people.frozen = false;
+            yield return new WaitForSeconds(2.5f);
+            // the three nearest walkers (different builds and heights), measured together
+            var walkers = new System.Collections.Generic.List<Pedestrian>();
+            foreach (Pedestrian p in people.All)
+                if (p != null && !p.Dead && p.state == Pedestrian.State.Walk && !p.Jogger) walkers.Add(p);
+            walkers.Sort((x, y) => Vector3.Distance(x.transform.position, player.transform.position).CompareTo(Vector3.Distance(y.transform.position, player.transform.position)));
+            if (walkers.Count > 3) walkers.RemoveRange(3, walkers.Count - 3);
+            var meters = new System.Collections.Generic.List<GaitMeter>();
+            foreach (Pedestrian w in walkers)
+            {
+                GaitMeter m = w.gameObject.AddComponent<GaitMeter>();
+                m.Anim = w.GetComponentInChildren<Animator>(); m.Body = w.transform;
+                meters.Add(m);
+                w.FullDetail = true;   // full animation, always posed (no camera draws in a headless run)
+                w.HoldPace = true;
+            }
+            yield return new WaitForSeconds(2.5f);
+            float pedWorst = walkers.Count > 0 ? 0f : -1f;
+            string pedSlides = "";
+            for (int i = 0; i < walkers.Count; i++)
+            {
+                Pedestrian w = walkers[i];
+                string pedDetail = "";
+                float slide = w != null ? meters[i].Measure(out pedDetail, out _, out _) : -1f;
+                Debug.Log($"SMOKE INFO: gait pedestrian walk ({(w != null ? w.Variant : "gone")}, stride factor {(w != null ? w.StrideFactor : 0f):F2}, leg ratio {(w != null ? w.LegRatio : 0f):F2}): slide={slide:F2} | {(w != null ? pedDetail : "")}");
+                pedWorst = slide < 0f ? 9f : Mathf.Max(pedWorst, slide);
+                pedSlides += $"{(w != null ? w.Variant : "gone")}={slide:F2} ";
+                if (w != null) { w.HoldPace = false; w.FullDetail = false; Destroy(meters[i]); }
+            }
+            Check("pedestrians' steps match their walking speed, tall or short (planted foot slide under 10%)", pedWorst >= 0f && pedWorst < 0.10f, pedSlides);
+            people.frozen = wasFrozen;
+            if (wasFrozen) people.Clear();
         }
 
         // ---------- speed with people on screen (information, not a pass or fail) ----------

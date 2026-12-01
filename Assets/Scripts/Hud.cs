@@ -111,10 +111,11 @@ namespace PalmCity
         public int MenuIndex => m_menuIndex;
 
         /// <summary>Pause menu entries top to bottom: 0 resume, 1 save, 2 cheat codes, 3 new game, 4 quit,
-        /// 5 sound, and 6 stick look speed while a gamepad is plugged in.</summary>
-        public int MenuCount => GameInput.PadConnected ? 7 : 6;
+        /// 5 sound, 6 crowds (street density, saved), and 7 stick look speed while a gamepad is plugged in.</summary>
+        public int MenuCount => GameInput.PadConnected ? 8 : 7;
+        public const int DensityEntry = 6;
 
-        string MenuLabel(Game game, int index)
+        public string MenuLabel(Game game, int index)
         {
             switch (index)
             {
@@ -124,11 +125,12 @@ namespace PalmCity
                 case 3: return "New game";
                 case 4: return "Quit";
                 case 5: return game.SoundOn ? "Sound: on" : "Sound: off";
+                case DensityEntry: return "Crowds: " + Density.Label;
                 default: return "Stick look speed: " + GameInput.LookSensitivity.ToString("0.##") + "x";
             }
         }
 
-        void ActivateMenu(Game game, int index)
+        public void ActivateMenu(Game game, int index)
         {
             switch (index)
             {
@@ -158,7 +160,11 @@ namespace PalmCity
                 case 5:
                     game.SetSound(!game.SoundOn);
                     break;
-                case 6:
+                case DensityEntry:
+                    Density.Cycle();
+                    Toast("Crowds: " + Density.Label, 2f);
+                    break;
+                case 7:
                     GameInput.CycleLookSensitivity();
                     break;
             }
@@ -209,12 +215,12 @@ namespace PalmCity
 
             Shadowed(new Rect(0, h * 0.22f, w, 60), "PALM CITY", m_title, new Color(1f, 0.55f, 0.75f));
 
-            float bw = 260, bh = 44, x = w * 0.5f - bw * 0.5f, y = h * 0.4f;
+            float bw = 260, bh = 44, x = w * 0.5f - bw * 0.5f, y = h * 0.34f;
             bool pad = GameInput.PadConnected;
             int count = MenuCount;
             for (int i = 0; i < count; i++)
             {
-                Rect r = new Rect(x, y + 54 * i, bw, bh);
+                Rect r = new Rect(x, y + 50 * i, bw, bh);
                 if (pad && i == m_menuIndex)
                 {
                     // highlight for the gamepad selection
@@ -226,7 +232,7 @@ namespace PalmCity
                     ActivateMenu(game, i);
             }
             if (pad)
-                Shadowed(new Rect(0, y + 54 * count + 6, w, 24), "D-pad / left stick to move   A choose   B resume", m_toast, Color.white);
+                Shadowed(new Rect(0, y + 50 * count + 6, w, 24), "D-pad / left stick to move   A choose   B resume", m_toast, Color.white);
         }
     }
 
