@@ -264,3 +264,8 @@ Required attribution:
 DJ intros, station IDs, parody ads and Night Desk AM talk bits are original Palm City writing, voiced with [Piper](https://github.com/rhasspy/piper) open-source TTS and the `en_US-lessac-medium`, `en_US-amy-medium`, `en_US-ryan-medium`, `en_US-joe-medium` and `en_GB-alan-medium` voice models from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices).
 
 The User Track Player plays files from a local folder on the player's machine (`~/Music/PalmCity`). Those files are never committed.
+
+## HUD and vehicle systems (original)
+
+The rectangular radar, health and armour bars, radar icons, GPS route, police search circle, weapon wheel, radio-wheel track display, ground pickups, vehicle deformation, trailers and tow hooks are drawn or built by this project's own code. No Rockstar, GTA or third-party HUD or vehicle-damage assets are used.
+
