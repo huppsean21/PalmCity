@@ -28,6 +28,8 @@ namespace PalmCity
             public float height = 1.8f;
             public bool female;
             public string clips = "";
+            /// <summary>How fast the walk and run carry the body (world m/s at clip speed 1), measured from the planted foot.</summary>
+            public float walkSpeed, runSpeed;
         }
 
         Body m_man, m_woman;
@@ -80,10 +82,57 @@ namespace PalmCity
                 var names = new List<string>();
                 foreach (AnimationState state in anim) names.Add(state.name);
                 body.clips = string.Join(", ", names);
+                foreach (string n in names)
+                {
+                    string l = n.ToLowerInvariant();
+                    if (l.Contains("walk")) body.walkSpeed = StrideSpeed(probe, anim, n);
+                    else if (l.Contains("run")) body.runSpeed = StrideSpeed(probe, anim, n);
+                }
+                Debug.Log($"PEOPLE {model}: walk carries {body.walkSpeed:F2} m/s, run {body.runSpeed:F2} m/s at clip speed 1");
                 Debug.Log($"PEOPLE {model}: height={body.height:F2} bounds={r.bounds.size} skins={body.skins.Length} clips={body.clips}");
             }
             DestroyImmediate(probe);
             return body;
+        }
+
+        /// <summary>
+        /// The ground speed a walk or run clip implies: while a foot is planted (the lower one) it moves back
+        /// relative to the hips at exactly the speed the body must move forward for the foot not to slide.
+        /// </summary>
+        static float StrideSpeed(GameObject probe, Animation anim, string clipName)
+        {
+            AnimationClip clip = anim[clipName] != null ? anim[clipName].clip : null;
+            Transform left = FindBone(probe.transform, "LeftFoot"), right = FindBone(probe.transform, "RightFoot");
+            if (clip == null || left == null || right == null || clip.length <= 0f)
+                return 0f;
+            const int N = 60;
+            float dt = clip.length / N, travel = 0f, time = 0f;
+            Vector3 lPrev = Vector3.zero, rPrev = Vector3.zero;
+            for (int i = 0; i <= N; i++)
+            {
+                clip.SampleAnimation(anim.gameObject, i * dt);
+                Vector3 l = probe.transform.InverseTransformPoint(left.position), r = probe.transform.InverseTransformPoint(right.position);
+                if (i > 0)
+                {
+                    // the lower foot is the planted one; skip the moments both are at the same height (changeover)
+                    float gap = Mathf.Abs(l.y - r.y);
+                    if (gap > 0.01f * probe.transform.lossyScale.y + 1e-4f)
+                    {
+                        Vector3 a = l.y < r.y ? lPrev : rPrev, b = l.y < r.y ? l : r;
+                        travel += -(b.z - a.z);
+                        time += dt;
+                    }
+                }
+                lPrev = l; rPrev = r;
+            }
+            return time > 0f ? Mathf.Abs(travel / time) * probe.transform.lossyScale.z : 0f;
+        }
+
+        public static Transform FindBone(Transform root, string name)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>())
+                if (t.name == name || t.name.EndsWith(":" + name)) return t;
+            return null;
         }
 
         void Update()
@@ -149,6 +198,8 @@ namespace PalmCity
             Pedestrian p = go.AddComponent<Pedestrian>();
             p.female = kind.female;
             p.Init(this, go.GetComponentInChildren<Animation>());
+            float k = height / kind.height;
+            p.SetGait(kind.walkSpeed * k, kind.runSpeed * k);
             All.Add(p);
             Place(p, centre);
             return p;
@@ -278,6 +329,21 @@ namespace PalmCity
             m_speed = m_jogger ? Random.Range(3.0f, 3.6f) : Random.Range(1.2f, 1.8f);
         }
 
+        float m_walkNat, m_runNat;
+        /// <summary>World speeds the walk and run clips carry this body at clip speed 1 (0 if unknown).</summary>
+        public void SetGait(float walk, float run) { m_walkNat = walk; m_runNat = run; }
+        public float WalkClipSpeed => m_walkNat;
+        public float RunClipSpeed => m_runNat;
+        /// <summary>The bones the street checks look at.</summary>
+        public Transform Bone(string name) => Pedestrians.FindBone(transform, name);
+
+        /// <summary>Clip speed that makes the feet keep pace with the ground at this travel speed.</summary>
+        float Rate(bool run, float speed, float fallback)
+        {
+            float nat = run ? m_runNat : m_walkNat;
+            return nat > 0.2f ? Mathf.Clamp(speed / nat, 0.5f, 2.2f) : fallback;
+        }
+
         Vector3 Corner(int bx, int bz, int k)
         {
             Vector3 c = CityBuilder.BlockOrigin(bx, bz) + new Vector3(CityBuilder.BlockSize * 0.5f, 0f, CityBuilder.BlockSize * 0.5f);
@@ -298,7 +364,7 @@ namespace PalmCity
             state = State.Walk;
             health = 100f;
             GetComponent<Collider>().enabled = true;
-            Play(m_jogger ? m_run : m_walk, 1f);
+            Play(m_jogger ? m_run : m_walk, Rate(m_jogger, m_speed, 1f));
         }
 
         void Play(string clip, float speed)
@@ -370,7 +436,7 @@ namespace PalmCity
                 else if (toPlayer > 1.25f)
                 {
                     MoveTowards(player.transform.position, 4.6f, dt);
-                    Play(m_run, 1.25f);
+                    Play(m_run, Rate(true, 4.6f, 1.25f));
                     return;
                 }
                 else
@@ -405,7 +471,8 @@ namespace PalmCity
             goal.y = transform.position.y;
             if (MoveTowards(goal, speed, dt))
                 NextCorner();
-            Play(fleeing || m_jogger ? m_run : m_walk, fleeing ? 1.3f : (m_jogger ? 1f : m_speed / 1.5f));
+            bool running = fleeing || m_jogger;
+            Play(running ? m_run : m_walk, Rate(running, speed, fleeing ? 1.3f : (m_jogger ? 1f : m_speed / 1.5f)));
         }
 
         void NextCorner()
