@@ -14,6 +14,9 @@ namespace PalmCity
         public int width = 960, height = 540, fps = 30;
         public int Frames { get; private set; }
         public bool Recording { get; private set; }
+        /// <summary>Milliseconds the last capture (render, read-back, JPEG) took: recording overhead, not game cost.</summary>
+        public float LastCaptureMs { get; private set; }
+        readonly System.Diagnostics.Stopwatch m_watch = new System.Diagnostics.Stopwatch();
         string m_dir;
         RenderTexture m_rt;
         Texture2D m_tex;
@@ -41,6 +44,7 @@ namespace PalmCity
             if (!Recording) return;
             Camera cam = Camera.main;
             if (cam == null) return;
+            m_watch.Restart();
             RenderTexture was = cam.targetTexture;
             cam.targetTexture = m_rt;
             cam.Render();
@@ -51,6 +55,7 @@ namespace PalmCity
             RenderTexture.active = null;
             File.WriteAllBytes(Path.Combine(m_dir, $"f{Frames:D5}.jpg"), m_tex.EncodeToJPG(88));
             Frames++;
+            LastCaptureMs = (float)m_watch.Elapsed.TotalMilliseconds;
         }
     }
 }

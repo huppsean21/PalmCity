@@ -60,6 +60,8 @@ namespace PalmCity
                 OnlyCover = request.Contains("cover");
                 // "pedhit": only the car-vs-pedestrian impact checks
                 OnlyPedHit = request.Contains("pedhit");
+                // "tour": the recorded integration review session; "perf": the same session unrecorded, profiled
+                ReadTourRequest(request);
                 File.Delete(path);
                 IsRequested = true;
             }
@@ -128,6 +130,13 @@ namespace PalmCity
                 yield break;
             }
 
+            if (OnlyTour || OnlyPerf)
+            {
+                yield return StartCoroutine(IntegrationTour(game, player, OnlyTour));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
             if (OnlyVideo)
             {
                 yield return StartCoroutine(VideoReel(game, player));
