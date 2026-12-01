@@ -89,7 +89,7 @@ namespace PalmCity
             // ---- every model of every class spawns, wears its model, and draws without error materials ----
             float half = CityBuilder.CitySize * 0.5f;
             Vector3 beach = new Vector3(0f, 0f, -half - 32f);
-            player.Teleport(beach + new Vector3(0f, 0.3f, -22f), Quaternion.identity);
+            player.Teleport(beach + new Vector3(70f, 0.3f, -12f), Quaternion.identity);   // near, but out of the pictures
             yield return new WaitForSeconds(0.5f);
 
             int spawned = 0, wrongModel = 0, wrongMass = 0;
@@ -148,15 +148,18 @@ namespace PalmCity
                 Destroy(sheet);
 
                 var lineup = new List<Car>();
-                float spacing = 6.6f;
+                // two staggered rows, fast cars at the front, working vehicles behind
+                const float spacing = 7f;
+                int perRow = (Vehicles.All.Length + 1) / 2;
                 for (int i = 0; i < Vehicles.All.Length; i++)
                 {
                     VehicleSpec spec = Vehicles.All[i];
-                    Vector3 at = beach + new Vector3((i - (Vehicles.All.Length - 1) * 0.5f) * spacing, 0f, 0f);
+                    int row = i / perRow, slot = i % perRow;
+                    Vector3 at = beach + new Vector3((slot - (perRow - 1) * 0.5f + row * 0.5f) * spacing, 0f, row * 8f - 4f);
                     lineup.Add(Car.Spawn(spec, at, Quaternion.Euler(0f, 160f, 0f), LineupPaint[i], spec.models[0]));
                 }
                 yield return new WaitForSeconds(0.8f);
-                Texture2D wide = RenderView(cam, beach + new Vector3(0f, 7f, -40f), beach + new Vector3(0f, 0.5f, 0f), 58f, 2560, 1080);
+                Texture2D wide = RenderView(cam, beach + new Vector3(0f, 5.5f, -23f), beach + new Vector3(0f, 0.2f, 2f), 48f, 2560, 1080);
                 SaveShot(wide, "vehicles_lineup.png");
                 Destroy(wide);
                 foreach (Car c in lineup) { c.gameObject.SetActive(false); Destroy(c.gameObject); }

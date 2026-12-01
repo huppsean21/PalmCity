@@ -156,6 +156,38 @@ for name, spec in SPECS.items():
         bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='BOUNDS')
         wheel_objs.append(w)
 
+    # a combined axle becomes a left and a right wheel, so every car has four wheels to spin
+    for w in list(wheel_objs):
+        if w.name not in ('wheel rear', 'wheel front'):
+            continue
+        base = w.name
+        bpy.ops.object.select_all(action='DESELECT'); w.select_set(True); bpy.context.view_layer.objects.active = w
+        bpy.ops.object.mode_set(mode='EDIT')
+        bm = bmesh.from_edit_mesh(w.data)
+        for f in bm.faces:
+            f.select_set((w.matrix_world @ f.calc_center_median()).x < 0)
+        bmesh.update_edit_mesh(w.data)
+        bpy.ops.mesh.separate(type='SELECTED')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        parts = [o for o in bpy.context.selected_objects]
+        wheel_objs.remove(w)
+        for o in parts:
+            mnw, mxw = bounds([o])
+            side = 'left' if (mnw.x + mxw.x) / 2 > 0 else 'right'
+            o.name = '%s %s' % (base, side); o.data.name = o.name
+            bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+            bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='BOUNDS')
+            wheel_objs.append(o)
+        wheels[base + ' left'] = wheels[base + ' right'] = wheels.pop(base)
+
+    # a model with no wheel parts (the motorbike) still needs a second object, or Unity folds the
+    # single mesh into the root and its axis turn is lost when the game resets the root
+    if not wheel_objs:
+        seat = bpy.data.objects.new('seat', None)
+        bpy.context.scene.collection.objects.link(seat)
+        mnb, mxb = bounds([body])
+        seat.location = (0.0, 0.2, mxb.z * 0.55)
+
     # material names the game understands: windows, tires, lights, one "body paint"
     def rename(m, n):
         if m: m.name = n
@@ -189,6 +221,6 @@ for name, spec in SPECS.items():
 
     out = os.path.join(WORK, 'out', '%s.fbx' % spec['name'])
     bpy.ops.object.select_all(action='SELECT')
-    bpy.ops.export_scene.fbx(filepath=out, use_selection=True, object_types={'MESH'}, mesh_smooth_type='FACE', add_leaf_bones=False, bake_anim=False, path_mode='STRIP')
+    bpy.ops.export_scene.fbx(filepath=out, use_selection=True, object_types={'MESH', 'EMPTY'}, mesh_smooth_type='FACE', add_leaf_bones=False, bake_anim=False, path_mode='STRIP')
     bmn, bmx = bounds([body] + wheel_objs)
     print('DONE', spec['name'], 'size', [round(x, 2) for x in (bmx - bmn)], 'wheels', sorted(k for k in wheels), 'mats', [m.name for m in body.data.materials if m])
