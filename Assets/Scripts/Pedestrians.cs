@@ -13,7 +13,7 @@ namespace PalmCity
         public static Pedestrians Instance { get; private set; }
 
         public readonly List<Pedestrian> All = new List<Pedestrian>();
-        public int target = 30;   // SA-like: most of them kept within a block or two of the player (see Place)
+        public int target = 40;   // SA-like: most of them kept within a block or two of the player (see Place)
         /// <summary>Tests keep the streets empty until they ask for people.</summary>
         public bool frozen;
         public bool Ready { get; private set; }
@@ -339,9 +339,22 @@ namespace PalmCity
             // so nobody pops into view
             for (int attempt = 0; attempt < 30; attempt++)
             {
-                int reach = Random.value < 0.75f ? 1 : 2;
-                int bx = Mathf.Clamp(cbx + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
-                int bz = Mathf.Clamp(cbz + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
+                // half on the player's own block or the next one the camera looks towards, most of the rest one block away
+                int bx, bz;
+                Camera cam = Camera.main;
+                if (Random.value < 0.5f)
+                {
+                    Vector3 look = cam != null ? cam.transform.forward : Vector3.forward;
+                    bool ahead = Random.value < 0.5f;
+                    bx = Mathf.Clamp(cbx + (ahead && Mathf.Abs(look.x) > Mathf.Abs(look.z) ? (int)Mathf.Sign(look.x) : 0), 0, CityBuilder.Blocks - 1);
+                    bz = Mathf.Clamp(cbz + (ahead && Mathf.Abs(look.z) >= Mathf.Abs(look.x) ? (int)Mathf.Sign(look.z) : 0), 0, CityBuilder.Blocks - 1);
+                }
+                else
+                {
+                    int reach = Random.value < 0.8f ? 1 : 2;
+                    bx = Mathf.Clamp(cbx + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
+                    bz = Mathf.Clamp(cbz + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
+                }
                 int from = Random.Range(0, 4), dir = Random.value < 0.5f ? 1 : -1;
                 p.SetRoute(bx, bz, from, dir, Random.value);
                 float d = Vector3.Distance(p.transform.position, centre);
@@ -447,6 +460,8 @@ namespace PalmCity
         int m_bx, m_bz, m_from, m_to, m_dir;
         float m_lane, m_speed, m_stateUntil, m_nextPunch, m_pause, m_deadAt;
         bool m_jogger;
+        /// <summary>Out for a run (plays the run cycle while walking its route).</summary>
+        public bool Jogger => m_jogger;
 
         static readonly int[] Sx = { -1, 1, 1, -1 }, Sz = { -1, -1, 1, 1 };
 
