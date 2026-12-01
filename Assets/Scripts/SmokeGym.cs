@@ -205,10 +205,58 @@ namespace PalmCity
                     SaveBodyShot(t, "gym_bag_corner.png");
                     Object.Destroy(t);
                 }
+                // ---- the gym from outside: a real building (brick, glazed front, canopy, lit name board, forecourt, car park) ----
                 {
-                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX, 1.8f, 0f)), 55f, 1280, 720);
+                    float hx = Lifestyle.GymHalfX;
+                    float hour0 = game.Clock.hour;
+                    game.Clock.SetHour(13f);
+                    Weather.Instance?.Set(WeatherKind.Clear, true);
+                    yield return null; yield return null;
+                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(hx, 1.8f, 0f)), 55f, 1280, 720);
                     SaveBodyShot(t, "gym_outside.png");
                     Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 12f, 1.7f, 0f)), gymT.TransformPoint(new Vector3(hx, 2.4f, 0f)), 50f, 1280, 720);
+                    SaveBodyShot(t, "gym_front.png");
+                    Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 3.2f, -3.5f)), gymT.TransformPoint(new Vector3(-1.5f, 0.6f, -10.5f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_carpark.png");
+                    Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 3.2f, 1.7f, 3.3f)), gymT.TransformPoint(new Vector3(0f, 1.5f, 3.3f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_window.png");
+                    Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 11f, 6.5f, -9f)), gymT.TransformPoint(new Vector3(-0.5f, 1.8f, -2f)), 58f, 1280, 720);
+                    SaveBodyShot(t, "gym_aerial.png");
+                    Object.Destroy(t);
+
+                    // the glazed front shows the gym from outside, and it is still a wall you cannot walk through
+                    Vector3 eye = gymT.TransformPoint(new Vector3(hx + 2.5f, 1.9f, 3.3f)), pastGlass = gymT.TransformPoint(new Vector3(0f, 1.9f, 3.3f));
+                    bool glass = Physics.Linecast(eye, pastGlass, out RaycastHit gh) && gh.collider.name == "Wall East Window";
+                    Transform ex = gymT.Find("Gym Exterior");
+                    GymFacadeLights fl = ex != null ? ex.GetComponent<GymFacadeLights>() : null;
+                    int brick = 0;
+                    if (ex != null) foreach (Renderer r in ex.GetComponentsInChildren<Renderer>()) if (r.name.StartsWith("Wall Cladding")) brick++;
+                    Check("the gym is a building from outside: brick facade, glazed front, canopy, lit name board, forecourt and a car park with bays",
+                        ex != null && brick >= 12 && GymFacade.Windows >= 2 && glass && gymT.Find("Gym Exterior/Canopy") != null && gymT.Find("Gym Exterior/Forecourt") != null
+                        && GymFacade.Bays >= 4 && GymFacade.Lamps >= 6 && fl != null && fl.Count >= 6 && gymT.Find("Gym Exterior/Car Park") != null,
+                        $"exterior={(ex != null)} brick pieces={brick} windows={GymFacade.Windows} glass={glass}({(gh.collider != null ? gh.collider.name : "-")}) bays={GymFacade.Bays} lamps={GymFacade.Lamps}");
+
+                    // at night the name board and the door are lit by the building's own lamps
+                    game.Clock.SetHour(22f);
+                    yield return null; yield return null; yield return new WaitForSeconds(0.3f);
+                    bool lampsOn = fl != null && fl.On;
+                    fl?.Force(false);
+                    Texture2D off = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 1.8f, 2.5f)), gymT.TransformPoint(new Vector3(hx, 2.3f, 0f)), 52f, 640, 360);
+                    float lumOff = MeanLuma(off);
+                    Object.Destroy(off);
+                    fl?.Force(true);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 1.8f, 2.5f)), gymT.TransformPoint(new Vector3(hx, 2.3f, 0f)), 52f, 1280, 720);
+                    float lumOn = MeanLuma(t);
+                    SaveBodyShot(t, "gym_night.png");
+                    Object.Destroy(t);
+                    Check("at night the gym's own lamps light its name board and doorway (they come on in the dark and the picture is brighter with them)",
+                        lampsOn && lumOn > lumOff + 0.01f, $"lamps on at 22:00={lampsOn} luma off={lumOff:F3} on={lumOn:F3}");
+                    game.Clock.SetHour(hour0);
+                    yield return null;
                 }
                 yield return StartCoroutine(GymVideo(gymT, cam, life, player));
             }
