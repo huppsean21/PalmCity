@@ -166,8 +166,10 @@ namespace PalmCity
 
             for (int attempt = 0; attempt < 24; attempt++)
             {
-                int bx = Mathf.Clamp(cbx + Random.Range(-2, 3), 0, CityBuilder.Blocks - 1);
-                int bz = Mathf.Clamp(cbz + Random.Range(-2, 3), 0, CityBuilder.Blocks - 1);
+                // mostly the blocks next to the player, so the streets close by look busy
+                int reach = attempt < 14 && Random.value < 0.75f ? 1 : 2;
+                int bx = Mathf.Clamp(cbx + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
+                int bz = Mathf.Clamp(cbz + Random.Range(-reach, reach + 1), 0, CityBuilder.Blocks - 1);
                 int from = Random.Range(0, 4), dir = Random.value < 0.5f ? 1 : -1;
                 p.SetRoute(bx, bz, from, dir, Random.value);
                 float d = Vector3.Distance(p.transform.position, centre);
@@ -325,8 +327,11 @@ namespace PalmCity
         {
             if (m_anim == null)
                 return;
-            m_anim.SetFloat(CharacterKit.SpeedId, speed);
-            Play(m_locomotion, speed > CharacterKit.SprintClipSpeed ? speed / CharacterKit.SprintClipSpeed : 1f);
+            // people walk at their own pace: the nearest gait, played faster or slower to match (blending a walk
+            // with standing still shortens the steps far more than the pace drops, so the feet would skate)
+            float gait = speed < 0.05f ? 0f : speed < 2.6f ? CharacterKit.WalkClipSpeed : speed < 7f ? CharacterKit.RunClipSpeed : CharacterKit.SprintClipSpeed;
+            m_anim.SetFloat(CharacterKit.SpeedId, gait);
+            Play(m_locomotion, gait > 0f ? Mathf.Clamp(speed / gait, 0.6f, 1.6f) : 1f);
         }
 
         void Play(string clip, float speed)
@@ -401,7 +406,7 @@ namespace PalmCity
             }
 
             // now and then someone stops for a moment
-            if (m_pause > 0f)
+            if (m_pause > 0f && !HoldPace)
             {
                 m_pause -= dt;
                 Move(0f);

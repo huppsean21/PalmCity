@@ -704,6 +704,8 @@ namespace PalmCity
                 $"people={pBusy} (target {people.TargetNow}) cars={cBusy} (target {roads.TargetNow})");
             int near = people.AtDetail(0), mid = people.AtDetail(1), far = people.AtDetail(2);
             Check("people close by animate fully and distant ones cheaply", near > 0 && mid + far > 0 && near < pBusy, $"full={near} reduced={mid} distant={far}");
+            yield return new WaitForSeconds(12f);   // let people walk in close before the pictures
+            Snapshot("density_busy_pavement", downtown + new Vector3(-2f, 2.2f, -6f), downtown + new Vector3(2f, 1f, 30f));
             Snapshot("density_busy_street", downtown + new Vector3(-6f, 7f, -14f), downtown + new Vector3(10f, 0f, 40f));
             Snapshot("density_busy_junction", Traffic.Node(3, 3) + new Vector3(-30f, 22f, -30f), Traffic.Node(3, 3) + new Vector3(20f, 0f, 20f));
 
@@ -727,7 +729,8 @@ namespace PalmCity
                 yield return StartCoroutine(FillStreets(people, roads, 10f));
                 int behind = 0;
                 foreach (Pedestrian p in people.All) if (Vector3.Distance(p.transform.position, from) < 50f) behind++;
-                foreach (TrafficCar c in roads.Cars) if (Vector3.Distance(c.transform.position, from) < 50f) behind++;
+                // cars may still be driving out of the ring; none may be left beyond it
+                foreach (TrafficCar c in roads.Cars) if (Vector3.Distance(c.transform.position, spot) > Density.CarsDespawn + 10f) behind++;
                 leftBehind &= behind == 0;
                 refilled &= people.All.Count >= people.TargetNow * 0.8f && roads.Cars.Count >= roads.TargetNow * 0.75f;
                 peak = Mathf.Max(peak, people.All.Count);
@@ -898,6 +901,7 @@ namespace PalmCity
             yield return new WaitForSeconds(0.5f);
             var results = new System.Text.StringBuilder();
             float worst = 0f, worstSide = 0f, worstYaw = 0f;
+            bool sideOk = true;
             foreach (var (name, stick, sprint) in new[] { ("walk", 0.3f, false), ("run", 1f, false), ("sprint", 1f, true) })
             {
                 player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
@@ -905,17 +909,22 @@ namespace PalmCity
                 GameInput.overrideSprint = sprint;
                 yield return new WaitForSeconds(0.6f);
                 GaitOf(player).Restart();
+                Vector3 p0 = player.transform.position;
+                float t0 = Time.time;
                 yield return new WaitForSeconds(1.6f);
+                float pace = Vector3.Distance(p0, player.transform.position) / Mathf.Max(0.1f, Time.time - t0);
+                // a planted foot may roll a little sideways: under 0.25 m/s, or 8% of the pace at a sprint
                 float slide = GaitOf(player).Measure(out string detail, out float side, out float yaw);
                 Debug.Log($"SMOKE INFO: gait player {name}: slide={slide:F2} | {detail}");
                 results.Append($"{name}={slide:F2} ");
                 worst = slide < 0f ? 9f : Mathf.Max(worst, slide);
+                sideOk &= Mathf.Abs(side) < Mathf.Max(0.25f, 0.08f * pace);
                 worstSide = Mathf.Max(worstSide, Mathf.Abs(side)); worstYaw = Mathf.Max(worstYaw, Mathf.Abs(yaw));
             }
             GameInput.overrideMove = Vector2.zero;
             GameInput.overrideSprint = false;
             Check("player steps match ground speed at walk, run and sprint (planted foot slide under 25%)", worst < 0.25f, results.ToString());
-            Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift)", worstYaw < 10f && worstSide < 0.6f,
+            Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift)", worstYaw < 10f && sideOk,
                 $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
 
             // a pedestrian walking a pavement

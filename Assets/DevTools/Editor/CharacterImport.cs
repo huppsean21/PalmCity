@@ -30,7 +30,7 @@ namespace PalmCity.DevTools
         /// <summary>Playback rate of each gait in the speed blend, measured (SmokeTest gait checks: the clip's ground
         /// speed at 1x against its threshold).</summary>
         static readonly Dictionary<string, float> ClipRate = new Dictionary<string, float>
-            { { "Walk", 1.58f }, { "Run", 0.92f } };
+            { { "Walk", 1.58f }, { "Run", 0.92f }, { "Sprint", 1.35f } };
 
         static readonly HashSet<string> Looping = new HashSet<string>
             { "Idle", "Walk", "Run", "Sprint", "JumpLoop", "Driving", "PistolIdle", "Aim", "Talk", "WalkFormal", "Punch" };
