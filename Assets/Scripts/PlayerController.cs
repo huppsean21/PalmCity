@@ -336,11 +336,25 @@ namespace PalmCity
             Vector3 along = Vector3.Cross(Vector3.up, n); along.y = 0f;
             if (along.sqrMagnitude < 0.0001f) return Vector3.zero;
             along.Normalize();
-            if (Vector3.Dot(along, want) < 0f) along = -along;
+            // Head-on into a wall the stick gives no side to slide to, and the sign of a near-zero dot flips frame to
+            // frame (N1: the player jittered on a shop front 23.7 m short of a car). San Andreas steps round the nearer
+            // end: pick the side whose end of the obstacle is closer, keep it while still blocked, then the normal
+            // heading (aimed at the target) takes over again once the corner is cleared.
+            float lean = Vector3.Dot(along, want);
+            if (Time.time < m_slideSideUntil && m_slideCollider == hit.collider) along *= m_slideSide;
+            else if (Mathf.Abs(lean) < 0.35f)
+            {
+                along *= NearerEnd(hit.collider.bounds, transform.position, along);
+                m_slideCollider = hit.collider;
+            }
+            else if (lean < 0f) along = -along;
+            m_slideSide = Vector3.Dot(along, Vector3.Cross(Vector3.up, n).normalized) >= 0f ? 1f : -1f;
+            if (Mathf.Abs(lean) < 0.35f || m_slideCollider == hit.collider) m_slideSideUntil = Time.time + 0.5f;
             if (Physics.CapsuleCast(bot, top, r, along, out RaycastHit side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
                 && !SlideIgnore(side.collider))
             {
                 along = -along;
+                m_slideSide = -m_slideSide;
                 if (Physics.CapsuleCast(bot, top, r, along, out side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
                     && !SlideIgnore(side.collider))
                 {
@@ -352,6 +366,22 @@ namespace PalmCity
             Vector3 step = along * speed * dt;
             m_controller.Move(step);
             return step;
+        }
+
+        float m_slideSide = 1f, m_slideSideUntil = -1f;
+        Collider m_slideCollider;
+
+        /// <summary>+1 if the end of <paramref name="b"/> along <paramref name="along"/> is nearer than the end the other way, else -1.</summary>
+        static float NearerEnd(Bounds b, Vector3 from, Vector3 along)
+        {
+            float plus = float.MinValue, minus = float.MinValue;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, from.y, (i & 2) == 0 ? b.min.z : b.max.z) - from;
+                plus = Mathf.Max(plus, Vector3.Dot(c, along));
+                minus = Mathf.Max(minus, -Vector3.Dot(c, along));
+            }
+            return plus <= minus ? 1f : -1f;
         }
 
         static bool SlideIgnore(Collider c)
