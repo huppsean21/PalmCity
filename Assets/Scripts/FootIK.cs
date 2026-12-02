@@ -19,6 +19,11 @@ namespace PalmCity
 
         Animator m_anim;
         float m_hips, m_ankle = -1f;
+        /// <summary>How long the legs take to go from the clip's own feet to planted on uneven ground, and back. One frame of
+        /// "not flat" (a car's sill or a kerb edge under one foot's probe, say) used to flip the whole IK solve on at full weight
+        /// and drop the hips by up to 8 cm in that frame; now it is a ramp, so a probe flicker is a few millimetres.</summary>
+        public const float PlantBlendSeconds = 0.15f;
+        float m_plant;
         /// <summary>Tests: how much the last frame lowered the hips.</summary>
         public float HipDrop => m_hips;
         /// <summary>Tests: what the last IK pass did. 0 = left alone (not on feet / flat), 1 = flat ground (rigid shift only), 2 = feet planted with the IK solve.</summary>
@@ -73,6 +78,7 @@ namespace PalmCity
             DbgMode = 0; DbgDrop = 0f;
             if (!onFeet || m_anim.IsInTransition(0) && !st.IsName("Locomotion"))
             {
+                if (m_plant > 0f) { m_plant = 0f; SetFootWeights(0f); }
                 m_hips = Mathf.MoveTowards(m_hips, -gap, Time.deltaTime);
                 if (Mathf.Abs(m_hips) > 0.0005f) m_anim.bodyPosition += Vector3.up * m_hips;
                 return;
@@ -108,25 +114,39 @@ namespace PalmCity
             bool flat = Ground(root.position, out RaycastHit under);
             for (int i = 0; i < 2 && flat; i++)
                 if (ok[i] && Mathf.Abs(ground[i] - under.point.y) > 0.015f) flat = false;
-            if (flat)
+            // blend between the clip's own feet (flat) and the planted solve (uneven) instead of switching: a mode flip
+            // on one frame (the far-side start of the car entry, a drop of 0.08 m on one frame) was a visible leg pop
+            m_plant = Mathf.MoveTowards(m_plant, flat ? 0f : 1f, Time.deltaTime / PlantBlendSeconds);
+            if (m_plant <= 0f)
             {
                 DbgMode = 1;
+                SetFootWeights(0f);
                 m_hips = Mathf.MoveTowards(m_hips, -gap, Time.deltaTime);
                 m_anim.bodyPosition += Vector3.up * m_hips;
                 return;
             }
-            // the hips come down as far as the lower foot needs (never up: the legs can't stretch)
+            // the hips come down as far as the lower foot needs (never up: the legs can't stretch), faded in with the plant
             DbgMode = 2; DbgDrop = drop;
-            m_hips = Mathf.MoveTowards(m_hips, Mathf.Max(drop, -reach), Time.deltaTime * 2.5f);
+            float wantHips = Mathf.Lerp(-gap, Mathf.Max(drop, -reach), m_plant);
+            m_hips = Mathf.MoveTowards(m_hips, wantHips, Time.deltaTime * Mathf.Lerp(1f, 2.5f, m_plant));
             m_anim.bodyPosition += Vector3.up * m_hips;
+            float w = weight * Mathf.SmoothStep(0f, 1f, m_plant);
             for (int i = 0; i < 2; i++)
             {
-                if (!ok[i]) continue;
-                m_anim.SetIKPositionWeight(goals[i], weight);
-                m_anim.SetIKRotationWeight(goals[i], weight * 0.8f);
+                if (!ok[i]) { m_anim.SetIKPositionWeight(goals[i], 0f); m_anim.SetIKRotationWeight(goals[i], 0f); continue; }
+                m_anim.SetIKPositionWeight(goals[i], w);
+                m_anim.SetIKRotationWeight(goals[i], w * 0.8f);
                 m_anim.SetIKPosition(goals[i], targets[i]);
                 m_anim.SetIKRotation(goals[i], rots[i]);
             }
+        }
+
+        void SetFootWeights(float w)
+        {
+            m_anim.SetIKPositionWeight(AvatarIKGoal.LeftFoot, w);
+            m_anim.SetIKPositionWeight(AvatarIKGoal.RightFoot, w);
+            m_anim.SetIKRotationWeight(AvatarIKGoal.LeftFoot, w);
+            m_anim.SetIKRotationWeight(AvatarIKGoal.RightFoot, w);
         }
     }
 }

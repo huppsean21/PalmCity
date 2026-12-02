@@ -407,6 +407,8 @@ namespace PalmCity
         }
         float m_diagYaw; Vector3 m_diagPos;
 
+        // info only: which frame the trunk rate peaks on (the label and clock are set by the caller)
+        static string s_trunkLabel = ""; static float s_trunkT; static int s_trunkLogs;
         static void SampleBoneRates(Animator an, Quaternion[] prev, ref bool hasPrev, ref float maxRate, ref string maxAt, float dt)
         {
             if (an == null) return;
@@ -421,6 +423,14 @@ namespace PalmCity
                     // local: a whole-body turn was reading as a 2700 deg/s arm pop (world rotation follows the root)
                     float rate = Quaternion.Angle(prev[i], t.localRotation) / Mathf.Max(dt, 1e-4f);
                     if (rate > maxRate) { maxRate = rate; maxAt = PoseBones[i].ToString(); }
+                    if (rate > 250f && s_trunkLogs < 80)
+                    {
+                        s_trunkLogs++;
+                        Quaternion dq = Quaternion.Inverse(prev[i]) * t.localRotation;
+                        dq.ToAngleAxis(out float dAng, out Vector3 dAxis);
+                        if (dAng > 180f) dAng = 360f - dAng;
+                        Debug.Log($"SMOKE INFO: trunkdiag [{s_trunkLabel}] t={s_trunkT:F2} dt={dt:F3} {PoseBones[i]} rate={rate:F0} step={dAng:F1} deg axis=({dAxis.x:F2},{dAxis.y:F2},{dAxis.z:F2}) state={ClipName(an, false)} speedParam={an.GetFloat(CharacterKit.SpeedId):F2} trans={an.IsInTransition(0)}");
+                    }
                 }
                 prev[i] = t.localRotation;
             }
@@ -504,6 +514,7 @@ namespace PalmCity
                         tr.maxHipJump = Mathf.Max(tr.maxHipJump, (hipDelta - rootDelta).magnitude);
                         lastHip = hips.position;
                     }
+                    s_trunkLabel = label; s_trunkT = Time.time - t0;
                     SampleBoneRates(player.Body != null ? player.Body.Anim : null, prevBone, ref hasPrevBone, ref tr.maxBoneRate, ref tr.maxBoneAt, dt);
                 }
                 lastPos = pos;
