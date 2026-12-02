@@ -852,6 +852,13 @@ namespace PalmCity
         public float HugElbowBelow { get; private set; }
         public float HugKneeDrop { get; private set; }
         public float HugFootSlide { get; private set; }
+        /// <summary>Where on her back (0 = hips, 1 = shoulders) the hands go.</summary>
+        public const float HugBackHeight = 0.80f;
+        /// <summary>How far each head turns in a hug (degrees).</summary>
+        public const float HugHeadDegrees = 16f;
+        /// <summary>Last pose: the middle of his palms as a share of the way up her back (hips 0, shoulders 1), and how far his head turned (degrees).</summary>
+        public float HugHandHeight { get; private set; }
+        public float HugHeadTurn { get; private set; }
         /// <summary>Last pose: his shoulders' height over hers (metres), for diagnosing a reach.</summary>
         public float HugShoulderDiff { get; private set; }
         public Vector3 HugPalmL => PalmL;
@@ -900,17 +907,26 @@ namespace PalmCity
             Transform chest = Bone(HumanBodyBones.Chest) ?? m_spine;
             if (chest != null) chest.rotation = Quaternion.AngleAxis(10f * m_hug, side) * chest.rotation;
 
-            // palms on her back between the hips and the shoulder blades, just behind her spine; elbows low and out (under her arms)
-            float h = Mathf.Lerp(pHips.position.y, herShoulderY, 0.62f);
+            // palms flat on her back over the shoulder blades (about four fifths of the way from her hips to her shoulders), just behind her spine; elbows low and out (under her arms)
+            float h = Mathf.Lerp(pHips.position.y, herShoulderY, HugBackHeight);
             Vector3 spine = Vector3.Lerp(pHips.position, pChest.position, 0.6f); spine.y = h;
             Vector3 back = spine + herBack * 0.11f;
-            Vector3 tL = back - side * 0.08f + up * 0.05f, tR = back + side * 0.08f - up * 0.05f;
+            Vector3 tL = back - side * 0.09f + up * 0.03f, tR = back + side * 0.09f - up * 0.03f;
             tL = Vector3.Lerp(PalmL, tL, m_hug); tR = Vector3.Lerp(PalmR, tR, m_hug);
             for (int pass = 0; pass < 2; pass++)
             {
                 TwoBone(m_upperL, m_lowerL, m_handL, tL - (PalmL - m_handL.position), m_upperL.position + fwd * 0.15f - up * 0.4f - side * 0.3f);
                 TwoBone(m_upperR, m_lowerR, m_handR, tR - (PalmR - m_handR.position), m_upperR.position + fwd * 0.15f - up * 0.4f + side * 0.3f);
             }
+            // a slight head turn: cheek by her cheek, not nose to nose (his head turns to his right, hers to her left, the same way in the world)
+            Transform head = Bone(HumanBodyBones.Head);
+            if (head != null)
+            {
+                Quaternion before = head.rotation;
+                head.rotation = Quaternion.AngleAxis(HugHeadDegrees * m_hug, up) * head.rotation;
+                HugHeadTurn = Quaternion.Angle(before, head.rotation);
+            }
+            HugHandHeight = Mathf.Clamp01(0f + (((PalmL.y + PalmR.y) * 0.5f - pHips.position.y) / Mathf.Max(0.05f, herShoulderY - pHips.position.y))) ;
             HugHandError = Mathf.Max(Vector3.Distance(PalmL, tL), Vector3.Distance(PalmR, tR));
             Vector3 spineFlat = new Vector3(spine.x, 0f, spine.z);
             HugBehindSpine = Mathf.Min(Vector3.Dot(new Vector3(PalmL.x, 0f, PalmL.z) - spineFlat, herBack), Vector3.Dot(new Vector3(PalmR.x, 0f, PalmR.z) - spineFlat, herBack));

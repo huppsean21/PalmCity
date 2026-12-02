@@ -1247,7 +1247,7 @@ namespace PalmCity
             Transform hHips = her.GetBoneTransform(HumanBodyBones.Hips), myNeck = me.GetBoneTransform(HumanBodyBones.Neck);
             if (mL == null || mR == null || hL == null || hR == null || hHips == null || myNeck == null) return 0.36f;
             float myShY = (mL.position.y + mR.position.y) * 0.5f, herShY = (hL.position.y + hR.position.y) * 0.5f;
-            float backY = Mathf.Lerp(hHips.position.y, herShY, 0.62f);
+            float backY = Mathf.Lerp(hHips.position.y, herShY, CharacterAnimator.HugBackHeight);
             float hisVert = Mathf.Abs(myShY - Mathf.Clamp(myShY - herShY - 0.08f, 0f, 0.22f) - backY);
             float herVert = Mathf.Abs(herShY - (myNeck.position.y - 0.06f));
             float hisReach = Arm(me) * 0.9f, herReach = Arm(her) * 0.9f;

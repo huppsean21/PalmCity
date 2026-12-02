@@ -142,7 +142,7 @@ namespace PalmCity
                 Vector3 gap = her.transform.position - player.transform.position; gap.y = 0f;
                 r[7] = gap.magnitude;
                 r[8] = Mathf.Abs(her.transform.position.y - player.transform.position.y);
-                r[9] = body.Hugging; hugGap = life.HugGap; hugSh = body.HugShoulderDiff;
+                r[9] = body.Hugging; hugGap = life.HugGap; hugSh = body.HugShoulderDiff; r[10] = body.HugHandHeight; r[11] = body.HugHeadTurn; r[12] = her.HugHeadTurn;
                 Vector3 mid = (her.transform.position + player.transform.position) * 0.5f;
                 Vector3 side = Vector3.Cross(Vector3.up, gap.normalized);
                 Texture2D t = RenderView(cam, mid + side * 2.2f + Vector3.up * 1.5f, mid + Vector3.up * 1.2f, 45f, 1280, 720);
@@ -151,13 +151,18 @@ namespace PalmCity
                 t = RenderView(cam, mid + side * 1.4f - gap.normalized * 1.6f + Vector3.up * 1.6f, mid + Vector3.up * 1.25f, 45f, 1280, 720);
                 SaveBodyShot(t, shot.Replace(".png", "_back.png"));
                 Object.Destroy(t);
+                // from behind her: his palms on her back over the shoulder blades, both heads turned a little
+                Vector3 herBackDir = -her.transform.forward; herBackDir.y = 0f;
+                t = RenderView(cam, her.transform.position + herBackDir.normalized * 1.25f + Vector3.Cross(Vector3.up, herBackDir.normalized) * 0.55f + Vector3.up * 1.5f, her.transform.position + Vector3.up * 1.3f - herBackDir.normalized * 0.15f, 40f, 1280, 720);
+                SaveBodyShot(t, shot.Replace(".png", "_hands.png"));
+                Object.Destroy(t);
             }
-            float[] hr = new float[10];
+            float[] hr = new float[13];
             yield return StartCoroutine(HugAndMeasure("hug.png", hr));
-            Check("a fit player gets a yes and a hug on screen: his palms on her back behind her spine, elbows under her arms, her arms round his shoulders",
-                hr[0] > 0f && life.InHug && her.Embracing && hr[9] > 0.9f && hr[1] < 0.06f && hr[2] > 0.02f && hr[3] > 0f && hr[6] < 0.08f && hr[7] < 0.6f && hr[8] < 0.1f
+            Check("a fit player gets a yes and a hug on screen: his palms on her back over the shoulder blades behind her spine, elbows under her arms, her arms round his shoulders, both heads turned a little",
+                hr[0] > 0f && life.InHug && her.Embracing && hr[9] > 0.9f && hr[10] > 0.65f && hr[10] < 0.97f && hr[11] > 8f && hr[12] > 8f && hr[1] < 0.06f && hr[2] > 0.02f && hr[3] > 0f && hr[6] < 0.08f && hr[7] < 0.6f && hr[8] < 0.1f
                 && her.LastLine != null && her.LastLine.Contains("AcceptF"),
-                $"yes={hr[0] > 0f} hug={hr[9]:F2} his hands miss={hr[1]:F3} behind spine={hr[2]:F3} elbows below her shoulders={hr[3]:F3} her hands miss={hr[6]:F3} gap={hr[7]:F2} ground diff={hr[8]:F2} line={her.LastLine} [stood {hugGap:F2} m apart, his shoulders {hugSh:F2} m over hers]");
+                $"yes={hr[0] > 0f} hug={hr[9]:F2} his hands miss={hr[1]:F3} behind spine={hr[2]:F3} elbows below her shoulders={hr[3]:F3} her hands miss={hr[6]:F3} gap={hr[7]:F2} ground diff={hr[8]:F2} line={her.LastLine} [stood {hugGap:F2} m apart, his shoulders {hugSh:F2} m over hers] hands at {hr[10]:F2} of the way up her back, head turns his {hr[11]:F0} deg hers {hr[12]:F0} deg");
 
             // a passer-by walking straight at the couple steps round them
             {
@@ -202,10 +207,10 @@ namespace PalmCity
                 float tall = hHead != null ? hHead.position.y + 0.11f - her.transform.position.y : 1.7f;
                 her.transform.localScale = scale0 * (1.50f / Mathf.Max(1.2f, tall));
                 yield return null;
-                float[] sr = new float[10];
+                float[] sr = new float[13];
                 yield return StartCoroutine(HugAndMeasure("hug_short_partner.png", sr));
                 Check("the hug also works with a very short woman (1.50 m): hands on her back, elbows under her arms, he bends his knees, feet planted",
-                    sr[0] > 0f && sr[9] > 0.9f && sr[1] < 0.06f && sr[2] > 0.02f && sr[3] > 0f && sr[4] > 0.02f && sr[5] < 0.03f && sr[6] < 0.1f,
+                    sr[0] > 0f && sr[9] > 0.9f && sr[10] > 0.65f && sr[10] < 0.97f && sr[1] < 0.06f && sr[2] > 0.02f && sr[3] > 0f && sr[4] > 0.02f && sr[5] < 0.03f && sr[6] < 0.1f,
                     $"his hands miss={sr[1]:F3} behind spine={sr[2]:F3} elbows below={sr[3]:F3} knee drop={sr[4]:F3} feet slid={sr[5]:F3} her hands miss={sr[6]:F3} hug={sr[9]:F2} yes={sr[0]} [stood {hugGap:F2} m apart, his shoulders {hugSh:F2} m over hers]");
                 endBy = Time.time + 5f;
                 while (life.InHug && Time.time < endBy) yield return null;

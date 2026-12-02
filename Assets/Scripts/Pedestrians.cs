@@ -708,9 +708,13 @@ namespace PalmCity
 
         /// <summary>Last pose: her palms' miss from the back of his shoulders (metres).</summary>
         public float HugHandError { get; private set; }
+        /// <summary>Last pose: how far her head turned in the hug (degrees).</summary>
+        public float HugHeadTurn { get; private set; }
+        float m_embraceBlend;
 
         void LateUpdate()
         {
+            if (!Embracing) m_embraceBlend = 0f;
             if (!Embracing || m_anim == null || !m_anim.isHuman || m_partnerAnim == null || !m_partnerAnim.isHuman)
                 return;
             // her arms round his shoulders: hands on his upper back, either side of his neck
@@ -722,8 +726,26 @@ namespace PalmCity
             Transform ub = m_anim.GetBoneTransform(HumanBodyBones.RightUpperArm), lb = m_anim.GetBoneTransform(HumanBodyBones.RightLowerArm), hb = m_anim.GetBoneTransform(HumanBodyBones.RightHand);
             if (ua == null || la == null || ha == null || ub == null || lb == null || hb == null) return;
             Vector3 tL = at - right * 0.08f, tR = at + right * 0.08f;
+            // her arms come up into the hug over a quarter of a second, not in one frame
+            m_embraceBlend = Mathf.MoveTowards(m_embraceBlend, 1f, Time.deltaTime * 4f);
+            Transform[] ab = { ua, la, ha, ub, lb, hb };
+            var was = new Quaternion[6];
+            for (int i = 0; i < 6; i++) was[i] = ab[i].rotation;
             float eL = CharacterAnimator.TwoBone(ua, la, ha, tL, ua.position - right * 0.35f + transform.forward * 0.1f);
             float eR = CharacterAnimator.TwoBone(ub, lb, hb, tR, ub.position + right * 0.35f + transform.forward * 0.1f);
+            if (m_embraceBlend < 0.999f)
+            {
+                for (int i = 0; i < 6; i++) ab[i].rotation = Quaternion.Slerp(was[i], ab[i].rotation, m_embraceBlend);
+                eL = Vector3.Distance(ha.position, tL); eR = Vector3.Distance(hb.position, tR);
+            }
+            // a slight head turn to her left (his goes to his right): cheek by cheek
+            Transform head = m_anim.GetBoneTransform(HumanBodyBones.Head);
+            if (head != null)
+            {
+                Quaternion before = head.rotation;
+                head.rotation = Quaternion.AngleAxis(-CharacterAnimator.HugHeadDegrees * m_embraceBlend, Vector3.up) * head.rotation;
+                HugHeadTurn = Quaternion.Angle(before, head.rotation);
+            }
             HugHandError = Mathf.Max(eL, eR);
         }
 
