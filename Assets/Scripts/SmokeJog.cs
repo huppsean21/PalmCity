@@ -59,6 +59,32 @@ namespace PalmCity
                 if (!missing) break;
                 yield return new WaitForSeconds(3f);
             }
+            // a stills strip: a fast man and a fast woman jogging past a side-on camera, eight frames a tenth of a second apart (feet planted, arms swinging)
+            if (picked.Count == 4 && picked[1] != null && picked[3] != null && Camera.main != null)
+            {
+                const int fw = 360, fh = 400, frames = 8;
+                var strip = new Texture2D(fw * frames, fh * 2, TextureFormat.RGB24, false);
+                for (int f = 0; f < frames; f++)
+                {
+                    for (int row = 0; row < 2; row++)
+                    {
+                        Pedestrian jp = picked[row == 0 ? 1 : 3];
+                        if (jp == null) continue;
+                        Vector3 pos = jp.transform.position, fwd = jp.transform.forward; fwd.y = 0f; fwd.Normalize();
+                        Vector3 sideV = Vector3.Cross(Vector3.up, fwd);
+                        Texture2D t = RenderView(Camera.main, pos + sideV * 3.4f + Vector3.up * 0.95f, pos + Vector3.up * 0.9f, 32f, fw, fh);
+                        strip.SetPixels(f * fw, (1 - row) * fh, fw, fh, t.GetPixels());
+                        Object.Destroy(t);
+                    }
+                    yield return new WaitForSeconds(0.1f);
+                }
+                strip.Apply();
+                string dir = System.IO.Path.Combine(Application.dataPath, "..", "DevLog", "shots", "body");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "jogger_strip.png"), strip.EncodeToPNG());
+                Debug.Log("SMOKE INFO: picture jogger_strip.png (top: a man at the fast end, bottom: a woman, 0.1 s apart)");
+                Object.Destroy(strip);
+            }
             float worst = picked.Count > 0 ? 0f : -1f;
             string slides = "";
             for (int i = 0; i < picked.Count; i++)
