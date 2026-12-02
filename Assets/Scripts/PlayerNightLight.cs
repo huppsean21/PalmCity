@@ -10,7 +10,7 @@ namespace PalmCity
     public class PlayerNightLight : MonoBehaviour
     {
         public static PlayerNightLight Instance { get; private set; }
-        public float fillIntensity = 2.2f, rimIntensity = 2.0f;   // look_walls13: the soft wet-ground reflection lowered the 00:00 rain-field player contrast (0.082 -> 0.073); the character reads a little more in dark rain
+        public float fillIntensity = 1.7f, rimIntensity = 1.55f;   // 2.2/2.0 broke the dark-road 'shaded, not a white blob' step (0.687 > 0.65; 1.85 sat at 0.640): the light is at its ceiling, so the 00:00 rain-field contrast comes from a tighter reflection halo (PostFX), not from more light
         Light m_fill, m_rim;
         PlayerController m_player;
         float m_findAt, m_level;

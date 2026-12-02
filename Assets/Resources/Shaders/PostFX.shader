@@ -213,7 +213,7 @@ Shader "Hidden/PalmCity/PostFX"
                 {
                     float2 edge = min(quv, 1.0 - quv);
                     float h = saturate(min(edge.x, edge.y) * 12.0) * saturate(1.0 - t / 140.0);
-                    float rad = 0.006 + saturate(t / 40.0) * 0.014;   // blur radius (uv) grows with travel
+                    float rad = 0.004 + saturate(t / 40.0) * 0.016;   // a near hit (the player, a kerb) stays fairly tight; the far skyline smears   // blur radius (uv) grows with travel
                     float3 c = 0;
                     c += tex2Dlod(_MainTex, float4(DepthUv(quv + float2(rad, 0)), 0, 0)).rgb;
                     c += tex2Dlod(_MainTex, float4(DepthUv(quv - float2(rad, 0)), 0, 0)).rgb;
