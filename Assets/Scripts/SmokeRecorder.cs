@@ -32,6 +32,7 @@ namespace PalmCity
         RenderTexture m_rt;
         Texture2D m_tex;
         double m_t0;
+        Camera m_cam; RenderTexture m_camWas; SmokeRtTap m_tap;
         readonly System.Text.StringBuilder m_times = new System.Text.StringBuilder();
 
         public void Begin()
@@ -48,6 +49,15 @@ namespace PalmCity
                 foreach (string f in Directory.GetFiles(m_dir, "f*.rgba")) File.Delete(f);
                 m_times.Clear(); m_capSum = 0f; m_capCount = 0; MaxCaptureMs = 0f;
                 m_t0 = Time.realtimeSinceStartupAsDouble;
+                // the game's own camera draws into the target (one render per frame, not a second one for the recording)
+                m_cam = Camera.main;
+                if (m_cam != null)
+                {
+                    m_camWas = m_cam.targetTexture;
+                    m_cam.targetTexture = m_rt;
+                    m_tap = m_cam.gameObject.AddComponent<SmokeRtTap>();
+                    m_tap.recorder = this;
+                }
             }
             else Time.captureFramerate = fps;
             Frames = 0;
@@ -59,15 +69,36 @@ namespace PalmCity
             Recording = false;
             if (realTime)
             {
+                if (m_tap != null) Destroy(m_tap);
+                if (m_cam != null) m_cam.targetTexture = m_camWas;
+                m_tap = null; m_cam = null;
                 AsyncGPUReadback.WaitAllRequests();
                 File.WriteAllText(Path.Combine(m_dir, "times.txt"), $"# {width}x{height} rgba; frame, real seconds since start, game frame ms\n" + m_times);
             }
             else Time.captureFramerate = 0;
         }
 
+        /// <summary>Real-time mode, called after the game camera has drawn this frame into the target: stamps and reads it back.</summary>
+        public void Tap()
+        {
+            if (!Recording || !realTime) return;
+            m_watch.Restart();
+            int idx = Frames++;
+            m_times.Append(idx).Append(' ').Append((Time.realtimeSinceStartupAsDouble - m_t0).ToString("F4")).Append(' ').Append((Time.unscaledDeltaTime * 1000f).ToString("F2")).Append('\n');
+            string path = Path.Combine(m_dir, $"f{idx:D5}.rgba");
+            AsyncGPUReadback.Request(m_rt, 0, TextureFormat.RGBA32, req =>
+            {
+                if (req.hasError) { Debug.Log($"SMOKE INFO: rt readback error frame {idx}"); return; }
+                File.WriteAllBytes(path, req.GetData<byte>().ToArray());
+            });
+            LastCaptureMs = (float)m_watch.Elapsed.TotalMilliseconds;
+            m_capSum += LastCaptureMs; m_capCount++; MaxCaptureMs = Mathf.Max(MaxCaptureMs, LastCaptureMs);
+        }
+
         void LateUpdate()
         {
             if (!Recording) return;
+            if (realTime) return;   // real time: the camera draws into the target itself and SmokeRtTap calls Tap() after the draw
             Camera cam = Camera.main;
             if (cam == null) return;
             m_watch.Restart();
@@ -75,20 +106,6 @@ namespace PalmCity
             cam.targetTexture = m_rt;
             cam.Render();
             cam.targetTexture = was;
-            if (realTime)
-            {
-                int idx = Frames++;
-                m_times.Append(idx).Append(' ').Append((Time.realtimeSinceStartupAsDouble - m_t0).ToString("F4")).Append(' ').Append((Time.unscaledDeltaTime * 1000f).ToString("F2")).Append('\n');
-                string path = Path.Combine(m_dir, $"f{idx:D5}.rgba");
-                AsyncGPUReadback.Request(m_rt, 0, TextureFormat.RGBA32, req =>
-                {
-                    if (req.hasError) { Debug.Log($"SMOKE INFO: rt readback error frame {idx}"); return; }
-                    File.WriteAllBytes(path, req.GetData<byte>().ToArray());
-                });
-                LastCaptureMs = (float)m_watch.Elapsed.TotalMilliseconds;
-                m_capSum += LastCaptureMs; m_capCount++; MaxCaptureMs = Mathf.Max(MaxCaptureMs, LastCaptureMs);
-                return;
-            }
             RenderTexture.active = m_rt;
             m_tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
             m_tex.Apply();
