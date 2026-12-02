@@ -823,6 +823,37 @@ namespace PalmCity
             if (Deform != null) Deform.Restore();
         }
 
+        /// <summary>
+        /// Moves the whole car to a new place without a fall or a crash: onto the ground under <paramref name="near"/>,
+        /// facing <paramref name="rotation"/>'s heading, keeping its forward speed. A teleport is not a drop, so the
+        /// fall peak is reset (a car moved to a lower district must not blow up on landing).
+        /// </summary>
+        public void TeleportTo(Vector3 near, Quaternion rotation)
+        {
+            Vector3 at = near;
+            RaycastHit[] hits = Physics.RaycastAll(near + Vector3.up * 2f, Vector3.down, 14f, ~0, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue;
+            foreach (RaycastHit h in hits)
+            {
+                if (h.collider is CharacterController || h.collider.GetComponentInParent<Car>() != null) continue;
+                if (h.distance < best) { best = h.distance; at = h.point; }
+            }
+            at.y += 0.45f;
+            Quaternion rot = Quaternion.Euler(0f, rotation.eulerAngles.y, 0f);
+            float speed = Body != null ? Vector3.Dot(Body.linearVelocity, transform.forward) : 0f;
+            transform.SetPositionAndRotation(at, rot);
+            if (Body != null)
+            {
+                Body.position = at;
+                Body.rotation = rot;
+                Body.linearVelocity = rot * Vector3.forward * speed;
+                Body.angularVelocity = Vector3.zero;
+            }
+            PeakHeight = at.y;
+            m_wasAirborne = false;
+            Physics.SyncTransforms();
+        }
+
         /// <summary>Kills the engine without blowing the car up. Repair brings it back.</summary>
         public void KillEngine()
         {

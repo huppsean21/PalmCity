@@ -162,7 +162,44 @@ namespace PalmCity
                     Quaternion.Euler(90f, MapYaw, 0f));
             }
 
-            MapCamera.Render();
+            RenderMap();
+        }
+
+        /// <summary>Test only: how the map camera is drawn. Cheap (the default), Legacy (every light and shadow, as before) or Off.</summary>
+        public enum MapCost { Cheap, Legacy, Off }
+        public static MapCost CostForTest = MapCost.Cheap;
+        /// <summary>Main-thread milliseconds the last map render took, and the total over all of them.</summary>
+        public static float LastRenderMs { get; private set; }
+        public static double TotalRenderMs { get; private set; }
+        public static int RenderCount { get; private set; }
+
+        /// <summary>
+        /// The map camera is a second full scene render every frame. A 384x256 minimap does not need the sun's shadow
+        /// cascades or a pile of pixel lights, which in a dense district nearly doubled the cost of every driving frame.
+        /// </summary>
+        void RenderMap()
+        {
+            if (CostForTest == MapCost.Off) return;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            if (CostForTest == MapCost.Legacy)
+                MapCamera.Render();
+            else
+            {
+                float shadowDistance = QualitySettings.shadowDistance;
+                int pixelLights = QualitySettings.pixelLightCount;
+                QualitySettings.shadowDistance = 0f;
+                QualitySettings.pixelLightCount = 1;
+                try { MapCamera.Render(); }
+                finally
+                {
+                    QualitySettings.shadowDistance = shadowDistance;
+                    QualitySettings.pixelLightCount = pixelLights;
+                }
+            }
+            sw.Stop();
+            LastRenderMs = (float)sw.Elapsed.TotalMilliseconds;
+            TotalRenderMs += LastRenderMs;
+            RenderCount++;
         }
 
         void TickWaypoint(Vector3 centre)

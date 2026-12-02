@@ -826,6 +826,10 @@ namespace PalmCity
                 yield return StartCoroutine(HudPlaythroughClip(game, player));
             if (SmokeWant(only, "hud") || SmokeWant(only, "hudplayrt"))
                 yield return StartCoroutine(HudPlaythroughRealtime(game, player));
+            if (SmokeWant(only, "tpcar"))
+                yield return StartCoroutine(TeleportCarChecks(game, player));
+            if (SmokeWant(only, "radarperf"))
+                yield return StartCoroutine(RadarCostChecks(game, player));
             if (SmokeWant(only, "audit"))
                 yield return StartCoroutine(AuditChecks(game, player));
             if (SmokeWant(only, "camera"))
