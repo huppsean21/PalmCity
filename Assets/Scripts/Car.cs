@@ -771,11 +771,13 @@ namespace PalmCity
                 Driver.health = Mathf.Max(1f, Driver.health - LastDriverHurt);
                 if (Game.Instance != null && Game.Instance.Rig != null) Game.Instance.Rig.Jolt(Mathf.Clamp(impact / 12f, 0.5f, 3f));
             }
-            // a long drop (tests lift the car; kerbs never reach this). Only the speed INTO the ground counts:
+            // a long drop (tests lift the car; kerbs never reach this). Only the speed straight DOWN into the ground counts:
             // the full closing speed also holds the forward speed, so any ground contact above 80 km/h (a ramp,
-            // a kerb top, a seam between road pieces) blew the car up and killed the driver (the "random deaths", Dec 1)
-            float landing = collision.contactCount > 0 ? -Vector3.Dot(collision.relativeVelocity, collision.GetContact(0).normal) : 0f;
-            landing = Mathf.Abs(landing);
+            // a kerb top, a seam between road pieces) blew the car up and killed the driver (the "random deaths", Dec 1).
+            // The speed along the contact normal still held the forward speed on a rising slope (the tour's ramp jump: a 5.9 m
+            // jump landed at "23.7 m/s" along the normal but about 11 m/s straight down and blew the car up), so the vertical
+            // component is used: 16 m/s straight down is what a 13 m fall gives
+            float landing = collision.contactCount > 0 ? Mathf.Abs(collision.relativeVelocity.y) : 0f;
             if (!Exploded && kerb && ((landing > LongDropLanding && PeakHeight - transform.position.y > MinDropForLanding) || PeakHeight - transform.position.y > 12f))
             {
                 LastExplodeReason = $"long drop: landing {landing:F1} m/s, fell {PeakHeight - transform.position.y:F1} m (closing {impact:F1} m/s)";
