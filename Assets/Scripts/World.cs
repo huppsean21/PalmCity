@@ -35,10 +35,15 @@ namespace PalmCity
 
         /// <summary>A sheet of drifting cloud high over the island.</summary>
         public int CloudNoiseSize { get; private set; }
+        /// <summary>The sky's cumulus: camera-facing procedural puffs (San Andreas style). The ray-marched slab below is kept in
+        /// code but switched off while these are in use (ticket 138 showed it tearing into ribbons however it was tuned).</summary>
+        public CloudPuffs Puffs { get; private set; }
         public bool VolumetricClouds => m_clouds != null && m_clouds.HasProperty("_Thickness") && m_clouds.shader.isSupported;
 
         public void BuildClouds()
         {
+            if (Puffs == null)
+                Puffs = CloudPuffs.Build(transform);
             Shader shader = Resources.Load<Shader>("Shaders/Clouds");
             if (shader == null || !shader.isSupported)
                 return;
@@ -118,6 +123,7 @@ namespace PalmCity
             renderer.sharedMaterial = m_clouds;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
+            renderer.enabled = Puffs == null;   // the puffs replace the slab; the slab stays as the fallback if their shader is missing
         }
 
         void Awake()
@@ -213,6 +219,16 @@ namespace PalmCity
                 Color day = new Color(1f, 1f, 1f, 0.92f);
                 Color cloud = Color.Lerp(day, new Color(0.10f, 0.12f, 0.18f, 0.75f), Night01);
                 m_clouds.SetColor("_Color", Color.Lerp(cloud, new Color(1f, 0.62f, 0.45f, 0.9f), dusk * 0.7f * (1f - Night01)));
+            }
+
+            if (Puffs != null)
+            {
+                Color puffTint = Color.Lerp(Color.white, new Color(0.12f, 0.14f, 0.22f, 0.85f), Night01);
+                puffTint = Color.Lerp(puffTint, new Color(1f, 0.66f, 0.48f, 1f), dusk * 0.75f * (1f - Night01));
+                Weather wx = Weather.Instance;
+                Vector3 toSunDir = sun != null ? -sun.transform.forward : Vector3.up;
+                Puffs.SetLook(puffTint, wx != null ? wx.Cloud : 0f, wx != null ? wx.RainAmount : 0f, wx != null ? wx.StormAmount : 0f,
+                    toSunDir, sun != null ? Color.Lerp(Color.white, sun.color, 0.6f) : Color.white);
             }
 
             // lit windows glow as it gets dark
