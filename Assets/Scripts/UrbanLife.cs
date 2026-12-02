@@ -136,13 +136,47 @@ namespace PalmCity
                     .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             B(cart, "Umbrella Pole", new Vector3(0.55f, 1.6f, 0f), new Vector3(0.04f, 1.2f, 0.04f), Steel, Surface.Paint);
             Color u = rng.NextDouble() < 0.5 ? new Color(0.85f, 0.15f, 0.1f) : new Color(0.15f, 0.4f, 0.8f);
-            for (int k = 0; k < 4; k++)
-            {
-                GameObject panel = B(cart, "Umbrella", new Vector3(0.55f, 2.2f, 0f), new Vector3(1.9f, 0.03f, 0.95f), k % 2 == 0 ? u : new Color(0.95f, 0.93f, 0.85f), Surface.Awning);
-                panel.transform.localRotation = Quaternion.Euler(0f, k * 45f, 0f) * Quaternion.Euler(12f, 0f, 0f);
-                panel.transform.localPosition += panel.transform.localRotation * new Vector3(0f, 0f, 0.4f);
-            }
+            Canopy(cart, new Vector3(0.55f, 0f, 0f), u, new Color(0.95f, 0.93f, 0.85f));
             Props += 2;
+        }
+
+        /// <summary>A cart umbrella: one eight-panel cone over the pole (alternating colours, two-sided), its rim 2.3 m up so it
+        /// is clear of heads and the follow camera. (It used to be four flat boards crossed at odd angles.)</summary>
+        static void Canopy(Transform cart, Vector3 pole, Color a, Color b)
+        {
+            const int N = 8; const float R = 1.05f, rim = 2.3f, apex = 2.7f;
+            var v = new List<Vector3>(); var tA = new List<int>(); var tB = new List<int>();
+            Vector3 top = new Vector3(pole.x, apex, pole.z);
+            for (int i = 0; i < N; i++)
+            {
+                float a0 = i * Mathf.PI * 2f / N, a1 = (i + 1) * Mathf.PI * 2f / N;
+                Vector3 p0 = new Vector3(pole.x + Mathf.Cos(a0) * R, rim, pole.z + Mathf.Sin(a0) * R);
+                Vector3 p1 = new Vector3(pole.x + Mathf.Cos(a1) * R, rim, pole.z + Mathf.Sin(a1) * R);
+                bool up = Vector3.Cross(p0 - top, p1 - top).y > 0f;
+                Vector3 q0 = up ? p0 : p1, q1 = up ? p1 : p0;
+                List<int> t = i % 2 == 0 ? tA : tB;
+                int s0 = v.Count;
+                v.Add(top); v.Add(q0); v.Add(q1);                // top side
+                v.Add(top); v.Add(q1); v.Add(q0);                // underside, reversed
+                t.Add(s0); t.Add(s0 + 1); t.Add(s0 + 2);
+                t.Add(s0 + 3); t.Add(s0 + 4); t.Add(s0 + 5);
+            }
+            var mesh = new Mesh { name = "Cart Umbrella", subMeshCount = 2 };
+            mesh.SetVertices(v);
+            var uv = new List<Vector2>();
+            for (int i = 0; i < v.Count; i += 3) { uv.Add(new Vector2(0.5f, 1f)); uv.Add(new Vector2(0f, 0f)); uv.Add(new Vector2(1f, 0f)); }
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(tA, 0); mesh.SetTriangles(tB, 1);
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject("Umbrella");
+            go.transform.SetParent(cart, false);
+            // shopfronts are scaled to the face width; keep the canopy at real metres so it does not stretch past 2.4 m
+            Vector3 ls = cart.lossyScale;
+            if (Mathf.Abs(ls.x) > 1e-3f && Mathf.Abs(ls.y) > 1e-3f && Mathf.Abs(ls.z) > 1e-3f)
+                go.transform.localScale = new Vector3(1f / ls.x, 1f / ls.y, 1f / ls.z);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterials = new[] { Prims.Mat(a, Surface.Awning), Prims.Mat(b, Surface.Awning) };
+            Props++;
         }
 
         static void Bikes(Transform r, float x, System.Random rng)

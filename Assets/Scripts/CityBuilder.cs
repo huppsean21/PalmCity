@@ -1221,6 +1221,13 @@ namespace PalmCity
 
             // long grass over the whole park
             GrassRenderer.AddArea(block.position + Vector3.up * CurbHeight, BlockSize - 1.5f, BlockSize - 1.5f, 0.34f, 0.7f);
+            if (block.position.sqrMagnitude < 1f)
+            {
+                // the respawn spot (Wasted, a new game): a paved plaza with the long grass kept off it, not a wet knee-high lot
+                const float plaza = 22f;
+                GameObject slab = Prims.Box("Spawn Plaza", block, new Vector3(0f, CurbHeight + 0.015f, 0f), new Vector3(plaza, 0.03f, plaza), Sidewalk, false, Surface.Concrete, plaza / 4f, plaza / 4f);
+                GrassRenderer.Exclude(new Rect(block.position.x - plaza * 0.5f - 0.5f, block.position.z - plaza * 0.5f - 0.5f, plaza + 1f, plaza + 1f));
+            }
             if (block.position.sqrMagnitude < 1f)   // the spawn park: no grass through the shop strips or their pavement
                 for (int i = 0; i < StreetLife.StripArea.GetLength(0); i++)
                     GrassRenderer.Exclude(new Rect(block.position.x + StreetLife.StripArea[i, 0], block.position.z + StreetLife.StripArea[i, 2] - 0.4f,

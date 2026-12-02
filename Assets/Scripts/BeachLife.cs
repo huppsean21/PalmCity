@@ -209,13 +209,16 @@ namespace PalmCity
             return best;
         }
 
+        /// <summary>Swimmers tread water chest deep: the feet this far under the surface, so head and shoulders show.</summary>
+        public const float SwimDepth = 1.05f;
+
         /// <summary>Body height for a role at a spot: standing on the sand or sea floor, lying on a towel, or at the surface.</summary>
         public static float HeightFor(Role role, Vector3 at)
         {
             switch (role)
             {
                 case Role.Sunbathe: return Sea.GroundAt(at) + 0.16f;
-                case Role.Swim: return Sea.SurfaceHeight(at) - 0.12f;
+                case Role.Swim: return Sea.SurfaceHeight(at) - SwimDepth;
                 default: return Sea.GroundAt(at);
             }
         }
@@ -224,15 +227,16 @@ namespace PalmCity
         {
             Vector3 at = b.home;
             at.y = HeightFor(b.role, at);
-            b.body.transform.position = at;
-            b.body.transform.rotation = Rotation(b.role, Random.Range(0f, 360f));
+            float yaw = Random.Range(0f, 360f);
+            if (b.role == Role.Swim) b.body.ScriptedIdle(at, Rotation(Role.Swim, yaw));
+            else b.body.transform.SetPositionAndRotation(at, Rotation(b.role, yaw));
         }
 
-        /// <summary>Sunbathers lie on their backs along the towel; swimmers lie face down in the water.</summary>
+        /// <summary>Sunbathers lie on their backs along the towel; swimmers tread water upright, leaning into the stroke (a body lying along the surface read as a thin dark slab from the shore).</summary>
         static Quaternion Rotation(Role role, float yaw)
         {
             if (role == Role.Sunbathe) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(-90f, 0f, 0f);
-            if (role == Role.Swim) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(80f, 0f, 0f);
+            if (role == Role.Swim) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(12f, 0f, 0f);
             return Quaternion.Euler(0f, yaw, 0f);
         }
 
@@ -270,7 +274,7 @@ namespace PalmCity
                     }
                     pos.y = HeightFor(Role.Swim, pos);
                     float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
-                    p.transform.SetPositionAndRotation(pos, Rotation(Role.Swim, yaw));
+                    p.ScriptedIdle(pos, Rotation(Role.Swim, yaw));
                     break;
                 }
                 case Role.Volleyball:
@@ -284,6 +288,43 @@ namespace PalmCity
                     break;
                 }
             }
+        }
+
+        /// <summary>Tests (playtest N5): swimmers must read as people in the water, not as stretched dark slabs. Counts the
+        /// swimmers whose rendered body does not show head and shoulders at least 0.35 m above the surface, or is wider
+        /// than 1.3 m on the surface (a body lying along it), or has no renderers at all.</summary>
+        /// <summary>World position of one live swimmer, or NaN if none, for a close snapshot.</summary>
+        public Vector3 ASwimmer()
+        {
+            foreach (Beachgoer b in m_people)
+                if (b.role == Role.Swim && b.body != null && b.body.gameObject.activeInHierarchy && !b.body.Dead)
+                    return b.body.transform.position;
+            return new Vector3(float.NaN, 0f, 0f);
+        }
+
+        public int SwimmersWrong(out string why, out int swimmers)
+        {
+            int bad = 0; swimmers = 0; why = "";
+            foreach (Beachgoer b in m_people)
+            {
+                if (b.role != Role.Swim || b.body == null || b.body.Dead || !b.body.gameObject.activeInHierarchy) continue;
+                swimmers++;
+                Bounds box = default; bool any = false;
+                foreach (Renderer r in b.body.GetComponentsInChildren<Renderer>())
+                {
+                    if (!r.enabled) continue;
+                    if (!any) { box = r.bounds; any = true; } else box.Encapsulate(r.bounds);
+                }
+                float surface = Sea.SurfaceHeight(b.body.transform.position);
+                float above = box.max.y - surface, wide = Mathf.Max(box.size.x, box.size.z);
+                string w = !any ? "no renderers" : above < 0.35f ? $"only {above:F2} m above the water" : wide > 1.3f ? $"{wide:F2} m wide on the surface" : null;
+                if (w != null)
+                {
+                    bad++;
+                    if (bad <= 3) why += $" [swimmer at {b.body.transform.position.x:F0},{b.body.transform.position.z:F0}: {w}]";
+                }
+            }
+            return bad;
         }
 
         /// <summary>Tests: how high each beachgoer stands against the ground and the sea surface. Returns how many
@@ -301,8 +342,8 @@ namespace PalmCity
                 switch (b.role)
                 {
                     case Role.Swim:
-                        if (p.y < surface - 0.45f) w = "under water";
-                        else if (p.y > surface + 0.1f) w = "floating above the water";
+                        if (p.y < surface - SwimDepth - 0.35f) w = "under water";
+                        else if (p.y > surface - SwimDepth + 0.35f) w = "floating above the water";
                         break;
                     case Role.Wade:
                         if (Mathf.Abs(p.y - ground) > 0.2f) w = "not on the sea floor";
