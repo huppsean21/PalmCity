@@ -501,7 +501,7 @@ namespace PalmCity
             return max;
         }
 
-        sealed class RestResult { public bool stacked; public float maxRise; public string detail = ""; }
+        sealed class RestResult { public bool stacked, startOverlap; public float maxRise, nudge, contact; public string detail = ""; }
 
         /// <summary>
         /// One crash on the clear road: a 50 km/h ram into a moving car (overlapSpawn false) or a car put down half inside another
@@ -520,6 +520,8 @@ namespace PalmCity
                 b = Car.Spawn(VehicleClass.Sedan, road + ahead * 24f, face, 2);
                 a = Car.Spawn(VehicleClass.Sedan, road, face, 0);
             }
+            res.startOverlap = CarsInterpenetrate(a, b, 0.05f);
+            res.nudge = a.SpawnNudge;
             foreach (Car c in new[] { a, b })
             {
                 c.Locked = true; c.CoastUntil = Time.time + 20f;
@@ -543,7 +545,8 @@ namespace PalmCity
             yield return new WaitForSeconds(1.2f);
             res.stacked = RestsOnRoof(a, b, out string why);
             res.maxRise = rise;
-            res.detail = (overlapSpawn ? "overlap spawn" : "50 km/h ram") + $": rise={rise:F2}m " + (res.stacked ? why : "ends on the road");
+            res.contact = b.PeakContactImpact;
+            res.detail = (overlapSpawn ? "overlap spawn" : "50 km/h ram") + $": rise={rise:F2}m nudge={res.nudge:F1}m startOverlap={res.startOverlap} contact={b.PeakContactImpact:F1}m/s " + (res.stacked ? why : "ends on the road");
             Object.Destroy(a.gameObject);
             Object.Destroy(b.gameObject);
             yield return null;
@@ -564,15 +567,23 @@ namespace PalmCity
             road.y = 0.4f;
             var oldRam = new RestResult(); var oldOverlap = new RestResult();
             var newRam = new RestResult(); var newOverlap = new RestResult();
-            Car.LegacyCrashForTest = true;
+            var oldSpawn = new RestResult();
+            Car.LegacyCrashForTest = true; Car.LegacySpawnOverlapForTest = true;
             yield return RestScene(road, dir, face, false, oldRam);
             yield return RestScene(road, dir, face, true, oldOverlap);
             Car.LegacyCrashForTest = false;
+            // the live bug: current crash rules, but a car still left where another sits (rise 0.49 m, one on the other's roof)
+            yield return RestScene(road, dir, face, true, oldSpawn);
+            Car.LegacySpawnOverlapForTest = false;
             yield return RestScene(road, dir, face, false, newRam);
             yield return RestScene(road, dir, face, true, newOverlap);
             bool oldBad = oldRam.stacked || oldOverlap.stacked || oldRam.maxRise > 0.6f || oldOverlap.maxRise > 0.6f;
             Check("CAR-STACK the old crash rules really threw a car up or onto its neighbour (so the check below would have caught it)",
                 oldBad, oldRam.detail + " | " + oldOverlap.detail);
+            Check("CAR-STACK the old spawn rule (a car put down inside another and left there) really stacked one on the other's roof (so the check below would have caught it)",
+                oldSpawn.startOverlap && (oldSpawn.stacked || oldSpawn.maxRise > 0.6f), oldSpawn.detail);
+            Check("CAR-STACK a car spawned where another already sits is moved to a clear spot (not inside it), by a body length or less",
+                !newOverlap.startOverlap && newOverlap.nudge >= 0.5f && newOverlap.nudge <= 6f, newOverlap.detail);
             Check("CAR-STACK no car's lowest point rests on another car's roof after a ram or an overlapping spawn, and none is thrown up more than 0.6 m",
                 !newRam.stacked && !newOverlap.stacked && newRam.maxRise <= 0.6f && newOverlap.maxRise <= 0.6f,
                 newRam.detail + " | " + newOverlap.detail);
@@ -763,6 +774,7 @@ namespace PalmCity
                 var before = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(before, "crash_parked_before.png");
                 Object.Destroy(before);
+                RearCloseShot(cam, parked, "crash_parked_rear_before.png");
             }
             float t = 0f, tHit = -1f;
             float aMin = aVel0.magnitude, pMax = 0f;
@@ -812,6 +824,7 @@ namespace PalmCity
                 var after = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(after, "crash_parked_after.png");
                 Object.Destroy(after);
+                RearCloseShot(cam, parked, "crash_parked_rear_after.png");
             }
             {
                 yield return new WaitForSeconds(0.8f);
@@ -854,20 +867,31 @@ namespace PalmCity
             }
             Vector3 m0 = ahead * 2.5f;
             float mHp = moving.health;
+            float aHp = attacker.health, aDent = attacker.Deform != null ? attacker.Deform.Dent : 0f;
+            float mDent0 = moving.Deform != null ? moving.Deform.Dent : 0f;
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + moving.transform.position) * 0.5f;
                 var before = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(before, "crash_moving_before.png");
                 Object.Destroy(before);
+                RearCloseShot(cam, moving, "crash_moving_rear_before.png");
             }
             if (attacker.Body != null) attacker.Body.linearVelocity = ahead * ram;
             if (moving.Body != null) moving.Body.linearVelocity = m0;
             t = 0f;
-            while (t < 2.3f && moving.LastCrashImpact < 1f && Radar.Horizontal(attacker.transform.position, moving.transform.position) > 4f)
+            // hold both speeds until the cars touch, as the parked scene does: the cars shed speed between frames, and a
+            // set-once push let the attacker arrive too slowly to be a ram at all (a bump, so no damage)
+            while (t < 2.3f && moving.PeakContactImpact < 1f && Radar.Horizontal(attacker.transform.position, moving.transform.position) > 4.5f)
             {
-                yield return new WaitForSeconds(0.1f);
-                t += 0.1f;
+                if (attacker.Body != null)
+                {
+                    attacker.transform.rotation = face; attacker.Body.rotation = face;
+                    attacker.Body.linearVelocity = ahead * ram; attacker.Body.angularVelocity = Vector3.zero;
+                }
+                if (moving.Body != null) { moving.Body.linearVelocity = m0; moving.Body.angularVelocity = Vector3.zero; }
+                yield return new WaitForSeconds(0.05f);
+                t += 0.05f;
             }
             yield return new WaitForSeconds(0.3f);
             bool overlap2 = CarsInterpenetrate(attacker, moving, 0.35f);
@@ -880,6 +904,13 @@ namespace PalmCity
             Check("DMG-03 a rammed moving car takes damage",
                 moving.health < mHp - 0.5f || (moving.Deform != null && moving.Deform.Dent > 0f) || moving.LastCrashImpact > 4f,
                 $"hp {mHp:F0}->{moving.health:F0} dent={(moving.Deform != null ? moving.Deform.Dent : 0f):F1}");
+            Check("DMG-03 the moving ram was a real one: the cars closed at 8 m/s or more",
+                moving.PeakContactImpact >= 8f,
+                $"closing speed seen by the rammed car {moving.PeakContactImpact:F1} m/s");
+            Check("DMG-03 in a moving-car ram both cars take damage and a dent (San Andreas: the rammer is hurt too)",
+                moving.health < mHp - 0.5f && moving.Deform != null && moving.Deform.Dent > mDent0
+                && attacker.health < aHp - 0.5f && attacker.Deform != null && attacker.Deform.Dent > aDent,
+                $"rammed hp {mHp:F0}->{moving.health:F0} dent {mDent0:F1}->{(moving.Deform != null ? moving.Deform.Dent : 0f):F1} | attacker hp {aHp:F0}->{attacker.health:F0} dent {aDent:F1}->{(attacker.Deform != null ? attacker.Deform.Dent : 0f):F1}");
             yield return new WaitForSeconds(1.2f); // let the cars come to rest, then judge and photograph the end state
             {
                 bool onRoof2 = RestsOnRoof(attacker, moving, out string why2);
@@ -891,6 +922,7 @@ namespace PalmCity
                 var after = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(after, "crash_moving_after.png");
                 Object.Destroy(after);
+                RearCloseShot(cam, moving, "crash_moving_rear_after.png");
             }
 
             // a short clip of the parked ram, replayed from a similar setup
@@ -914,6 +946,21 @@ namespace PalmCity
         /// inside one and fill the picture with leaves. Tries the wanted spot, then swings round the subject and rises,
         /// and takes the first spot whose lens and line of sight to the subject touch no foliage.
         /// </summary>
+        /// <summary>
+        /// A close three-quarter view of the struck car's rear from the side, framed the same way before and after a ram, so the
+        /// crumpled bumper and boot read at a glance (the wide shot shows two cars touching and little else).
+        /// </summary>
+        static void RearCloseShot(Camera cam, Car struck, string file)
+        {
+            if (cam == null || struck == null) return;
+            Transform t = struck.transform;
+            Vector3 rear = t.position - t.forward * (struck.Size.z * 0.5f) + Vector3.up * 0.6f;
+            Vector3 eye = ClearEye(rear, rear + t.right * 4.6f + t.forward * 1.2f + Vector3.up * 0.9f);
+            var rt = RenderView(cam, eye, rear, 36f, 1600, 900);
+            SaveShot(rt, file);
+            Object.Destroy(rt);
+        }
+
         static Vector3 ClearEye(Vector3 subject, Vector3 wanted)
         {
             if (s_leafRenderers == null || s_leafRenderers.Count == 0 || s_leafRenderers.Exists(r => r == null))

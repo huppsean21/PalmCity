@@ -314,6 +314,7 @@ namespace PalmCity
             Car car = go.AddComponent<Car>();
             car.type = type;
             car.Setup(paintIndex < 0 ? Random.Range(0, Paints.Length) : paintIndex % Paints.Length, null);
+            if (!LegacySpawnOverlapForTest) car.MoveToClearSpot();
             return car;
         }
 
@@ -332,7 +333,67 @@ namespace PalmCity
             if (paintIndex < 0)
                 paintIndex = Vehicles.PickPaint(spec);
             car.Setup(((paintIndex % Paints.Length) + Paints.Length) % Paints.Length, model ?? spec.models[Random.Range(0, spec.models.Length)]);
+            if (!LegacySpawnOverlapForTest) car.MoveToClearSpot();
             return car;
+        }
+
+        /// <summary>
+        /// Smoke test only: the old spawn rule, where a car put down on top of another was left there and the solver then
+        /// shoved one onto the other's roof, for the "before" half of the stacking check.
+        /// </summary>
+        internal static bool LegacySpawnOverlapForTest;
+
+        /// <summary>How far the spawn was moved to get clear of another car, in metres (0 when the spot was free).</summary>
+        public float SpawnNudge { get; private set; }
+
+        /// <summary>True when another car's body is inside this car's footprint at <paramref name="pos"/>.</summary>
+        bool FootprintHitsCar(Vector3 pos)
+        {
+            Vector3 centre = pos + transform.rotation * new Vector3(0f, 0.35f + m_size.y * 0.5f, 0f);
+            Vector3 half = new Vector3(m_size.x * 0.5f + 0.15f, m_size.y * 0.5f + 0.4f, m_size.z * 0.5f + 0.15f);
+            foreach (Collider c in Physics.OverlapBox(centre, half, transform.rotation, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (c == null || c.isTrigger) continue;
+                Car other = c.GetComponentInParent<Car>();
+                if (other != null && other != this) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// A car that appears where another already sits must not be left inside it (the solver would pop one onto the other's
+        /// roof): slide it back, then forward, then sideways, the smallest move that is clear. San Andreas never spawns a car in a car.
+        /// </summary>
+        void MoveToClearSpot()
+        {
+            Physics.SyncTransforms();
+            Vector3 start = transform.position;
+            if (!FootprintHitsCar(start)) return;
+            Quaternion rot = transform.rotation;
+            Vector3 fwd = rot * Vector3.forward, right = rot * Vector3.right;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                float maxD = pass == 0 ? 14f : 8f;
+                for (float d = 0.5f; d <= maxD; d += 0.5f)
+                {
+                    Vector3[] tries = pass == 0 ? new[] { start - fwd * d, start + fwd * d }
+                        : pass == 1 ? new[] { start + right * d, start - right * d }
+                        : new[] { start - fwd * d + right * 2.6f, start - fwd * d - right * 2.6f, start + fwd * d + right * 2.6f, start + fwd * d - right * 2.6f };
+                    foreach (Vector3 p in tries)
+                    {
+                        transform.position = p;
+                        if (Body != null) Body.position = p;
+                        Physics.SyncTransforms();
+                        if (FootprintHitsCar(p)) continue;
+                        SpawnNudge = Vector3.Distance(start, p);
+                        return;
+                    }
+                }
+            }
+            // no clear spot within reach: put it back where it was asked for
+            transform.position = start;
+            if (Body != null) Body.position = start;
+            Physics.SyncTransforms();
         }
 
         public static Car Spawn(VehicleClass cls, Vector3 position, Quaternion rotation, int paintIndex = -1, string model = null)
@@ -743,6 +804,10 @@ namespace PalmCity
 
         /// <summary>Closing speed of the last crash, in metres a second (for tests).</summary>
         public float LastCrashImpact { get; private set; }
+        /// <summary>Closing speed of the hardest car-or-wall contact so far, hard enough to dent or not (for tests).</summary>
+        public float PeakContactImpact { get; private set; }
+        /// <summary>Closing speed of the last contact of any kind (for tests).</summary>
+        public float LastContactImpact { get; private set; }
         /// <summary>True when the last FixedUpdate skipped the yaw overwrite because of a fresh crash (tests).</summary>
         public bool SteerYielded { get; private set; }
         /// <summary>Body yaw after the steer block, still in FixedUpdate, before the solver runs (tests).</summary>
@@ -794,6 +859,8 @@ namespace PalmCity
             }
             float impact = collision.relativeVelocity.magnitude;
             bool kerb = collision.contactCount > 0 && collision.GetContact(0).normal.y >= 0.5f;
+            LastContactImpact = impact;
+            if (!kerb) PeakContactImpact = Mathf.Max(PeakContactImpact, impact);
             if (Spec != null && Spec.riderVisible && Driver != null && impact > ThrowOffSpeed && !kerb)
                 Driver.ThrowOff(this, impact);
             // hard knocks against walls and other cars do damage; bumping up kerbs does not.
