@@ -1049,7 +1049,8 @@ namespace PalmCity
                 var first = System.Linq.Enumerable.First(canopies);
                 Vector3 c = first.Key.position;
                 if (game.Clock != null) { game.Clock.SetHour(13f); yield return null; yield return null; }   // the last scene left it midnight: the canopy shot is by day
-                Snapshot("world_food_cart", c + new Vector3(-3.5f, 2.4f, -3.5f), c + Vector3.up * 1.6f);
+                // outside at eye height, looking at the cart body so the umbrella sits above the frame (the old 2.4 m eye was at the canopy rim and looked along it)
+                Snapshot("world_food_cart", c + new Vector3(-5.5f, 1.65f, -4.2f), c + new Vector3(0.2f, 1.15f, 0.2f));
             }
             yield return null;
         }

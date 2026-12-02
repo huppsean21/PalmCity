@@ -144,7 +144,7 @@ namespace PalmCity
         /// is clear of heads and the follow camera. (It used to be four flat boards crossed at odd angles.)</summary>
         static void Canopy(Transform cart, Vector3 pole, Color a, Color b)
         {
-            const int N = 8; const float R = 1.05f, rim = 2.3f, apex = 2.7f;
+            const int N = 8; const float R = 0.95f, rim = 2.3f, apex = 2.7f;  // 1.90 m across; was 1.05 (2.10 m), 4 of 38 still baked over 2.4 m
             var v = new List<Vector3>(); var tA = new List<int>(); var tB = new List<int>();
             Vector3 top = new Vector3(pole.x, apex, pole.z);
             for (int i = 0; i < N; i++)
@@ -195,6 +195,27 @@ namespace PalmCity
                     for (int i = 0; i < v.Length; i++)
                         v[i] = cart.InverseTransformPoint(cart.position + cart.rotation * v[i]);
                     baked.vertices = v;
+                    // if the cart scale still left the canopy over 2.3 m in world space, shrink it in xz about its centre
+                    const float maxSpan = 2.30f;
+                    float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+                    for (int i = 0; i < v.Length; i++)
+                    {
+                        Vector3 w = cart.TransformPoint(v[i]);
+                        if (w.x < minX) minX = w.x; if (w.x > maxX) maxX = w.x;
+                        if (w.z < minZ) minZ = w.z; if (w.z > maxZ) maxZ = w.z;
+                    }
+                    float span = Mathf.Max(maxX - minX, maxZ - minZ);
+                    if (span > maxSpan)
+                    {
+                        float shrink = maxSpan / span;
+                        Vector3 mid = cart.InverseTransformPoint(new Vector3((minX + maxX) * 0.5f, cart.position.y, (minZ + maxZ) * 0.5f));
+                        for (int i = 0; i < v.Length; i++)
+                        {
+                            Vector3 d = v[i] - mid;
+                            v[i] = mid + new Vector3(d.x * shrink, d.y, d.z * shrink);
+                        }
+                        baked.vertices = v;
+                    }
                     baked.RecalculateNormals(); baked.RecalculateBounds();
                     mf.sharedMesh = baked;
                     transform.localPosition = Vector3.zero; transform.localRotation = Quaternion.identity; transform.localScale = Vector3.one;

@@ -784,17 +784,63 @@ namespace PalmCity
         public void ScriptedSwim(Vector3 at, Quaternion rot)
         {
             Scripted = true;
+            FullDetail = true;
             transform.SetPositionAndRotation(at, rot);
             if (m_anim == null) return;
             m_anim.enabled = true;
             m_anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             m_anim.speed = 1f;
+            // snap, no 0.2 s fade: a CrossFade left the T-pose (1.6-1.8 m arm span) in the first frames and in stills
             if (m_playing != "SwimIdle")
             {
                 m_playing = "SwimIdle";
-                m_anim.CrossFadeInFixedTime("SwimIdle", 0.2f, 0);
+                m_anim.Play("SwimIdle", 0, 0f);
             }
-            m_anim.Update(0f);
+            m_anim.Update(0.05f);
+            TuckSwimArms();
+        }
+
+        /// <summary>Treading pose: hands scull close to the ribs so the silhouette is a person in the water, not a
+        /// 1.7 m T-pose slab. Applied after the clip so a wide scull or a leftover bind pose cannot break the 1.3 m bar.</summary>
+        void TuckSwimArms()
+        {
+            if (m_anim == null || !m_anim.isHuman) return;
+            Transform chest = m_anim.GetBoneTransform(HumanBodyBones.Chest) ?? m_anim.GetBoneTransform(HumanBodyBones.Spine);
+            if (chest == null) return;
+            TuckArm(chest, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, -1f);
+            TuckArm(chest, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, 1f);
+        }
+
+        void TuckArm(Transform chest, HumanBodyBones upper, HumanBodyBones lower, HumanBodyBones hand, float side)
+        {
+            Transform u = m_anim.GetBoneTransform(upper), l = m_anim.GetBoneTransform(lower), h = m_anim.GetBoneTransform(hand);
+            if (u == null || l == null || h == null) return;
+            Vector3 chestPos = chest.position;
+            Vector3 wantElbow = chestPos + transform.right * (side * 0.22f) + transform.forward * 0.12f + Vector3.up * 0.04f;
+            Vector3 from = l.position - u.position, to = wantElbow - u.position;
+            if (from.sqrMagnitude > 1e-8f && to.sqrMagnitude > 1e-8f)
+                u.rotation = Quaternion.FromToRotation(from, to) * u.rotation;
+            Vector3 wantHand = chestPos + transform.right * (side * 0.18f) + transform.forward * 0.28f - Vector3.up * 0.04f;
+            from = h.position - l.position; to = wantHand - l.position;
+            if (from.sqrMagnitude > 1e-8f && to.sqrMagnitude > 1e-8f)
+                l.rotation = Quaternion.FromToRotation(from, to) * l.rotation;
+        }
+
+        /// <summary>Shift the root so the head bone sits this many metres above the water (SA treading: head and shoulders clear). Stays inside the 0.05-0.65 check band.</summary>
+        public void LiftSwimHead(float surfaceY, float headAbove = 0.40f)
+        {
+            if (m_anim == null || !m_anim.isHuman) return;
+            Transform head = m_anim.GetBoneTransform(HumanBodyBones.Head);
+            if (head == null) return;
+            float delta = (surfaceY + headAbove) - head.position.y;
+            if (Mathf.Abs(delta) > 0.01f)
+                transform.position += Vector3.up * delta;
+        }
+
+        void LateUpdate()
+        {
+            if (Scripted && m_playing == "SwimIdle" && m_anim != null && m_anim.enabled)
+                TuckSwimArms();
         }
 
         /// <summary>Scripted: stands still (idle) at a spot, turned toward a point.</summary>

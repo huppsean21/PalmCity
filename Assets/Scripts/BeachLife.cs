@@ -231,7 +231,11 @@ namespace PalmCity
             Vector3 at = b.home;
             at.y = HeightFor(b.role, at);
             float yaw = Random.Range(0f, 360f);
-            if (b.role == Role.Swim) b.body.ScriptedSwim(at, Rotation(Role.Swim, yaw));
+            if (b.role == Role.Swim)
+            {
+                b.body.ScriptedSwim(at, Rotation(Role.Swim, yaw));
+                b.body.LiftSwimHead(Sea.SurfaceHeight(at), 0.40f);
+            }
             else b.body.transform.SetPositionAndRotation(at, Rotation(b.role, yaw));
         }
 
@@ -239,7 +243,7 @@ namespace PalmCity
         static Quaternion Rotation(Role role, float yaw)
         {
             if (role == Role.Sunbathe) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(-90f, 0f, 0f);
-            if (role == Role.Swim) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(12f, 0f, 0f);
+            if (role == Role.Swim) return Quaternion.Euler(0f, yaw, 0f);   // upright treading; a 12° lean was leftover from a crawl and flattened the silhouette
             return Quaternion.Euler(0f, yaw, 0f);
         }
 
@@ -275,9 +279,10 @@ namespace PalmCity
                         Vector3 step = to.normalized * Mathf.Min(to.magnitude, b.speed * dt);
                         pos += step;
                     }
-                    pos.y = HeightFor(Role.Swim, pos) + 0.06f * Mathf.Sin(Time.time * 1.8f + b.phase);
+                    pos.y = HeightFor(Role.Swim, pos) + 0.03f * Mathf.Sin(Time.time * 1.8f + b.phase);
                     float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
                     p.ScriptedSwim(pos, Rotation(Role.Swim, yaw));
+                    p.LiftSwimHead(Sea.SurfaceHeight(pos), 0.40f);
                     break;
                 }
                 case Role.Volleyball:
