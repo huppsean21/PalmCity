@@ -1,0 +1,317 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// HUD gap 9: the district title that fades in on entering a part of town, the weapon and rounds readout in the
+    /// HUD's own layout, a cheat list with every code on screen at once, and a batchmode capture that draws the HUD's
+    /// text and boxes from the same layout (OnGUI is never drawn in batchmode, so the clips were bare).
+    /// Each check has a companion that shows the old behaviour really fails it.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        static Vector3 GroundAt(float x, float z)
+        {
+            if (Physics.Raycast(new Vector3(x, 600f, z), Vector3.down, out RaycastHit hit, 1200f))
+                return hit.point + Vector3.up * 1.2f;
+            return new Vector3(x, 3f, z);
+        }
+
+        /// <summary>A spot that the game really calls this district (areas overlap, and the first one listed wins).</summary>
+        static bool SpotIn(District d, out Vector3 spot)
+        {
+            foreach (WorldMap.Area a in WorldMap.Districts)
+            {
+                if (a.district != d) continue;
+                for (int i = 1; i < 8; i++)
+                    for (int j = 1; j < 8; j++)
+                    {
+                        float x = Mathf.Lerp(a.rect.xMin, a.rect.xMax, i / 8f), z = Mathf.Lerp(a.rect.yMin, a.rect.yMax, j / 8f);
+                        var p = new Vector3(x, 0f, z);
+                        if (WorldMap.DistrictAt(p) == d) { spot = GroundAt(x, z); return true; }
+                    }
+            }
+            spot = Vector3.zero;
+            return false;
+        }
+
+        static float ChangedFraction(Texture2D a, Texture2D b, Rect gui)
+        {
+            int H = a.height;
+            int x = Mathf.Clamp(Mathf.FloorToInt(gui.x), 0, a.width - 1), w = Mathf.Clamp(Mathf.CeilToInt(gui.width), 1, a.width - x);
+            int yTop = Mathf.Clamp(Mathf.FloorToInt(gui.y), 0, H - 1), h = Mathf.Clamp(Mathf.CeilToInt(gui.height), 1, H - yTop);
+            int y = H - yTop - h;
+            Color[] pa = a.GetPixels(x, y, w, h), pb = b.GetPixels(x, y, w, h);
+            int changed = 0;
+            for (int i = 0; i < pa.Length; i++)
+                if (Mathf.Abs(pa[i].r - pb[i].r) + Mathf.Abs(pa[i].g - pb[i].g) + Mathf.Abs(pa[i].b - pb[i].b) > 0.15f) changed++;
+            return pa.Length == 0 ? 0f : changed / (float)pa.Length;
+        }
+
+        static int ChangedPixels(Texture2D a, Texture2D b, Rect gui)
+        {
+            return Mathf.RoundToInt(ChangedFraction(a, b, gui) * Mathf.Max(1, Mathf.CeilToInt(gui.width)) * Mathf.Max(1, Mathf.CeilToInt(gui.height)));
+        }
+
+        /// <summary>How many pixels in a region are light enough to be text (white or the gold of the cheat codes).</summary>
+        static int TextPixels(Texture2D t, Rect gui)
+        {
+            int H = t.height;
+            int x = Mathf.Clamp(Mathf.FloorToInt(gui.x), 0, t.width - 1), w = Mathf.Clamp(Mathf.CeilToInt(gui.width), 1, t.width - x);
+            int yTop = Mathf.Clamp(Mathf.FloorToInt(gui.y), 0, H - 1), h = Mathf.Clamp(Mathf.CeilToInt(gui.height), 1, H - yTop);
+            int n = 0;
+            foreach (Color c in t.GetPixels(x, H - yTop - h, w, h))
+                if (c.r > 0.8f && c.g > 0.7f) n++;
+            return n;
+        }
+
+        IEnumerator HudGap9Checks(Game game, PlayerController player)
+        {
+            Hud hud = game.Hud;
+            game.Me.ClearWanted();
+            game.Heat.DismissAll();
+            game.SetPaused(false);
+            yield return null;
+
+            // ================= 1. the district title =================
+            var names = new HashSet<string>();
+            bool namesOk = true;
+            foreach (District d in System.Enum.GetValues(typeof(District)))
+            {
+                string n = ZoneTitle.NameOf(d);
+                namesOk &= !string.IsNullOrEmpty(n) && n.Length >= 4 && n == n.ToUpperInvariant();
+                names.Add(n);
+            }
+            Check("every district has its own upper-case title", namesOk && names.Count == 7, "distinct=" + names.Count);
+
+            {
+                var z = new ZoneTitle();
+                z.Tick(District.Downtown, 100f);
+                float a0 = z.Alpha(100f), aIn = z.Alpha(100f + ZoneTitle.FadeIn * 0.5f), aHold = z.Alpha(100f + ZoneTitle.FadeIn + ZoneTitle.Hold * 0.5f);
+                float aOut = z.Alpha(100f + ZoneTitle.FadeIn + ZoneTitle.Hold + ZoneTitle.FadeOut * 0.5f), aEnd = z.Alpha(100f + ZoneTitle.Duration + 0.01f);
+                Check("the district title fades in, holds and fades out in about five seconds",
+                    Mathf.Abs(a0) < 0.001f && Mathf.Abs(aIn - 0.5f) < 0.01f && aHold > 0.999f && Mathf.Abs(aOut - 0.5f) < 0.01f && aEnd == 0f
+                    && ZoneTitle.Duration > 4f && ZoneTitle.Duration < 6.5f,
+                    $"a0={a0:F2} in={aIn:F2} hold={aHold:F2} out={aOut:F2} end={aEnd:F2} total={ZoneTitle.Duration:F1}s");
+
+                // staying in one district for half a minute shows it once
+                var stay = new ZoneTitle();
+                for (float t = 0f; t < 30f; t += 0.1f) stay.Tick(District.Strip, 200f + t);
+                // stepping over a border and back (jitter) does not bring a title back
+                var edge = new ZoneTitle();
+                edge.Tick(District.Downtown, 300f);
+                for (float t = 0.1f; t < 8f; t += 0.2f)
+                {
+                    edge.Tick(District.Strip, 300f + t);
+                    edge.Tick(District.Downtown, 300f + t + 0.1f);
+                }
+                // really going into the next district, and staying a moment, shows its name once
+                var enter = new ZoneTitle();
+                enter.Tick(District.Downtown, 400f);
+                for (float t = 0.1f; t < 3f; t += 0.1f) enter.Tick(District.Strip, 400f + t);
+                Check("the title shows once per district visit: not while staying, not for border jitter, yes for a real entry",
+                    stay.Shows == 1 && edge.Shows == 1 && enter.Shows == 2 && enter.Text == "BEACH STRIP",
+                    $"stay={stay.Shows} edge={edge.Shows} enter={enter.Shows} text={enter.Text}");
+            }
+
+            // live: walk from one district to another, the title appears with its name; the old HUD had none
+            {
+                var pairs = new List<(District d, Vector3 p)>();
+                foreach (District d in System.Enum.GetValues(typeof(District)))
+                    if (SpotIn(d, out Vector3 sp)) pairs.Add((d, sp));
+                Check("test spots found in at least two districts", pairs.Count >= 2, "districts=" + pairs.Count);
+                if (pairs.Count >= 2)
+                {
+                    var A = pairs[0]; var B = pairs[pairs.Count - 1];
+                    Hud.LegacyNoZoneForTest = false;
+                    hud.Zone.Reset();
+                    player.Teleport(A.p, Quaternion.identity);
+                    yield return new WaitForSeconds(0.25f);
+                    string first = hud.ActiveZone;
+                    player.Teleport(B.p, Quaternion.identity);
+                    yield return new WaitForSeconds(1.5f);
+                    string now = hud.ActiveZone;
+                    float alpha = hud.ZoneAlpha;
+                    int shows = hud.Zone.Shows;
+                    yield return new WaitForSeconds(1.5f);
+                    int showsLater = hud.Zone.Shows;
+                    Check("walking into another district puts its name on the HUD (and not again while you stay)",
+                        now == ZoneTitle.NameOf(B.d) && alpha > 0.5f && showsLater == shows && first == ZoneTitle.NameOf(A.d),
+                        $"first={first} now={now} alpha={alpha:F2} shows={shows}->{showsLater} {A.d}->{B.d}");
+
+                    Hud.LegacyNoZoneForTest = true;
+                    hud.Zone.Reset();
+                    player.Teleport(A.p, Quaternion.identity);
+                    yield return new WaitForSeconds(0.25f);
+                    player.Teleport(B.p, Quaternion.identity);
+                    yield return new WaitForSeconds(1.5f);
+                    string old = hud.ActiveZone;
+                    Hud.LegacyNoZoneForTest = false;
+                    Check("the old HUD really fails: entering a district showed no name", old == null, "old=" + (old ?? "none"));
+                }
+            }
+
+            // ================= 2. weapon and ammo readout =================
+            Weapons arms = game.Arms;
+            arms.SetAmmo(new int[] { 0, 0, 0, 0 });
+            Hud.WeaponLines(arms, out string n0, out string a0s, out bool l0);
+            arms.Give(Weapons.Kind.Pistol, 40);
+            Hud.WeaponLines(arms, out string n1, out string a1, out bool l1);
+            arms.Ammo[(int)Weapons.Kind.Pistol] = 7;
+            Hud.WeaponLines(arms, out string n2, out string a2, out bool l2);
+            arms.Give(Weapons.Kind.Smg, 150);
+            Hud.WeaponLines(arms, out string n3, out string a3, out bool l3);
+            Check("the weapon readout says fists, then the gun and its rounds, and warns when nearly empty",
+                n0 == "FISTS" && a0s == null && !l0 && n1 == "PISTOL" && a1 == "40" && !l1 && a2 == "7" && l2 && n3 == "SMG" && a3 == "150" && !l3,
+                $"[{n0}/{a0s}] [{n1}/{a1}/{l1}] [{n2}/{a2}/{l2}] [{n3}/{a3}/{l3}]");
+
+            var sizes = new (float w, float h, Rect safe)[]
+            {
+                (1280, 720, new Rect(0, 0, 1280, 720)), (1920, 1080, new Rect(0, 0, 1920, 1080)),
+                (1440, 900, new Rect(0, 0, 1440, 900)), (1680, 1050, new Rect(0, 0, 1680, 1050)),
+                (2560, 1080, new Rect(0, 0, 2560, 1080)), (3440, 1440, new Rect(0, 0, 3440, 1440)),
+                (5120, 1440, new Rect(0, 0, 5120, 1440)), (1512, 982, new Rect(0, 0, 1512, 950)),
+                (2560, 1080, new Rect(120, 0, 2320, 1080)),
+            };
+            var fails = new List<string>();
+            int oldOutside = 0;
+            foreach (var sz in sizes)
+            {
+                Hud.Layout L = Hud.ComputeLayout(sz.w, sz.h, sz.safe, new[] { 1, 3, 1 }, CheatCodes.Count);
+                var named = new List<(string, Rect)> { ("weapon", L.weapon), ("zone", L.zone) };
+                foreach (var (n, r) in named)
+                    if (!RectInside(r, L.safe)) fails.Add($"{sz.w}x{sz.h} {n} outside safe area");
+                var others = new List<(string, Rect)> { ("money", L.money), ("clock", L.clock), ("speed", L.speed), ("banner", L.banner), ("cheats", L.cheatPanel) };
+                for (int i = 0; i < L.toasts.Length; i++) others.Add(("toast" + i, L.toasts[i]));
+                foreach (var (n, r) in others)
+                    if (r.Overlaps(L.weapon)) fails.Add($"{sz.w}x{sz.h} {n} overlaps the weapon readout");
+                foreach (var (n, r) in others)
+                    if (n != "cheats" && r.Overlaps(L.zone)) fails.Add($"{sz.w}x{sz.h} {n} overlaps the district title");
+                // the old readout: a fixed label 420 px from the right edge of the screen, 222 px down
+                Rect oldLabel = new Rect(sz.w - 420f, 222f, 400f, 28f);
+                if (!RectInside(oldLabel, L.safe)) oldOutside++;
+            }
+            Check("weapon readout and district title sit inside the safe area and clear of everything else, on every screen shape", fails.Count == 0, string.Join(" | ", fails));
+            Check("the old fixed weapon label really fails: it left the safe area on a notch screen", oldOutside >= 1, "sizes outside=" + oldOutside);
+
+            // ================= 3. the cheat list shows every code at once =================
+            var entries = CheatCodes.Entries;
+            var listFails = new List<string>();
+            int oldHidden = 0;
+            foreach (var sz in sizes)
+            {
+                Hud.Layout L = Hud.ComputeLayout(sz.w, sz.h, sz.safe, new int[0], CheatCodes.Count);
+                if (!L.cheatFits) { listFails.Add($"{sz.w}x{sz.h} list does not fit ({L.cheatColumns} cols)"); continue; }
+                if (L.cheatColumns * L.cheatRowsPerColumn < entries.Count) listFails.Add($"{sz.w}x{sz.h} {L.cheatColumns}x{L.cheatRowsPerColumn} cells for {entries.Count} codes");
+                if (L.cheatRowsPerColumn * Hud.CheatRowHeight > L.cheatView.height + 0.5f) listFails.Add($"{sz.w}x{sz.h} rows taller than the view");
+                if (!RectInside(L.cheatPanel, L.safe)) listFails.Add($"{sz.w}x{sz.h} panel outside the safe area");
+                float cell = L.cheatCellWidth - 8f;
+                float codeRoom = cell * Hud.CheatCodeShare - 8f, descRoom = cell * (1f - Hud.CheatCodeShare) - 8f;
+                foreach (var e in entries)
+                {
+                    float cw = HudCapture.Width(e.code, HudCapture.RowPx, FontStyle.Bold), dw = HudCapture.Width(e.description, HudCapture.RowPx, FontStyle.Normal);
+                    if (cw > codeRoom) { listFails.Add($"{sz.w}x{sz.h} code {e.code} {cw:F0}px > {codeRoom:F0}"); break; }
+                    if (dw > descRoom) { listFails.Add($"{sz.w}x{sz.h} text '{e.description}' {dw:F0}px > {descRoom:F0}"); break; }
+                }
+                // the old list: one column, the panel 110 px + rows, the view 136 px shorter than the panel
+                Rect s = Hud.GuiSafe(sz.w, sz.h, sz.safe);
+                float oldPh = Mathf.Min(110f + entries.Count * Hud.CheatRowHeight, s.yMax - (L.speed.yMax + 12f));
+                int oldRows = Mathf.FloorToInt((oldPh - 136f) / Hud.CheatRowHeight);
+                if (oldRows < entries.Count) oldHidden++;
+            }
+            Check("the cheat list puts every code and its text on screen at once, none clipped, on every screen shape",
+                FontOk() && entries.Count >= 12 && listFails.Count == 0, FontOk() ? string.Join(" | ", listFails) : "built-in font missing");
+            Check("the old cheat list really fails: its last rows were cut off or needed scrolling on every screen shape", oldHidden == sizes.Length, $"sizes with hidden rows={oldHidden}/{sizes.Length}");
+
+            // ================= 4. batchmode capture draws the HUD =================
+            Camera cam = Camera.main;
+            if (cam == null)
+            {
+                Check("HUD capture parity needs a camera", false, "no main camera");
+                yield break;
+            }
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+            Hud.LegacyNoZoneForTest = false;
+            HudCapture.LegacyNoTextForTest = false;
+            hud.Zone.Reset();
+            game.Clock.SetHour(12f);
+            arms.SetAmmo(new int[] { 0, 60, 0, 0 });
+            hud.Toast("Capture check: a long message that has to wrap inside its own column and stay clear of the money and the clock, as the HUD does", 8f);
+            hud.Banner("Cheat activated", "layout capture check");
+            yield return new WaitForSeconds(0.7f);
+
+            Vector3 eye = cam.transform.position, look = cam.transform.position + cam.transform.forward * 10f;
+            Texture2D bare = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            Texture2D bare2 = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            Texture2D old2 = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            HudCapture.LegacyNoTextForTest = true;
+            CompositeHud(old2);
+            HudCapture.LegacyNoTextForTest = false;
+            Texture2D comp = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            CompositeHud(comp);
+            SaveShot(old2, "hud_capture_before_1280x720.png");
+            SaveShot(comp, "hud_capture_after_1280x720.png");
+
+            Rect full = new Rect(0, 0, 1280, 720);
+            Hud.Layout CL = Hud.ComputeLayout(1280, 720, full, new[] { 1 }, CheatCodes.Count);
+            var regions = new List<(string name, Rect r)>
+            {
+                ("money", CL.money), ("clock", CL.clock), ("weapon", CL.weapon), ("banner", CL.banner),
+            };
+            string zoneText = hud.Zone.Text;
+            if (zoneText != null) regions.Add(("district title", CL.zone));
+            Check("the district title is up for the capture (the live HUD ticked it for the real spot)", zoneText != null && zoneText == ZoneTitle.NameOf(WorldMap.DistrictAt(player.transform.position)),
+                "zone=" + (zoneText ?? "none"));
+
+            var weak = new List<string>(); var oldTouched = new List<string>(); var noisy = new List<string>();
+            foreach (var (name, r) in regions)
+            {
+                int f = ChangedPixels(bare, comp, r), fOld = ChangedPixels(bare, old2, r), fNoise = ChangedPixels(bare, bare2, r);
+                if (f < 150) weak.Add($"{name} {f}px");
+                if (fOld > 20) oldTouched.Add($"{name} {fOld}px");
+                if (fNoise > 20) noisy.Add($"{name} {fNoise}px");
+            }
+            Check("a batchmode picture shows the money, clock, weapon, banner and district title in their layout boxes", FontOk() && weak.Count == 0,
+                FontOk() ? "too little drawn: " + string.Join(", ", weak) : "built-in font missing");
+            Check("the capture control: two plain renders of the same view are identical in those boxes", noisy.Count == 0, string.Join(", ", noisy));
+            Check("the old capture really fails: those boxes were empty (plain world only)", oldTouched.Count == 0, "touched: " + string.Join(", ", oldTouched));
+
+            Radar radar = game.Radar;
+            if (radar != null)
+            {
+                radar.LateTickForTest();
+                float sx = 1280f / Mathf.Max(1f, Screen.width), sy = 720f / Mathf.Max(1f, Screen.height);
+                Rect sr = radar.ScreenRect;
+                Rect scaled = new Rect(sr.x * sx, sr.y * sy, sr.width * sx, sr.height * sy);
+                Rect hb = radar.HealthBarRect; Rect hbS = new Rect(hb.x * sx, hb.y * sy, hb.width * sx, hb.height * sy);
+                float fr = ChangedFraction(bare, comp, scaled), fh = ChangedFraction(bare, comp, hbS);
+                Check("the same picture also shows the radar and the health bar", fr > 0.3f && fh > 0.3f, $"radar={fr * 100f:F0}% health={fh * 100f:F0}%");
+            }
+
+            // the pause menu's cheat list, drawn the same way
+            Texture2D listShot = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            CompositeHud(listShot, true);
+            SaveShot(listShot, "hud_cheats_capture_1280x720.png");
+            Hud.Layout CC = Hud.ComputeLayout(1280, 720, full, new int[0], CheatCodes.Count);
+            float panelChanged = ChangedFraction(bare, listShot, CC.cheatPanel);
+            var emptyRows = new List<string>();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                Rect cell = Hud.CheatCell(CC, i);
+                Rect row = new Rect(CC.cheatView.x + cell.x, CC.cheatView.y + cell.y, cell.width - 8f, cell.height);
+                int px = TextPixels(listShot, row), pxBare = TextPixels(bare, row);
+                if (px - pxBare < 40) emptyRows.Add(entries[i].code + ":" + (px - pxBare));
+            }
+            Check("a batchmode picture shows the whole cheat list: the panel and a line of text for every code", FontOk() && panelChanged > 0.6f && emptyRows.Count == 0,
+                $"panel changed {panelChanged * 100f:F0}% empty rows: {string.Join(", ", emptyRows)}");
+
+            Object.Destroy(bare); Object.Destroy(bare2); Object.Destroy(old2); Object.Destroy(comp); Object.Destroy(listShot);
+            arms.SetAmmo(new int[] { 0, 0, 0, 0 });
+        }
+
+        static bool FontOk() => HudCapture.FontReady;
+    }
+}

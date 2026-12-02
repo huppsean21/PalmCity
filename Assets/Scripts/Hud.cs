@@ -28,11 +28,25 @@ namespace PalmCity
 
         public struct Layout
         {
-            public Rect safe, money, clock, speed, breath, banner, cheatPanel;
+            public Rect safe, money, clock, speed, breath, banner, cheatPanel, weapon, zone, cheatView;
             public Rect[] toasts;
+            /// <summary>How the cheat list is laid out: columns of rows, and whether every row is on screen at once (else it scrolls).</summary>
+            public int cheatColumns, cheatRowsPerColumn;
+            public bool cheatFits;
+            public float cheatCellWidth;
         }
 
-        public const float ToastLineHeight = 26f, ToastMaxWidth = 760f, CheatRowHeight = 30f;
+        public const float ToastLineHeight = 26f, ToastMaxWidth = 760f, CheatRowHeight = 30f, CheatMinCellWidth = 520f;
+        /// <summary>Panel height above and below the rows: title, help line, the Back button.</summary>
+        public const float CheatChrome = 140f;
+
+        /// <summary>Where cheat <paramref name="i"/> goes when the list fits on screen: columns fill top to bottom, in the view's own coordinates.</summary>
+        public static Rect CheatCell(Layout L, int i)
+        {
+            int per = Mathf.Max(1, L.cheatRowsPerColumn);
+            return new Rect((i / per) * L.cheatCellWidth, (i % per) * CheatRowHeight, L.cheatCellWidth, CheatRowHeight);
+        }
+        public const float CheatCodeShare = 0.42f;
 
         /// <summary>The safe area in GUI coordinates (top-left origin), with a small margin.</summary>
         public static Rect GuiSafe(float w, float h, Rect screenSafe)
@@ -56,13 +70,19 @@ namespace PalmCity
             L.clock = new Rect(s.xMax - col, L.money.yMax + 4f, col, 28f);
             L.breath = new Rect(s.xMax - Mathf.Min(200f, col), L.clock.yMax + 2f, Mathf.Min(200f, col), 10f);
             L.speed = new Rect(s.xMax - col, L.breath.yMax + 2f, col, 44f);
+            // the weapon and its rounds sit under the speed, in the same column
+            L.weapon = new Rect(s.xMax - col, L.speed.yMax + 4f, col, 56f);
+            // the district title: bottom right, clear of the help line along the bottom left
+            float zw = Mathf.Min(620f, s.width * 0.6f);
+            L.zone = new Rect(s.xMax - zw, s.yMax - 150f, zw, 60f);
+            float colBottom = L.weapon.yMax;
 
             // messages: centred, as wide as fits left of the money column (mirrored), or under the column if narrow
             float cx = s.center.x;
             float half = Mathf.Min(ToastMaxWidth * 0.5f, L.money.x - 16f - cx, cx - s.x);
             float tx, tw, ty;
             if (half >= 180f) { tw = half * 2f; tx = cx - half; ty = s.y; }
-            else { tw = Mathf.Min(ToastMaxWidth, s.width); tx = s.x + (s.width - tw) * 0.5f; ty = L.speed.yMax + 8f; }
+            else { tw = Mathf.Min(ToastMaxWidth, s.width); tx = s.x + (s.width - tw) * 0.5f; ty = colBottom + 8f; }
             int n = toastLines != null ? toastLines.Count : 0;
             L.toasts = new Rect[n];
             for (int i = 0; i < n; i++)
@@ -74,14 +94,36 @@ namespace PalmCity
             }
 
             float bw = Mathf.Min(560f, s.width - 40f);
-            float top = Mathf.Max(L.speed.yMax + 12f, s.y + s.height * 0.26f);
+            float top = Mathf.Max(colBottom + 12f, s.y + s.height * 0.26f);
             L.banner = new Rect(cx - bw * 0.5f, top, bw, 70f);
 
+            // the cheat list: one column if every row fits, else two or three, else it scrolls
+            float maxH = s.yMax - (colBottom + 12f);
+            int rows = Mathf.Max(1, cheatRows);
+            int cols = 1;
+            bool fits = false;
             float pw = Mathf.Min(720f, s.width - 40f);
-            float ph = Mathf.Min(110f + Mathf.Max(1, cheatRows) * CheatRowHeight, s.yMax - (L.speed.yMax + 12f));
-            float py = Mathf.Max(L.speed.yMax + 12f, s.y + (s.height - ph) * 0.5f);
+            for (int c = 1; c <= 3; c++)
+            {
+                float cw = Mathf.Min(c == 1 ? 720f : c == 2 ? 1200f : 1700f, s.width - 40f);
+                if (c > 1 && (cw - 40f) / c < CheatMinCellWidth) break;
+                int per = Mathf.CeilToInt(rows / (float)c);
+                if (CheatChrome + per * CheatRowHeight <= maxH)
+                {
+                    cols = c; pw = cw; fits = true;
+                    break;
+                }
+            }
+            int perCol = fits ? Mathf.CeilToInt(rows / (float)cols) : rows;
+            float ph = Mathf.Min(CheatChrome + (fits ? perCol : rows) * CheatRowHeight, maxH);
+            float py = Mathf.Max(colBottom + 12f, s.y + (s.height - ph) * 0.5f);
             ph = Mathf.Min(ph, s.yMax - py);
             L.cheatPanel = new Rect(cx - pw * 0.5f, py, pw, ph);
+            L.cheatView = new Rect(L.cheatPanel.x + 20f, L.cheatPanel.y + 84f, pw - 40f, Mathf.Max(0f, ph - 136f));
+            L.cheatColumns = cols;
+            L.cheatRowsPerColumn = perCol;
+            L.cheatFits = fits;
+            L.cheatCellWidth = L.cheatView.width / cols;
             return L;
         }
 
@@ -101,6 +143,7 @@ namespace PalmCity
         }
 
         /// <summary>The banner on screen now, or null once it has faded.</summary>
+        public string BannerSub => m_bannerSub;
         public string ActiveBanner => m_banner != null && Time.unscaledTime - m_bannerAt < BannerHold + BannerFade ? m_banner : null;
         public float BannerAlpha => Mathf.Clamp01(1f - (Time.unscaledTime - m_bannerAt - BannerHold) / BannerFade);
 
@@ -126,7 +169,7 @@ namespace PalmCity
             m_toast = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             m_title = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             m_toastWrap = new GUIStyle(m_toast) { wordWrap = true, clipping = TextClipping.Clip };
-            m_row = new GUIStyle(GUI.skin.label) { fontSize = 20, alignment = TextAnchor.MiddleLeft };
+            m_row = new GUIStyle(GUI.skin.label) { fontSize = HudCapture.RowPx, alignment = TextAnchor.MiddleLeft };
             m_rowCode = new GUIStyle(m_row) { fontStyle = FontStyle.Bold };
         }
 
@@ -216,6 +259,8 @@ namespace PalmCity
                     Shadowed(new Rect(L.banner.x, L.banner.y + 44f, L.banner.width, 26f), m_bannerSub, m_toast, new Color(1f, 1f, 1f, a));
                 GUI.color = keep;
             }
+
+            DrawZoneAndWeapon(game, L);
 
             if (game.Paused)
                 DrawPauseMenu(game, w, h, L);
@@ -349,7 +394,7 @@ namespace PalmCity
 
             if (m_cheatsOpen)
             {
-                DrawCheatList(L.cheatPanel);
+                DrawCheatList(L);
                 return;
             }
 
@@ -378,33 +423,58 @@ namespace PalmCity
 
     public partial class Hud
     {
-        void DrawCheatList(Rect panel)
+        void DrawCheatList(Layout L)
         {
+            Rect panel = L.cheatPanel;
             Color old = GUI.color;
             GUI.color = new Color(0.05f, 0.05f, 0.08f, 0.92f);
             GUI.DrawTexture(panel, m_white);
             GUI.color = old;
             Shadowed(new Rect(panel.x, panel.y + 8f, panel.width, 44f), "CHEAT CODES", m_title, new Color(1f, 0.55f, 0.75f));
-            string help = GameInput.PadConnected ? "Type a code during play   D-pad to scroll   A / B back" : "Type a code during play   wheel to scroll   Esc resumes";
+            string help = L.cheatFits
+                ? "Type a code during play   Esc resumes"
+                : GameInput.PadConnected ? "Type a code during play   D-pad to scroll   A / B back" : "Type a code during play   wheel to scroll   Esc resumes";
             Shadowed(new Rect(panel.x, panel.y + 52f, panel.width, 24f), help, m_toast, new Color(0.85f, 0.85f, 0.85f));
 
-            Rect view = new Rect(panel.x + 20f, panel.y + 84f, panel.width - 40f, panel.height - 136f);
+            Rect view = L.cheatView;
             var entries = CheatCodes.Entries;
-            Rect content = new Rect(0f, 0f, view.width - 20f, entries.Count * CheatRowHeight);
-            m_cheatScroll = GUI.BeginScrollView(view, m_cheatScroll, content);
-            for (int i = 0; i < entries.Count; i++)
+            if (L.cheatFits)
             {
-                Rect row = new Rect(0f, i * CheatRowHeight, content.width, CheatRowHeight);
-                if ((i & 1) == 0)
+                // every code on screen at once: columns of rows, no scrolling
+                for (int i = 0; i < entries.Count; i++)
                 {
-                    GUI.color = new Color(1f, 1f, 1f, 0.05f);
-                    GUI.DrawTexture(row, m_white);
-                    GUI.color = old;
+                    Rect cell = CheatCell(L, i);
+                    Rect row = new Rect(view.x + cell.x, view.y + cell.y, cell.width - 8f, cell.height);
+                    if ((i % Mathf.Max(1, L.cheatRowsPerColumn) & 1) == 0)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, 0.05f);
+                        GUI.DrawTexture(row, m_white);
+                        GUI.color = old;
+                    }
+                    float codeW = row.width * CheatCodeShare;
+                    Shadowed(new Rect(row.x + 8f, row.y, codeW - 8f, row.height), entries[i].code, m_rowCode, new Color(1f, 0.9f, 0.4f));
+                    Shadowed(new Rect(row.x + codeW, row.y, row.width - codeW - 8f, row.height), entries[i].description, m_row, Color.white);
                 }
-                Shadowed(new Rect(row.x + 8f, row.y, row.width * 0.5f, row.height), entries[i].code, m_rowCode, new Color(1f, 0.9f, 0.4f));
-                Shadowed(new Rect(row.x + row.width * 0.5f, row.y, row.width * 0.5f - 8f, row.height), entries[i].description, m_row, Color.white);
             }
-            GUI.EndScrollView();
+            else
+            {
+                Rect content = new Rect(0f, 0f, view.width - 20f, entries.Count * CheatRowHeight);
+                m_cheatScroll = GUI.BeginScrollView(view, m_cheatScroll, content);
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    Rect row = new Rect(0f, i * CheatRowHeight, content.width, CheatRowHeight);
+                    if ((i & 1) == 0)
+                    {
+                        GUI.color = new Color(1f, 1f, 1f, 0.05f);
+                        GUI.DrawTexture(row, m_white);
+                        GUI.color = old;
+                    }
+                    float codeW = row.width * CheatCodeShare;
+                    Shadowed(new Rect(row.x + 8f, row.y, codeW - 8f, row.height), entries[i].code, m_rowCode, new Color(1f, 0.9f, 0.4f));
+                    Shadowed(new Rect(row.x + codeW, row.y, row.width - codeW - 8f, row.height), entries[i].description, m_row, Color.white);
+                }
+                GUI.EndScrollView();
+            }
             if (GUI.Button(new Rect(panel.center.x - 80f, panel.yMax - 46f, 160f, 36f), "Back"))
                 m_cheatsOpen = false;
         }
