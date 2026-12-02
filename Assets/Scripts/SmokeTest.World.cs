@@ -708,12 +708,29 @@ namespace PalmCity
             {
                 // the clouds are a baked dome inside the sky shader (puff sprites and the ray-marched slab were both rejected by eye)
                 DayNight dn = game.Clock;
-                Texture dome = dn != null ? dn.DomeTexture : null;
                 Material skyMat = RenderSettings.skybox;
-                bool follows = skyMat != null && skyMat.HasProperty("_DomeHour") && dn != null && Mathf.Abs(Mathf.DeltaAngle(skyMat.GetFloat("_DomeHour") * 15f, dn.hour * 15f)) < 7.5f;
-                Check("the sky is a baked cloud dome: a tileable Perlin-Worley texture (2048 px or more) drawn inside the sky and scrolled by the game clock (replaces the puff-sprite existence check; puffs and slab were rejected by eye)",
-                    dome != null && dome.width >= 2048 && dome.height >= 2048 && dn.Puffs == null && follows,
-                    dome == null ? "dome texture missing" : $"dome {dome.width}x{dome.height}, puff sprites built={(dn.Puffs != null)}, scroll follows the clock={follows}");
+                bool realOk = DomeExists(dn, skyMat, out string realWhy);
+                Check("the sky is a baked cloud dome: a tileable Perlin-Worley texture (2048 px or more) drawn inside the sky, with cover above zero, and scrolled by the game clock (replaces the puff-sprite existence check; puffs and slab were rejected by eye)",
+                    realOk, realWhy);
+                // controls: the same predicate must fail when the texture is missing and when cover is zero, then pass again once restored
+                if (skyMat != null && skyMat.HasProperty("_DomeOn"))
+                {
+                    Texture savedTex = skyMat.GetTexture("_CloudTex");
+                    float savedOn = skyMat.GetFloat("_DomeOn");
+                    float savedCover = skyMat.HasProperty("_DomeCover") ? skyMat.GetFloat("_DomeCover") : 0f;
+                    skyMat.SetTexture("_CloudTex", null);
+                    bool missFails = !DomeExists(dn, skyMat, out string missWhy);
+                    skyMat.SetTexture("_CloudTex", savedTex);
+                    skyMat.SetFloat("_DomeCover", 0f);
+                    bool zeroFails = !DomeExists(dn, skyMat, out string zeroWhy);
+                    skyMat.SetTexture("_CloudTex", savedTex);
+                    skyMat.SetFloat("_DomeOn", savedOn);
+                    if (skyMat.HasProperty("_DomeCover")) skyMat.SetFloat("_DomeCover", savedCover);
+                    bool restored = DomeExists(dn, skyMat, out string restWhy);
+                    Check("dome existence controls: the predicate fails when the texture is missing and when cover is zero, and passes again once restored (the 2048 px / scroll / no-puff rules are unchanged)",
+                        missFails && zeroFails && restored,
+                        $"missing texture fails={missFails} ({missWhy}); zero cover fails={zeroFails} ({zeroWhy}); restored={restored} ({restWhy})");
+                }
             }
             if (game.Clock != null && Weather.Instance != null)
             {
@@ -1309,6 +1326,25 @@ namespace PalmCity
                 return true;
             }
             return false;
+        }
+
+        /// <summary>True when the photo sky is carrying the baked cloud dome: a 2048 px texture, the dome is on, cover is above zero,
+        /// puff sprites were not built, and the scroll follows the game clock. Used by the existence check and by its controls
+        /// (missing texture and zero cover must fail this, a healthy dome must pass it).</summary>
+        static bool DomeExists(DayNight dn, Material sky, out string why)
+        {
+            if (dn == null) { why = "no clock"; return false; }
+            Texture dome = sky != null ? sky.GetTexture("_CloudTex") : null;
+            if (dome == null) { why = "dome texture missing"; return false; }
+            if (dome.width < 2048 || dome.height < 2048) { why = $"dome {dome.width}x{dome.height} (min 2048)"; return false; }
+            if (dn.Puffs != null) { why = "puff sprites were built"; return false; }
+            if (sky == null || !sky.HasProperty("_DomeOn") || sky.GetFloat("_DomeOn") <= 0.5f) { why = "dome is off"; return false; }
+            float cover = sky.HasProperty("_DomeCover") ? sky.GetFloat("_DomeCover") : 0f;
+            if (cover <= 0f) { why = $"cover={cover:F2} (must be above zero)"; return false; }
+            bool follows = sky.HasProperty("_DomeHour") && Mathf.Abs(Mathf.DeltaAngle(sky.GetFloat("_DomeHour") * 15f, dn.hour * 15f)) < 7.5f;
+            if (!follows) { why = "scroll does not follow the clock"; return false; }
+            why = $"dome {dome.width}x{dome.height}, cover={cover:F2}, puff sprites built=False, scroll follows the clock=True";
+            return true;
         }
 
         static float CloudStepEdge(Color[] px, int W, int H)
