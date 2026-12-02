@@ -24,8 +24,23 @@ namespace PalmCity
 
         /// <summary>The ring: people appear between these distances from a player and go when further than PeopleDespawn
         /// (or out of sight beyond PeopleUnseen); cars likewise.</summary>
-        public const float PeopleSpawnMin = 30f, PeopleSpawnMax = 125f, PeopleDespawn = 160f, PeopleUnseen = 95f;
         public const float CarsSpawnMin = 70f, CarsSpawnMax = 240f, CarsDespawn = 290f;
+
+        /// <summary>
+        /// San Andreas's ambient people sit close round the player: they appear 25-60 m away (15 m when outside the
+        /// camera's view), only where the camera can't see them, and go once past about 85 m or unseen for a while.
+        /// <see cref="LegacyRing"/> is the earlier, wider ring (30-125 m, gone at 160 m), kept only so a test can
+        /// measure frame time against it.
+        /// </summary>
+        public static bool LegacyRing;
+        public static float PeopleSpawnMin => LegacyRing ? 30f : 25f;
+        public static float PeopleSpawnMinBehind => LegacyRing ? 30f : 15f;
+        public static float PeopleSpawnMax => LegacyRing ? 125f : 60f;
+        public static float PeopleSpawnFar => LegacyRing ? 125f : 85f;
+        public static float PeopleDespawn => LegacyRing ? 160f : 85f;
+        public static float PeopleUnseen => LegacyRing ? 95f : 55f;
+        /// <summary>Seconds out of sight beyond PeopleUnseen before someone is recycled (new ring only).</summary>
+        public const float PeopleUnseenFor = 12f;
 
         const string PrefKey = "PalmCity.Density";
         static int s_step = -1;

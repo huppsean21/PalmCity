@@ -100,7 +100,11 @@ namespace PalmCity
             // pavement crowd behind them; the downtown drive street is an extra check on the pavement crowd alone.
             {
                 int oldTarget = people.target;
+                int oldStep = Density.TestStep;
+                float oldHour = game.Clock != null ? game.Clock.hour : 12f;
                 people.target = -1;   // the game's own density, as played
+                Density.TestStep = Density.DefaultStep;   // Busy (San Andreas), at noon: the bar is for that level
+                if (game.Clock != null) game.Clock.SetHour(12f);
                 people.frozen = false;
                 WorldVideo.DriveStreet(out Vector3 dc, out Vector3 df, out Vector3 dAlong, out Vector3 dLane);
                 Vector3 stand = dc + df * 3.5f; stand.y = CityBuilder.CurbHeight + 0.1f;
@@ -133,10 +137,14 @@ namespace PalmCity
                         Check("the street at the spawn point shows an SA-like crowd in view (8+ people within 45 m, men and women)",
                             seen >= 8 && seenW > 0 && seenW < seen, crowdInfo);
                     else
-                        // information only: the downtown pavement crowd (main's density ring, which spawns out of sight) is another lane's
-                        Debug.Log($"SMOKE INFO: downtown street crowd in view (8+ wanted, men and women) {(seen >= 8 && seenW > 0 && seenW < seen ? "met" : "not met")}: " + crowdInfo);
+                        // the pavement crowd alone (no park): the ambient ring keeps people round the player, so a downtown
+                        // street at noon on Busy shows 8+ of them, men and women, within 45 m (bar fixed before any result)
+                        Check("a downtown street at noon shows an SA-like crowd in view (8+ people within 45 m, men and women)",
+                            seen >= 8 && seenW > 0 && seenW < seen, crowdInfo);
                 }
                 people.target = oldTarget;
+                Density.TestStep = oldStep;
+                if (game.Clock != null) game.Clock.SetHour(oldHour);
             }
         }
     }

@@ -828,6 +828,8 @@ namespace PalmCity
                 yield return StartCoroutine(GymRoomChecks(game, player));
             if (SmokeWant(only, "goers"))
                 yield return StartCoroutine(GymGoerChecks(game, player));
+            if (SmokeWant(only, "ambient"))
+                yield return StartCoroutine(AmbientRingChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);

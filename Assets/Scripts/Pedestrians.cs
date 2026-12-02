@@ -82,16 +82,25 @@ namespace PalmCity
             All.RemoveAll(p => p == null);
             TargetNow = target >= 0 ? target : Density.Total(m_centres, Density.PeopleNear);
 
-            // people who have left the ring (or lie dead long enough) go back in the pool; with too many
-            // about (night falling, density lowered), the furthest unseen ones go first
+            // people who have left the ring (or lie dead long enough) go back in the pool: past the despawn distance
+            // (never while in plain view and still close), or out of sight a while; with too many about (night falling,
+            // density lowered), the furthest unseen ones go first
             int excess = All.Count - TargetNow;
+            float dtp = Time.deltaTime;
             for (int i = All.Count - 1; i >= 0; i--)
             {
                 Pedestrian p = All[i];
                 float d = Density.Nearest(m_centres, p.transform.position);
-                bool gone = p.Dead ? p.DeadFor > 18f && (d > 40f || !Density.InView(p.transform.position))
-                    : d > Density.PeopleDespawn || (d > Density.PeopleUnseen && !Density.InView(p.transform.position))
-                    || (excess > 0 && d > 60f && !Density.InView(p.transform.position));
+                bool inView = Density.InView(p.transform.position);
+                p.UnseenFor = inView ? 0f : p.UnseenFor + dtp;
+                bool gone;
+                if (p.Dead) gone = p.DeadFor > 18f && (d > 40f || !inView);
+                else if (Density.LegacyRing)
+                    gone = d > Density.PeopleDespawn || (d > Density.PeopleUnseen && !inView) || (excess > 0 && d > 60f && !inView);
+                else
+                    gone = (d > Density.PeopleDespawn && (!inView || d > Density.PeopleDespawn + 25f))
+                        || (d > Density.PeopleUnseen && p.UnseenFor > Density.PeopleUnseenFor)
+                        || (excess > 0 && d > 40f && !inView);
                 if (gone)
                 {
                     Despawn(p);
@@ -105,7 +114,12 @@ namespace PalmCity
             {
                 m_nextSpawn = Time.time + (missing > 15 ? 0f : 0.12f);
                 for (int n = Mathf.Min(missing, missing > 15 ? 4 : 1); n > 0; n--)
-                    Spawn(m_centres[Random.Range(0, m_centres.Count)]);
+                {
+                    Vector3 c = m_centres[Random.Range(0, m_centres.Count)];
+                    // right after a teleport the camera is still where it was: wait a frame for it to catch up
+                    if (!Density.LegacyRing && !AmbientRing.CameraCurrent(c)) break;
+                    Spawn(c);
+                }
             }
         }
 
@@ -169,7 +183,12 @@ namespace PalmCity
             p.gameObject.SetActive(true);
             p.Revive();
             All.Add(p);
-            Place(p, centre);
+            if (!Place(p, centre))
+            {
+                // no hidden spot this time: nobody appears in view, try again next frame
+                Despawn(p);
+                m_nextSpawn = Time.time + 0.05f;
+            }
         }
 
         Pedestrian Build()
@@ -205,8 +224,12 @@ namespace PalmCity
             return p;
         }
 
-        /// <summary>Puts a person on a pavement somewhere around the player, not too close.</summary>
-        public void Place(Pedestrian p, Vector3 centre)
+        /// <summary>
+        /// Puts a person on a pavement somewhere around the player, San Andreas style: 25-60 m away (15 m when out of
+        /// the camera's view), where the camera cannot see them. Returns false when no hidden spot turned up, so
+        /// nobody is ever placed in view (the caller tries again next frame).
+        /// </summary>
+        public bool Place(Pedestrian p, Vector3 centre)
         {
             // the pavements of the district the player is in (or the nearest one with blocks)
             StreetGrid g = RoadNet.Nearest(centre, true) ?? RoadNet.Core;
@@ -214,23 +237,37 @@ namespace PalmCity
             // big country blocks: one block either way is already far
             float pitch = Mathf.Max(1f, (g.Bounds.width / Mathf.Max(1, g.BlocksX) + g.Bounds.height / Mathf.Max(1, g.BlocksZ)) * 0.5f);
             int wide = pitch > 110f ? 1 : 2;
+            bool legacy = Density.LegacyRing;
+            bool placed = false;
 
-            for (int attempt = 0; attempt < 24; attempt++)
+            for (int attempt = 0; attempt < (legacy ? 24 : 32); attempt++)
             {
                 // mostly the blocks next to the player, so the streets close by look busy
-                int reach = attempt < 14 && Random.value < 0.75f ? 1 : wide;
+                int reach = attempt < (legacy ? 14 : 20) && Random.value < 0.75f ? 1 : wide;
                 int bx = Mathf.Clamp(cbx + Random.Range(-reach, reach + 1), 0, g.BlocksX - 1);
                 int bz = Mathf.Clamp(cbz + Random.Range(-reach, reach + 1), 0, g.BlocksZ - 1);
                 int from = Random.Range(0, 4), dir = Random.value < 0.5f ? 1 : -1;
                 p.SetRoute(g, bx, bz, from, dir, Random.value);
-                float d = Vector3.Distance(p.transform.position, centre);
-                // in the ring, and out of sight unless far off (people don't pop up in front of you)
-                bool hidden = d > 80f || !Density.InView(p.transform.position);
-                if (d > Density.PeopleSpawnMin && d < Density.PeopleSpawnMax && (hidden || attempt > 16))
+                Vector3 at = p.transform.position;
+                if (legacy)
+                {
+                    float d = Vector3.Distance(at, centre);
+                    bool hidden = d > 80f || !Density.InView(at);
+                    placed = true;
+                    if (d > Density.PeopleSpawnMin && d < Density.PeopleSpawnMax && (hidden || attempt > 16)) break;
+                }
+                else if (AmbientRing.CanSpawn(at, centre, attempt >= 20))
+                {
+                    placed = true;
                     break;
+                }
             }
+            if (!placed) return false;
+            p.AmbientFrame = Time.frameCount;
+            p.UnseenFor = 0f;
             // the hood: some of the people on its corners are gang members
             p.SetGang(g.gang && Random.value < 0.4f);
+            return true;
         }
 
         /// <summary>How many gang members are about.</summary>
@@ -411,6 +448,10 @@ namespace PalmCity
         /// <summary>Everyone at full detail (for pictures: a headless run has no camera drawing to wake them).</summary>
         public static bool AllFullDetail;
         public float DeadFor => Dead ? Time.time - m_deadAt : 0f;
+        /// <summary>Seconds this person has been out of the camera's view (the ring recycles the long unseen).</summary>
+        public float UnseenFor;
+        /// <summary>The frame the ambient ring placed this person (0: not placed by the ring). Tests check nobody appears in view.</summary>
+        public int AmbientFrame;
         SkinnedMeshRenderer[] m_skins = new SkinnedMeshRenderer[0];
         float m_lodTime;
         int m_lodSlot;
@@ -436,6 +477,8 @@ namespace PalmCity
         {
             Scripted = false;
             Stationed = false;
+            AmbientFrame = 0;
+            UnseenFor = 0f;
             Ragdoll.Clear(m_anim);
             m_playing = null;
             m_pause = 0f;
