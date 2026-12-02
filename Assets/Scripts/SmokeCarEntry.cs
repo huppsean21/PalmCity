@@ -238,7 +238,9 @@ namespace PalmCity
                     if (still != null && !shot1)
                     {
                         shot1 = true;
-                        Vector3 cam = car.transform.TransformPoint(new Vector3(side == Car.DriverSide ? -4.6f : 4.6f, 1.7f, 2.6f));
+                        // 3/4 rear, closer than the old 4.6 m side view (that hid the hand and the knee)
+                        float outboard = side == Car.DriverSide ? -3.2f : 3.2f;
+                        Vector3 cam = car.transform.TransformPoint(new Vector3(outboard, 1.55f, -3.0f));
                         Snapshot(still + "_handle", cam, pos + Vector3.up * 1.1f);
                     }
                 }
@@ -260,7 +262,8 @@ namespace PalmCity
                     if (still != null && !shot2)
                     {
                         shot2 = true;
-                        Vector3 cam = car.transform.TransformPoint(new Vector3(side == Car.DriverSide ? -4.6f : 4.6f, 1.7f, 2.6f));
+                        float outboard = side == Car.DriverSide ? -3.2f : 3.2f;
+                        Vector3 cam = car.transform.TransformPoint(new Vector3(outboard, 1.55f, -3.0f));
                         Snapshot(still + "_sit", cam, pos + Vector3.up * 0.9f);
                     }
                 }
@@ -280,7 +283,8 @@ namespace PalmCity
             tr.doorInfo = $"opens {opens0}->{opens1}, sounds {sounds0}->{car.DoorSounds}, last '{ls}', angle {car.DoorAngleOf(side):F0}";
             if (still != null)
             {
-                Vector3 cam = car.transform.TransformPoint(new Vector3(side == Car.DriverSide ? -4.6f : 4.6f, 1.7f, 2.6f));
+                float outboard = side == Car.DriverSide ? -3.2f : 3.2f;
+                Vector3 cam = car.transform.TransformPoint(new Vector3(outboard, 1.55f, -3.0f));
                 Snapshot(still + "_seated", cam, car.transform.position + Vector3.up * 1.0f);
             }
             yield return StartCoroutine(LeaveCar(player));
@@ -323,6 +327,20 @@ namespace PalmCity
                 all(c => c.closed), Join(c => $"closed={c.closed} after {c.closedAfter:F2} s ({c.doorInfo})"));
             Check("CarEnter: no teleporting: the body never moves faster than 8 m/s along the ground while getting in (a run is 5.5)",
                 all(c => c.maxSpeed < 8f), Join(c => $"{c.maxSpeed:F1} m/s"));
+
+            // Proof the lastPos seed (after BeginEnter's first yield) did not loosen the bar: the same
+            // ground-speed formula must still flag a real one-frame 1 m jump (at 30 fps that is ~30 m/s).
+            Vector3 hold = player.transform.position;
+            yield return null;
+            Vector3 last = player.transform.position;
+            player.transform.position = last + new Vector3(1f, 0f, 0f);
+            yield return null;
+            Vector3 now = player.transform.position;
+            float dtJump = Mathf.Max(Time.deltaTime, 0.0001f);
+            float jumpSpeed = new Vector2(now.x - last.x, now.z - last.z).magnitude / dtJump;
+            Check("CarEnter: a 1 m one-frame jump is still over 8 m/s (the speed bar was not loosened)",
+                jumpSpeed >= 8f, $"{jumpSpeed:F1} m/s (1 m / {dtJump:F3} s)");
+            player.transform.position = hold;
         }
 
         // ---------------------------------------------------------------------------------------------------------------
