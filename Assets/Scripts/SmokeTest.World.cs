@@ -1021,19 +1021,28 @@ namespace PalmCity
                 Check($"downtown at {hr:00}:00 has people on its pavements ({want} wanted)", near >= Mathf.Max(5, want / 5) && live >= want - 3, $"live={live} within 80 m={near} target={want}");
             }
 
-            // N2: nothing in a shopfront's awning hangs low enough to block the pavement under it
-            int fronts = 0, lowAwnings = 0, awningColliders = 0; string awnWhy = "";
-            foreach (MeshFilter mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+            // N2: the food-cart umbrellas are one proper canopy over the pole, clear of head height (they were four flat
+            // boards crossed at odd angles that looked broken and hung where the camera sits)
+            int carts = 0, wrong = 0; string awnWhy = "";
+            var canopies = new Dictionary<Transform, List<Renderer>>();
+            foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                if (r.name == "Umbrella" && r.transform.parent != null)
+                {
+                    if (!canopies.TryGetValue(r.transform.parent, out var list)) canopies[r.transform.parent] = list = new List<Renderer>();
+                    list.Add(r);
+                }
+            foreach (var kv in canopies)
             {
-                if (mf.sharedMesh == null || !mf.sharedMesh.name.StartsWith("Shopfront Awning")) continue;
-                fronts++;
-                Bounds wb = mf.GetComponent<Renderer>().bounds;
-                float ground; RaycastHit gh; ground = Physics.Raycast(wb.center + Vector3.up * 20f, Vector3.down, out gh, 60f, ~0, QueryTriggerInteraction.Ignore) ? gh.point.y : 0f;
-                if (wb.min.y - ground < 2.2f) { lowAwnings++; if (lowAwnings <= 3) awnWhy += $" [awning at {wb.center.x:F0},{wb.center.z:F0}: lowest {wb.min.y - ground:F2} m above ground]"; }
-                if (mf.GetComponent<Collider>() != null) awningColliders++;
+                carts++;
+                Bounds cb = kv.Value[0].bounds; foreach (Renderer r in kv.Value) cb.Encapsulate(r.bounds);
+                Transform pole = kv.Key.Find("Umbrella Pole");
+                float off = pole != null ? Vector2.Distance(new Vector2(cb.center.x, cb.center.z), new Vector2(pole.position.x, pole.position.z)) : 9f;
+                float ground = kv.Key.position.y;
+                string w = kv.Value.Count != 1 ? $"{kv.Value.Count} separate boards" : cb.min.y - ground < 2.2f ? $"rim only {cb.min.y - ground:F2} m up"
+                    : Mathf.Max(cb.size.x, cb.size.z) > 2.4f ? $"{Mathf.Max(cb.size.x, cb.size.z):F1} m across" : off > 0.2f ? $"{off:F2} m off its pole" : null;
+                if (w != null) { wrong++; if (wrong <= 3) awnWhy += $" [cart at {kv.Key.position.x:F0},{kv.Key.position.z:F0}: {w}]"; }
             }
-            Check("shopfront awnings clear head height and are not solid down to the pavement", fronts > 0 && lowAwnings == 0 && awningColliders == 0,
-                $"{fronts} awning parts, {lowAwnings} lower than 2.2 m, {awningColliders} with a blocking collider{awnWhy}");
+            Check("food-cart umbrellas are one even canopy over the pole, above head height", carts > 0 && wrong == 0, $"{carts} carts, {wrong} wrong{awnWhy}");
             yield return null;
         }
 
