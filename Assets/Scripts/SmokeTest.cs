@@ -3381,7 +3381,7 @@ namespace PalmCity
         /// <summary>The player at a slow walk, a run and a sprint, then a pedestrian walking: foot slide and hip twist.</summary>
         IEnumerator GaitChecks(Game game, PlayerController player)
         {
-            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            FaceYaw(game, player, game.City.PlayerSpawn, 0f);   // camera and look yaw too: the stick is camera-relative (trav7: the car walk left them pointing at a door)
             yield return new WaitForSeconds(0.5f);
             var results = new System.Text.StringBuilder();
             float worst = 0f, worstSide = 0f, worstYaw = 0f;
@@ -3389,7 +3389,7 @@ namespace PalmCity
             var windowResults = new System.Text.StringBuilder();
             foreach (var (name, stick, sprint) in new[] { ("walk", 0.3f, false), ("run", 1f, false), ("sprint", 1f, true), ("sprint tapped", 1f, true) })
             {
-                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                FaceYaw(game, player, game.City.PlayerSpawn, 0f);
                 player.RestoreBreath();
                 GameInput.overrideMove = new Vector2(0f, stick);
                 GameInput.overrideSprint = sprint;
@@ -3399,6 +3399,16 @@ namespace PalmCity
                 GaitOf(player).Restart();
                 Vector3 p0 = player.transform.position;
                 float t0 = Time.time;
+                // where the stick points against where the body faces, and what stands on the straight line ahead (trav7's
+                // sprint slid because the stick pointed away from the body; this makes any repeat visible)
+                {
+                    Vector3 stickDir = Quaternion.Euler(0f, player.lookYaw, 0f) * Vector3.forward;
+                    float turnNeeded = Vector3.Angle(player.transform.forward, stickDir);
+                    string ahead = "clear";
+                    if (Physics.SphereCast(p0 + Vector3.up * 0.9f, 0.3f, stickDir, out RaycastHit ah, 40f, ~0, QueryTriggerInteraction.Ignore))
+                        ahead = $"{ah.collider.name} at {ah.distance:F1} m";
+                    Debug.Log($"SMOKE INFO: gait player {name} start: look yaw {player.lookYaw:F0}, rig yaw {(game.Rig != null ? game.Rig.yaw : 0f):F0}, body turn needed {turnNeeded:F0} deg; ahead on the stick line: {ahead}");
+                }
                 // a run and a sprint are measured over twice the footfalls (3.2 s); a tapped sprint (very short stance)
                 // is held until a planted-foot sample lands, up to 6.4 s. The limits are unchanged.
                 float hold = name == "sprint tapped" ? 6.4f : name == "run" || name == "sprint" ? 3.2f : 1.6f;
@@ -3417,6 +3427,7 @@ namespace PalmCity
                 if (tapped) Debug.Log($"SMOKE INFO: gait tapped sprint held tapping for {hold:F1} s: went tired={wentTired}, mean shown speed={(shownN > 0 ? shownSum / shownN : 0f):F2} m/s, burst={player.Burst:F2}");
                 float pace = Vector3.Distance(p0, player.transform.position) / Mathf.Max(0.1f, Time.time - t0);
                 m_tapping = false;
+                Debug.Log($"SMOKE INFO: gait player {name} covered {Vector3.Distance(p0, player.transform.position):F1} m in {Time.time - t0:F1} s (mean {pace:F2} m/s); body turned {Vector3.Angle(Quaternion.Euler(0f, player.lookYaw, 0f) * Vector3.forward, player.transform.forward):F0} deg off the stick at the end");
                 // a planted foot may roll a little sideways: under 0.25 m/s, or 8% of the pace at a sprint
                 float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out float avgSlide, out int nWin, out float winAt, out string perWin);
                 Debug.Log($"SMOKE INFO: gait player {name} windows (start s=slide): {perWin}");
@@ -3442,7 +3453,7 @@ namespace PalmCity
             GameInput.overrideSprint = false;
             // info only: running out of breath mid tapped sprint (the stop and the walk-off), measured on its own
             {
-                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                FaceYaw(game, player, game.City.PlayerSpawn, 0f);
                 player.RestoreBreath();
                 GameInput.overrideMove = new Vector2(0f, 1f);
                 m_tapping = true; StartCoroutine(TapSprint());
@@ -3466,7 +3477,7 @@ namespace PalmCity
                 if (fik != null) fik.enabled = false;
                 foreach (var (dn, dstick) in new[] { ("walk", 0.3f), ("run", 1f) })
                 {
-                    player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                    FaceYaw(game, player, game.City.PlayerSpawn, 0f);
                     GameInput.overrideMove = new Vector2(0f, dstick);
                     yield return new WaitForSeconds(0.6f);
                     GaitOf(player).Restart();
@@ -3531,7 +3542,7 @@ namespace PalmCity
         IEnumerator CrowdSpeed(Game game, PlayerController player)
         {
             Pedestrians people = game.People;
-            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            FaceYaw(game, player, game.City.PlayerSpawn, 0f);
             var cops = new System.Collections.Generic.List<PoliceCar>();
             for (int i = 0; i < 4; i++)
             {
