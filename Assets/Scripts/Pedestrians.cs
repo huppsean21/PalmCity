@@ -779,6 +779,24 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Treading water: the Humanoid SwimIdle clip (arms sculling at the surface). Used by beach
+        /// swimmers so they read as people in the water, not a standing idle or a T-pose.</summary>
+        public void ScriptedSwim(Vector3 at, Quaternion rot)
+        {
+            Scripted = true;
+            transform.SetPositionAndRotation(at, rot);
+            if (m_anim == null) return;
+            m_anim.enabled = true;
+            m_anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            m_anim.speed = 1f;
+            if (m_playing != "SwimIdle")
+            {
+                m_playing = "SwimIdle";
+                m_anim.CrossFadeInFixedTime("SwimIdle", 0.2f, 0);
+            }
+            m_anim.Update(0f);
+        }
+
         /// <summary>Scripted: stands still (idle) at a spot, turned toward a point.</summary>
         public void ScriptedHold(Vector3 at, Vector3 lookAt, float dt)
         {

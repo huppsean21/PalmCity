@@ -7,8 +7,8 @@ namespace PalmCity
     /// People on the strip's beach, filled from the same pool as the pavements whenever a player is near it:
     /// sunbathers lying on the towels, people strolling the sand, volleyball at the nets and frisbee by the
     /// water, waders in the shallows and swimmers further out. Busier at noon and on a higher crowd setting,
-    /// nearly empty at night. Swimmers float face down at the surface for now; the swim stroke itself comes
-    /// with the movement work (feature/movement), which uses <see cref="Sea"/> for depth and surface height.
+    /// nearly empty at night. Swimmers tread water chest deep (the SwimIdle clip: arms sculling at the surface,
+    /// a slight bob and a slow drift), so they read as people in the water from the shore.
     /// </summary>
     public class BeachLife : MonoBehaviour
     {
@@ -228,7 +228,7 @@ namespace PalmCity
             Vector3 at = b.home;
             at.y = HeightFor(b.role, at);
             float yaw = Random.Range(0f, 360f);
-            if (b.role == Role.Swim) b.body.ScriptedIdle(at, Rotation(Role.Swim, yaw));
+            if (b.role == Role.Swim) b.body.ScriptedSwim(at, Rotation(Role.Swim, yaw));
             else b.body.transform.SetPositionAndRotation(at, Rotation(b.role, yaw));
         }
 
@@ -272,9 +272,9 @@ namespace PalmCity
                         Vector3 step = to.normalized * Mathf.Min(to.magnitude, b.speed * dt);
                         pos += step;
                     }
-                    pos.y = HeightFor(Role.Swim, pos);
+                    pos.y = HeightFor(Role.Swim, pos) + 0.06f * Mathf.Sin(Time.time * 1.8f + b.phase);
                     float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
-                    p.ScriptedIdle(pos, Rotation(Role.Swim, yaw));
+                    p.ScriptedSwim(pos, Rotation(Role.Swim, yaw));
                     break;
                 }
                 case Role.Volleyball:
