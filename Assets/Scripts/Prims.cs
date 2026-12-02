@@ -38,6 +38,12 @@ namespace PalmCity
         public static readonly Dictionary<Material, Color> GlowColor = new Dictionary<Material, Color>();
         static readonly Dictionary<(Material, Color), Material> s_glowVariants = new Dictionary<(Material, Color), Material>();
 
+        /// <summary>Every glow copy and the material it was copied from (variant, source), for the surface-identity check.</summary>
+        public static IEnumerable<KeyValuePair<Material, Material>> GlowCopies
+        {
+            get { foreach (var kv in s_glowVariants) yield return new KeyValuePair<Material, Material>(kv.Value, kv.Key.Item1); }
+        }
+
         /// <summary>A copy of a glowing building material that lights up in its own colour after dark.</summary>
         public static Material GlowVariant(Material source, Color glow)
         {

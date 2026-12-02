@@ -1011,17 +1011,31 @@ namespace PalmCity
                     brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks; {brickAll} brick colliders, old cut {brickOldCut}, new cut {brickCols.Count}, tried {brickTried}:{brickLog}");
 
                 // root cause of "0 brick walls": GlowVariant made an unregistered material copy for every styled facade, so SurfaceOf was false for it
-                // (the part kept its collider but lost its surface identity). Every facade material must know its surface.
+                // (the part kept its collider but lost its surface identity). Every glow copy of a SURFACE material must keep that surface.
+                // (Ticket 213 read "238 of 251 known": the 13 misses were lit shop-sign materials, which are not wall surfaces and never had one.
+                // The predicate now looks only at glow copies of materials that do have a surface, and controls below prove it still fails the old build.)
                 {
-                    int fm = 0, fmKnown = 0, fmBrick = 0;
-                    foreach (Material fmat in Prims.FacadeMaterials)
+                    bool realKeeps = GlowCopiesKeepSurface(Prims.GlowCopies, out string keepWhy, out int keepN, out int keepBrick);
+                    Check("every glow copy of a wall surface keeps its surface after styling (glow copies are registered, so brick walls are still brick to the probe)",
+                        realKeeps && keepN > 0 && keepBrick > 0, $"{keepWhy}; wall glow copies checked={keepN} of which brick={keepBrick}");
+                    // controls: the OLD build (an unregistered copy of a brick material) must fail; a registered copy, and a sign-like pair with no
+                    // surface at all, must pass (signs are ignored, not counted)
+                    Material brickSrc = null;
+                    foreach (var kv in Prims.GlowCopies)
+                        if (Prims.SurfaceOf(kv.Value, out Surface bs) && bs == Surface.FacadeBrick) { brickSrc = kv.Value; break; }
+                    if (brickSrc != null)
                     {
-                        if (fmat == null) continue;
-                        fm++;
-                        if (Prims.SurfaceOf(fmat, out Surface fs)) { fmKnown++; if (fs == Surface.FacadeBrick) fmBrick++; }
+                        var oldCopy = new Material(brickSrc) { name = "control old unregistered glow copy" };
+                        var newCopy = Prims.CopyOf(brickSrc, "control registered glow copy");
+                        var signSrc = new Material(brickSrc) { name = "control sign source" };
+                        var signCopy = new Material(signSrc) { name = "control sign copy" };
+                        bool oldFails = !GlowCopiesKeepSurface(new[] { new KeyValuePair<Material, Material>(oldCopy, brickSrc) }, out string oldWhy, out _, out _);
+                        bool newPasses = GlowCopiesKeepSurface(new[] { new KeyValuePair<Material, Material>(newCopy, brickSrc) }, out string newWhy, out int nn, out _) && nn == 1;
+                        bool signIgnored = GlowCopiesKeepSurface(new[] { new KeyValuePair<Material, Material>(signCopy, signSrc) }, out string signWhy, out int sn, out _) && sn == 0;
+                        Check("facade-surface controls: an unregistered glow copy of brick (the old build) fails, a registered one passes, and a lit-sign copy with no surface is ignored",
+                            oldFails && newPasses && signIgnored, $"old build fails={oldFails} ({oldWhy}); registered passes={newPasses} ({newWhy}); sign ignored={signIgnored} ({signWhy})");
                     }
-                    Check("every facade material keeps its surface after styling (glow copies are registered, so brick walls are still brick to the probe)",
-                        fm > 0 && fmKnown == fm && fmBrick > 0, $"facade materials={fm} with a known surface={fmKnown} brick={fmBrick}");
+                    else Check("facade-surface controls: a brick glow copy exists to build the controls from", false, "no glow copy of a brick material found");
                 }
 
                 Check("sidewalks are lived in: litter, bag piles beside bins and flyers on poles are placed along the streets (at least 1500 pieces, 20 bag piles, 20 flyers)",
@@ -1364,6 +1378,22 @@ namespace PalmCity
         /// <summary>True when the photo sky is carrying the baked cloud dome: a 2048 px texture, the dome is on, cover is above zero,
         /// puff sprites were not built, and the scroll follows the game clock. Used by the existence check and by its controls
         /// (missing texture and zero cover must fail this, a healthy dome must pass it).</summary>
+        static bool GlowCopiesKeepSurface(IEnumerable<KeyValuePair<Material, Material>> copies, out string why, out int checkedN, out int brickN)
+        {
+            checkedN = 0; brickN = 0; int bad = 0; string firstBad = "";
+            foreach (var kv in copies)
+            {
+                Material copy = kv.Key, src = kv.Value;
+                if (copy == null || src == null) continue;
+                if (!Prims.SurfaceOf(src, out Surface srcSurface)) continue;   // a lit sign: not a wall surface
+                checkedN++;
+                if (srcSurface == Surface.FacadeBrick) brickN++;
+                if (!Prims.SurfaceOf(copy, out Surface cs) || cs != srcSurface) { bad++; if (firstBad == "") firstBad = copy.name; }
+            }
+            why = bad == 0 ? "all keep their surface" : $"{bad} glow copies lost their surface (first: {firstBad})";
+            return bad == 0;
+        }
+
         static bool DomeExists(DayNight dn, Material sky, out string why)
         {
             if (dn == null) { why = "no clock"; return false; }
