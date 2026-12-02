@@ -774,14 +774,20 @@ namespace PalmCity
 
         IEnumerator RunTo(System.Func<Vector3> target, float timeout, float arrive = 0.12f, bool slowNear = true)
         {
+            // the pace ramps with the controller's own Accel/Decel from whatever the body is doing now: stepping straight from standing
+            // to the full jog put the animator's Speed at 2 in one frame and the pelvis turned 7.5 deg in 20 ms (the first frame of
+            // every door route that started from a stand)
+            float shown = Body != null ? Body.Speed : 0f;
             for (float t = 0f; t < timeout; t += Time.deltaTime)
             {
                 Vector3 to = target() - transform.position;
                 to.y = 0f;
                 float d = to.magnitude;
                 if (d < arrive) break;
-                float speed = d > 2.5f || !slowNear ? DoorFollowSpeed : 3.2f;
+                float goal = d > 2.5f || !slowNear ? DoorFollowSpeed : 3.2f;
                 float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+                shown = Mathf.MoveTowards(shown, goal, (goal > shown ? Accel : Decel) * dt);
+                float speed = shown;
                 Vector3 p = transform.position + to / d * Mathf.Min(d, speed * dt);
                 p.y = Mathf.Lerp(p.y, target().y, Mathf.Min(1f, dt * 8f));
                 transform.position = p;
