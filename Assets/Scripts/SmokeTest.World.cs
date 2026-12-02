@@ -721,6 +721,10 @@ namespace PalmCity
                     skyMat.SetTexture("_CloudTex", null);
                     bool missFails = !DomeExists(dn, skyMat, out string missWhy);
                     skyMat.SetTexture("_CloudTex", savedTex);
+                    TextureWrapMode savedWrapV = savedTex != null ? savedTex.wrapModeV : TextureWrapMode.Repeat;
+                    if (savedTex != null) savedTex.wrapModeV = TextureWrapMode.Clamp;
+                    bool clampFails = !DomeExists(dn, skyMat, out string clampWhy);
+                    if (savedTex != null) savedTex.wrapModeV = savedWrapV;
                     skyMat.SetFloat("_DomeCover", 0f);
                     bool zeroFails = !DomeExists(dn, skyMat, out string zeroWhy);
                     skyMat.SetTexture("_CloudTex", savedTex);
@@ -728,8 +732,8 @@ namespace PalmCity
                     if (skyMat.HasProperty("_DomeCover")) skyMat.SetFloat("_DomeCover", savedCover);
                     bool restored = DomeExists(dn, skyMat, out string restWhy);
                     Check("dome existence controls: the predicate fails when the texture is missing and when cover is zero, and passes again once restored (the 2048 px / scroll / no-puff rules are unchanged)",
-                        missFails && zeroFails && restored,
-                        $"missing texture fails={missFails} ({missWhy}); zero cover fails={zeroFails} ({zeroWhy}); restored={restored} ({restWhy})");
+                        missFails && zeroFails && clampFails && restored,
+                        $"missing texture fails={missFails} ({missWhy}); zero cover fails={zeroFails} ({zeroWhy}); clamped V fails={clampFails} ({clampWhy}); restored={restored} ({restWhy})");
                 }
             }
             if (game.Clock != null && Weather.Instance != null)
@@ -1337,6 +1341,7 @@ namespace PalmCity
             Texture dome = sky != null ? sky.GetTexture("_CloudTex") : null;
             if (dome == null) { why = "dome texture missing"; return false; }
             if (dome.width < 2048 || dome.height < 2048) { why = $"dome {dome.width}x{dome.height} (min 2048)"; return false; }
+            if (dome.wrapModeU != TextureWrapMode.Repeat || dome.wrapModeV != TextureWrapMode.Repeat) { why = $"dome wrap {dome.wrapModeU}/{dome.wrapModeV} (must repeat both ways: clamped V smeared every cloud into streaks in ticket 206)"; return false; }
             if (dn.Puffs != null) { why = "puff sprites were built"; return false; }
             if (sky == null || !sky.HasProperty("_DomeOn") || sky.GetFloat("_DomeOn") <= 0.5f) { why = "dome is off"; return false; }
             float cover = sky.HasProperty("_DomeCover") ? sky.GetFloat("_DomeCover") : 0f;

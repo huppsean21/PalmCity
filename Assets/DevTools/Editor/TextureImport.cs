@@ -46,6 +46,18 @@ namespace PalmCity.DevTools
                 ti.anisoLevel = 4;
                 ti.maxTextureSize = 2048;
             }
+            else if (p.Contains("/Resources/Sky/CloudDome"))
+            {
+                // the baked cloud dome tiles both ways and carries data in its channels: it must not get the panorama rules below
+                // (no mips, clamped V, compressed). Ticket 206 showed every cloud smeared into streaks because V was clamped.
+                ti.sRGBTexture = false;
+                ti.mipmapEnabled = true;
+                ti.wrapMode = TextureWrapMode.Repeat;
+                ti.filterMode = FilterMode.Trilinear;
+                ti.anisoLevel = 4;
+                ti.maxTextureSize = 2048;
+                ti.textureCompression = TextureImporterCompression.Uncompressed;
+            }
             else if (p.Contains("/Resources/Sky/"))
             {
                 ti.mipmapEnabled = false;
