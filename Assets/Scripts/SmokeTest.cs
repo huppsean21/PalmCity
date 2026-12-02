@@ -3376,11 +3376,24 @@ namespace PalmCity
                 // a run and a sprint are measured over twice the footfalls (3.2 s); a tapped sprint (very short stance)
                 // is held until a planted-foot sample lands, up to 6.4 s. The limits are unchanged.
                 float hold = name == "sprint tapped" ? 6.4f : name == "run" || name == "sprint" ? 3.2f : 1.6f;
-                yield return new WaitForSeconds(hold);
+                // Tapping drains breath about twice as fast as holding: from full it ran out ~2.7 s into the 6.4 s hold
+                // (ticket 99), so the worst window (0.70 @ 3.6 s) was the winded stop and the walk-off, not the sprint;
+                // the "tapped" clip speed (3.51 m/s per 1x) came from those few planted samples. Keep the breath topped up
+                // so the whole window is tapped sprinting; the winded stop is measured on its own below (info).
+                bool wentTired = false; float shownSum = 0f; int shownN = 0;
+                for (float th = 0f; th < hold; th += Time.deltaTime)
+                {
+                    if (tapped) player.SetBreath(1f);
+                    wentTired |= player.Tired;
+                    if (player.Body != null) { shownSum += player.Body.Speed; shownN++; }
+                    yield return null;
+                }
+                if (tapped) Debug.Log($"SMOKE INFO: gait tapped sprint held tapping for {hold:F1} s: went tired={wentTired}, mean shown speed={(shownN > 0 ? shownSum / shownN : 0f):F2} m/s, burst={player.Burst:F2}");
                 float pace = Vector3.Distance(p0, player.transform.position) / Mathf.Max(0.1f, Time.time - t0);
                 m_tapping = false;
                 // a planted foot may roll a little sideways: under 0.25 m/s, or 8% of the pace at a sprint
-                float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out float avgSlide, out int nWin, out float winAt);
+                float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out float avgSlide, out int nWin, out float winAt, out string perWin);
+                Debug.Log($"SMOKE INFO: gait player {name} windows (start s=slide): {perWin}");
                 float slide = GaitOf(player).Measure(out string detail, out float side, out float yaw);
                 Debug.Log($"SMOKE INFO: gait player {name}: slide={slide:F2} | {detail}");
                 results.Append($"{name}={slide:F2} ");
@@ -3401,6 +3414,26 @@ namespace PalmCity
             }
             GameInput.overrideMove = Vector2.zero;
             GameInput.overrideSprint = false;
+            // info only: running out of breath mid tapped sprint (the stop and the walk-off), measured on its own
+            {
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                player.RestoreBreath();
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                m_tapping = true; StartCoroutine(TapSprint());
+                yield return new WaitForSeconds(1.2f);
+                player.SetBreath(0.05f);
+                float tw = 0f;
+                while (!player.Tired && tw < 3f) { tw += Time.deltaTime; yield return null; }
+                m_tapping = false;
+                GaitOf(player).Restart();
+                yield return new WaitForSeconds(3.2f);
+                float ws = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out float wAvg, out int wN, out float wAt, out string wPer);
+                GaitOf(player).Measure(out string wd, out _, out _);
+                Debug.Log($"SMOKE INFO: gait winded stop from a tapped sprint (tired={player.Tired} after {tw:F1} s): average={wAvg:F2} worst={ws:F2}@{wAt:F1}s/{wN} | {wPer} | {wd}");
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(0.5f);
+                player.RestoreBreath();
+            }
             // diagnosis (info only): the same walk and run with the foot IK off, and where the ground under the run is uneven
             {
                 FootIK fik = player.Body != null && player.Body.Anim != null ? player.Body.Anim.GetComponent<FootIK>() : null;

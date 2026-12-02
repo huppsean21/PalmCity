@@ -349,7 +349,12 @@ namespace PalmCity
         /// read are skipped; returns -1 if none could be read. average is the slide over the whole recording.
         /// </summary>
         public float MeasureWorstWindow(float windowSeconds, float stepSeconds, out float average, out int windows, out float startAt)
+            => MeasureWorstWindow(windowSeconds, stepSeconds, out average, out windows, out startAt, out _);
+
+        /// <summary>As above, with every window's slide listed ("0.0=0.03 0.4=0.05 ...", "-" where unreadable).</summary>
+        public float MeasureWorstWindow(float windowSeconds, float stepSeconds, out float average, out int windows, out float startAt, out string perWindow)
         {
+            var list = new System.Text.StringBuilder();
             average = Measure(out _, out _, out _); windows = 0; startAt = 0f;
             var all = new List<Sample>(m_samples);
             float worst = -1f, t0 = 0f, tAll = 0f;
@@ -366,12 +371,14 @@ namespace PalmCity
                         acc += x.dt;
                     }
                     float w = Measure(out _, out _, out _);
+                    list.Append(w < 0f ? $"{t:F1}=- " : $"{t:F1}={w:F2} ");
                     if (w < 0f) continue;
                     windows++;
                     if (w > worst) { worst = w; t0 = t; }
                 }
             }
             finally { m_samples.Clear(); m_samples.AddRange(all); }
+            perWindow = list.ToString().TrimEnd();
             startAt = t0;
             return worst;
         }
