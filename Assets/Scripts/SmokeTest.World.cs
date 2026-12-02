@@ -1054,7 +1054,7 @@ namespace PalmCity
                     // the fixed spot in the country field was never seen in tickets 213 and 219 (a ray from 11 m out hit something else first, or the
                     // ground there is not at y=0), so each wall goes on open ground found by a search: flat ground, 36 x 10 x 36 m of free air around it
                     Vector3 spotA = FindOpenGround(game.City != null ? game.City.PlayerSpawn : Vector3.zero, Vector3.zero, out string spotWhyA);
-                    Vector3 spotB = FindOpenGround(spotA + new Vector3(70f, 0f, 0f), spotA, out string spotWhyB);
+                    Vector3 spotB = spotA; string spotWhyB = "same spot, one after the other (ticket 221: two spots 70 m apart lit the flat wall differently from the brick one, flat std 0.097)";
                     GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, spotA + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.Plain);
                     GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, spotB + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick,
                         Mathf.Max(2f, Mathf.Round(9f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(4f / 3.2f)) / Prims.FacadeWindows);
@@ -1063,8 +1063,11 @@ namespace PalmCity
                     Bounds fb = flatWall.GetComponent<Collider>().bounds;
                     bool cutAcceptsBoth = fb.size.y >= 3.2f && Mathf.Max(fb.size.x, fb.size.z) >= 6f;
                     bool oldCutAccepts = fb.size.y >= 6f && Mathf.Max(fb.size.x, fb.size.z) >= 10f;
-                    bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _, 3f);
+                    // one wall at a time on the same ground: same light, same shadows, same camera
+                    realWall.SetActive(false); Physics.SyncTransforms();
                     bool flatSeen = BrickFaceProbe(flatWall.GetComponent<Collider>(), out float flatStd, out int flatBlocks, out string flatLog, out bool _, out Vector3 _, out Vector3 _, 3f);
+                    flatWall.SetActive(false); realWall.SetActive(true); Physics.SyncTransforms();
+                    bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _, 3f);
                     Object.Destroy(ctrlRoot.gameObject);
                     Check("brick probe controls: the new size cut accepts a 9 x 4 x 9 m house (the old cut did not), the real brick material passes the unchanged 0.04 bar, and the same colour flat and untextured still fails it",
                         cutAcceptsBoth && !oldCutAccepts && realSeen && realBlocks >= 8 && realStd >= 0.04f && flatSeen && (flatBlocks < 8 || flatStd < 0.04f),
@@ -1414,7 +1417,7 @@ namespace PalmCity
                         if (avoid != Vector3.zero && (new Vector2(q.x - avoid.x, q.z - avoid.z)).magnitude < 50f) continue;
                         if (!Physics.Raycast(q, Vector3.down, out RaycastHit gh, 20f, ~0, QueryTriggerInteraction.Ignore) || gh.normal.y < 0.97f || Mathf.Abs(gh.point.y - start.y) > 2f) continue;
                         Vector3 g = gh.point;
-                        if (Physics.CheckBox(g + new Vector3(0f, 6.5f, 0f), new Vector3(18f, 5f, 18f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
+                        if (Physics.CheckBox(g + new Vector3(0f, 6.5f, 0f), new Vector3(26f, 5f, 26f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
                         why = $"open ground at {g.x:F0},{g.y:F1},{g.z:F0} (ring {ring}, ground {gh.collider.name})";
                         return g;
                     }

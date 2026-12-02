@@ -263,7 +263,11 @@ namespace PalmCity
             {
                 if (mat == null) continue;
                 float lum = color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
-                float target = Mathf.Min(lum * wetDark, paleCap);
+                // a near-black road tile (lum ~0.04) must not be darkened further by day: wet asphalt keeps its albedo and gains a sheen, and the 17:00 rain road was
+                // rendering ~0.13 (a San Andreas rain road is a readable medium grey). Only dark materials get the lift; pale ones still take wetDark and paleCap.
+                float darkW = 1f - Mathf.SmoothStep(0.08f, 0.20f, lum);
+                float wetF = Mathf.Lerp(wetDark, 1.25f, darkW * dayWet);
+                float target = Mathf.Min(lum * wetF, paleCap);
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
                 // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
                 float scale = Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
