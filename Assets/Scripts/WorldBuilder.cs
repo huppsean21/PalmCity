@@ -144,7 +144,7 @@ namespace PalmCity
             Box("Shore", new Vector3(r.center.x, -1.05f, r.center.y), new Vector3(r.width, 2f, r.height), SandC, true, Surface.Sand, r.width / 6f, r.height / 6f);
             Rect g = inner ?? Rect.MinMaxRect(r.xMin + 14f, r.yMin + 14f, r.xMax - 14f, r.yMax - 14f);
             GameObject top = Box("Ground", new Vector3(g.center.x, -0.5f, g.center.y), new Vector3(g.width, 1f, g.height), ground, true, surface, g.width / 6f, g.height / 6f);
-            var m = new Material(top.GetComponent<Renderer>().sharedMaterial) { name = "Ground " + surface };
+            var m = Prims.CopyOf(top.GetComponent<Renderer>().sharedMaterial, "Ground " + surface);
             Scenery.AddMacro(m, 0.04f);
             top.GetComponent<Renderer>().sharedMaterial = m;
         }

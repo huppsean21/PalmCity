@@ -447,6 +447,29 @@ namespace PalmCity
                 Weather.Instance.Set(before, true);
                 yield return null;
             }
+            // runtime copies of ground and scenery materials must stay in SurfaceOf (and on the wet
+            // list for sand / asphalt / concrete). WorldBuilder.Land and Scenery used to clone them
+            // with new Material(...) and rain never darkened those copies.
+            {
+                int known = 0, unknown = 0;
+                string sample = "";
+                foreach (Renderer rnd in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                {
+                    if (rnd == null || rnd.sharedMaterial == null) continue;
+                    string gn = rnd.gameObject.name, mn = rnd.sharedMaterial.name;
+                    bool ground = gn == "Ground" || gn.StartsWith("Ground ") || mn.StartsWith("Ground ")
+                        || gn == "Shore" || gn == "Beach" || gn == "Beach Shelf" || gn == "Damp Sand"
+                        || gn == "Distant Hills" || gn == "Plaza" || gn == "Sidewalk" || gn == "Field"
+                        || gn == "Dirt Road" || gn == "Driveway" || gn == "Pavement" || gn == "Bridge Deck"
+                        || mn == "Hills" || mn == "Far Hills" || mn == "Beach Sand" || mn == "Damp Sand";
+                    if (!ground) continue;
+                    if (Prims.SurfaceOf(rnd.sharedMaterial, out _)) known++;
+                    else { unknown++; if (sample.Length < 240) sample += $"{gn}/{mn}; "; }
+                }
+                Check("every terrain and scenery ground material resolves to a known surface (runtime copies stay registered for rain)",
+                    unknown == 0 && known >= 8,
+                    $"known={known} unknown={unknown} {sample}");
+            }
             skip_world_rain: ;
             if (!Sec("world.props")) goto skip_world_props;
             if (StorefrontKit.FrontCentres.Count > 0)

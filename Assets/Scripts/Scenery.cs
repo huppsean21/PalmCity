@@ -67,7 +67,7 @@ namespace PalmCity
             Hills.transform.SetParent(parent, false);
             Hills.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = Hills.AddComponent<MeshRenderer>();
-            var hillMat = new Material(Prims.Mat(new Color(0.70f, 0.66f, 0.52f), Surface.Grass)) { name = "Hills" };
+            var hillMat = Prims.CopyOf(Prims.Mat(new Color(0.70f, 0.66f, 0.52f), Surface.Grass), "Hills");
             AddMacro(hillMat, 0.06f);
             // far mountains get a thinner haze of their own, so the ridgelines still show through the smog
             Shader far = Resources.Load<Shader>("Shaders/FarHills");
@@ -75,11 +75,13 @@ namespace PalmCity
             {
                 Texture main = hillMat.mainTexture;
                 Vector2 tiling = hillMat.mainTextureScale;
+                Material src = hillMat;
                 hillMat = new Material(far) { name = "Far Hills", color = Color.white };
                 hillMat.mainTexture = main;
                 hillMat.mainTextureScale = tiling;
                 hillMat.SetTexture("_DetailAlbedoMap", MacroTexture);
                 hillMat.SetFloat("_HazeScale", 0.33f);
+                Prims.RegisterCopy(hillMat, src);
             }
             mr.sharedMaterial = hillMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -150,7 +152,7 @@ namespace PalmCity
         public static void DressBeach(Transform parent, GameObject beach, float island, Color sand)
         {
             var r = beach.GetComponent<Renderer>();
-            var m = new Material(r.sharedMaterial) { name = "Beach Sand" };
+            var m = Prims.CopyOf(r.sharedMaterial, "Beach Sand");
             AddMacro(m, 3f);
             r.sharedMaterial = m;
 
@@ -166,7 +168,7 @@ namespace PalmCity
                 Vector3 size = alongX ? new Vector3(island, 0.02f, w) : new Vector3(w, 0.02f, island - 2f * w);
                 var strip = Prims.Box("Damp Sand", parent, pos, size, damp, false, Surface.Sand, size.x / 6f, size.z / 6f);
                 var sr = strip.GetComponent<Renderer>();
-                if (dampMat == null) { dampMat = new Material(sr.sharedMaterial) { name = "Damp Sand" }; AddMacro(dampMat, 2f); }
+                if (dampMat == null) { dampMat = Prims.CopyOf(sr.sharedMaterial, "Damp Sand"); AddMacro(dampMat, 2f); }
                 sr.sharedMaterial = dampMat;
                 sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
