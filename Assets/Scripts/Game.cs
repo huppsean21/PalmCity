@@ -765,10 +765,11 @@ if (parts.Length >= 12
             m_runSpeed = Mathf.Lerp(m_runSpeed, car == null ? player.GroundSpeed : 0f, 1f - Mathf.Exp(-2f * dtSpeed));
             if (car == null && (sw == null || !sw.Swimming))
             {
-                if (LegacyForTest ? player.Sprinting : m_runSpeed > player.walkSpeed + 0.3f)
+                if (LegacyForTest ? player.Sprinting : m_runSpeed > player.walkSpeed + 0.1f)
                 {
                     float run = LegacyForTest ? Mathf.Clamp01(player.GroundSpeed / Mathf.Max(1f, player.sprintSpeed))
-                        : Mathf.Clamp01(Mathf.InverseLerp(player.walkSpeed + 0.3f, Mathf.Max(player.walkSpeed + 1f, player.sprintSpeed), m_runSpeed));
+                        : Mathf.Clamp01(m_runSpeed / Mathf.Max(1f, player.sprintSpeed))
+                          * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(player.walkSpeed + 0.1f, player.walkSpeed + 0.9f, m_runSpeed));   // eases in just above a walk, so the edge cannot pump
                     wantFov = Mathf.Lerp(BaseFov, SprintFov, run);
                     wantShake = 0.22f * run;
                 }

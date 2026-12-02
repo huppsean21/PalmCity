@@ -332,7 +332,7 @@ namespace PalmCity
                 var leaves = new List<Renderer>(bushRoot.GetComponentsInChildren<Renderer>());
                 player.Teleport(bushRoot.transform.position + new Vector3(0f, 0.1f, 0f), Quaternion.identity);
                 game.Rig.yaw = 0f;
-                game.Rig.pitch = 12f;
+                game.Rig.pitch = -8f;   // low, so the lens sits at bush height
                 yield return new WaitForSeconds(0.5f);
                 System.Func<float> leafShare = () =>
                 {
@@ -374,6 +374,8 @@ namespace PalmCity
                     Object.Destroy(tex);
                 }
                 Debug.Log($"SMOKE INFO: camera in bushes before: leaves {oldShare:P0} of the screen, inside={oldInside}; after: {newShare:P0}, inside={newInside}, distance {bd:F2}");
+                Check("the bush wall reproduces the bug: the old camera sits inside a crown or leaves cover over 40% of the screen",
+                    oldInside || oldShare > 0.40f, $"old camera inside={oldInside} leaves={oldShare:P0}");
                 Check("the camera never sits inside a bush: leaves cover at most 40% of the screen and the lens is outside every crown",
                     Foliage.CrownCount > 0 && newShare <= 0.40f && !newInside,
                     $"leaves {newShare:P0} inside={newInside} distance={bd:F2} (old camera: {oldShare:P0}, inside={oldInside})");
