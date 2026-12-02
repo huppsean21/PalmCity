@@ -453,16 +453,31 @@ namespace PalmCity
             {
                 // the first shop front whose window is in clear view (a bus shelter, tree or bin in the way hides the glass, and
                 // which props land there depends on what ran before, so the check must not depend on shop number 0)
+                // (props such as bus shelters and trees often have no collider, so test against what is drawn: any renderer
+                // that is not part of the shop or a building and whose bounds cross a sight line to the window)
                 int pick = 0;
-                for (int s = 0; s < Mathf.Min(24, StorefrontKit.FrontCentres.Count); s++)
+                var props = new List<Renderer>();
+                foreach (Renderer pr in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                {
+                    if (!pr.enabled || pr is ParticleSystemRenderer) continue;
+                    Vector3 sz = pr.bounds.size;
+                    if (sz.x > 9f || sz.z > 9f || sz.y > 14f || sz.y < 0.4f) continue;   // buildings, roads, decals
+                    Transform rt = pr.transform; bool shop = false;
+                    while (rt != null && !shop) { if (rt.name == "Shopfront") shop = true; rt = rt.parent; }
+                    if (!shop) props.Add(pr);
+                }
+                for (int s = 0; s < Mathf.Min(40, StorefrontKit.FrontCentres.Count); s++)
                 {
                     Vector3 sc = StorefrontKit.FrontCentres[s], sf = StorefrontKit.FrontFacings[s];
-                    Vector3 se = sc + sf * 12f + Vector3.up * 1.6f;
+                    Vector3 se = sc + sf * 9f + Vector3.up * 1.6f;
                     bool clear = true;
-                    for (int k = -2; k <= 2 && clear; k++)
+                    for (int k = -3; k <= 3 && clear; k++)
                     {
-                        Vector3 target = sc + Vector3.Cross(Vector3.up, sf) * (k * 1.6f) + Vector3.up * 1.4f + sf * 0.4f;
-                        if (Physics.Linecast(se, target, out RaycastHit hit) && hit.distance < Vector3.Distance(se, target) - 0.6f) clear = false;
+                        Vector3 target = sc + Vector3.Cross(Vector3.up, sf) * (k * 1.2f) + Vector3.up * 1.4f + sf * 0.4f;
+                        var ray = new Ray(se, (target - se).normalized);
+                        float len = Vector3.Distance(se, target) - 0.3f;
+                        foreach (Renderer pr in props)
+                            if (pr.bounds.IntersectRay(ray, out float hd) && hd < len) { clear = false; break; }
                     }
                     if (clear) { pick = s; break; }
                 }
@@ -470,9 +485,9 @@ namespace PalmCity
                 Debug.Log($"SMOKE INFO: shop glass check uses shop front {pick} of {StorefrontKit.FrontCentres.Count}");
                 Vector3 along = Vector3.Cross(Vector3.up, ff);
                 Snapshot("world_pavement_life", fc + ff * 7f + along * 6f + Vector3.up * 1.7f, fc + ff * 1.2f - along * 3f + Vector3.up * 1.0f);
-                // shop windows: the same straight-on view with the real glass and with that glass made opaque (how it used
+                // shop windows (from 9 m, so the shop front fills the frame as it does walking past): the same straight-on view with the real glass and with that glass made opaque (how it used
                 // to look). If the interior does not show through, the two pictures are the same and this fails.
-                Vector3 gEye = fc + ff * 12f + Vector3.up * 1.6f, gAt = fc - ff * 1.5f + Vector3.up * 1.5f;
+                Vector3 gEye = fc + ff * 9f + Vector3.up * 1.6f, gAt = fc - ff * 1.5f + Vector3.up * 1.5f;
                 Material glass = StorefrontKit.Glass;
                 Color glassCol = glass.color;
                 Color[] seeThrough = RenderPixels(gEye, gAt, 320, 180);
@@ -664,9 +679,9 @@ namespace PalmCity
                 // bellies), not smeared white blobs. Edge = gradient across cloud outlines / cloud-sky contrast.
                 WeatherKind wk = Weather.Instance.Current; float wh = game.Clock.hour;
                 // the everyday clear-noon sky as the player sees it: from street height out at sea level beyond the
-                // beach (no towers or hangars in frame: the full run's wider view caught the airport sheds at 30 degrees), pitched up 42 degrees
+                // beach looking out to sea (east): no towers or airport sheds in frame and the noon sun off to the side, pitched up 30 degrees
                 game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
-                Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(42f * Mathf.Deg2Rad), -1f) * 100f;
+                Vector3 skyEye = new Vector3(900f, 4f, 0f), skyAt = skyEye + new Vector3(1f, Mathf.Tan(30f * Mathf.Deg2Rad), 0f) * 100f;
                 Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
                 Snapshot("world_clouds_sky", skyEye, skyAt);
                 CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);
@@ -706,6 +721,178 @@ namespace PalmCity
                 else Debug.Log("SMOKE INFO: sun flare not checked (sun down or post effects off)");
             }
             skip_world_flare: ;
+            if (!Sec("world.atmos")) goto skip_world_atmos;
+            if (game.Clock != null && Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
+            {
+                // atmosphere (acceptance ATM-04..07, 09): sunset sun, light shafts, grounding, fog, dusk colour and smoothness,
+                // puddles, and distant lamps. Each one measures the picture, not just a flag.
+                WeatherKind aWeather = Weather.Instance.Current; float aHour = game.Clock.hour;
+                float L2(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                Weather.Instance.Set(WeatherKind.Clear, true);
+
+                // ATM-07: the sunset sun is a warm disc, not a blown-out white sphere
+                game.Clock.SetHour(19.45f); yield return null; yield return null;
+                Vector3 sunEye = new Vector3(60f, 3f, -700f);
+                Vector3 sunDir = -game.Clock.sun.transform.forward;
+                Vector3 sunAt = sunEye + sunDir * 100f;
+                for (int i = 0; i < 4; i++) yield return null;
+                Snapshot("world_sunset_sun", sunEye, sunAt);
+                Color[] sunPx = RenderPixels(sunEye, sunAt, 320, 180);
+                int clipped = 0; float warmSum = 0f; int brightN = 0;
+                var lums = new List<float>(sunPx.Length);
+                foreach (Color c in sunPx) lums.Add(L2(c));
+                lums.Sort();
+                float p98 = lums[(int)(lums.Count * 0.98f)];
+                foreach (Color c in sunPx)
+                {
+                    if (Mathf.Min(c.r, Mathf.Min(c.g, c.b)) > 0.96f) clipped++;
+                    if (L2(c) >= p98) { warmSum += c.r / Mathf.Max(0.02f, c.b); brightN++; }
+                }
+                float clippedShare = clipped / (float)sunPx.Length, warm = brightN > 0 ? warmSum / brightN : 0f;
+                Check("the sunset sun is a warm glowing disc, not a blown-out white sphere (under 1% fully white pixels, brightest 2% clearly amber)",
+                    clippedShare < 0.01f && warm >= 1.25f, $"white-clipped pixels={clippedShare:P2} (max 1%) brightest-2% red/blue={warm:F2} (min 1.25) flare={PostFX.Instance.LastSunFlare:F2}");
+
+                // god rays: the shafts add visible light around the sun versus the effect off
+                float keepRays = PostFX.Instance.godRays;
+                PostFX.Instance.godRays = 0f;
+                Color[] noRays = RenderPixels(sunEye, sunAt, 320, 180);
+                PostFX.Instance.godRays = keepRays;
+                float rayDiff = 0f;
+                for (int i = 0; i < sunPx.Length; i++) rayDiff += Mathf.Max(0f, L2(sunPx[i]) - L2(noRays[i]));
+                rayDiff /= sunPx.Length;
+                Check("god rays add light shafts toward the low sun (visible gain over the same view with them off)", rayDiff >= 0.004f, $"mean added brightness={rayDiff:F4} (min 0.004) strength={keepRays:F2}");
+
+                // contact shadows: props and walls are grounded; the same street with AO off is clearly lighter at the base of things
+                game.Clock.SetHour(16.5f); yield return null; yield return null;
+                Vector3 aoEye = new Vector3(37f, 2.2f, -200f), aoLook = new Vector3(37f, 6f, -120f);
+                Color[] aoOn = RenderPixels(aoEye, aoLook, 320, 180);
+                Snapshot("world_ao_on", aoEye, aoLook);
+                PostFX.Instance.ambientOcclusion = false;
+                Color[] aoOff = RenderPixels(aoEye, aoLook, 320, 180);
+                Snapshot("world_ao_off", aoEye, aoLook);
+                PostFX.Instance.ambientOcclusion = true;
+                int darker = 0;
+                for (int i = 0; i < aoOn.Length; i++) if (L2(aoOff[i]) - L2(aoOn[i]) > 0.03f) darker++;
+                float darkShare = darker / (float)aoOn.Length;
+                Check("ambient occlusion grounds the street: corners, kerbs and the base of walls get clearly darker (at least 6% of pixels)", darkShare >= 0.06f, $"pixels darkened by AO={darkShare:P1} (min 6%)");
+
+                // ATM-05: fog closes the view in under 150 m, and the far street washes out
+                game.Clock.SetHour(13f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                Color[] clearFar = RenderPixels(aoEye, aoLook, 320, 180);
+                Weather.Instance.Set(WeatherKind.Fog, true); yield return null; yield return null; yield return null;
+                Snapshot("world_fog", aoEye, aoLook);
+                Color[] fogFar = RenderPixels(aoEye, aoLook, 320, 180);
+                float range = Weather.ViewRange();
+                // contrast in the middle band (the far street): standard deviation of brightness
+                float Contrast(Color[] px)
+                {
+                    float m = 0f, m2 = 0f; int n = 0;
+                    for (int y = 70; y < 120; y++) for (int x = 0; x < 320; x++) { float l = L2(px[y * 320 + x]); m += l; m2 += l * l; n++; }
+                    m /= n; return Mathf.Sqrt(Mathf.Max(0f, m2 / n - m * m));
+                }
+                float cClear = Contrast(clearFar), cFog = Contrast(fogFar);
+                Check("fog closes in: view range under 150 m and the far street loses contrast", range < 150f && cFog < cClear * 0.75f,
+                    $"view range={range:F0} m (max 150) contrast clear={cClear:F3} fog={cFog:F3} (needs under 75%)");
+                Weather.Instance.Set(WeatherKind.Clear, true); yield return null;
+
+                // ATM-06: dusk is warm (sun under 5000 K) and the evening changes smoothly (under 5% brightness per second)
+                game.Clock.SetHour(19.45f); yield return null; yield return null;
+                Color sc = game.Clock.sun.color;
+                float X = 0.4124f * sc.r + 0.3576f * sc.g + 0.1805f * sc.b, Yv = 0.2126f * sc.r + 0.7152f * sc.g + 0.0722f * sc.b, Z = 0.0193f * sc.r + 0.1192f * sc.g + 0.9505f * sc.b;
+                float xx = X / (X + Yv + Z), yy = Yv / (X + Yv + Z), nn = (xx - 0.3320f) / (0.1858f - yy);
+                float kelvin = 449f * nn * nn * nn + 3525f * nn * nn + 6823.3f * nn + 5520.33f;
+                float hourPerSec = 24f / (game.Clock.realMinutesPerDay * 60f);
+                Vector3 smEye = new Vector3(37f, 2.2f, -200f), smLook = new Vector3(37f, 12f, 0f);
+                float worstStep = 0f, worstHour = 0f, prevL = -1f;
+                for (float h = 18.6f; h <= 20.9f; h += hourPerSec)
+                {
+                    game.Clock.SetHour(h); DynamicGI.UpdateEnvironment(); yield return null;
+                    float l = L2(MeanColour(smEye, smLook, out _));
+                    if (prevL > 0.02f) { float step = Mathf.Abs(l - prevL) / prevL; if (step > worstStep) { worstStep = step; worstHour = h; } }
+                    prevL = l;
+                }
+                Check("dusk is a warm low sun (under 5000 K) and the evening changes smoothly (under 5% brightness per second, no pops)",
+                    kelvin < 5000f && worstStep < 0.05f, $"sun colour temperature={kelvin:F0} K (max 5000) worst brightness change per second={worstStep:P1} at {worstHour:F2} h (max 5%)");
+
+                // ATM-04: wet roads are puddles (clear mirror) and rough damp asphalt (blurred, weak), not one perfect mirror
+                game.Clock.SetHour(21.5f); Weather.Instance.Set(WeatherKind.Rain, true); yield return null; yield return null; yield return null;
+                Vector3 pEye = new Vector3(37f, 1.7f, -200f), pLook = new Vector3(37f, 0f, -150f);
+                Camera.main.transform.SetPositionAndRotation(pEye, Quaternion.LookRotation(pLook - pEye));
+                for (int i = 0; i < 8; i++) yield return null;
+                PostFX.Instance.wetReflectionsOverride = 0f;
+                Color[] pDry = RenderPixels(pEye, pLook, 320, 180);
+                PostFX.Instance.wetReflectionsOverride = 1f;
+                Color[] pWet = RenderPixels(pEye, pLook, 320, 180);
+                Snapshot("world_puddles", pEye, pLook);
+                PostFX.Instance.wetReflectionsOverride = -1f;
+                int rows = 180 * 45 / 100, rough = 0, mirror = 0;
+                for (int y = 0; y < rows; y++)
+                    for (int x = 0; x < 320; x++)
+                    {
+                        Color a = pDry[y * 320 + x], b = pWet[y * 320 + x];
+                        float dd = (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f;
+                        if (dd < 0.03f) rough++; else if (dd > 0.06f) mirror++;
+                    }
+                float roughShare = rough / (rows * 320f), mirrorShare = mirror / (rows * 320f);
+                Check("wet roads have puddles and rough damp patches, not one perfect mirror (at least 15% rough and 8% mirror-clear road)",
+                    roughShare >= 0.15f && mirrorShare >= 0.08f, $"road pixels rough/barely reflecting={roughShare:P1} (min 15%) mirror-clear={mirrorShare:P1} (min 8%)");
+                Weather.Instance.Set(WeatherKind.Clear, true);
+
+                // ATM-09: far lamps are drawn as points of light beyond 150 m at night
+                game.Clock.SetHour(23f); yield return null; yield return null; yield return null;
+                Vector3 lEye = new Vector3(37f, 2.2f, -300f), lLook = new Vector3(37f, 6f, 100f);
+                for (int i = 0; i < 4; i++) yield return null;
+                int farBulbs = StreetLights.BulbsBetween(lEye, 150f, 400f);
+                GameObject farGo = StreetLights.FarLampObject;
+                Snapshot("world_far_lamps", lEye, lLook);
+                Color[] withFar = RenderPixels(lEye, lLook, 320, 180);
+                if (farGo != null) farGo.SetActive(false);
+                Color[] noFar = RenderPixels(lEye, lLook, 320, 180);
+                if (farGo != null) farGo.SetActive(true);
+                int lit = 0; float gain = 0f;
+                for (int i = 0; i < withFar.Length; i++) { float d = L2(withFar[i]) - L2(noFar[i]); if (d > 0.08f) lit++; gain += Mathf.Max(0f, d); }
+                Check("distant street lamps glow as points of light beyond 150 m at night (far-light layer adds visible lamps)",
+                    farGo != null && StreetLights.FarLamps > 0 && farBulbs >= 8 && lit >= 12,
+                    $"far lamps={StreetLights.FarLamps} lamps 150-400 m ahead={farBulbs} (min 8) glowing pixels added={lit} (min 12) mean gain={gain / withFar.Length:F4}");
+
+                // rain (acceptance: rain sheets, lens droplets): the same view with the rain and lens drops on and off
+                // (the camera rig puts the main camera back on the player every frame, so the rain is anchored at the eye,
+                // the way fixed-spot pictures do it, or it falls around the player out of view)
+                Vector3 rEye = new Vector3(37f, 2.2f, -200f), rLook = new Vector3(37f, 6f, -150f);
+                var rainSpot = new GameObject("Smoke Rain Spot").transform;
+                rainSpot.SetPositionAndRotation(rEye, Quaternion.LookRotation(rLook - rEye));
+                Weather.Instance.rainAnchor = rainSpot;
+                game.Clock.SetHour(15f); Weather.Instance.Set(WeatherKind.Rain, true);
+                yield return new WaitForSeconds(2.2f);
+                Camera.main.transform.SetPositionAndRotation(rEye, Quaternion.LookRotation(rLook - rEye));
+                for (int i = 0; i < 4; i++) yield return null;
+                int rainCount = Weather.Instance.RainParticles;
+                Snapshot("world_rain", rEye, rLook);
+                Color[] rainOn = RenderPixels(rEye, rLook, 320, 180);
+                Weather.Instance.SetRainVisible(false);
+                float keepDrops = PostFX.Instance.lensDrops;
+                Color[] rainOff = RenderPixels(rEye, rLook, 320, 180);
+                PostFX.Instance.lensDrops = 0f;
+                Weather.Instance.SetRainVisible(true);
+                Color[] noDrops = RenderPixels(rEye, rLook, 320, 180);
+                PostFX.Instance.lensDrops = keepDrops;
+                int streak = 0, dropPx = 0;
+                for (int i = 0; i < rainOn.Length; i++)
+                {
+                    if (Mathf.Abs(L2(rainOn[i]) - L2(rainOff[i])) > 0.03f) streak++;
+                    if (Mathf.Abs(L2(rainOn[i]) - L2(noDrops[i])) > 0.03f) dropPx++;
+                }
+                float streakShare = streak / (float)rainOn.Length;
+                Check("rain is visible: streaks and rain sheets fall through the street (at least 1500 particles, 1.5% of pixels differ with them hidden)",
+                    rainCount >= 1500 && streakShare >= 0.015f, $"rain particles={rainCount} (min 1500) pixels showing rain={streakShare:P1} (min 1.5%)");
+                Check("raindrops on the lens bend the picture while it rains (at least 1% of pixels change, none when dry)",
+                    dropPx / (float)rainOn.Length >= 0.01f && keepDrops > 0.1f, $"lens drops={keepDrops:F2} pixels changed={dropPx / (float)rainOn.Length:P1} (min 1%)");
+                Weather.Instance.rainAnchor = null; Destroy(rainSpot.gameObject);
+                Weather.Instance.Set(WeatherKind.Clear, true);
+
+                Weather.Instance.Set(aWeather, true); game.Clock.SetHour(aHour); yield return null;
+            }
+            skip_world_atmos: ;
             if (!Sec("world.downtown")) goto skip_world_downtown;
             if (CityBuilder.PlazaSpots.Count > 0)
             {

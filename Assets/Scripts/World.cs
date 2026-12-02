@@ -156,32 +156,29 @@ namespace PalmCity
 
         void Apply()
         {
-            // sunrise at 6, sunset at 20
+            // sunrise at 6, sunset at 20. The sun's height carries on below the horizon (a continuous curve), so dusk, night,
+            // the lamps and the moon all ease in: the old version snapped to "night" at exactly 20:00 and the whole picture
+            // jumped by a quarter in one second (the ATM-06 check caught it)
             float dayFraction = (hour - 6f) / 14f;
-            bool isDay = dayFraction > 0f && dayFraction < 1f;
-            float elevation = isDay ? Mathf.Sin(Mathf.PI * dayFraction) * 68f : -20f;
+            float elevation = Mathf.Max(-20f, Mathf.Sin(Mathf.PI * dayFraction) * 68f);
 
-            // night falls once the sun is down (not while it still lights the street), so golden hour gets its turn
             Night01 = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-5f, 8f, elevation));
-            float dusk = isDay ? 1f - Mathf.InverseLerp(0f, 28f, elevation) : 0f;
+            float dusk = Mathf.Clamp01(1f - Mathf.InverseLerp(0f, 28f, elevation));
             Dusk01 = dusk * (1f - Night01);
 
             if (sun != null)
             {
-                if (isDay)
-                {
-                    float azimuth = Mathf.Lerp(-110f, 110f, dayFraction);
-                    sun.transform.rotation = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
-                    sun.color = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
-                    sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
-                }
-                else
-                {
-                    // moonlight: dim, blue, from a fixed direction
-                    sun.transform.rotation = Quaternion.Euler(52f, 35f, 0f);
-                    sun.color = new Color(0.55f, 0.66f, 1f);
-                    sun.intensity = 0.16f;
-                }
+                float azimuth = Mathf.Lerp(-110f, 110f, Mathf.Clamp01(dayFraction));
+                Quaternion sunRot = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
+                Color sunCol = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
+                // the sun dims over 14 degrees ending just below the horizon (the sky still lights the street as it sets), so the
+                // last minutes before the moon takes over fade at half the old rate instead of racing to zero
+                float sunInt = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(-2f, 12f, elevation));
+                // moonlight: dim, blue, from a fixed direction; the sun hands over to it as it sinks from 1.5 degrees to -5
+                float moon = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.5f, -5f, elevation));
+                sun.transform.rotation = Quaternion.Slerp(sunRot, Quaternion.Euler(52f, 35f, 0f), moon);
+                sun.color = Color.Lerp(sunCol, new Color(0.55f, 0.66f, 1f), moon);
+                sun.intensity = Mathf.Lerp(sunInt, 0.16f, moon);
             }
 
             if (sky != null && sky.HasProperty("_NightW"))
@@ -202,9 +199,14 @@ namespace PalmCity
             float wetRefl = Weather.Instance != null ? Weather.Instance.Wetness : 0f;
             RenderSettings.reflectionIntensity = Mathf.Lerp(Mathf.Lerp(1f, 0.4f, Night01), 1.15f, wetRefl);
             // nights are dark like the benchmark: the street is lit by lamps, signs and windows, not a bright ambient wash
-            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01);
+            // golden hour keeps its contrast: with the sun low the shade is lit by a dimmer sky, so the long shadows read
+            RenderSettings.ambientIntensity = Mathf.Lerp(1.1f, 0.8f, Night01) * (1f - 0.28f * Dusk01);
 
-            StreetLights.SetOn(LampsOn);
+            // the lamps fade up over dusk instead of snapping on (a snap at Night01 0.45 was the evening's biggest brightness step)
+            float lampLevel = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.65f, Night01));
+            StreetLights.SetOn(lampLevel > 0.001f);
+            StreetLights.SetLevel(lampLevel);
+            StreetLights.SetFarLevel(Mathf.Clamp01(Night01 * 1.6f));
 
             if (m_clouds != null)
             {
@@ -224,7 +226,7 @@ namespace PalmCity
             if (now >= m_nextEnvironment)
             {
                 // re-reads the sky so ambient light and reflections follow the time of day
-                m_nextEnvironment = now + 1.5f;
+                m_nextEnvironment = now + 0.5f;   // often enough that the evening sky's light never steps visibly
                 DynamicGI.UpdateEnvironment();
             }
 
@@ -273,7 +275,73 @@ namespace PalmCity
             s_bulbs.Clear();
             s_pool = null;
             s_bulbMaterial = null;
+            s_farGo = null; s_farMat = null;
             On = false;
+        }
+
+        // ---- far lamps: every lamp drawn as a glowing point between 90 and 450 m, so avenues stay readable at night ----
+        static GameObject s_farGo;
+        static Material s_farMat;
+        /// <summary>How many lamps the far-light layer draws (0 until the first night).</summary>
+        public static int FarLamps => s_farGo != null && s_farGo.activeSelf ? s_bulbs.Count : 0;
+        /// <summary>For pictures and checks: the far-light object (null before the first night).</summary>
+        public static GameObject FarLampObject => s_farGo;
+
+        static void BuildFarLamps()
+        {
+            Shader sh = Shader.Find("PalmCity/FarLamps");
+            if (sh == null || s_bulbs.Count == 0)
+                return;
+            int n = s_bulbs.Count;
+            var verts = new Vector3[n * 4];
+            var uvs = new Vector2[n * 4];
+            var tris = new int[n * 6];
+            for (int i = 0; i < n; i++)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    verts[i * 4 + k] = s_bulbs[i];
+                    uvs[i * 4 + k] = new Vector2(k & 1, k >> 1);
+                }
+                int v = i * 4, t = i * 6;
+                tris[t] = v; tris[t + 1] = v + 2; tris[t + 2] = v + 1;
+                tris[t + 3] = v + 1; tris[t + 4] = v + 2; tris[t + 5] = v + 3;
+            }
+            var mesh = new Mesh { name = "Far Lamps", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.vertices = verts; mesh.uv = uvs; mesh.triangles = tris;
+            mesh.bounds = new Bounds(Vector3.zero, new Vector3(20000f, 2000f, 20000f));
+            s_farMat = new Material(sh) { name = "Far Lamps" };
+            s_farMat.SetColor("_Color", LampColor);
+            s_farGo = new GameObject("Far Lamps");
+            s_farGo.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = s_farGo.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = s_farMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+
+        /// <summary>How many lamps stand between min and max metres of a point (flat distance).</summary>
+        public static int BulbsBetween(Vector3 from, float min, float max)
+        {
+            int n = 0;
+            foreach (Vector3 b in s_bulbs)
+            {
+                float d = Vector2.Distance(new Vector2(b.x, b.z), new Vector2(from.x, from.z));
+                if (d >= min && d <= max) n++;
+            }
+            return n;
+        }
+
+        /// <summary>Fades the far-light layer with the dark (0 day, 1 night).</summary>
+        public static void SetFarLevel(float level)
+        {
+            if (s_farGo == null && level > 0.01f)
+                BuildFarLamps();
+            if (s_farGo == null)
+                return;
+            s_farGo.SetActive(level > 0.01f);
+            if (s_farMat != null)
+                s_farMat.SetFloat("_Level", level);
         }
 
         /// <summary>Builds one lamp post at a spot on the pavement, with its arm reaching toward the road.</summary>
@@ -311,6 +379,7 @@ namespace PalmCity
                 return;
 
             On = on;
+            s_level = -1f;   // the next SetLevel re-applies the brightness after a switch
 
             if (s_bulbMaterial != null)
                 s_bulbMaterial.SetColor("_EmissionColor", on ? LampColor * 5f : Color.black);
@@ -340,6 +409,21 @@ namespace PalmCity
             if (!on)
                 foreach (Light light in s_pool)
                     light.enabled = false;
+        }
+
+        static float s_level = -1f;
+
+        /// <summary>How bright the lamps are, 0 (off) to 1 (full night): bulbs and pooled lights fade together.</summary>
+        public static void SetLevel(float level)
+        {
+            level = Mathf.Clamp01(level);
+            if (Mathf.Abs(level - s_level) < 0.002f) return;
+            s_level = level;
+            if (s_bulbMaterial != null)
+                s_bulbMaterial.SetColor("_EmissionColor", LampColor * (5f * level));
+            if (s_pool != null)
+                foreach (Light light in s_pool)
+                    light.intensity = 3.2f * level;
         }
 
         /// <summary>Moves the pooled lights to the lamps closest to the camera.</summary>
