@@ -520,45 +520,6 @@ namespace PalmCity
         /// <summary>True when the right hand is the one reaching.</summary>
         public bool ReachUsesRight => m_reachRight;
 
-        /// <summary>360 deg/s = 12 deg in a 30 fps frame, same bar as the pose-pop check. Only used while getting into a car.</summary>
-        public const float PoseRateCap = 360f;
-        static readonly HumanBodyBones[] RateBones =
-        {
-            HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest,
-            HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
-            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg
-        };
-        bool m_capPoseRate;
-        bool m_hasIkLast;
-        Quaternion[] m_lastIk;
-        /// <summary>While true, OnAnimatorIK eases the pose bones at the 360 deg/s cap. Scoped to EnterRoutine so normal jog/sprint is unchanged.</summary>
-        public void SetCapPoseRate(bool on)
-        {
-            m_capPoseRate = on;
-            m_hasIkLast = false;
-        }
-        public bool CapPoseRate => m_capPoseRate;
-        /// <summary>Ease pose bones at PoseRateCap. Call last in CharacterPoseLate so it is the pose on screen.</summary>
-        public void CapPoseRatesFromIk()
-        {
-            if (!m_capPoseRate || Anim == null) return;
-            if (m_lastIk == null) m_lastIk = new Quaternion[RateBones.Length];
-            float maxDeg = PoseRateCap * Mathf.Max(Time.deltaTime, 1e-4f);
-            for (int i = 0; i < RateBones.Length; i++)
-            {
-                Transform t = Anim.GetBoneTransform(RateBones[i]);
-                if (t == null) continue;
-                if (m_hasIkLast)
-                {
-                    float a = Quaternion.Angle(m_lastIk[i], t.localRotation);
-                    if (a > maxDeg)
-                        t.localRotation = Quaternion.Slerp(m_lastIk[i], t.localRotation, maxDeg / a);
-                }
-                m_lastIk[i] = t.localRotation;
-            }
-            m_hasIkLast = true;
-        }
-
         /// <summary>Solves the reaching arm onto its target. Public so ArmSwing (later in the LateUpdate order) can re-apply it last.</summary>
         public void ApplyReachNow() => ApplyReach();
 
@@ -1059,7 +1020,7 @@ namespace PalmCity
                 return;
             // limp under physics: the ragdoll owns the bones and the model root, so nothing here may move them
             if (Limp) return;
-            // 0.08 s is the normal locomotion damp. a 0.2 s damp made sprint/jog starts sluggish; enter-only pops are faded by CapPoseRates
+            // 0.08 s is the normal locomotion damp. a 0.2 s damp would make sprint/jog starts sluggish
             Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.08f, dt);
             // a character controller can lose touch with the ground for a frame or two: only a real fall counts
             m_airTime = m_grounded ? 0f : m_airTime + dt;
@@ -1260,8 +1221,6 @@ namespace PalmCity
             if (m_body.DuckPose > 0.001f) m_body.ApplyDuckNow();
             if (m_body.ReachPose > 0.001f) m_body.ApplyReachNow();
             if (m_body.StepInPose > 0.001f) m_body.ApplyStepInNow();
-            // last: ticket 232, an OnAnimatorIK cap was wiped before the pose-pop check sampled
-            if (m_body.CapPoseRate) m_body.CapPoseRatesFromIk();
         }
     }
 

@@ -36,6 +36,7 @@ namespace PalmCity
             bool wasCalm = game.Heat.calm;
             game.Heat.calm = true;
             if (solid) yield return StartCoroutine(CarSolidChecks(game, player));
+            if (enter) yield return StartCoroutine(LegRateProbe(game, player));
             if (enter) yield return StartCoroutine(CarEnterSequenceChecks(game, player));
             if (reel) yield return StartCoroutine(CarEntryReel(game, player));
             TravReset();
@@ -176,6 +177,7 @@ namespace PalmCity
             public float openDist = -1f, openFace = -1f, openHand = -1f, sitDist = -1f, maxSpeed, closedAfter = -1f, maxInside = -99f, doorAtCross = -1f, reachW = -1f, reachErr = -1f, armLen = -1f, shToHandle = -1f;
             public float openLean = -1f, openHeadGlass = -1f, maxBoneRate, maxHipJump;
             public string maxBoneAt = "";
+            public float maxLegRate, maxDiscLeg, maxDiscArm, maxDiscTrunk;
             public bool opened;
             public string doorInfo;
         }
@@ -215,6 +217,128 @@ namespace PalmCity
             }
             return s;
         }
+
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // measurement study (ticket 236, info only): raw bone speed vs one-frame discontinuity.
+        // disc = how far this frame's local rotation is from where the neighbouring frames say it should be, i.e. the angle between
+        // frame i and slerp(frame i-1, frame i+1) at i's time. A smooth swing (any speed) is ~0; a one-frame jump is half the jump (a step)
+        // or the whole jump (a spike). Nothing here gates a check yet.
+        // ---------------------------------------------------------------------------------------------------------------
+        static float Disc(Quaternion q0, float t0, Quaternion q1, float t1, Quaternion q2, float t2)
+        {
+            float span = Mathf.Max(t2 - t0, 1e-5f);
+            Quaternion mid = Quaternion.Slerp(q0, q2, Mathf.Clamp01((t1 - t0) / span));
+            return Quaternion.Angle(mid, q1);
+        }
+
+        sealed class PoseTrack
+        {
+            public Quaternion[] q0 = new Quaternion[PoseBones.Length], q1 = new Quaternion[PoseBones.Length];
+            public float t0, t1;
+            public int n;
+            public float rawLeg, rawArm, rawTrunk, discLeg, discArm, discTrunk;
+            public string rawLegAt = "", discLegAt = "";
+            public void Reset() { n = 0; }
+            public void Max(PoseTrack o) { }
+            public void Sample(Animator an, float now)
+            {
+                if (an == null) return;
+                var qc = new Quaternion[PoseBones.Length];
+                for (int i = 0; i < PoseBones.Length; i++)
+                {
+                    Transform b = an.GetBoneTransform(PoseBones[i]);
+                    qc[i] = b != null ? b.localRotation : Quaternion.identity;
+                }
+                if (n >= 1)
+                {
+                    float dt = Mathf.Max(now - t1, 1e-4f);
+                    for (int i = 0; i < PoseBones.Length; i++)
+                    {
+                        float raw = Quaternion.Angle(q1[i], qc[i]) / dt;
+                        float d = n >= 2 ? Disc(q0[i], t0, q1[i], t1, qc[i], now) : 0f;
+                        bool leg = PoseBones[i] == HumanBodyBones.LeftUpperLeg || PoseBones[i] == HumanBodyBones.RightUpperLeg;
+                        bool arm = PoseBones[i] == HumanBodyBones.LeftUpperArm || PoseBones[i] == HumanBodyBones.RightUpperArm;
+                        if (leg) { if (raw > rawLeg) { rawLeg = raw; rawLegAt = PoseBones[i].ToString(); } if (d > discLeg) { discLeg = d; discLegAt = PoseBones[i].ToString(); } }
+                        else if (arm) { rawArm = Mathf.Max(rawArm, raw); discArm = Mathf.Max(discArm, d); }
+                        else { rawTrunk = Mathf.Max(rawTrunk, raw); discTrunk = Mathf.Max(discTrunk, d); }
+                    }
+                }
+                for (int i = 0; i < PoseBones.Length; i++) { q0[i] = q1[i]; q1[i] = qc[i]; }
+                t0 = t1; t1 = now;
+                n = Mathf.Min(n + 1, 2);
+            }
+            public string Summary() => $"legs raw {rawLeg:F0} deg/s ({rawLegAt}) disc {discLeg:F1} deg ({discLegAt}); arms raw {rawArm:F0} disc {discArm:F1}; trunk raw {rawTrunk:F0} disc {discTrunk:F1}";
+        }
+
+        /// <summary>Free walk and free jog with the stick (no car), from standing: the clean-gait baseline for the leg metrics, plus a per-frame dump of fast leg frames.</summary>
+        IEnumerator LegRateProbe(Game game, PlayerController player)
+        {
+            foreach (var (name, stick) in new[] { ("walk", 0.3f), ("jog", 1f) })
+            {
+                ToTrack(game, player);
+                player.RestoreBreath();
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                yield return new WaitForSeconds(0.8f);
+                var start = new PoseTrack();
+                var steady = new PoseTrack();
+                int dumps = 0, frames = 0;
+                float worstDt = 0f;
+                GameInput.overrideMove = new Vector2(0f, stick);
+                float t0 = Time.time;
+                while (Time.time - t0 < 4.0f)
+                {
+                    player.lookYaw = 0f;
+                    if (game.Rig != null) game.Rig.yaw = 0f;
+                    yield return null;
+                    float el = Time.time - t0;
+                    Animator an = player.Body != null ? player.Body.Anim : null;
+                    PoseTrack tk = el < 1.0f ? start : steady;
+                    float legBefore = tk.rawLeg;
+                    tk.Sample(an, Time.time);
+                    if (el >= 1.0f && el < 1.04f) { steady.Reset(); }
+                    frames++;
+                    worstDt = Mathf.Max(worstDt, Time.deltaTime);
+                    if (dumps < 24 && tk.rawLeg > legBefore + 0.01f && tk.rawLeg >= 500f)
+                    {
+                        dumps++;
+                        Debug.Log($"SMOKE INFO: legprobe {name} frame t={el:F2} dt={Time.deltaTime:F3} {LegDiagLine(player, an)} legsRawMaxSoFar={tk.rawLeg:F0}");
+                    }
+                }
+                GameInput.overrideMove = Vector2.zero;
+                Debug.Log($"SMOKE INFO: legprobe free {name} (stick {stick:F1}, no car), {frames} frames, worst dt {worstDt:F3}: first 1 s [{start.Summary()}] | 1-4 s [{steady.Summary()}]");
+                yield return new WaitForSeconds(0.3f);
+            }
+            // controls for the discontinuity metric (not a check): the after6 trunk step and the ticket 227 arm step, on synthetic frames at 50 fps
+            {
+                const float dt = 0.02f;
+                Quaternion A = Quaternion.identity, B = Quaternion.Euler(44f, 0f, 0f);
+                float step6 = Disc(A, 0f, B, dt, B, 2f * dt);                       // A, B, B: a one-frame step (the after6 trunk snap, 16+28 deg)
+                float spike6 = Disc(A, 0f, B, dt, A, 2f * dt);                      // A, B, A: a one-frame spike
+                Quaternion a0 = Quaternion.Euler(0f, 0f, 0f), a1 = Quaternion.Euler(0.8f, 0f, 0f), a2 = Quaternion.Euler(42.8f, 0f, 0f), a3 = Quaternion.Euler(43.4f, 0f, 0f);
+                float step227 = Disc(a1, 0f, a2, dt, a3, 2f * dt);                  // the ticket 227 arm: 0.8 deg a frame, then 42 deg in one frame, then 0.6
+                Debug.Log($"SMOKE INFO: legprobe controls: after6 44 deg one-frame step disc {step6:F1} deg (raw {44f / dt:F0} deg/s), one-frame spike disc {spike6:F1} deg; ticket 227 arm 42 deg step disc {step227:F1} deg (raw {42f / dt:F0} deg/s); a smooth 2 Hz 45 deg swing at 50 fps would be about {45f * Mathf.Pow(2f * Mathf.PI * 2f * dt, 2f):F1} deg");
+            }
+        }
+
+        /// <summary>Per-frame facts that can explain a fast leg frame: the speed fed to the animator, its clip rate, FootIK, heading and root step.</summary>
+        string LegDiagLine(PlayerController player, Animator an)
+        {
+            if (an == null || player.Body == null) return "no animator";
+            Transform lt = an.GetBoneTransform(HumanBodyBones.LeftUpperLeg), rt = an.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            FootIK fk = an.GetComponent<FootIK>();
+            AnimatorStateInfo st = an.GetCurrentAnimatorStateInfo(0);
+            string tr = an.IsInTransition(0) ? $" TRANS->{ClipName(an, true)} {an.GetAnimatorTransitionInfo(0).normalizedTime:F2}" : "";
+            float yaw = player.transform.eulerAngles.y;
+            float dYaw = Mathf.DeltaAngle(m_diagYaw, yaw);
+            m_diagYaw = yaw;
+            Vector3 p = player.transform.position;
+            float step = new Vector2(p.x - m_diagPos.x, p.z - m_diagPos.z).magnitude;
+            m_diagPos = p;
+            return $"bodySpeed={player.Body.Speed:F2} animParam={an.GetFloat(CharacterKit.SpeedId):F2} animSpeed={an.speed:F2} state={ClipName(an, false)} nt={st.normalizedTime:F2}{tr} footIK={(fk != null ? fk.DbgMode + "/" + fk.DbgDrop.ToString("F2") : "none")} dYaw={dYaw:F1} step={step:F3} m";
+        }
+        float m_diagYaw; Vector3 m_diagPos;
 
         static void SampleBoneRates(Animator an, Quaternion[] prev, ref bool hasPrev, ref float maxRate, ref string maxAt, float dt)
         {
@@ -273,6 +397,8 @@ namespace PalmCity
             bool hasPrevBone = false;
             int skipPose = 0;   // Snapshot hitch can merge several poses into one sample; skip the frame after a still
             Quaternion[] prevBonesLog = new Quaternion[PoseBones.Length];
+            var poseTrack = new PoseTrack();
+            int legDumps = 0;
             bool hasPrevArm = false;
             float prevReach = -1f;
             string prevState = "";
@@ -289,9 +415,19 @@ namespace PalmCity
                     skipPose--;
                     if (hips != null) lastHip = hips.position;
                     hasPrevBone = false;
+                    poseTrack.Reset();
                 }
                 else
                 {
+                    {
+                        float legBefore = poseTrack.rawLeg;
+                        poseTrack.Sample(player.Body != null ? player.Body.Anim : null, Time.time);
+                        if (legDumps < 40 && poseTrack.rawLeg > legBefore + 0.01f && poseTrack.rawLeg >= 500f)
+                        {
+                            legDumps++;
+                            Debug.Log($"SMOKE INFO: legdiag [{label}] t={Time.time - t0:F2} dt={dt:F3} {LegDiagLine(player, player.Body != null ? player.Body.Anim : null)} legsRawMaxSoFar={poseTrack.rawLeg:F0}");
+                        }
+                    }
                     if (hips != null)
                     {
                         Vector3 hipDelta = hips.position - lastHip;
@@ -324,7 +460,7 @@ namespace PalmCity
                     if (armLogs < 48 && (peakRate >= 200f || Mathf.Abs(dReach) >= 0.2f || (stateCh && reachNow + reachTgt + (player.Body != null ? player.Body.Seated : 0f) > 0.01f)))
                     {
                         armLogs++;
-                        Debug.Log($"SMOKE INFO: armSnap [{label}] t={Time.time - t0:F2} dt={dt:F3} {peakAt}={peakDeg:F1} deg {peakRate:F0} deg/s reachW={reachNow:F2}->{reachTgt:F2} dW={dReach:F2} duck={player.Body.DuckPose:F2} seated={player.Body.Seated:F2} step={player.Body.StepInPose:F2} skip={skipPose} cap={((player.Body != null && player.Body.CapPoseRate) ? 1 : 0)} state={stateNow}");
+                        Debug.Log($"SMOKE INFO: armSnap [{label}] t={Time.time - t0:F2} dt={dt:F3} {peakAt}={peakDeg:F1} deg {peakRate:F0} deg/s reachW={reachNow:F2}->{reachTgt:F2} dW={dReach:F2} duck={player.Body.DuckPose:F2} seated={player.Body.Seated:F2} step={player.Body.StepInPose:F2} skip={skipPose} state={stateNow}");
                     }
                 }
                 if (anLog != null)
@@ -402,10 +538,10 @@ namespace PalmCity
                         skipPose = 2;
                     }
                 }
-                // end of frame: the posed character (CharacterPoseLate order 20000), not a mid-frame animator pose.
-                // the 360 deg/s bar is unchanged; after6 geometric controls still have to fail it.
-                yield return new WaitForEndOfFrame();
+                yield return null;
             }
+            tr.maxLegRate = poseTrack.rawLeg; tr.maxDiscLeg = poseTrack.discLeg; tr.maxDiscArm = poseTrack.discArm; tr.maxDiscTrunk = poseTrack.discTrunk;
+            Debug.Log($"SMOKE INFO: legprobe approach [{label}] {poseTrack.Summary()}");
             tr.entered = player.CurrentCar == car;
             tr.shuffled = player.Shuffled;
             tr.sitAtDoor = sitSeen && tr.sitDist <= 0.3f;

@@ -21,6 +21,9 @@ namespace PalmCity
         float m_hips, m_ankle = -1f;
         /// <summary>Tests: how much the last frame lowered the hips.</summary>
         public float HipDrop => m_hips;
+        /// <summary>Tests: what the last IK pass did. 0 = left alone (not on feet / flat), 1 = flat ground (rigid shift only), 2 = feet planted with the IK solve.</summary>
+        public int DbgMode { get; private set; }
+        public float DbgDrop { get; private set; }
 
         bool? m_hasSeated;
         bool HasSeated()
@@ -67,6 +70,7 @@ namespace PalmCity
                 float g = root.position.y - below.point.y;
                 if (g > 0.005f && g < 0.15f) gap = g;
             }
+            DbgMode = 0; DbgDrop = 0f;
             if (!onFeet || m_anim.IsInTransition(0) && !st.IsName("Locomotion"))
             {
                 m_hips = Mathf.MoveTowards(m_hips, -gap, Time.deltaTime);
@@ -106,11 +110,13 @@ namespace PalmCity
                 if (ok[i] && Mathf.Abs(ground[i] - under.point.y) > 0.015f) flat = false;
             if (flat)
             {
+                DbgMode = 1;
                 m_hips = Mathf.MoveTowards(m_hips, -gap, Time.deltaTime);
                 m_anim.bodyPosition += Vector3.up * m_hips;
                 return;
             }
             // the hips come down as far as the lower foot needs (never up: the legs can't stretch)
+            DbgMode = 2; DbgDrop = drop;
             m_hips = Mathf.MoveTowards(m_hips, Mathf.Max(drop, -reach), Time.deltaTime * 2.5f);
             m_anim.bodyPosition += Vector3.up * m_hips;
             for (int i = 0; i < 2; i++)

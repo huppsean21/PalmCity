@@ -928,7 +928,6 @@ namespace PalmCity
         IEnumerator EnterRoutine(Car car, int side)
         {
             Busy = true;
-            Body.SetCapPoseRate(true);
             Shuffled = false;
             m_controller.enabled = false;
             bool astride = car.Spec != null && car.Spec.riderVisible;
@@ -1082,7 +1081,6 @@ namespace PalmCity
             Body.ClearDuck();
             Body.SetMotion(0f, true);
             Body.SetAim(0f);
-            Body.SetCapPoseRate(false);
             if (!seated)
             {
                 Body.SetSeated(0f);
