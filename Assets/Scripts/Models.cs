@@ -784,7 +784,8 @@ namespace PalmCity
             Anim.SetLayerWeight(1, Mathf.Max(m_aim, m_blockWeight) * (1f - m_lift));
             // the blend tree thresholds are the clips' own ground speeds, so between walk and sprint the blend
             // already matches; only past a full sprint does the clip need to play faster
-            float clipSpeed = m_speed > CharacterKit.SprintClipSpeed ? m_speed / CharacterKit.SprintClipSpeed : 1f;
+            // (stride matching: the clip plays at body speed over the ground speed its feet really carry, at every speed)
+            float clipSpeed = m_speed > CharacterKit.WalkClipSpeed ? m_speed / CharacterKit.ClipGroundSpeed(m_speed) : 1f;
             Anim.speed = m_seatTarget > 0.5f || airborne ? 1f : Mathf.Clamp(clipSpeed, 0.6f, 1.6f);
         }
 

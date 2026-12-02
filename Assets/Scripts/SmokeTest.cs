@@ -3359,7 +3359,8 @@ namespace PalmCity
             yield return new WaitForSeconds(0.5f);
             var results = new System.Text.StringBuilder();
             float worst = 0f, worstSide = 0f, worstYaw = 0f;
-            bool sideOk = true, slideOk = true;
+            bool sideOk = true, slideOk = true, windowOk = true;
+            var windowResults = new System.Text.StringBuilder();
             foreach (var (name, stick, sprint) in new[] { ("walk", 0.3f, false), ("run", 1f, false), ("sprint", 1f, true), ("sprint tapped", 1f, true) })
             {
                 player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
@@ -3378,12 +3379,16 @@ namespace PalmCity
                 float pace = Vector3.Distance(p0, player.transform.position) / Mathf.Max(0.1f, Time.time - t0);
                 m_tapping = false;
                 // a planted foot may roll a little sideways: under 0.25 m/s, or 8% of the pace at a sprint
+                float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out float avgSlide, out int nWin, out float winAt);
                 float slide = GaitOf(player).Measure(out string detail, out float side, out float yaw);
                 Debug.Log($"SMOKE INFO: gait player {name}: slide={slide:F2} | {detail}");
                 results.Append($"{name}={slide:F2} ");
                 // walk and run are measured over plenty of footfalls: held to 10%; sprint (few footfalls) to 25%
                 float limit = name.StartsWith("sprint") ? 0.25f : 0.10f;
                 slideOk &= slide >= 0f && slide < limit;
+                // and no single 1.6 s window may skate more than the limit either (an average can hide a bad stride)
+                windowOk &= worstWin >= 0f && worstWin < limit;
+                windowResults.Append($"{name}={worstWin:F2}@{winAt:F1}s/{nWin} ");
                 worst = slide < 0f ? 9f : Mathf.Max(worst, slide);
                 // a sprinting foot is down for only ~11% of the window, too little to read sideways drift reliably
                 // (it reads 0.4 to 1.8 m/s run to run), so sideways drift is judged at walk and run
@@ -3419,6 +3424,7 @@ namespace PalmCity
                 if (fik != null) fik.enabled = true;
             }
             Check("player steps match ground speed (planted foot slide under 10% at walk and run, 25% at sprint)", slideOk, results.ToString());
+            Check("player steps match ground speed in every 1.6 s window, not just on average (worst window under 10% walk and run, 25% sprint)", windowOk, windowResults.ToString());
             Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift at walk and run)", worstYaw < 10f && sideOk,
                 $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
 
