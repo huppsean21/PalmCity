@@ -197,6 +197,9 @@ namespace PalmCity
             if (sun != null)
             {
                 sun.intensity *= 1f - 0.70f * Cloud;   // overcast still lights the street (the sky is the light), it just has no hard sun
+                // walls17 storm still read as a sunny day under a pale sky (sunlit facades): a storm has almost no direct sun, and what there is is cold and grey
+                sun.intensity *= 1f - 0.65f * StormAmount;
+                sun.color = Color.Lerp(sun.color, new Color(0.60f, 0.66f, 0.76f), 0.75f * StormAmount);
                 sun.shadowStrength = Mathf.Lerp(0.85f, 0.25f, Cloud);
                 if (Flash > 0f)
                 {
@@ -216,11 +219,11 @@ namespace PalmCity
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
             Camera eye = Camera.main;
             float goldenHour = clock != null ? clock.Dusk01 : 0f;   // low sun through smog: the distance thickens and glows at dawn and dusk
-            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze) * (1f + 0.45f * goldenHour)
+            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 1.4f * StormAmount + 4.5f * FogAmount + 0.5f * Haze) * (1f + 0.45f * goldenHour)
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
             float Night01Now = night;
-            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.06f * RainAmount) * (1f - 0.08f * StormAmount);
+            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.06f * RainAmount) * (1f - 0.30f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast)
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;
@@ -348,8 +351,8 @@ namespace PalmCity
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 // rain grade: 0.91 by day made the whole 17:00 rain street ~6% too dark (road 0.136 against a readable 0.14+); a grey wet day dims by about 3%
-                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.88f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
-                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
+                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.80f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
+                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 0.82f, StormAmount) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;
             }
@@ -362,7 +365,8 @@ namespace PalmCity
                 if (anchor != null)
                     m_rain.transform.position = anchor.position + Vector3.up * 12f + anchor.forward * 8f;
                 var emission = m_rain.emission;
-                emission.rateOverTime = 2600f * RainAmount;
+                emission.rateOverTime = 2600f * RainAmount * (1f + 0.6f * StormAmount);   // storm: heavier sheets
+                KillRainNearCamera(cam);
             }
             if (m_rainLoop != null)
             {
@@ -370,6 +374,29 @@ namespace PalmCity
                 if (RainAmount > 0.01f && !m_rainLoop.isPlaying) m_rainLoop.Play();
                 else if (RainAmount <= 0.01f && m_rainLoop.isPlaying) m_rainLoop.Stop();
             }
+        }
+
+        ParticleSystem.Particle[] m_rainBuf;
+        /// <summary>Drops closer than 4 m to the lens are removed: a falling streak a hand's breadth from the camera is a huge white diagonal.</summary>
+        void KillRainNearCamera(Camera cam)
+        {
+            if (cam == null || m_rain == null || RainAmount < 0.01f) return;
+            int n = m_rain.particleCount;
+            if (n <= 0) return;
+            if (m_rainBuf == null || m_rainBuf.Length < m_rain.main.maxParticles) m_rainBuf = new ParticleSystem.Particle[m_rain.main.maxParticles];
+            n = m_rain.GetParticles(m_rainBuf);
+            Vector3 cp = cam.transform.position;
+            bool changed = false;
+            for (int i = 0; i < n; i++)
+            {
+                if ((m_rainBuf[i].position - cp).sqrMagnitude < 16f)
+                {
+                    m_rainBuf[i].remainingLifetime = 0f;
+                    m_rainBuf[i].startSize = 0f;
+                    changed = true;
+                }
+            }
+            if (changed) m_rain.SetParticles(m_rainBuf, n);
         }
 
         void BuildRain()
@@ -385,7 +412,7 @@ namespace PalmCity
             main.startSpeed = 0f;
             main.startSize = new ParticleSystem.MinMaxCurve(0.045f, 0.07f);
             main.startColor = new Color(0.78f, 0.80f, 0.85f, 0.55f);
-            main.maxParticles = 2600;
+            main.maxParticles = 4200;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.gravityModifier = 0f;
             var vel = m_rain.velocityOverLifetime;
@@ -403,6 +430,7 @@ namespace PalmCity
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.renderMode = ParticleSystemRenderMode.Stretch;
             r.velocityScale = 0.05f;
+            r.maxParticleSize = 0.02f;   // walls17: one drop passing in front of the lens was stretched across a quarter of the screen (a long white diagonal); no drop may cover more than 2% of the view
             r.lengthScale = 1f;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;

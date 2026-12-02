@@ -695,6 +695,7 @@ namespace PalmCity
                 Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(42f * Mathf.Deg2Rad), -1f) * 100f;
                 Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
                 Snapshot("world_clouds_sky", skyEye, skyAt);
+                DumpBuffer("cloudsky_320x180_noon", sky, 320, 180, $"eye={skyEye} at={skyAt} sunDir={(game.Clock.sun != null ? (-game.Clock.sun.transform.forward).ToString() : "-")}");   // measurement only: the exact pixels CloudQuality/CloudStepEdge read, for the corrected-classifier proof (cloud_edge_writeup_GR14.md)
                 CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);
                 Check("clouds have crisp billowed edges and shaded bellies (not smeared blobs)",
                     cover >= 0.08f && cover <= 0.9f && edge >= 0.8f && shade >= 0.12f,
@@ -1583,6 +1584,25 @@ namespace PalmCity
                 Destroy(tex);
                 rt.Release();
             }
+        }
+
+        /// <summary>Measurement only: writes a RenderPixels buffer as an exact W x H PNG (top row first) plus a .txt with the view, to DevLog/shots.</summary>
+        void DumpBuffer(string name, Color[] px, int W, int H, string info)
+        {
+#if UNITY_EDITOR
+            try
+            {
+                var t = new Texture2D(W, H, TextureFormat.RGB24, false);
+                t.SetPixels(px); t.Apply();   // RenderPixels rows are bottom-up, which SetPixels expects too
+                string dir = System.IO.Path.Combine(Application.dataPath, "..", "DevLog", "shots");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, name + ".png"), t.EncodeToPNG());
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, name + ".txt"), info);
+                Destroy(t);
+                Debug.Log("SMOKE INFO: buffer dumped DevLog/shots/" + name + ".png");
+            }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: buffer dump failed " + name + ": " + e.Message); }
+#endif
         }
 
         /// <summary>
