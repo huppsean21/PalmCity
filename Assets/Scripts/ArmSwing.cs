@@ -55,8 +55,19 @@ namespace PalmCity
         public const float SprintLean = 6f, SprintFrom = 6.0f, SprintPace = 6.7f;
         float m_lean;
 
+        CharacterAnimator BodyAnim() => m_anim != null ? m_anim.GetComponentInParent<CharacterAnimator>() : null;
+
         void LateUpdate()
         {
+            CharacterAnimator body = BodyAnim();
+            // a door-handle reach (or a climb step) poses the arms after us (execution order 200); don't swing or
+            // clamp abduction over it — Hold() would pull a reaching arm back to 24 deg and leave the palm 0.4 m short
+            if (body != null && (body.ReachPose > 0.001f || body.StepInPose > 0.001f))
+            {
+                if (body.ReachPose > 0.001f) body.ApplyReachNow();
+                if (body.StepInPose > 0.001f) body.ApplyStepInNow();
+                return;
+            }
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
             Vector3 d = m_root.position - m_last; d.y = 0f;
             m_last = m_root.position;

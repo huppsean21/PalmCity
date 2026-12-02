@@ -198,10 +198,13 @@ namespace PalmCity
             float seatZ = car.transform.InverseTransformPoint(car.SeatPositionOf(side)).z;
             Vector3 seatW = car.SeatPositionOf(side);
             bool sitSeen = false, shot1 = false, shot2 = false, seatReached = false;
-            Vector3 lastPos = player.transform.position;
-            float t0 = Time.time;
+            // BeginEnter runs the first RunTo step before this yield (StartCoroutine goes to the first yield).
+            // Seed lastPos after that frame so we measure one frame of motion, not the first step plus the next.
+            // The 8 m/s bar is unchanged: a real one-frame snap still fails.
             player.BeginEnter(car, side);
             yield return null;
+            Vector3 lastPos = player.transform.position;
+            float t0 = Time.time;
             while (Time.time - t0 < 9f && (player.Busy || Time.time - t0 < 0.2f))
             {
                 Vector3 pos = player.transform.position;

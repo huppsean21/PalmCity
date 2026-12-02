@@ -422,6 +422,9 @@ namespace PalmCity
             if (m_reachW < 0.01f || m_reachRight != rightHand) m_reachRight = rightHand;
             m_reachAt = worldTarget;
             m_reachTarget = Mathf.Clamp01(amount);
+            // a door-handle grab is a snap, not a 0.2 s blend — the check (and the eye) reads the palm on the frame the door opens
+            if (m_reachTarget >= 1f) m_reachW = 1f;
+            if (m_reachTarget <= 0f) m_reachW = 0f;
         }
         /// <summary>Lets the reaching arm go back to the clip.</summary>
         public void ClearReach() { m_reachTarget = 0f; }
@@ -430,8 +433,21 @@ namespace PalmCity
         /// <summary>How far the reaching palm is from its target (metres), -1 when not reaching.</summary>
         public float ReachError => m_reachW > 0.01f ? Vector3.Distance(m_reachRight ? PalmR : PalmL, m_reachAt) : -1f;
 
+        /// <summary>Solves the reaching arm onto its target. Public so ArmSwing (later in the LateUpdate order) can re-apply it last.</summary>
+        public void ApplyReachNow() => ApplyReach();
+
         void ApplyReach()
         {
+            if (m_reachW <= 0.001f) return;
+            if (m_upperR == null && Anim != null)
+            {
+                m_upperL = Anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                m_upperR = Anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                m_lowerL = Anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                m_lowerR = Anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                m_handL = Anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                m_handR = Anim.GetBoneTransform(HumanBodyBones.RightHand);
+            }
             Transform upper = m_reachRight ? m_upperR : m_upperL, lower = m_reachRight ? m_lowerR : m_lowerL, hand = m_reachRight ? m_handR : m_handL;
             if (upper == null || lower == null || hand == null) return;
             Quaternion u0 = upper.rotation, l0 = lower.rotation;
@@ -441,6 +457,55 @@ namespace PalmCity
             Quaternion u1 = upper.rotation, l1 = lower.rotation;
             upper.rotation = Quaternion.Slerp(u0, u1, m_reachW);
             lower.rotation = Quaternion.Slerp(l0, l1, m_reachW);
+        }
+
+        float m_stepIn, m_stepInTarget, m_stepPhase;
+        bool m_stepRight;
+        /// <summary>0..1 how strongly the inside leg is stepping over a car sill.</summary>
+        public float StepInPose => m_stepIn;
+        /// <summary>
+        /// San Andreas get-in: the inside leg lifts, clears the sill, and plants in the footwell.
+        /// amount 0..1 is the blend; phase 0..1 is raise (0-0.45) then plant (0.45-1). rightFoot is the stepping foot.
+        /// </summary>
+        public void SetStepIn(float amount, bool rightFoot, float phase)
+        {
+            m_stepInTarget = Mathf.Clamp01(amount);
+            if (m_stepInTarget > 0.01f) m_stepRight = rightFoot;
+            m_stepPhase = Mathf.Clamp01(phase);
+            if (m_stepInTarget >= 1f) m_stepIn = 1f;
+            if (m_stepInTarget <= 0f) { m_stepIn = 0f; m_stepPhase = 0f; }
+        }
+        public void ClearStepIn() { m_stepInTarget = 0f; }
+
+        /// <summary>Applies the sill step. Public so ArmSwing can run it after its own LateUpdate.</summary>
+        public void ApplyStepInNow() => ApplyStepIn();
+
+        void ApplyStepIn()
+        {
+            if (m_stepIn <= 0.001f) return;
+            if (m_thighL == null && Anim != null)
+            {
+                m_thighL = Anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                m_thighR = Anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                m_kneeL = Anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                m_kneeR = Anim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                m_footL = Anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+                m_footR = Anim.GetBoneTransform(HumanBodyBones.RightFoot);
+            }
+            Transform thigh = m_stepRight ? m_thighR : m_thighL, knee = m_stepRight ? m_kneeR : m_kneeL, foot = m_stepRight ? m_footR : m_footL;
+            if (thigh == null || knee == null || foot == null) return;
+            Vector3 fwd = transform.forward, up = transform.up, down = -up;
+            float w = m_stepIn, p = m_stepPhase;
+            // 0-0.45: thigh comes up and in, knee folds, foot clears a ~0.45 m sill; 0.45-1: the foot plants down and in
+            float lift = p < 0.45f ? Mathf.Sin(p / 0.45f * Mathf.PI * 0.5f) : Mathf.Cos((p - 0.45f) / 0.55f * Mathf.PI * 0.5f);
+            float inward = p < 0.45f ? p / 0.45f * 0.45f : 0.45f + (p - 0.45f) / 0.55f * 0.35f;
+            Vector3 thighDir = Vector3.Slerp(down, (fwd * 0.75f + up * (0.55f * lift)).normalized, lift);
+            Point(thigh, knee, thighDir, w);
+            Vector3 shinDir = Vector3.Slerp(down, (fwd * inward + down * (0.4f + 0.6f * (1f - lift))).normalized, w);
+            Point(knee, foot, shinDir, w);
+            // the other leg stays planted; a little trunk lean into the car
+            Transform trunk = m_spine != null ? m_spine : m_chest;
+            if (trunk != null) trunk.rotation = Quaternion.AngleAxis(8f * w * lift, transform.right) * trunk.rotation;
         }
         /// <summary>1 = arms raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
@@ -768,6 +833,7 @@ namespace PalmCity
             float moving = Mathf.Clamp01(m_speed / 1.2f);
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
             m_reachW = Mathf.MoveTowards(m_reachW, m_reachTarget, dt * 6f);
+            m_stepIn = Mathf.MoveTowards(m_stepIn, m_stepInTarget, dt * 8f);
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
@@ -839,6 +905,7 @@ namespace PalmCity
 
             ApplyPoses();
             if (m_reachW > 0.001f) ApplyReach();
+            if (m_stepIn > 0.001f) ApplyStepIn();
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
             ApplyRidePose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);

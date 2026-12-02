@@ -752,10 +752,16 @@ namespace PalmCity
         {
             Vector3 fromPos = transform.position;
             Quaternion fromRot = transform.rotation;
-            for (float t = 0f; t < 1f; t += Time.deltaTime / seconds)
+            Vector3 prev = fromPos;
+            for (float t = 0f; t < 1f; t += Time.deltaTime / Mathf.Max(seconds, 0.01f))
             {
                 float k = Mathf.SmoothStep(0f, 1f, t);
-                transform.SetPositionAndRotation(Vector3.Lerp(fromPos, target(), k), Quaternion.Slerp(fromRot, facing(), k));
+                Vector3 want = Vector3.Lerp(fromPos, target(), k);
+                Vector3 flat = want - prev; flat.y = 0f;
+                float cap = DoorFollowSpeed * Mathf.Max(Time.deltaTime, 1e-4f);
+                if (flat.magnitude > cap) want = prev + flat.normalized * cap + Vector3.up * (want.y - prev.y);
+                transform.SetPositionAndRotation(want, Quaternion.Slerp(fromRot, facing(), k));
+                prev = want;
                 yield return null;
             }
             transform.SetPositionAndRotation(target(), facing());
@@ -763,6 +769,9 @@ namespace PalmCity
 
         /// <summary>Runs (walks when close) to a moving point, turning to face the way we go. A waypoint on the way
         /// (slowNear false) is passed at full pace within arrive metres instead of slowing to a walk for it.</summary>
+        /// <summary>Door-route follow is capped at a jog (5.7 m/s). A longer first frame must not snap past that.</summary>
+        const float DoorFollowSpeed = CharacterKit.RunClipSpeed;   // 5.7, the jog
+
         IEnumerator RunTo(System.Func<Vector3> target, float timeout, float arrive = 0.12f, bool slowNear = true)
         {
             for (float t = 0f; t < timeout; t += Time.deltaTime)
@@ -771,11 +780,12 @@ namespace PalmCity
                 to.y = 0f;
                 float d = to.magnitude;
                 if (d < arrive) break;
-                float speed = d > 2.5f || !slowNear ? 5.5f : 3.2f;
-                Vector3 p = transform.position + to / d * Mathf.Min(d, speed * Time.deltaTime);
-                p.y = Mathf.Lerp(p.y, target().y, Mathf.Min(1f, Time.deltaTime * 8f));
+                float speed = d > 2.5f || !slowNear ? DoorFollowSpeed : 3.2f;
+                float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+                Vector3 p = transform.position + to / d * Mathf.Min(d, speed * dt);
+                p.y = Mathf.Lerp(p.y, target().y, Mathf.Min(1f, dt * 8f));
                 transform.position = p;
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to / d), 720f * Time.deltaTime);
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to / d), 720f * dt);
                 Body.SetMotion(speed, true);
                 yield return null;
             }
@@ -859,15 +869,24 @@ namespace PalmCity
         }
 
         /// <summary>Moves along a line in the car's own frame (so it follows the car), turning as it goes.</summary>
-        IEnumerator Climb(Car car, Vector3 fromLocal, Vector3 toLocal, Quaternion fromRot, System.Func<Quaternion> toRot, float seconds)
+        IEnumerator Climb(Car car, Vector3 fromLocal, Vector3 toLocal, Quaternion fromRot, System.Func<Quaternion> toRot, float seconds, bool stepIn = false, bool rightFoot = true)
         {
-            for (float t = 0f; t < 1f; t += Time.deltaTime / seconds)
+            Vector3 prev = transform.position;
+            for (float t = 0f; t < 1f; t += Time.deltaTime / Mathf.Max(seconds, 0.01f))
             {
                 float k = Mathf.SmoothStep(0f, 1f, t);
-                transform.SetPositionAndRotation(car.transform.TransformPoint(Vector3.Lerp(fromLocal, toLocal, k)), Quaternion.Slerp(fromRot, toRot(), k));
+                Vector3 want = car.transform.TransformPoint(Vector3.Lerp(fromLocal, toLocal, k));
+                // never cover more than a jog-step in one frame, even if the frame hitch is long
+                Vector3 flat = want - prev; flat.y = 0f;
+                float cap = DoorFollowSpeed * Mathf.Max(Time.deltaTime, 1e-4f);
+                if (flat.magnitude > cap) want = prev + flat.normalized * cap + Vector3.up * (want.y - prev.y);
+                transform.SetPositionAndRotation(want, Quaternion.Slerp(fromRot, toRot(), k));
+                if (stepIn) Body.SetStepIn(1f, rightFoot, Mathf.Clamp01(t));
+                prev = want;
                 yield return null;
             }
             transform.SetPositionAndRotation(car.transform.TransformPoint(toLocal), toRot());
+            if (stepIn) Body.SetStepIn(1f, rightFoot, 1f);
         }
 
         Quaternion FacingDoor(Car car, int side) => Quaternion.LookRotation(car.transform.right * (side == Car.DriverSide ? 1f : -1f), Vector3.up);
@@ -991,7 +1010,10 @@ namespace PalmCity
             float halfW = (car.Size.x > 0.1f ? car.Size.x : 2f) * 0.5f;
             Vector3 sillL = new Vector3(Mathf.Sign(standL.x) * (halfW - 0.08f), standL.y, seatL.z);
             Body.SetMotion(1.6f, true);
-            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.6f), 0.4f);
+            // the inside leg steps over the sill (right foot from the driver's door, left from the passenger's)
+            bool rightFoot = side == Car.DriverSide;
+            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.6f), 0.55f, true, rightFoot);
+            Body.ClearStepIn();
             Body.SetMotion(0f, true);
             Body.SetSeated(1f);
             yield return Climb(car, sillL, seatL, transform.rotation, () => car.transform.rotation, 0.45f);
@@ -1023,6 +1045,7 @@ namespace PalmCity
         void Finish(bool seated)
         {
             Body.ClearReach();
+            Body.ClearStepIn();
             Body.SetMotion(0f, true);
             Body.SetAim(0f);
             if (!seated)
