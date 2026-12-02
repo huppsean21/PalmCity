@@ -62,11 +62,14 @@ Shader "PalmCity/Clouds"
                 float d = saturate((cover - h * 1.05) * 28.0) * saturate(h * 14.0);
                 if (d <= 0.0) return 0.0;
                 float2 dq = (p.xz + wind * 1.6) * 0.0021 + p.y * 0.0013;
-                float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.65 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.35;
+                // three octaves: the big smooth fBm alone traced long silky ribbons along its contours (the wavy edges); small
+                // cauliflower detail on the outline breaks them up
+                float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.5 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.3
+                    + tex2Dlod(_MainTex, float4(dq * 9.7 + 0.71, 0, 0)).g * 0.2;
                 // erode most where the cloud is thin (edges, base, top): remap the coverage by the billows
-                d = saturate((d - (1.0 - billow) * (0.55 + 0.3 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.55));
+                d = saturate((d - (1.0 - billow) * (0.7 + 0.3 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.7));
                 // a thin cloud margin turns dense quickly: crisp cauliflower outlines instead of a wide see-through fringe
-                return smoothstep(0.0, 0.12, d);
+                return smoothstep(0.0, 0.06, d);
             }
 
             fixed4 frag (v2f i) : SV_Target
