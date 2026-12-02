@@ -334,8 +334,12 @@ namespace PalmCity
         /// Planted-foot slide along the travel direction over body speed (0 = steps match the ground, 1 = the feet
         /// skate along with the body); -1 if nothing could be measured. detail has the numbers behind it.
         /// </summary>
+        /// <summary>The body's forward speed while its feet were planted in the last measurement (m/s); 0 before one.</summary>
+        public float PlantedBodySpeed { get; private set; }
+
         public float Measure(out string detail, out float sideways, out float hipYaw)
         {
+            PlantedBodySpeed = 0f;
             detail = "nothing measured"; sideways = 0f; hipYaw = 0f;
             if (m_samples.Count < 10) return -1f;
             float lowL = float.MaxValue, lowR = float.MaxValue, yaw = 0f;
@@ -359,6 +363,7 @@ namespace PalmCity
             if (planted < 0.02f || body.z < 0.02f) return -1f;
             Vector3 fv = foot / planted, bv = body / planted;
             sideways = fv.x;
+            PlantedBodySpeed = bv.z;
             // how fast the clip carries a planted foot backwards (in the body's frame), per unit of playback speed
             float clip = Mathf.Sqrt((bv.z - fv.z) * (bv.z - fv.z) + fv.x * fv.x) / Mathf.Max(0.05f, Anim != null ? Anim.speed : 1f);
             detail = $"clip ground speed={clip:F2} m/s per 1x, planted foot forward={fv.z:F2} sideways={fv.x:F2} m/s, body={bv.z:F2} m/s (sideways {bv.x:F2}), planted {planted / Mathf.Max(total, 1e-4f) * 100f:F0}% (band {band * 100f:F0} cm), hips turned {hipYaw:F0} deg, animSpeed={(Anim != null ? Anim.speed : 0f):F2}";

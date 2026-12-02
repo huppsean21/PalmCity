@@ -21,6 +21,7 @@ namespace PalmCity
             yield return new WaitForSeconds(3f);
             // two men and two women, set jogging at 3.6 and 4.3 m/s (the joggers' range)
             var picked = new List<Pedestrian>();
+            var targetSpeed = new List<float>();
             foreach (bool woman in new[] { false, true })
             {
                 int n = 0;
@@ -30,7 +31,7 @@ namespace PalmCity
                     bool isWoman = p.Variant != null && p.Variant.StartsWith("Woman");
                     if (isWoman != woman) continue;
                     p.MakeJogger(n == 0 ? 3.6f : 4.3f);
-                    picked.Add(p);
+                    picked.Add(p); targetSpeed.Add(n == 0 ? 3.6f : 4.3f);
                     if (++n == 2) break;
                 }
             }
@@ -46,14 +47,14 @@ namespace PalmCity
             yield return new WaitForSeconds(5.5f);   // a jogger reads its planted feet over 1.4 s windows and trims its stride to its own body's clip in about two of them, then holds it for as long as it runs
             foreach (GaitMeter m in meters) m.Restart();
             yield return new WaitForSeconds(3f);
-            // a jogger held up at a crossing or a kerb has nothing to measure: give it up to two more spells running (the limit stays the same)
-            for (int again = 0; again < 2; again++)
+            // a jogger held up at a crossing or a kerb (or not yet up to speed) has nothing to measure: give it up to five more spells running (the limit stays the same)
+            for (int again = 0; again < 5; again++)
             {
                 bool missing = false;
                 for (int i = 0; i < picked.Count; i++)
                 {
                     string dd;
-                    if (picked[i] != null && meters[i].Measure(out dd, out _, out _) < 0f) { meters[i].Restart(); missing = true; }
+                    if (picked[i] != null && (meters[i].Measure(out dd, out _, out _) < 0f || meters[i].PlantedBodySpeed < targetSpeed[i] * 0.8f)) { meters[i].Restart(); missing = true; }
                 }
                 if (!missing) break;
                 yield return new WaitForSeconds(3f);
@@ -65,6 +66,8 @@ namespace PalmCity
                 Pedestrian p = picked[i];
                 string detail = "";
                 float slide = p != null && p.state == Pedestrian.State.Walk ? meters[i].Measure(out detail, out _, out _) : -1f;
+                // a jogger that was held up (stopped, starting again) was not jogging while measured: that is no reading, so it fails as unmeasured
+                if (slide >= 0f && meters[i].PlantedBodySpeed < targetSpeed[i] * 0.8f) { detail += $" [not jogging when read: {meters[i].PlantedBodySpeed:F2} m/s of {targetSpeed[i]:F1}]"; slide = -1f; }
                 Debug.Log($"SMOKE INFO: gait jogger ({(p != null ? p.Variant : "gone")}, stride factor {(p != null ? p.StrideFactor : 0f):F2}): slide={slide:F2} | {detail}");
                 worst = slide < 0f ? 9f : Mathf.Max(worst, slide);
                 slides += $"{(p != null ? p.Variant : "gone")}={slide:F2}(trim {(p != null ? p.RunTrim : 0f):F2}) ";
