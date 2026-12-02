@@ -66,7 +66,7 @@ Shader "PalmCity/Clouds"
                 // erode most where the cloud is thin (edges, base, top): remap the coverage by the billows
                 d = saturate((d - (1.0 - billow) * (0.55 + 0.3 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.55));
                 // a thin cloud margin turns dense quickly: crisp cauliflower outlines instead of a wide see-through fringe
-                return smoothstep(0.0, 0.35, d);
+                return smoothstep(0.0, 0.12, d);
             }
 
             fixed4 frag (v2f i) : SV_Target
@@ -92,8 +92,8 @@ Shader "PalmCity/Clouds"
                 float hg = (1 - g * g) / pow(1 + g * g - 2 * g * cosA, 1.5) * 0.0796;
                 float phase = 0.7 + hg * 2.2;
 
-                const int STEPS = 96;
-                span = min(span, 900.0);   // long grazing rays get the same step count over less distance: fewer, finer bands
+                const int STEPS = 128;
+                span = min(span, 800.0);   // long grazing rays get the same step count over less distance: fewer, finer bands
                 float stepLen = span / STEPS;
                 // per-pixel white-noise offset: the interleaved-gradient pattern lined up into a visible diagonal hatching (like a
                 // fingerprint) on the cloud faces seen at a slant; unstructured grain does not read as a pattern
