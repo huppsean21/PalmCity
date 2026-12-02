@@ -733,19 +733,24 @@ namespace PalmCity
                     }
                 Renderer[] myMeshes = player.GetComponentsInChildren<Renderer>();
                 float noonFrame = -1f;
-                string[] spotNames = { "lit street", "dark road" };
-                Vector3[] spots = { litSpot, darkSpot };
+                // the playtest's worst frame (luma 0.089): an unlit country field at midnight, far from any lamp
+                Vector3 countrySpot = Ground(new Vector3(-800f, 0f, 1550f));
+                bool foundCountry = countrySpot.y > 0.2f;
+                string[] spotNames = { "lit street", "dark road", "unlit country field" };
+                Vector3[] spots = { litSpot, darkSpot, countrySpot };
                 // scenarios: clear noon (the reference), clear midnight and 03:00, then rain at midnight and rain at midday
                 // (Michael: rain looked "incredibly too dark"; San Andreas rain is moody but you always see your character)
-                float[] hours = { 13f, 0f, 3f, 0f, 13f };
-                bool[] rainy = { false, false, false, true, true };
+                float[] hours = { 13f, 0f, 3f, 0f, 13f, 17f };
+                bool[] rainy = { false, false, false, true, true, true };
                 for (int sc = 0; sc < hours.Length; sc++)
                 {
                     float hr = hours[sc]; bool rain = rainy[sc];
-                    for (int s = 0; s < 2; s++)
+                    for (int s = 0; s < 3; s++)
                     {
+                        if (s == 2 && !foundCountry) { Check("night visibility: found the country field", false, $"no ground at {countrySpot}"); continue; }
                         if (s == 1 && !foundDark) { Check("night visibility: found a dark spot away from the lamps", false, "no open ground 60 m from a lamp"); continue; }
-                        if (hr == 13f && s == 1) continue;
+                        if (hr == 13f && s != 0) continue;
+                        if (hr == 17f && s == 2) continue;
                         if (Weather.Instance != null) Weather.Instance.Set(rain ? WeatherKind.Rain : WeatherKind.Clear, true);
                         game.Clock.SetHour(hr); DynamicGI.UpdateEnvironment();
                         Vector3 spot = spots[s];
@@ -779,7 +784,7 @@ namespace PalmCity
                         if (rain)
                         {
                             // rain is moody but never murky: the road and the character read, and the picture is dimmer than a clear noon
-                            float minRoad = hr == 13f ? 0.14f : 0.06f, minFrame = hr == 13f ? 0.20f : 0.04f;
+                            float minRoad = hr >= 12f ? 0.14f : 0.06f, minFrame = hr >= 12f ? 0.20f : 0.04f;
                             Check($"at {hr:00}:00 in rain on a {spotNames[s]} the road and the whole picture are readable, not murky (road at least {minRoad:F2}, frame at least {minFrame:F2}, no darker than a clear noon allows)",
                                 road >= minRoad && frame >= minFrame && (hr != 13f || frame <= noonFrame * 0.92f),
                                 $"road={road:F3} frame={frame:F3} noon clear={noonFrame:F3}");
@@ -787,7 +792,7 @@ namespace PalmCity
                         Check($"at {hr:00}:00 {what}on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (pixels differ from the view behind by 0.08+ on average)",
                             n >= 300 && lp >= 0.16f && mad >= 0.08f,
                             $"player pixels={n} (min 300) player brightness={lp:F3} background={lb:F3} mean pixel difference={mad:F3} (min 0.08) ratio={ratio:F2} spot={spot} nearest lamp={NearestLamp(spot):F0} m");
-                        if (hr != 13f) Check($"at {hr:00}:00 {what}on a {spotNames[s]} it still looks like night (frame under 60% of noon and under 0.30, sky under 0.22)",
+                        if (hr < 12f) Check($"at {hr:00}:00 {what}on a {spotNames[s]} it still looks like night (frame under 60% of noon and under 0.30, sky under 0.22)",
                             noonFrame > 0f && frame <= noonFrame * 0.6f && frame <= 0.30f && sky <= 0.22f,
                             $"frame={frame:F3} noon={noonFrame:F3} sky={sky:F3}");
                     }
