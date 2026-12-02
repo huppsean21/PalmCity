@@ -212,6 +212,8 @@ namespace PalmCity
         // part's material is remembered per collider here.
         static readonly Dictionary<Collider, Material> s_colliderMaterial = new Dictionary<Collider, Material>();
 
+        public static IEnumerable<KeyValuePair<Collider, Material>> MergedParts => s_colliderMaterial;
+
         /// <summary>The material a collider's part was drawn with: its own renderer if it still has one, else the one it had before Merge.</summary>
         public static bool MaterialOfCollider(Collider c, out Material mat)
         {

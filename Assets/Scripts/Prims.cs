@@ -598,6 +598,27 @@ namespace PalmCity
             if (slot != null) return slot;
             const int size = 128;
             var px = new Color[size * size];
+            // grass: rank-normalise the three noise fields so patch shares are fixed (about 30% lush, 25% dry, 10% worn) whatever the noise
+            // distribution is (the first version assumed one and every lawn came out a single dry colour)
+            float[] rankA = null, rankB = null, rankW = null;
+            if (grass)
+            {
+                float[] fa = new float[size * size], fb = new float[size * size], fw = new float[size * size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        float u = x / (float)size, v = y / (float)size;
+                        fa[y * size + x] = TexNoise.Fbm(u, v, 3, 4, 11); fb[y * size + x] = TexNoise.Fbm(u, v, 5, 3, 23); fw[y * size + x] = TexNoise.Fbm(u, v, 6, 2, 37);
+                    }
+                float[] Rank(float[] f)
+                {
+                    int n = f.Length; var idx = new int[n]; for (int i = 0; i < n; i++) idx[i] = i;
+                    System.Array.Sort(idx, (i, j) => f[i].CompareTo(f[j]));
+                    var r = new float[n]; for (int i = 0; i < n; i++) r[idx[i]] = i / (float)(n - 1);
+                    return r;
+                }
+                rankA = Rank(fa); rankB = Rank(fb); rankW = Rank(fw);
+            }
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
                 {
@@ -605,11 +626,14 @@ namespace PalmCity
                     float a = TexNoise.Fbm(u, v, 3, 4, grass ? 11 : 41), b = TexNoise.Fbm(u, v, 5, 3, grass ? 23 : 53);
                     if (grass)
                     {
-                        // lush (darker, bluer green), dry (yellow-tan, lighter) and worn (pale, thin) patches
-                        float dry = Mathf.SmoothStep(0.52f, 0.72f, a), lush = Mathf.SmoothStep(0.56f, 0.30f, b), worn = Mathf.SmoothStep(0.70f, 0.82f, b);
-                        float r = 0.5f + 0.20f * dry + 0.12f * worn - 0.10f * lush;
-                        float g = 0.5f + 0.06f * dry + 0.08f * worn + 0.02f * lush - 0.06f * (1f - lush) * 0.3f;
-                        float bl = 0.5f - 0.20f * dry - 0.10f * worn - 0.02f * lush;
+                        // lush (deeper, bluer green), dry (yellower, lighter but still clearly green) and worn (paler, thinner) patches. The detail
+                        // map multiplies albedo x2, so 0.5 x m is a multiplier m. The first version swung red +40% / blue -40% in the dry
+                        // patches: every lawn came out mustard yellow. Dry must stay green (green over red above 1.05).
+                        float lush = Mathf.SmoothStep(0.40f, 0.20f, rankA[y * size + x]), dry = Mathf.SmoothStep(0.68f, 0.88f, rankB[y * size + x]), worn = Mathf.SmoothStep(0.86f, 0.96f, rankW[y * size + x]);
+                        float mr = 1f - 0.22f * lush + 0.08f * dry + 0.07f * worn;
+                        float mg = 1f + 0.08f * lush - 0.02f * dry + 0.02f * worn;
+                        float mb = 1f - 0.10f * lush - 0.16f * dry - 0.04f * worn;
+                        float r = 0.5f * mr, g = 0.5f * mg, bl = 0.5f * mb;
                         px[y * size + x] = new Color(r, g, bl);
                     }
                     else

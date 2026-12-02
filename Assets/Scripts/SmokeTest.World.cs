@@ -899,59 +899,48 @@ namespace PalmCity
                 Check("turf is broken up: patches of lush, dry and worn grass, not one even green (block green-minus-red spreads 0.05 or more over at least 8 lawn blocks)",
                     lawnBlocks >= 8 && lawnChroma >= 0.05f, $"lawn (g-r) std={lawnChroma:F3} (min 0.05) over {lawnBlocks} lawn blocks");
 
-                // brick: seen face-on. WorldBuilder.Merge destroys every wall's own renderer and keeps only its collider, so the brick
-                // that is there lives in one big "Merged x,z" mesh per square (its bounds span the whole square and no collider ray ever
-                // reports that renderer: the old probe aimed at the middle of the square and found 0 blocks). Read the merged mesh instead:
-                // take its big vertical triangles, stand 11 m off each, look straight at it and keep only views whose ray lands on the wall.
-                var brickRends = new List<KeyValuePair<float, Renderer>>();
-                foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                // brick: seen face-on. WorldBuilder.Merge destroys every wall's own renderer and keeps only its collider (the merged
+                // "x,z" mesh is one renderer per square, so aiming at its bounds found nothing and reading its triangles found no walls
+                // either). Merge remembers each collider's material, so find big brick-faced colliders directly: stand 11 m off a face,
+                // look straight at it, and keep only views whose ray lands on that very collider.
+                var brickCols = new List<KeyValuePair<float, Collider>>(); int brickAll = 0;
+                foreach (var kv in WorldBuilder.MergedParts)
                 {
-                    if (r == null || r.sharedMaterial == null || !Prims.SurfaceOf(r.sharedMaterial, out Surface sf) || sf != Surface.FacadeBrick) continue;
-                    brickRends.Add(new KeyValuePair<float, Renderer>(Vector3.Distance(r.bounds.ClosestPoint(spawnLawn), spawnLawn), r));
+                    if (kv.Key == null || kv.Value == null || !Prims.SurfaceOf(kv.Value, out Surface bsf) || bsf != Surface.FacadeBrick) continue;
+                    brickAll++;
+                    Bounds bb = kv.Key.bounds;
+                    if (bb.size.y < 6f || Mathf.Max(bb.size.x, bb.size.z) < 10f) continue;
+                    brickCols.Add(new KeyValuePair<float, Collider>(Vector3.Distance(bb.center, spawnLawn), kv.Key));
                 }
-                brickRends.Sort((p, q) => p.Key.CompareTo(q.Key));
-                var brickFaces = new List<(Vector3 ctr, Vector3 n, float low, float area)>();
-                for (int k = 0; k < brickRends.Count && k < 4; k++)
-                {
-                    Renderer br = brickRends[k].Value; MeshFilter bmf = br.GetComponent<MeshFilter>();
-                    if (bmf == null || bmf.sharedMesh == null || !bmf.sharedMesh.isReadable) continue;
-                    Vector3[] vs = bmf.sharedMesh.vertices; int[] ts = bmf.sharedMesh.triangles; Matrix4x4 l2w = br.transform.localToWorldMatrix;
-                    for (int i = 0; i + 2 < ts.Length; i += 3)
-                    {
-                        Vector3 a = l2w.MultiplyPoint3x4(vs[ts[i]]), b = l2w.MultiplyPoint3x4(vs[ts[i + 1]]), c = l2w.MultiplyPoint3x4(vs[ts[i + 2]]);
-                        Vector3 cr = Vector3.Cross(b - a, c - a); float area = cr.magnitude * 0.5f;
-                        if (area < 30f) continue;
-                        Vector3 n = cr.normalized; if (Mathf.Abs(n.y) > 0.05f) continue;
-                        float low = Mathf.Min(a.y, Mathf.Min(b.y, c.y)); if (low > 3f || low < -1f) continue;
-                        brickFaces.Add(((a + b + c) / 3f, n, low, area));
-                    }
-                }
-                brickFaces.Sort((p, q) => Vector3.Distance(p.ctr, spawnLawn).CompareTo(Vector3.Distance(q.ctr, spawnLawn)));
+                brickCols.Sort((p, q) => p.Key.CompareTo(q.Key));
                 var brickStd = new List<float>(); var brickSeen = new List<Vector3>(); int brickTried = 0; string brickLog = "";
-                foreach (var f in brickFaces)
+                foreach (var bc in brickCols)
                 {
-                    if (brickStd.Count >= 6 || brickTried >= 24) break;
-                    bool near = false; foreach (Vector3 sn in brickSeen) if ((sn - f.ctr).sqrMagnitude < 15f * 15f) near = true;
+                    if (brickStd.Count >= 6 || brickTried >= 40) break;
+                    Bounds bb = bc.Value.bounds;
+                    bool near = false; foreach (Vector3 sn in brickSeen) if ((sn - bb.center).sqrMagnitude < 15f * 15f) near = true;
                     if (near) continue;
-                    Vector3 target = new Vector3(f.ctr.x, Mathf.Min(f.ctr.y, f.low + 5f), f.ctr.z);
-                    for (int sgn = 1; sgn >= -1; sgn -= 2)
+                    Vector3[] dirs = { Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
+                    foreach (Vector3 dir in dirs)
                     {
-                        Vector3 wcam = target + f.n * (11f * sgn);
-                        Vector3 dirTo = (target - wcam).normalized;
-                        if (!Physics.Raycast(wcam, dirTo, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore) || wh.distance < 10f) continue;
+                        float along = Mathf.Abs(dir.x) > 0.5f ? bb.extents.x : bb.extents.z, across = Mathf.Abs(dir.x) > 0.5f ? bb.extents.z : bb.extents.x;
+                        if (across < 5f) continue;
+                        Vector3 face = new Vector3(bb.center.x, Mathf.Min(bb.min.y + 5f, bb.center.y), bb.center.z) + dir * along;
+                        Vector3 wcam = face + dir * 11f;
+                        if (!Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore) || wh.collider != bc.Value) continue;
                         brickTried++;
-                        Color[] wall = RenderPixels(wcam, target, 320, 180);
+                        Color[] wall = RenderPixels(wcam, face, 320, 180);
                         float m = MacroChroma(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, c => c.r - c.b, out int bl);
-                        int inCls = 0; foreach (Color c in wall) if (c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f) inCls++;
-                        brickLog += $" [{f.area:F0}m2 at {f.ctr.x:F0},{f.ctr.z:F0}: {bl} blocks std={m:F3} brick pixels {inCls / (float)wall.Length:P0} hit {wh.collider.name}]";
-                        brickSeen.Add(f.ctr);
-                        if (bl >= 8) { brickStd.Add(m); if (brickStd.Count == 1) Snapshot("world_look_14h_brick", wcam, target); }
+                        int inCls = 0; foreach (Color px in wall) if (px.r > px.g && px.r > px.b * 1.15f && px.r - px.b < 0.5f) inCls++;
+                        brickLog += $" [{bc.Value.name} {bb.size.x:F0}x{bb.size.y:F0}x{bb.size.z:F0} at {bb.center.x:F0},{bb.center.z:F0} {dir}: {bl} blocks std={m:F3} brick px {inCls / (float)wall.Length:P0}]";
+                        brickSeen.Add(bb.center);
+                        if (bl >= 8) { brickStd.Add(m); if (brickStd.Count == 1) Snapshot("world_look_14h_brick", wcam, face); }
                         break;
                     }
                 }
                 brickStd.Sort(); float brickMedian = brickStd.Count > 0 ? brickStd[brickStd.Count / 2] : 0f;
                 Check("brick does not tile like wallpaper (block red-minus-blue spreads 0.04 or more, median of at least 2 real brick walls with 8 or more brick blocks each, seen face-on)",
-                    brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks, {brickFaces.Count} candidate faces from {brickRends.Count} brick meshes, tried {brickTried}:{brickLog}");
+                    brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks; {brickAll} brick colliders, {brickCols.Count} big ones, tried {brickTried}:{brickLog}");
 
                 // kerbside props: parking meters, mail boxes and rubbish dress the downtown kerbs, so a still is not a blank pavement
                 int meters = 0, mailboxes = 0, rubbish = 0;
@@ -1127,7 +1116,10 @@ namespace PalmCity
             float Lm(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
             string hitInfo = "no hit";
             Renderer gr = null; Material gm = null;
-            if (Physics.Raycast(new Vector3(spot.x, 300f, spot.z), Vector3.down, out RaycastHit h, 400f, ~0, QueryTriggerInteraction.Ignore))
+            RaycastHit h = default; bool gotHit = false;
+            foreach (RaycastHit rh in Physics.RaycastAll(new Vector3(spot.x, 300f, spot.z), Vector3.down, 400f, ~0, QueryTriggerInteraction.Ignore))
+                if (rh.collider.GetComponentInParent<PlayerController>() == null && (!gotHit || rh.distance < h.distance)) { h = rh; gotHit = true; }   // the player stands on the spot: skip its collider
+            if (gotHit)
             {
                 gr = h.collider.GetComponent<Renderer>() ?? h.collider.GetComponentInParent<Renderer>();
                 WorldBuilder.MaterialOfCollider(h.collider, out gm);
