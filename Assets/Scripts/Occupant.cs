@@ -542,10 +542,10 @@ namespace PalmCity
 
         IEnumerator GetInRoutine(Car car, int side, System.Action then)
         {
-            if (car == null || car.Wrecked || phase == Phase.Seated) { then?.Invoke(); yield break; }
+            if (car == null || car.Wrecked || car.Overturned || phase == Phase.Seated) { then?.Invoke(); yield break; }
             phase = Phase.OnFoot;
             yield return WalkTo(() => car != null ? car.ExitPositionOf(side) : transform.position, 3.2f, 6f);
-            if (car == null || car.Wrecked || (side == Car.DriverSide && (car.NpcDriver != null || car.Driver != null))) { then?.Invoke(); yield break; }
+            if (car == null || car.Wrecked || car.Overturned || (side == Car.DriverSide && (car.NpcDriver != null || car.Driver != null))) { then?.Invoke(); yield break; }
             phase = Phase.Climbing;
             bool riding = car.Spec != null && car.Spec.riderVisible;
             yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.2f);
@@ -814,7 +814,8 @@ namespace PalmCity
                 else yield return Fight(suspect, 1.5f, false);   // one star: just closes in to make the arrest
                 onFoot += 1.5f;
             }
-            if (car != null && !car.Wrecked && car.Driver == null && car.NpcDriver == null)
+            // an overturned car cannot be driven; stay on foot rather than climbing back in (INT-B3)
+            if (car != null && !car.Wrecked && !car.Overturned && car.Driver == null && car.NpcDriver == null)
                 yield return GetInRoutine(car, Car.DriverSide, null);
             OnFootChase = false;
             ChaseSuspect = null;

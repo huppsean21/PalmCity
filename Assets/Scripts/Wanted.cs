@@ -550,6 +550,13 @@ namespace PalmCity
                 Overturns++;
             if (overturned && Officer != null && Officer.Busy && !Officer.OnFootChase)
                 Officer.FinishExit();
+            // already counted an overturn climb-out: do not let them sit back down and drive the roof (INT-B3)
+            if (overturned && Officer != null && Officer.Seated && Overturns >= 1)
+            {
+                Officer.FinishExit();
+                Car.AiInput.Stop();
+                return;
+            }
 
             // the officer is out of the car (chasing on foot, or dragged out): the car waits
             if (Officer != null && !Officer.Seated)
