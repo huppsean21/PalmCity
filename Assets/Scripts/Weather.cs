@@ -223,7 +223,7 @@ namespace PalmCity
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
             float Night01Now = night;
-            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.06f * RainAmount) * (1f - 0.30f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast)
+            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.06f * RainAmount) * (1f - 0.50f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;
@@ -351,7 +351,7 @@ namespace PalmCity
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 // rain grade: 0.91 by day made the whole 17:00 rain street ~6% too dark (road 0.136 against a readable 0.14+); a grey wet day dims by about 3%
-                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.80f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
+                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.70f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
                 fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 0.82f, StormAmount) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;
