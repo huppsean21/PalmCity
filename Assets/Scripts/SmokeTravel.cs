@@ -11,12 +11,26 @@ namespace PalmCity
     {
         static bool TravWants(string section) => s_travRequest == null || !s_travRequest.Contains("trav.") || s_travRequest.Contains("trav." + section);
 
-        static GameObject TravWall(Vector3 centre, float groundY, float height, float width, float thick)
+        /// <summary>A test wall or ledge. Lit, textured concrete (brick when asked), tiled to its size, so a reel clip shows
+        /// a believable wall instead of a white slab that the sun blows out. Physics are the plain cube's.</summary>
+        static GameObject TravWall(Vector3 centre, float groundY, float height, float width, float thick, bool brick = false)
         {
             GameObject w = GameObject.CreatePrimitive(PrimitiveType.Cube);
             w.name = "Smoke Wall";
             w.transform.position = new Vector3(centre.x, groundY + height * 0.5f, centre.z);
             w.transform.localScale = new Vector3(width, height, thick);
+            Renderer r = w.GetComponent<Renderer>();
+            if (r != null)
+            {
+                r.sharedMaterial = brick
+                    ? Prims.Mat(new Color(0.62f, 0.34f, 0.27f), Surface.FacadeBrick)
+                    : Prims.Mat(new Color(0.56f, 0.55f, 0.52f), Surface.Concrete);
+                var block = new MaterialPropertyBlock();
+                // one texture repeat per ~2.5 m across and up, from the cube's larger two sizes on each face
+                block.SetVector("_MainTex_ST", new Vector4(Mathf.Max(1f, Mathf.Max(width, thick) / 2.5f), Mathf.Max(1f, height / 2.5f), 0f, 0f));
+                r.SetPropertyBlock(block);
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            }
             Physics.SyncTransforms();
             return w;
         }

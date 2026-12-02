@@ -21,11 +21,17 @@ namespace PalmCity
         public const float ElbowMin = 78f, ElbowMax = 100f;
         /// <summary>From this pace up the swing is fully on (jog 5.7 m/s); below WalkPace it is off.</summary>
         public const float WalkPace = 2.2f, JogPace = 4.2f;
+        /// <summary>How far an upper arm may stand out from the body's side while the player walks, jogs or sprints
+        /// (degrees in the side-to-side plane): San Andreas's arms stay close to the body, elbows bent and swinging
+        /// fore and aft. The jog clip's shoulders and the airborne pose both hold them wider than that.</summary>
+        public const float MaxAbduction = 24f;
+        /// <summary>Tests: false switches the limit off so the clip's own abduction can be measured.</summary>
+        public static bool LimitAbduction = true;
 
         Animator m_anim;
         Transform m_root;
         Vector3 m_last;
-        float m_speed, m_weight;
+        float m_speed, m_weight, m_abWeight;
         // each thigh's average swing: sprinting carries the thighs forward on average, the arms swing about straight down
         float m_thighAvgL, m_thighAvgR;
         /// <summary>How much of the swing was applied last frame (0..1), for the smoke test.</summary>
@@ -55,10 +61,21 @@ namespace PalmCity
             Vector3 d = m_root.position - m_last; d.y = 0f;
             m_last = m_root.position;
             m_speed = Mathf.Lerp(m_speed, d.magnitude / dt, 1f - Mathf.Exp(-dt * 10f));
-            float want = Moving() ? Mathf.Clamp01((m_speed - WalkPace) / (JogPace - WalkPace)) : 0f;
+            bool locomotion = Moving();
+            float want = locomotion ? Mathf.Clamp01((m_speed - WalkPace) / (JogPace - WalkPace)) : 0f;
             m_weight = Mathf.MoveTowards(m_weight, want, dt * 4f);
-            if (m_weight < 0.001f) return;
+            // the arm-width limit holds in any ground locomotion, even a slow walk or pressed into a wall
+            m_abWeight = Mathf.MoveTowards(m_abWeight, locomotion && LimitAbduction ? 1f : 0f, dt * 6f);
             Vector3 fwd = m_root.forward; fwd.y = 0f; fwd.Normalize();
+            if (m_weight < 0.001f)
+            {
+                if (m_abWeight > 0.001f)
+                {
+                    Hold(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, fwd, -1f);
+                    Hold(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, fwd, 1f);
+                }
+                return;
+            }
             // a sprint leans the trunk into the run like San Andreas's (about 10 degrees at full speed; legs untouched)
             float sprint = Mathf.Clamp01((m_speed - SprintFrom) / (SprintPace - SprintFrom)) * m_weight;
             m_lean = Mathf.MoveTowards(m_lean, sprint, dt * 3f);
@@ -66,6 +83,33 @@ namespace PalmCity
             if (spine != null && m_lean > 0.001f) spine.rotation = Quaternion.AngleAxis(SprintLean * m_lean, Vector3.Cross(Vector3.up, fwd)) * spine.rotation;
             Arm(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, fwd, ref m_thighAvgR, dt);
             Arm(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, fwd, ref m_thighAvgL, dt);
+            Hold(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, fwd, -1f);
+            Hold(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, fwd, 1f);
+        }
+
+        /// <summary>Brings an upper arm that stands out from the body further than MaxAbduction back in line, turning it about the
+        /// body's forward axis (the fore-and-aft swing is untouched). side is -1 for the left arm, +1 for the right (body's right
+        /// is Cross(up, fwd)).</summary>
+        void Hold(HumanBodyBones upper, HumanBodyBones lower, Vector3 fwd, float side)
+        {
+            if (m_abWeight < 0.001f) return;
+            Transform u = m_anim.GetBoneTransform(upper), l = m_anim.GetBoneTransform(lower);
+            if (u == null || l == null) return;
+            Vector3 outward = Vector3.Cross(Vector3.up, fwd) * side;
+            float ab = Abduction(u.position, l.position, outward);
+            if (ab <= MaxAbduction) return;
+            // rotate in the side-to-side plane towards straight down: axis = outward x down, a positive turn takes outward to down
+            Vector3 axis = Vector3.Cross(outward, Vector3.down).normalized;
+            u.rotation = Quaternion.AngleAxis((ab - MaxAbduction) * m_abWeight, axis) * u.rotation;
+        }
+
+        /// <summary>How far the upper arm stands out from the body's side, degrees in the side-to-side plane (0 = hanging
+        /// straight down, 90 = straight out, negative = across the chest). <paramref name="outward"/> is the unit flat
+        /// direction away from the body on this arm's side.</summary>
+        public static float Abduction(Vector3 from, Vector3 to, Vector3 outward)
+        {
+            Vector3 v = to - from;
+            return Mathf.Atan2(Vector3.Dot(v, outward), -v.y) * Mathf.Rad2Deg;
         }
 
         /// <summary>Angle in the body's side plane from straight down, forward positive.</summary>

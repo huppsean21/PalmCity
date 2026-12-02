@@ -2601,7 +2601,7 @@ namespace PalmCity
                 yield return new WaitForSeconds(1.8f);
                 var armL = new System.Collections.Generic.List<float>(); var armR = new System.Collections.Generic.List<float>();
                 var legL = new System.Collections.Generic.List<float>(); var legR = new System.Collections.Generic.List<float>();
-                float eMin = 999f, eMax = 0f, eSum = 0f, behind = 99f, lean = 0f; int n = 0, nl = 0;
+                float eMin = 999f, eMax = 0f, eSum = 0f, behind = 99f, lean = 0f, abMax = -99f, abSum = 0f; int n = 0, nl = 0;
                 float t0 = Time.time;
                 while (Time.time - t0 < 1.6f)
                 {
@@ -2620,9 +2620,33 @@ namespace PalmCity
                         (left ? legL : legR).Add(ArmSwing.Swing(t.position, k.position, fwd));
                         float e = Vector3.Angle(u.position - l.position, h.position - l.position);
                         eMin = Mathf.Min(eMin, e); eMax = Mathf.Max(eMax, e); eSum += e; n++;
+                        float ab = ArmSwing.Abduction(u.position, l.position, Vector3.Cross(Vector3.up, fwd) * (left ? -1f : 1f));
+                        abMax = Mathf.Max(abMax, ab); abSum += ab;
                         behind = Mathf.Min(behind, Vector3.Dot(h.position - u.position, fwd));
                     }
                 }
+                // the same run with the arm-width limit switched off: the clip's own abduction, so the check below means something
+                ArmSwing.LimitAbduction = false;
+                if (mode == 2) player.SetBreath(1f);   // a tapped sprint would run out of breath over the extra seconds
+                yield return new WaitForSeconds(0.4f);
+                float rawMax = -99f; t0 = Time.time;
+                while (Time.time - t0 < 1.6f)
+                {
+                    if (mode == 2) player.SetBreath(1f);
+                    yield return null;
+                    Vector3 fwdR = Flat(player.transform.forward).normalized;
+                    foreach (bool left in new[] { true, false })
+                    {
+                        Transform u = an.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                        Transform l = an.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                        rawMax = Mathf.Max(rawMax, ArmSwing.Abduction(u.position, l.position, Vector3.Cross(Vector3.up, fwdR) * (left ? -1f : 1f)));
+                    }
+                }
+                ArmSwing.LimitAbduction = true;
+                yield return new WaitForSeconds(0.4f);
+                Debug.Log($"SMOKE INFO: {name} arm abduction without the limit: up to {rawMax:F0} deg from the body's side (limit {ArmSwing.MaxAbduction:F0})");
+                Check($"{name}: the upper arms stay close to the body, never out to the side like a T-pose (San Andreas: elbows in)",
+                    abMax < ArmSwing.MaxAbduction + 6f, $"worst {abMax:F0} deg, mean {abSum / Mathf.Max(1, n):F0} deg from the body's side (want under {ArmSwing.MaxAbduction + 6f:F0}; clip alone {rawMax:F0})");
                 m_tapping = false;
                 GameInput.overrideSprint = false;
                 GameInput.overrideMove = Vector2.zero;
