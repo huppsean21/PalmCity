@@ -785,7 +785,7 @@ namespace PalmCity
                 Vector3 p = transform.position + to / d * Mathf.Min(d, speed * dt);
                 p.y = Mathf.Lerp(p.y, target().y, Mathf.Min(1f, dt * 8f));
                 transform.position = p;
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to / d), 720f * dt);
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to / d), 360f * dt);
                 Body.SetMotion(speed, true);
                 yield return null;
             }
@@ -890,18 +890,25 @@ namespace PalmCity
         }
 
         Quaternion FacingDoor(Car car, int side) => Quaternion.LookRotation(car.transform.right * (side == Car.DriverSide ? 1f : -1f), Vector3.up);
-        /// <summary>A small tilt toward the door so the shoulder closes on the handle (SA: lean in to grab it).</summary>
-        Quaternion FacingHandle(Car car, int side) => FacingDoor(car, side) * Quaternion.Euler(8f, 0f, 0f);
         /// <summary>
-        /// Stand ~0.47 m from the handle, mostly outboard and a little toward the hinge, so the 0.44 m arm can reach
-        /// with the lean, and the rear of the door swings in front of the body rather than through it. Does not move the handle.
+        /// Stand 0.40 m outboard of the door plane (the handle sits 0.02 m outside the door, so 0.38 m from the handle)
+        /// with a small offset toward the hinge. No root pitch: SA reaches from a mostly upright stance. Does not move the handle.
         /// </summary>
         static Vector3 HandleStand(Car car, int side)
         {
             Vector3 handle = car.HandlePosition(side);
             Vector3 outboard = -car.transform.right * (side == Car.DriverSide ? 1f : -1f);
-            Vector3 at = handle + outboard * 0.42f + car.transform.forward * 0.22f;
+            Vector3 at = handle + outboard * 0.38f + car.transform.forward * 0.16f;
             return Occupant.Grounded(at + Vector3.up * 0.5f);
+        }
+
+        IEnumerator WaitPose(System.Func<float> value, float until, float timeout)
+        {
+            for (float w = 0f; w < timeout; w += Time.deltaTime)
+            {
+                if (value() >= until) yield break;
+                yield return null;
+            }
         }
 
         void ReportJack(Car car, Occupant victim)
@@ -932,7 +939,7 @@ namespace PalmCity
             }
 
             yield return GoToDoor(car, side);
-            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.18f);
+            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.25f);
 
             if (car.Driver != null || car.Wrecked)
             {
@@ -981,18 +988,19 @@ namespace PalmCity
 
             if (car.HasDoorOn(side))
             {
-                // step in to ~0.47 m from the handle and lean the shoulder in, then a hand on the handle
-                yield return Glide(() => HandleStand(car, side), () => FacingHandle(car, side), 0.2f);
+                // start the reach as we step in so the 0.25 s fade is done before the door opens (palm check still reads that frame)
                 Body.SetReach(car.HandlePosition(side), 1f, true);
-                yield return new WaitForSeconds(0.2f);
+                yield return Glide(() => HandleStand(car, side), () => FacingDoor(car, side), 0.28f);
+                yield return WaitPose(() => Body.ReachPose, 0.98f, 0.35f);
             }
             car.SetDoor(side, true);
             // step back into the gap behind the opening door so the swinging rear edge does not pass through the body
             if (car.HasDoorOn(side))
-                yield return Glide(() => Occupant.Grounded(car.ExitPositionOf(side) + Vector3.up * 0.5f), () => FacingDoor(car, side), 0.3f);
+                yield return Glide(() => Occupant.Grounded(car.ExitPositionOf(side) + Vector3.up * 0.5f), () => FacingDoor(car, side), 0.35f);
             for (float w = 0f; w < 0.5f && car.HasDoorOn(side) && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime)
                 yield return null;
             Body.ClearReach();
+            yield return WaitPose(() => 1f - Body.ReachPose, 0.85f, 0.35f);
             if (!car.HasDoorOn(side))
                 yield return new WaitForSeconds(0.25f);
 
@@ -1029,14 +1037,18 @@ namespace PalmCity
             Vector3 sillL = new Vector3(Mathf.Sign(standL.x) * (halfW - 0.08f), Mathf.Lerp(standL.y, seatL.y, 0.55f), seatL.z);
             Body.SetMotion(1.6f, true);
             bool rightFoot = side == Car.DriverSide;
+            // fade the duck in before the climb so the trunk does not fold 28 deg in one frame (the after6 horizontal dive)
             Body.SetDuck(1f);
-            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.7f), 0.55f, true, rightFoot);
+            yield return new WaitForSeconds(CharacterAnimator.PoseBlendSeconds);
+            // stay mostly door-facing on the sill step (SA: upright-ish, inside leg over the sill, head ducked under the roof)
+            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.25f), 0.7f, true, rightFoot);
             Body.ClearStepIn();
             Body.SetMotion(0f, true);
             Body.SetSeated(1f);
-            yield return Climb(car, sillL, seatL, transform.rotation, () => car.transform.rotation, 0.45f);
+            yield return Climb(car, sillL, seatL, transform.rotation, () => car.transform.rotation, 0.55f);
             Body.ClearDuck();
-            if (car.HasDoorOn(side)) Body.SetReach(car.HandlePosition(side), 1f, side != Car.DriverSide);   // pull the door to
+            yield return WaitPose(() => 1f - Body.DuckPose, 0.8f, 0.35f);
+            // do not IK the hand to the closed-door handle: that pulled the arm through the door skin (after6 seated still)
             if (npc != null) car.SlamDoor(side);   // a getaway: the door is slammed
             else car.SetDoor(side, false);
             EnteredSide = side;
@@ -1047,9 +1059,10 @@ namespace PalmCity
                 yield return Glide(() => car.SeatPosition + car.transform.up * Occupant.SeatLift, () => car.transform.rotation, 0.45f);
                 Shuffled = true;
             }
-            for (float w = 0f; w < 0.4f && car.DoorAngleOf(side) > 2f; w += Time.deltaTime)
+            for (float w = 0f; w < 0.5f && car.DoorAngleOf(side) > 2f; w += Time.deltaTime)
                 yield return null;
             Body.ClearReach();
+            yield return new WaitForSeconds(0.25f);   // a beat in the seat with the door shut before the drive camera takes over
             if (car.Driver != null || car.NpcDriver != null)
             {
                 Body.SetSeated(0f);

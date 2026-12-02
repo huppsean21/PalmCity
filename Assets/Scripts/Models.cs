@@ -148,6 +148,36 @@ namespace PalmCity
         public float Muscle => m_muscle;
         public float Fat => m_fat;
         public float Seated => m_seat;
+        /// <summary>0→1 pose fades (reach, duck, sill-step) take this long. Under ~0.15 s reads as a pop.</summary>
+        public const float PoseBlendSeconds = 0.25f;
+        const float PoseBlendPerSec = 1f / PoseBlendSeconds;
+
+        /// <summary>How far the hips-to-head line is from vertical (degrees). The after6 grab jackknife was ~24 deg.</summary>
+        public float SpineLeanFromVertical()
+        {
+            if (Anim == null) return 0f;
+            Transform hips = Anim.GetBoneTransform(HumanBodyBones.Hips);
+            Transform head = Anim.GetBoneTransform(HumanBodyBones.Head);
+            if (hips == null || head == null) return 0f;
+            Vector3 v = head.position - hips.position;
+            if (v.sqrMagnitude < 1e-6f) return 0f;
+            return Vector3.Angle(v, Vector3.up);
+        }
+        /// <summary>World position of the head bone, or a stand-in above the hips.</summary>
+        public Vector3 HeadWorld
+        {
+            get
+            {
+                if (Anim != null)
+                {
+                    Transform head = Anim.GetBoneTransform(HumanBodyBones.Head);
+                    if (head != null) return head.position;
+                }
+                return transform.position + Vector3.up * 1.7f;
+            }
+        }
+        public Transform HipBone => Anim != null ? Anim.GetBoneTransform(HumanBodyBones.Hips) : null;
+        public Transform SpineBone => Anim != null ? (Anim.GetBoneTransform(HumanBodyBones.Spine) ?? Anim.GetBoneTransform(HumanBodyBones.Chest)) : null;
         /// <summary>How fast the body is being told it moves, in metres a second.</summary>
         public float Speed => m_speed;
 
@@ -422,9 +452,7 @@ namespace PalmCity
             if (m_reachW < 0.01f || m_reachRight != rightHand) m_reachRight = rightHand;
             m_reachAt = worldTarget;
             m_reachTarget = Mathf.Clamp01(amount);
-            // a door-handle grab is a snap, not a 0.2 s blend — the check (and the eye) reads the palm on the frame the door opens
-            if (m_reachTarget >= 1f) m_reachW = 1f;
-            if (m_reachTarget <= 0f) m_reachW = 0f;
+            // fade over PoseBlendSeconds (~0.25 s). the door must not open until the palm has settled (the 0.2 m check still reads the open frame)
             if (Anim != null && m_reachTarget > 0.01f) Anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         }
         /// <summary>Lets the reaching arm go back to the clip.</summary>
@@ -461,7 +489,8 @@ namespace PalmCity
                 {
                     Vector3 axis = Vector3.Cross(transform.up, to);
                     if (axis.sqrMagnitude > 1e-6f)
-                        trunk.rotation = Quaternion.AngleAxis(16f * m_reachW, axis.normalized) * trunk.rotation;
+                        // ~11 deg at full weight: a slight shoulder dip, not the after6 16 deg jackknife
+                        trunk.rotation = Quaternion.AngleAxis(11f * m_reachW, axis.normalized) * trunk.rotation;
                 }
             }
             Vector3 palmOffset = ((m_reachRight ? PalmR : PalmL) - hand.position);
@@ -478,8 +507,7 @@ namespace PalmCity
                 Point(lower, hand, (wristAt - lower.position).normalized, 1f);
                 TwoBone(upper, lower, hand, wristAt, pole);
             }
-            // weight already snapped to 1 for a grab; if it is a blend, lerp from the clip pose we overwrote — re-read is not available,
-            // so at weight 1 the solve above is the pose; at partial weight leave the last solve (we snap on a handle grab).
+            // arm IK weight is applied in ReachIK (SetIKPositionWeight); this trunk lean already scales with m_reachW
         }
 
         float m_stepIn, m_stepInTarget, m_stepPhase;
@@ -495,8 +523,7 @@ namespace PalmCity
             m_stepInTarget = Mathf.Clamp01(amount);
             if (m_stepInTarget > 0.01f) m_stepRight = rightFoot;
             m_stepPhase = Mathf.Clamp01(phase);
-            if (m_stepInTarget >= 1f) m_stepIn = 1f;
-            if (m_stepInTarget <= 0f) { m_stepIn = 0f; m_stepPhase = 0f; }
+            // fade; a snap here was a one-frame leg pop into the climb
         }
         public void ClearStepIn() { m_stepInTarget = 0f; }
 
@@ -537,8 +564,6 @@ namespace PalmCity
         public void SetDuck(float amount)
         {
             m_duckTarget = Mathf.Clamp01(amount);
-            if (m_duckTarget >= 1f) m_duck = 1f;
-            if (m_duckTarget <= 0f) m_duck = 0f;
         }
         public void ClearDuck() { m_duckTarget = 0f; }
         public void ApplyDuckNow() => ApplyDuck();
@@ -895,9 +920,9 @@ namespace PalmCity
             float dt = Time.deltaTime;
             float moving = Mathf.Clamp01(m_speed / 1.2f);
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
-            m_reachW = Mathf.MoveTowards(m_reachW, m_reachTarget, dt * 6f);
-            m_stepIn = Mathf.MoveTowards(m_stepIn, m_stepInTarget, dt * 8f);
-            m_duck = Mathf.MoveTowards(m_duck, m_duckTarget, dt * 6f);
+            m_reachW = Mathf.MoveTowards(m_reachW, m_reachTarget, dt * PoseBlendPerSec);
+            m_stepIn = Mathf.MoveTowards(m_stepIn, m_stepInTarget, dt * PoseBlendPerSec);
+            m_duck = Mathf.MoveTowards(m_duck, m_duckTarget, dt * PoseBlendPerSec);
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
