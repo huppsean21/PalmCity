@@ -395,14 +395,26 @@ namespace PalmCity
                 bool oldCovers = true, newClear = true, comesBack = true;
                 foreach (var kind in kinds)
                 {
-                    Transform ct = Camera.main.transform;
-                    Vector3 flat = Vector3.ProjectOnPlane(ct.forward, Vector3.up).normalized;
-                    Vector3 at = ct.position + flat * 0.9f;
-                    GameObject post = Prims.Make(PrimitiveType.Cylinder, "Smoke " + kind.name, null, new Vector3(at.x, groundY + kind.height * 0.5f, at.z),
-                        new Vector3(kind.width, kind.height * 0.5f, kind.width), Color.white, true, Surface.Paint);
+                    // charcoal, not white: a white pole vanished against the pale sand and the coverage
+                    // measure (0.05 channel delta) could not see it. Place it after the camera has settled,
+                    // on the line from the lens to the player (about a third of the way), so it fills the
+                    // shot. The first run put it 0.9 m in front of a camera that then moved, so the old
+                    // camera only saw 0.0–0.1 % (the "before" still had no post in it).
+                    System.Action<GameObject> placeOnView = go =>
+                    {
+                        Transform ct = Camera.main.transform;
+                        Vector3 aim = player.transform.position + Vector3.up * 1.2f;
+                        Vector3 onLine = Vector3.Lerp(ct.position, aim, 0.35f);
+                        go.transform.position = new Vector3(onLine.x, groundY + kind.height * 0.5f, onLine.z);
+                        Physics.SyncTransforms();
+                    };
+                    GameObject post = Prims.Make(PrimitiveType.Cylinder, "Smoke " + kind.name, null,
+                        player.transform.position + Vector3.up * (kind.height * 0.5f),
+                        new Vector3(kind.width, kind.height * 0.5f, kind.width),
+                        new Color(0.16f, 0.14f, 0.12f), true, Surface.Paint);
                     props.Add(post);
                     Renderer pr = post.GetComponent<Renderer>();
-                    Physics.SyncTransforms();
+                    placeOnView(post);
                     System.Func<float> postShare = () =>
                     {
                         Transform c2 = Camera.main.transform;
@@ -421,7 +433,9 @@ namespace PalmCity
                         return ch / (float)seen.Length;
                     };
                     CameraRig.LegacyForTest = true;
-                    yield return new WaitForSeconds(1.0f);
+                    yield return new WaitForSeconds(0.6f);
+                    placeOnView(post);
+                    yield return null;
                     float oldShare = postShare();
                     if (cam != null && kind.name == "lamp post")
                     {
@@ -431,7 +445,9 @@ namespace PalmCity
                         Object.Destroy(tex);
                     }
                     CameraRig.LegacyForTest = false;
-                    yield return new WaitForSeconds(1.0f);
+                    yield return new WaitForSeconds(0.6f);
+                    placeOnView(post);
+                    yield return new WaitForSeconds(0.3f); // one HideThinPosts pass on the new line
                     float newShare = postShare();
                     int hidden = game.Rig.HiddenPosts;
                     if (cam != null && kind.name == "lamp post")
