@@ -452,9 +452,28 @@ namespace PalmCity
             if (top.normal.y < 0.35f) return false;
             rise = top.point.y - feet.y;
             if (rise <= 0.02f || rise > maxStep + 0.02f) return false;
-            // a car, a low wall, or any body that stands taller than a step: the landing probe can
-            // hit a bumper or lip inside stepOffset even though the object itself is not a kerb
-            if (hit.collider.bounds.max.y - feet.y > maxStep + 0.02f) return false;
+            // local shape, not collider bounds: a kerb or stair baked into a sidewalk or a building mesh
+            // would have tall bounds and would be rejected as a wall. The space above the landing must
+            // fit the capsule, and the next 0.3 m beyond the lip must not rise again past stepOffset
+            // (a bumper or the rest of a 0.5 m wall would fail one of those).
+            Vector3 land = top.point;
+            float capR = Mathf.Max(0.05f, m_controller.radius * 0.9f);
+            Vector3 capBot = land + Vector3.up * (capR + 0.06f);
+            Vector3 capTop = land + Vector3.up * (m_controller.height - capR);
+            foreach (Collider c in Physics.OverlapCapsule(capBot, capTop, capR, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (c == null || c == hit.collider || c == top.collider || SlideIgnore(c)) continue;
+                if (c.transform == transform || c.transform.IsChildOf(transform)) continue;
+                return false;
+            }
+            Vector3 inward = -flatN;
+            if (want.sqrMagnitude > 0.0001f) { Vector3 w = want; w.y = 0f; if (w.sqrMagnitude > 0.0001f) inward = w.normalized; }
+            Vector3 ahead = land + inward * 0.3f;
+            ahead.y = feet.y + maxStep + 0.08f;
+            if (Physics.Raycast(ahead, Vector3.down, out RaycastHit next, maxStep + 0.3f, ~0, QueryTriggerInteraction.Ignore)
+                && !SlideIgnore(next.collider)
+                && next.point.y - feet.y > maxStep + 0.02f)
+                return false;
             return true;
         }
 
