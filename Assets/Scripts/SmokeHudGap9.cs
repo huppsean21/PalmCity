@@ -612,12 +612,7 @@ namespace PalmCity
         static void PlaceOrHoldCar(Car car, Vector3 pos, Quaternion rot)
         {
             if (car == null) return;
-            car.transform.SetPositionAndRotation(pos, rot);
-            if (car.Body == null) return;
-            car.Body.position = pos;
-            car.Body.rotation = rot;
-            car.Body.linearVelocity = car.transform.forward * 8f;
-            car.Body.angularVelocity = Vector3.zero;
+            car.TeleportTo(pos, rot);
             car.CoastUntil = Time.time + 20f;
         }
 
@@ -797,7 +792,6 @@ namespace PalmCity
                 if (game.Clock != null) { game.Clock.SetHour(savedHour); game.Clock.frozen = savedFrozen; }
                 arms.SetAmmo(new int[] { 0, 0, 0, 0 });
                 HudCapture.LegacyNoTextForTest = false;
-                diag.Dispose();
             }
 
             float elapsed = Time.unscaledTime - t0;
@@ -867,6 +861,7 @@ namespace PalmCity
                 dl.Add("--- car hits ---");
                 dl.AddRange(Car.HitLog);
                 File.WriteAllLines(Path.Combine(Path.GetDirectoryName(path), "hudplay_diag.txt"), dl);
+                diag.Dispose();
             }
             catch (System.Exception) { }
 

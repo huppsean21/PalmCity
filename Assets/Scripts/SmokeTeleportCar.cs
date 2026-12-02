@@ -178,5 +178,90 @@ namespace PalmCity
             foreach (string l in lines) Debug.Log("SMOKE INFO: RADAR-PERF downtown " + l);
             yield return null;
         }
+
+        IEnumerator ExplodeSpeedChecks(Game game, PlayerController player)
+        {
+            bool prevLegacy = Car.LegacyExplodeUsesTotalSpeedForTest;
+            bool prevOverride = GameInput.overrideEnabled;
+            Vector2 prevMove = GameInput.overrideMove;
+            Vector3 start = StreetLevel(game.City.PlayerSpawn, District.Downtown);
+            player.Teleport(start, Quaternion.identity);
+            yield return new WaitForSeconds(0.4f);
+
+            bool[] exploded = new bool[2];
+            float[] drop = new float[2];
+            float[] impact = new float[2];
+            try
+            {
+                GameInput.overrideEnabled = true;
+                GameInput.overrideMove = Vector2.zero;
+                for (int v = 0; v < 2; v++)
+                {
+                    Car.LegacyExplodeUsesTotalSpeedForTest = v == 0; // 0 = old total-speed rule
+                    Car.HitLog.Clear();
+                    Vector3 carPos = StreetLevel(start + Vector3.right * (v * 8f) + Vector3.forward * 10f, WorldMap.DistrictAt(start));
+                    Car car = Car.Spawn(CarType.Sedan, carPos + Vector3.up * 0.2f, Quaternion.LookRotation(Vector3.forward));
+                    yield return null;
+                    if (car.Body != null)
+                    {
+                        Vector3 lifted = car.transform.position + Vector3.up * 1.2f;
+                        car.Body.position = lifted;
+                        car.transform.position = lifted;
+                        car.SetPeakHeightForTest(lifted.y);
+                        car.Body.linearVelocity = car.transform.forward * 30f + Vector3.down * 4f;
+                        car.Body.angularVelocity = Vector3.zero;
+                    }
+                    float t0 = Time.time;
+                    while (Time.time - t0 < 2f && !car.Exploded)
+                        yield return null;
+                    exploded[v] = car.Exploded;
+                    drop[v] = car.PeakHeight - car.transform.position.y;
+                    impact[v] = 0f;
+                    foreach (string h in Car.HitLog)
+                    {
+                        int i = h.IndexOf("impact=");
+                        if (i < 0) continue;
+                        float im;
+                        if (float.TryParse(h.Substring(i + 7).Split(' ')[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out im) && im > impact[v])
+                            impact[v] = im;
+                    }
+                    Debug.Log($"SMOKE INFO: EXPL-01 variant {(v == 0 ? "old" : "new")} exploded={car.Exploded} wrecked={car.Wrecked} hp={car.health:F0} drop={drop[v]:F2} maxImpact={impact[v]:F1} hits={Car.HitLog.Count}");
+                    Object.Destroy(car.gameObject);
+                    yield return null;
+                }
+
+                Car.LegacyExplodeUsesTotalSpeedForTest = false;
+                Vector3 dropPos = StreetLevel(start + Vector3.right * 20f + Vector3.forward * 10f, WorldMap.DistrictAt(start));
+                Car falling = Car.Spawn(CarType.Sedan, dropPos + Vector3.up * 0.2f, Quaternion.identity);
+                yield return null;
+                if (falling.Body != null)
+                {
+                    Vector3 lifted = falling.transform.position + Vector3.up * 13.5f;
+                    falling.Body.position = lifted;
+                    falling.transform.position = lifted;
+                    falling.SetPeakHeightForTest(lifted.y);
+                    falling.Body.linearVelocity = Vector3.zero;
+                }
+                float t1 = Time.time;
+                while (Time.time - t1 < 4f && !falling.Exploded)
+                    yield return null;
+                Check("EXPL-02 a 13 m drop still blows the car up", falling.Exploded && falling.Wrecked,
+                    $"exploded={falling.Exploded} wrecked={falling.Wrecked} drop={falling.PeakHeight - falling.transform.position.y:F1} y={falling.transform.position.y:F1}");
+                Object.Destroy(falling.gameObject);
+            }
+            finally
+            {
+                Car.LegacyExplodeUsesTotalSpeedForTest = prevLegacy;
+                GameInput.overrideEnabled = prevOverride;
+                GameInput.overrideMove = prevMove;
+            }
+            Check("EXPL-01 a fast car landing from a short hop does not explode",
+                !exploded[1] && drop[1] < 12f && impact[1] > 22f,
+                $"new exploded={exploded[1]} drop={drop[1]:F2} maxImpact={impact[1]:F1}");
+            Check("EXPL-01 old: the same hop on the old total-speed rule fails the same bar",
+                exploded[0] && drop[0] < 12f && impact[0] > 22f,
+                $"old exploded={exploded[0]} drop={drop[0]:F2} maxImpact={impact[0]:F1}");
+            yield return null;
+        }
     }
 }

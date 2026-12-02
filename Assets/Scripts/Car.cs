@@ -769,8 +769,11 @@ namespace PalmCity
                 Driver.health = Mathf.Max(1f, Driver.health - LastDriverHurt);
                 if (Game.Instance != null && Game.Instance.Rig != null) Game.Instance.Rig.Jolt(Mathf.Clamp(impact / 12f, 0.5f, 3f));
             }
-            // a long drop (tests lift the car; kerbs never reach this)
-            if (!Exploded && kerb && (impact > 22f || PeakHeight - transform.position.y > 12f))
+            // a long drop (tests lift the car) blows the car up. The 22 m/s trigger is the downward
+            // speed into the ground, not the total impact: a car doing 30 m/s along the road that
+            // kisses the asphalt after a small hop used to explode because kerb && |v| > 22.
+            // The 12 m fall bar is unchanged (PeakHeight, and the same check in FixedUpdate).
+            if (!Exploded && kerb && (HardLanding(collision, impact) || PeakHeight - transform.position.y > 12f))
                 Explode();
             if (impact < 5f || Time.time - m_lastCrashTime < 0.25f)
                 return;
@@ -890,10 +893,31 @@ namespace PalmCity
         public float PeakHeight { get; private set; }
         public VehicleDeform Deform { get; private set; }
 
+        /// <summary>Test only: the old explode rule, which treated any 22 m/s impact on the ground as a long drop, including a fast car rolling onto asphalt.</summary>
+        public static bool LegacyExplodeUsesTotalSpeedForTest;
+
+        static bool HardLanding(Collision collision, float impact)
+        {
+            if (LegacyExplodeUsesTotalSpeedForTest)
+                return impact > 22f;
+            // downward closing speed along the contact normal (ground's up)
+            if (collision.contactCount == 0)
+                return false;
+            float intoGround = Vector3.Dot(collision.relativeVelocity, -collision.GetContact(0).normal);
+            return intoGround > 22f;
+        }
+
         /// <summary>Records the current height as a fall peak (used after a test lifts the car).</summary>
         public void RecordHeight()
         {
             PeakHeight = Mathf.Max(PeakHeight, transform.position.y);
+        }
+
+        /// <summary>Test only: set the fall peak (a lifted car, or a reset after a hop that must not count as a 12 m drop).</summary>
+        public void SetPeakHeightForTest(float y)
+        {
+            PeakHeight = y;
+            m_wasAirborne = true;
         }
 
         /// <summary>Takes damage from bullets and hard crashes. At zero the car blows up.</summary>
