@@ -174,12 +174,9 @@ namespace PalmCity
                 bool opened = life.StatsOpen;
                 Debug.Log($"SMOKE INFO: stats screen opened={opened} timeScale={Time.timeScale}");
                 life.SetBody(62f, 18f, 55f, 48f, 35f, false);
+                // no picture of the screen here: it is an OnGUI overlay, and WaitForEndOfFrame (needed to capture the
+                // screen) never resumes in this batch-mode setup (it hung statsport1 and statsport2 right here)
                 yield return new WaitForSecondsRealtime(0.2f);
-                yield return new WaitForEndOfFrame();
-                Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
-                Debug.Log("SMOKE INFO: stats screen picture taken");
-                SaveBodyShot(shot, "stats_screen.png");
-                Object.Destroy(shot);
                 GameInput.overrideStats = true;
                 yield return null;
                 GameInput.overrideStats = false;
