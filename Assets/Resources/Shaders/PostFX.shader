@@ -196,11 +196,11 @@ Shader "Hidden/PalmCity/PostFX"
         float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(-V, up)), 5.0);
         [loop] for (int r = 0; r < 3; r++)
         {
-            float ang = (noise + r * 0.3333) * 6.2831853;
+            float ang = (r + 0.25) * 2.0943951;   // fixed directions: per-pixel random ones left a stipple over the whole wet street
             float3 N = normalize(up + (right * cos(ang) + fwd * sin(ang)) * 0.045 + (right + fwd) * rip * 0.006);
             float3 R = reflect(V, N);
             if (dot(R, up) <= 0.0) continue;
-            float t = 0.4 + frac(noise * 7.13 + r * 0.37) * 0.4;
+            float t = 0.4 + frac(noise * 7.13 + r * 0.37) * 0.12;
             [loop] for (int k = 0; k < 28; k++)
             {
                 float3 Q = P + R * t;
