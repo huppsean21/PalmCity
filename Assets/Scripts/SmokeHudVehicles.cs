@@ -954,9 +954,12 @@ namespace PalmCity
         {
             if (cam == null || struck == null) return;
             Transform t = struck.transform;
-            Vector3 rear = t.position - t.forward * (struck.Size.z * 0.5f) + Vector3.up * 0.6f;
-            Vector3 eye = ClearEye(rear, rear + t.right * 4.6f + t.forward * 1.2f + Vector3.up * 0.9f);
-            var rt = RenderView(cam, eye, rear, 36f, 1600, 900);
+            // bumper-on, a little off to the side so a fold has shape: the earlier 4.6 m side-on
+            // eye showed the flanks and two flush bumpers, and hid the crumple.
+            Vector3 rear = t.position - t.forward * (struck.Size.z * 0.5f) + Vector3.up * 0.55f;
+            Vector3 wanted = rear - t.forward * 3.0f + t.right * 1.15f + Vector3.up * 0.55f;
+            Vector3 eye = ClearEye(rear, wanted);
+            var rt = RenderView(cam, eye, rear, 34f, 1600, 900);
             SaveShot(rt, file);
             Object.Destroy(rt);
         }
