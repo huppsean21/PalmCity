@@ -22,17 +22,70 @@ namespace PalmCity
         /// <summary>A teleport or respawn this far (m) is a new area: fill it before the first visible frame.</summary>
         public const float Relocate = 20f;
 
+        /// <summary>How much of the screen is covered by the load / fade / respawn black (0 = clear, 1 = fully covered).</summary>
+        public static float Cover { get; private set; }
+        /// <summary>True when the black actually covers the picture (Cover at least 0.95).</summary>
+        public const float CoveredAt = 0.95f;
+        public static bool ScreenCovered => Cover >= CoveredAt;
         /// <summary>
-        /// True while the world is not on screen: loading, a fade to black, or the moment of a long teleport /
-        /// respawn before the first visible frame. The ring may fill in view then. Once this is false, only hidden
-        /// placements are allowed.
+        /// True only while the screen is actually covered. The ring may fill in view then, because nobody sees the
+        /// people appear. This is not a separate switch: it follows <see cref="ScreenCovered"/>.
         /// </summary>
-        public static bool Concealed { get; private set; }
+        public static bool Concealed => ScreenCovered;
+        /// <summary>Seconds to fade the black off after a fill.</summary>
+        public const float FadeSeconds = 0.4f;
+        static bool s_fading;
 
-        /// <summary>Hold the screen as hidden (a fade, a load). Pair with <see cref="Reveal"/>.</summary>
-        public static void Conceal() { Concealed = true; }
-        /// <summary>The world is on screen again: the hidden-only ring takes over.</summary>
-        public static void Reveal() { Concealed = false; }
+        /// <summary>Cover the screen with black now (a load, a fade, a respawn, a long teleport).</summary>
+        public static void Conceal() { Cover = 1f; s_fading = false; }
+        /// <summary>Start fading the black off: the hidden-only ring takes over once the cover drops below CoveredAt.</summary>
+        public static void Reveal() { s_fading = true; }
+
+        /// <summary>Advance a fade. Called every frame from the game loop.</summary>
+        public static void Tick(float dt)
+        {
+            if (!s_fading) return;
+            Cover = Mathf.MoveTowards(Cover, 0f, dt / FadeSeconds);
+            if (Cover <= 0f) { Cover = 0f; s_fading = false; }
+        }
+
+        /// <summary>True when this frame's picture is actually dark enough to count as covered (mean luma).</summary>
+        public const float CoveredLuma = 0.06f;
+
+        /// <summary>
+        /// Draw the load / fade / respawn black onto the camera's picture, so Concealed is only ever true while
+        /// the screen is actually covered. Called from the post-effects, after the world has been drawn.
+        /// </summary>
+        public static void ApplyCover(RenderTexture dest)
+        {
+            if (Cover < 0.01f || dest == null) return;
+            if (s_fadeMat == null)
+            {
+                Shader sh = Shader.Find("Hidden/Internal-Colored") ?? Shader.Find("Sprites/Default");
+                if (sh == null) return;
+                s_fadeMat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
+                s_fadeMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                s_fadeMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                s_fadeMat.SetInt("_ZWrite", 0);
+                s_fadeMat.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+                s_fadeMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            }
+            var prev = RenderTexture.active;
+            RenderTexture.active = dest;
+            s_fadeMat.SetPass(0);
+            GL.PushMatrix();
+            GL.LoadOrtho();
+            GL.Begin(GL.QUADS);
+            GL.Color(new Color(0f, 0f, 0f, Cover));
+            GL.Vertex3(0f, 0f, 0f);
+            GL.Vertex3(1f, 0f, 0f);
+            GL.Vertex3(1f, 1f, 0f);
+            GL.Vertex3(0f, 1f, 0f);
+            GL.End();
+            GL.PopMatrix();
+            RenderTexture.active = prev;
+        }
+        static Material s_fadeMat;
 
         /// <summary>
         /// Fill the player's ring now. Call for game start, a respawn, a long teleport, or during a fade: people
@@ -42,8 +95,8 @@ namespace PalmCity
         public static void PopulateAround(Vector3 centre)
         {
             if (!Density.HostSpawns) return;
-            bool held = Concealed;
-            Concealed = true;
+            bool held = ScreenCovered;
+            Conceal();
             try
             {
                 if (Pedestrians.Instance != null) Pedestrians.Instance.FillAround(centre);
@@ -51,7 +104,7 @@ namespace PalmCity
             }
             finally
             {
-                if (!held) Concealed = false;
+                if (!held) Reveal();
             }
         }
 

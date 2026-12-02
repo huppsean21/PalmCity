@@ -392,6 +392,8 @@ if (parts.Length >= 12
 
         void Update()
         {
+            AmbientRing.Tick(Time.unscaledDeltaTime);
+
             // Esc or Start
             if (GameInput.PauseDown)
                 SetPaused(!Paused);

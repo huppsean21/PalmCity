@@ -253,6 +253,7 @@ namespace PalmCity
             body.transform.SetPositionAndRotation(at, face);
             body.AmbientFrame = Time.frameCount;
             body.AmbientOpen = !AmbientRing.Concealed;
+            body.AmbientCovered = AmbientRing.ScreenCovered;
             s.goal = NextGoal(s, at);
             if (mate != null)
             {
@@ -261,6 +262,7 @@ namespace PalmCity
                 mate.transform.SetPositionAndRotation(mateAt, Quaternion.LookRotation(at - mateAt));
                 mate.AmbientFrame = Time.frameCount;
                 mate.AmbientOpen = !AmbientRing.Concealed;
+                mate.AmbientCovered = AmbientRing.ScreenCovered;
                 m2.goal = NextGoal(m2, mateAt);
                 m_people.Add(m2);
             }

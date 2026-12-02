@@ -280,6 +280,7 @@ namespace PalmCity
             if (!placed) return false;
             p.AmbientFrame = Time.frameCount;
             p.AmbientOpen = !AmbientRing.Concealed;
+            p.AmbientCovered = AmbientRing.ScreenCovered;
             p.UnseenFor = 0f;
             // the hood: some of the people on its corners are gang members
             p.SetGang(g.gang && Random.value < 0.4f);
@@ -470,6 +471,8 @@ namespace PalmCity
         public int AmbientFrame;
         /// <summary>True when they were placed while the world was on screen. Tests count only these as pop-ins; a concealed fill (load, fade, teleport) may place people in view.</summary>
         public bool AmbientOpen;
+        /// <summary>True when they were placed while the screen was actually covered (the only legal conceal fill).</summary>
+        public bool AmbientCovered;
         SkinnedMeshRenderer[] m_skins = new SkinnedMeshRenderer[0];
         float m_lodTime;
         int m_lodSlot;
@@ -497,6 +500,7 @@ namespace PalmCity
             Stationed = false;
             AmbientFrame = 0;
             AmbientOpen = false;
+            AmbientCovered = false;
             UnseenFor = 0f;
             Ragdoll.Clear(m_anim);
             m_playing = null;

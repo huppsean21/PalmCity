@@ -142,6 +142,7 @@ namespace PalmCity
             if (m_material == null)
             {
                 Graphics.Blit(source, destination);
+                AmbientRing.ApplyCover(destination);
                 return;
             }
 
@@ -220,6 +221,7 @@ namespace PalmCity
 
             m_material.SetTexture("_BloomTex", m_chain[0]);
             Graphics.Blit(source, destination, m_material, 3);
+            AmbientRing.ApplyCover(destination);
             if (ao != null)
                 RenderTexture.ReleaseTemporary(ao);
             if (wet != null)

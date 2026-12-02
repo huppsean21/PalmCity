@@ -8,7 +8,10 @@ namespace PalmCity
     /// The ambient people ring (PC_ONLY=ambient): the people who exist end up near the player wherever they go, and
     /// nobody ever appears in view. Bars are fixed here, before any result:
     ///  - no one the ring (or the park) places is in the camera's view, unblocked, within 40 m on the frame they
-    ///    appear (watched every frame over a tour of five places with the camera turning, 40+ spawns watched);
+    ///    appear after the first visible frame (watched every frame over a tour of five places with the camera
+    ///    turning, 40+ spawns watched);
+    ///  - Concealed is only ever true while the picture is actually covered (a load, fade or respawn black), and
+    ///    any placement while Concealed with the screen still visible counts as a pop-in;
     ///  - most of the crowd stays near the player at every place (at least 60% within 60 m, at least 25 within 60 m);
     ///  - the frame time with the ring is no worse than 10% above the earlier, wider ring's, same place, same level.
     /// </summary>
@@ -39,12 +42,20 @@ namespace PalmCity
                 ("suburbs", DistrictSpot(District.Suburbs)),
             };
 
-            // ---- nobody pops in: every person the ring places is watched on the frame they appear ----
-            int watched = 0, popIns = 0, withinView = 0;
-            string first = "";
+            // ---- nobody pops in; Concealed is only true while the picture is actually black ----
+            int watched = 0, popIns = 0, withinView = 0, concealSamples = 0, uncoverFails = 0, loophole = 0;
+            string first = "", uncoverFirst = "";
             var testedAt = new Dictionary<Pedestrian, int>();
             string nearInfo = "";
             bool nearOk = true;
+            float MeanLuma(Texture2D tex)
+            {
+                Color32[] px = tex.GetPixels32();
+                double sum = 0;
+                for (int i = 0; i < px.Length; i++)
+                    sum += (0.2126 * px[i].r + 0.7152 * px[i].g + 0.0722 * px[i].b) / 255.0;
+                return px.Length > 0 ? (float)(sum / px.Length) : 1f;
+            }
             foreach (var spot in spots)
             {
                 player.Teleport(spot.at, Quaternion.LookRotation(Vector3.forward));
@@ -58,16 +69,41 @@ namespace PalmCity
                     if (rig != null) rig.yaw += 60f * Time.deltaTime;
                     yield return null;
                     Vector3 pp = player.transform.position;
+                    float luma = -1f;
+                    float LumaNow()
+                    {
+                        if (luma < 0f)
+                        {
+                            Texture2D shot = RenderView(cam, cam.transform.position, cam.transform.position + cam.transform.forward, cam.fieldOfView, 80, 45);
+                            luma = MeanLuma(shot);
+                            Object.Destroy(shot);
+                        }
+                        return luma;
+                    }
+                    if (AmbientRing.Concealed)
+                    {
+                        concealSamples++;
+                        if (!AmbientRing.ScreenCovered || LumaNow() > AmbientRing.CoveredLuma)
+                        {
+                            uncoverFails++;
+                            if (uncoverFirst.Length < 200) uncoverFirst += $"[{spot.name} cover={AmbientRing.Cover:F2} luma={LumaNow():F3}] ";
+                        }
+                    }
                     var everyone = new List<Pedestrian>(people.All);
                     if (game.Park != null) everyone.AddRange(game.Park.Bodies());
                     foreach (Pedestrian q in everyone)
                     {
-                        // only placements after the first visible frame: a concealed fill (load, fade, teleport)
-                        // may put people in view, because nobody sees them appear
-                        if (q == null || !q.AmbientOpen || q.Dead) continue;
+                        if (q == null || q.Dead || q.AmbientFrame == 0) continue;
                         if (testedAt.TryGetValue(q, out int seenFrame) && seenFrame == q.AmbientFrame) continue;
                         testedAt[q] = q.AmbientFrame;
                         if (Time.frameCount - q.AmbientFrame > 1) continue;   // placed in an earlier frame, not watched live
+                        // a conceal-exemption placement while the picture is still visible is a pop-in loophole
+                        if (!q.AmbientOpen && (!q.AmbientCovered || !AmbientRing.ScreenCovered || LumaNow() > AmbientRing.CoveredLuma))
+                        {
+                            loophole++;
+                            if (first.Length < 200) first += $"[loophole {spot.name} cover={AmbientRing.Cover:F2} luma={LumaNow():F3}] ";
+                        }
+                        if (!q.AmbientOpen) continue;   // legal fill while the screen was black: not a visible pop-in
                         watched++;
                         Vector3 chest = q.transform.position + Vector3.up * 1.2f;
                         Vector3 v = cam.WorldToViewportPoint(chest);
@@ -102,6 +138,12 @@ namespace PalmCity
             Check("nobody pops in after the first visible frame: no one the ambient ring places appears inside the camera's view within 40 m (unblocked)",
                 popIns == 0 && watched >= 40,
                 $"pop-ins={popIns} watched={watched} (spawned within the view but hidden behind cover: {withinView}) {first}");
+            Check("Concealed is only ever true while the screen is actually covered (load, fade or respawn black)",
+                concealSamples >= 5 && uncoverFails == 0,
+                $"samples={concealSamples} uncovered={uncoverFails} {uncoverFirst}");
+            Check("any placement while Concealed with the screen visible counts as a pop-in",
+                loophole == 0,
+                $"loophole placements={loophole} {first}");
             Check("the people who exist are round the player wherever they go (at least 60% within 60 m, and 25+)", nearOk, nearInfo);
 
             // ---- frame time: the ring is no heavier than the earlier, wider one (same place, same level, same noon) ----
