@@ -24,7 +24,8 @@ namespace PalmCity
             life.SetBody(30f, 5f, 40f, 30f, 20f, false);
             bool onBench = life.Begin(life.Find(Lifestyle.Kind.Bench));
             yield return new WaitForSeconds(0.8f);
-            yield return new WaitForEndOfFrame();   // after LateUpdate: the pose, not the animator's raw bones
+            yield return null;   // (WaitForEndOfFrame never resumes in -batchmode, it hung posesport2) a coroutine resumes before the animator runs, so the bones still hold last frame's finished pose
+            yield return null;
             {
                 CharacterAnimator body = player.Body;
                 Transform hipsB = body.Hips, headB = body.Anim.GetBoneTransform(HumanBodyBones.Head);
