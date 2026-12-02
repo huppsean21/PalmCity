@@ -328,6 +328,9 @@ namespace PalmCity
                 && !Physics.CapsuleCast(bot - want * 0.25f, top - want * 0.25f, r, want, out hit, 0.9f, ~0, QueryTriggerInteraction.Ignore))
                 return Vector3.zero;
             if (SlideIgnore(hit.collider)) return Vector3.zero;
+            // a kerb or stair inside stepOffset is not a wall: skirting it (ticket 133) skated the planted foot
+            // at a 0.12 m park kerb the capsule's lower sphere had already hit as a vertical face
+            if (IsStep(hit, want, out _)) { headOn = 0f; return Vector3.zero; }
             Vector3 flatN = new Vector3(hit.normal.x, 0f, hit.normal.z);
             headOn = flatN.sqrMagnitude > 0.01f ? Mathf.Clamp01(Vector3.Dot(want, -flatN.normalized)) : 1f;
             Vector3 n = hit.normal;
@@ -422,7 +425,52 @@ namespace PalmCity
             Vector3 p = transform.position + m_controller.center;
             float h = m_controller.height, r = Mathf.Max(0.05f, m_controller.radius * 0.92f);
             Vector3 bot = p + Vector3.down * (h * 0.5f - r), top = p + Vector3.up * (h * 0.5f - r);
-            return !(Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, dist, ~0, QueryTriggerInteraction.Ignore) && !SlideIgnore(hit.collider));
+            if (!Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, dist, ~0, QueryTriggerInteraction.Ignore) || SlideIgnore(hit.collider))
+                return true;
+            return IsStep(hit, want, out _);
+        }
+
+        /// <summary>A short ledge the capsule should step onto (a kerb, a stair), not a wall to skirt.
+        /// Unity's CharacterController often treats a thin box shorter than the capsule radius as a wall
+        /// because the lower sphere hits the vertical face with a flat normal — that is why a 0.12 m
+        /// park kerb inside the 0.4 m stepOffset still skated the planted foot (ticket 133 spawnSprint).</summary>
+        bool IsStep(RaycastHit hit, Vector3 want, out float rise)
+        {
+            rise = 0f;
+            if (m_controller == null || hit.collider == null) return false;
+            float maxStep = m_controller.stepOffset;
+            Vector3 feet = transform.position;
+            Vector3 flatN = new Vector3(hit.normal.x, 0f, hit.normal.z);
+            if (flatN.sqrMagnitude < 0.0001f) flatN = -new Vector3(want.x, 0f, want.z);
+            flatN.Normalize();
+            // sample the top just inside the face (the hit is usually on the vertical lip)
+            Vector3 probe = hit.point - flatN * Mathf.Max(0.12f, m_controller.radius * 0.35f);
+            probe.y = feet.y + maxStep + 0.08f;
+            if (!Physics.Raycast(probe, Vector3.down, out RaycastHit top, maxStep + 0.3f, ~0, QueryTriggerInteraction.Ignore))
+                return false;
+            if (SlideIgnore(top.collider)) return false;
+            if (top.normal.y < 0.35f) return false;
+            rise = top.point.y - feet.y;
+            return rise > 0.02f && rise <= maxStep + 0.02f;
+        }
+
+        /// <summary>When the controller failed to climb a step-able ledge, lift onto it and take the forward step.
+        /// San Andreas walks and sprints up a kerb; we must not skate the planted foot or skirt along it.</summary>
+        bool TryStepUp(Vector3 want, float speed, float dt)
+        {
+            if (m_controller == null || want.sqrMagnitude < 0.01f || dt <= 0f) return false;
+            want.y = 0f; want.Normalize();
+            Vector3 feet = transform.position;
+            float r = Mathf.Max(0.05f, m_controller.radius * 0.7f);
+            Vector3 bot = feet + Vector3.up * 0.04f;
+            Vector3 top = feet + Vector3.up * Mathf.Max(0.12f, m_controller.stepOffset * 0.4f);
+            if (!Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, m_controller.radius + 0.28f, ~0, QueryTriggerInteraction.Ignore))
+                return false;
+            if (SlideIgnore(hit.collider) || !IsStep(hit, want, out float rise)) return false;
+            float lift = rise + m_controller.skinWidth + 0.02f;
+            m_controller.Move(Vector3.up * lift);
+            m_controller.Move(want * speed * dt);
+            return true;
         }
         Collider m_slideCollider;
 
@@ -658,7 +706,15 @@ namespace PalmCity
             m_controller.Move(velocity * dt);
             float headOn = 1f;
             Vector3 wantFlat = heading; wantFlat.y = 0f;
-            Vector3 slid = SlideAlong(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt, out headOn);
+            Vector3 movedH = transform.position - before; movedH.y = 0f;
+            float wantStep = Mathf.Max(m_groundSpeed, 0.2f) * dt;
+            Vector3 slid = Vector3.zero;
+            // if a kerb stopped the capsule (Unity often won't climb a lip shorter than the radius), step up
+            if (wantFlat.sqrMagnitude > 0.01f && wantStep > 0.001f && movedH.magnitude < wantStep * 0.4f
+                && TryStepUp(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt))
+                headOn = 0f;
+            else
+                slid = SlideAlong(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt, out headOn);
             if (slid.sqrMagnitude > 0.0001f && !locked && !committed)
             {
                 Vector3 alongH = slid; alongH.y = 0f;
