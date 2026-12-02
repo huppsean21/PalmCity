@@ -653,7 +653,7 @@ namespace PalmCity
             Sign(room, "poster_nopain", new Vector3(-2.2f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
             Sign(room, "poster_lift", new Vector3(1.6f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
             Sign(room, "poster_pump", new Vector3(-1.0f, 1.9f, -hz + 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
-            Sign(room, "poster_lift", new Vector3(hx - 0.12f, 1.9f, -5.45f), Quaternion.Euler(0f, 90f, 0f), new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(3.0f, 1.9f, -hz + 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
 
             // more kit, like an SA gym: a squat rack, a cable machine, a second treadmill, kettlebells, a plate tree, a water cooler
             Transform rack = new GameObject("Squat Rack").transform;
