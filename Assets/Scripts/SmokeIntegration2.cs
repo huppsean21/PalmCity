@@ -281,7 +281,7 @@ namespace PalmCity
             float bustedAt = t;
             yield return new WaitForSeconds(1.0f);
             Check("INT-E1 standing still on foot with police coming: the car arrives, an officer gets out, and they are booked within 30 s (one fine, one terminal outcome, stars cleared)" + tag,
-                game.Me.TimesBusted == busted0 + 1 && game.Me.Money == money0 - (money0 - game.Me.Money) && money0 > game.Me.Money
+                game.Me.TimesBusted == busted0 + 1 && money0 > game.Me.Money
                 && game.Respawns == respawns0 + 1 && flow.Terminals == terminals0 + 1 && game.Me.Stars == 0,
                 $"bustedAt={bustedAt:F1}s arrived(<8 m)={arrivedAt:F1}s officerOut={officerOutAt:F1}s closest={closest:F1} m fine={money0 - game.Me.Money} busts={game.Me.TimesBusted - busted0} respawns={game.Respawns - respawns0} terminals={flow.Terminals - terminals0} stars={game.Me.Stars} last={flow.LastTerminal}");
             heat.spawning = spawning;
