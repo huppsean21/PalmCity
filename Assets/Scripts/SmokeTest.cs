@@ -85,8 +85,18 @@ namespace PalmCity
             return name == "world.flare" && Only.Contains("world.light");
         }
 
-        int m_pass, m_fail;
+        int m_pass, m_fail, m_notRun;
         float m_startYaw;
+
+        /// <summary>
+        /// A check that could not be performed (missing production content, hardware that is not there). Counted separately: it is
+        /// never a PASS and it is not a functional FAIL, and the parsed results list it as NOT RUN (ChatGPT review, Dec 1).
+        /// </summary>
+        void NotRun(string name, string detail = "")
+        {
+            m_notRun++;
+            Debug.Log($"SMOKE NOT RUN: {name} {detail} [t={Time.realtimeSinceStartup:F1}s]");
+        }
 
         void Check(string name, bool ok, string detail = "")
         {
@@ -111,7 +121,7 @@ namespace PalmCity
             if (OnlyDensity)
             {
                 yield return StartCoroutine(DensityChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -126,6 +136,7 @@ namespace PalmCity
                     yield return StartCoroutine(CarHitPedestrianChecks(game, player));
                 }
                 if (Only.Contains("soak")) yield return StartCoroutine(SoakChecks(game, player));
+                if (Only.Contains("radio")) yield return StartCoroutine(RadioChecks(game, player));   // radio functional (synthetic fixtures) + content availability
                 if (Only.Contains("deaths")) yield return StartCoroutine(DeathCauseChecks(game, player));   // INT-D1..D3 alone   // INT-S1 10-minute soak alone
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
@@ -133,7 +144,7 @@ namespace PalmCity
                 if (Only.Contains("video") && WorldVideo.ConsumeRequest())
                     yield return StartCoroutine(WorldVideo.Record(game, player));
                 Debug.Log($"SMOKE INFO: targeted pass took {Time.realtimeSinceStartup - tOnly:F0} s of play time");
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} (targeted: {string.Join(",", Only)})");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun} (targeted: {string.Join(",", Only)})");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -141,14 +152,14 @@ namespace PalmCity
             if (OnlyTour || OnlyPerf)
             {
                 yield return StartCoroutine(IntegrationTour(game, player, OnlyTour));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyVideo)
             {
                 yield return StartCoroutine(VideoReel(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -156,21 +167,21 @@ namespace PalmCity
             {
                 yield return StartCoroutine(CoverChecks(game, player));
                 yield return StartCoroutine(PlayerStateChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyPedHit)
             {
                 yield return StartCoroutine(CarHitPedestrianChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyMotion)
             {
                 yield return StartCoroutine(MotionStrips(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -183,14 +194,14 @@ namespace PalmCity
                 yield return StartCoroutine(SprintPicture(game, player));
                 yield return StartCoroutine(SlopeChecks(game, player));
                 yield return StartCoroutine(SwimChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyGait)
             {
                 yield return StartCoroutine(GaitChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -854,7 +865,7 @@ namespace PalmCity
             if (WorldVideo.ConsumeRequest())
                 yield return StartCoroutine(WorldVideo.Record(game, player));
 
-            Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+            Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
             GameInput.overrideEnabled = false;
         }
 

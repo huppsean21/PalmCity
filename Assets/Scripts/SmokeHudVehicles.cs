@@ -134,8 +134,13 @@ namespace PalmCity
                 if (music >= 0) radio.SetIndex(music, false);
                 yield return null;
                 string title = radio.NowPlaying != null ? radio.NowPlaying.title : "";
-                Check("radio API reports the current track for the wheel", radio.NowPlaying != null && !string.IsNullOrEmpty(title),
-                    "track=" + title);
+                // production content absent (the music files are not committed): NOT RUN, not FAIL; the functional version of this
+                // check runs on synthetic fixtures in RadioChecks (RADIO-F9)
+                if (music >= 0 && radio.Stations[music].songs.Count == 0)
+                    NotRun("radio API reports the current track for the wheel (production content)", "the selected station has no production tracks; see RADIO-F9");
+                else
+                    Check("radio API reports the current track for the wheel", radio.NowPlaying != null && !string.IsNullOrEmpty(title),
+                        "track=" + title);
             }
             else Check("radio API reports the current track for the wheel", false, "no radio");
 
