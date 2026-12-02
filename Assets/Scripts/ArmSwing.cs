@@ -55,7 +55,14 @@ namespace PalmCity
         public const float SprintLean = 6f, SprintFrom = 6.0f, SprintPace = 6.7f;
         float m_lean;
 
-        CharacterAnimator BodyAnim() => m_anim != null ? m_anim.GetComponentInParent<CharacterAnimator>() : null;
+        CharacterAnimator BodyAnim()
+        {
+            if (m_anim == null) return null;
+            CharacterAnimator[] found = m_anim.GetComponentsInParent<CharacterAnimator>(true);
+            for (int i = 0; i < found.Length; i++)
+                if (found[i] != null && found[i].Anim == m_anim) return found[i];
+            return found.Length > 0 ? found[0] : null;
+        }
 
         void LateUpdate()
         {

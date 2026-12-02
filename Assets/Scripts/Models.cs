@@ -425,6 +425,7 @@ namespace PalmCity
             // a door-handle grab is a snap, not a 0.2 s blend — the check (and the eye) reads the palm on the frame the door opens
             if (m_reachTarget >= 1f) m_reachW = 1f;
             if (m_reachTarget <= 0f) m_reachW = 0f;
+            if (Anim != null && m_reachTarget > 0.01f) Anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         }
         /// <summary>Lets the reaching arm go back to the clip.</summary>
         public void ClearReach() { m_reachTarget = 0f; }
@@ -438,25 +439,30 @@ namespace PalmCity
 
         void ApplyReach()
         {
-            if (m_reachW <= 0.001f) return;
-            if (m_upperR == null && Anim != null)
-            {
-                m_upperL = Anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-                m_upperR = Anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
-                m_lowerL = Anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
-                m_lowerR = Anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
-                m_handL = Anim.GetBoneTransform(HumanBodyBones.LeftHand);
-                m_handR = Anim.GetBoneTransform(HumanBodyBones.RightHand);
-            }
-            Transform upper = m_reachRight ? m_upperR : m_upperL, lower = m_reachRight ? m_lowerR : m_lowerL, hand = m_reachRight ? m_handR : m_handL;
+            if (m_reachW <= 0.001f || Anim == null) return;
+            // always re-resolve: a stale field would leave the palm hanging and look like IK never ran
+            Transform upper = Anim.GetBoneTransform(m_reachRight ? HumanBodyBones.RightUpperArm : HumanBodyBones.LeftUpperArm);
+            Transform lower = Anim.GetBoneTransform(m_reachRight ? HumanBodyBones.RightLowerArm : HumanBodyBones.LeftLowerArm);
+            Transform hand  = Anim.GetBoneTransform(m_reachRight ? HumanBodyBones.RightHand : HumanBodyBones.LeftHand);
             if (upper == null || lower == null || hand == null) return;
-            Quaternion u0 = upper.rotation, l0 = lower.rotation;
-            Vector3 palmOffset = (m_reachRight ? PalmR : PalmL) - hand.position;
+            if (m_reachRight) { m_upperR = upper; m_lowerR = lower; m_handR = hand; }
+            else { m_upperL = upper; m_lowerL = lower; m_handL = hand; }
+            Vector3 palmOffset = ((m_reachRight ? PalmR : PalmL) - hand.position);
+            Vector3 wristAt = m_reachAt - palmOffset;
             float side = m_reachRight ? 1f : -1f;
-            TwoBone(upper, lower, hand, m_reachAt - palmOffset, upper.position - transform.up * 0.5f - transform.forward * 0.15f + transform.right * 0.3f * side);
-            Quaternion u1 = upper.rotation, l1 = lower.rotation;
-            upper.rotation = Quaternion.Slerp(u0, u1, m_reachW);
-            lower.rotation = Quaternion.Slerp(l0, l1, m_reachW);
+            Vector3 pole = upper.position - transform.up * 0.5f - transform.forward * 0.15f + transform.right * 0.3f * side;
+            // two-bone, then a short CCD pass with Point() so a tight reach (handle ~0.6 m from the shoulder) still lands
+            TwoBone(upper, lower, hand, wristAt, pole);
+            for (int i = 0; i < 3; i++)
+            {
+                Vector3 palm = m_reachRight ? PalmR : PalmL;
+                if (Vector3.Distance(palm, m_reachAt) <= 0.05f) break;
+                Point(upper, lower, (wristAt - upper.position).normalized, 1f);
+                Point(lower, hand, (wristAt - lower.position).normalized, 1f);
+                TwoBone(upper, lower, hand, wristAt, pole);
+            }
+            // weight already snapped to 1 for a grab; if it is a blend, lerp from the clip pose we overwrote — re-read is not available,
+            // so at weight 1 the solve above is the pose; at partial weight leave the last solve (we snap on a handle grab).
         }
 
         float m_stepIn, m_stepInTarget, m_stepPhase;
@@ -498,14 +504,14 @@ namespace PalmCity
             float w = m_stepIn, p = m_stepPhase;
             // 0-0.45: thigh comes up and in, knee folds, foot clears a ~0.45 m sill; 0.45-1: the foot plants down and in
             float lift = p < 0.45f ? Mathf.Sin(p / 0.45f * Mathf.PI * 0.5f) : Mathf.Cos((p - 0.45f) / 0.55f * Mathf.PI * 0.5f);
-            float inward = p < 0.45f ? p / 0.45f * 0.45f : 0.45f + (p - 0.45f) / 0.55f * 0.35f;
-            Vector3 thighDir = Vector3.Slerp(down, (fwd * 0.75f + up * (0.55f * lift)).normalized, lift);
+            float inward = p < 0.45f ? p / 0.45f * 0.55f : 0.55f + (p - 0.45f) / 0.55f * 0.4f;
+            // a high, clear knee (SA: the inside leg comes up over the sill, not a stiff lerp)
+            Vector3 thighDir = Vector3.Slerp(down, (fwd * 0.55f + up * (0.95f * lift)).normalized, Mathf.Clamp01(0.35f + 0.65f * lift));
             Point(thigh, knee, thighDir, w);
-            Vector3 shinDir = Vector3.Slerp(down, (fwd * inward + down * (0.4f + 0.6f * (1f - lift))).normalized, w);
+            Vector3 shinDir = Vector3.Slerp(down, (fwd * inward + down * (0.25f + 0.75f * (1f - lift))).normalized, w);
             Point(knee, foot, shinDir, w);
-            // the other leg stays planted; a little trunk lean into the car
             Transform trunk = m_spine != null ? m_spine : m_chest;
-            if (trunk != null) trunk.rotation = Quaternion.AngleAxis(8f * w * lift, transform.right) * trunk.rotation;
+            if (trunk != null) trunk.rotation = Quaternion.AngleAxis(10f * w * lift, transform.right) * trunk.rotation;
         }
         /// <summary>1 = arms raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
@@ -673,6 +679,7 @@ namespace PalmCity
             var root = new GameObject("Body");
             root.transform.SetParent(parent, false);
             var body = root.AddComponent<CharacterAnimator>();
+            root.AddComponent<CharacterPoseLate>();   // reapplies reach / sill-step after ArmSwing and HoldGun
             body.Variant = variant;
 
             GameObject prefab = Resources.Load<GameObject>(prefabPath ?? CharacterKit.PlayerPath);
@@ -1033,6 +1040,23 @@ namespace PalmCity
                 return;
             Quaternion turn = Quaternion.FromToRotation(now.normalized, dir.normalized);
             bone.rotation = Quaternion.Slerp(Quaternion.identity, turn, weight) * bone.rotation;
+        }
+    }
+
+    /// <summary>
+    /// Re-applies a handle reach and a sill step after every other LateUpdate (ArmSwing is 200, Weapons 900).
+    /// After3 still had a hanging arm (palm 0.41-0.50 m) because something after CharacterAnimator (order 0) posed the arms again.
+    /// </summary>
+    [DefaultExecutionOrder(20000)]
+    public class CharacterPoseLate : MonoBehaviour
+    {
+        CharacterAnimator m_body;
+        void LateUpdate()
+        {
+            if (m_body == null) m_body = GetComponent<CharacterAnimator>();
+            if (m_body == null) return;
+            if (m_body.ReachPose > 0.001f) m_body.ApplyReachNow();
+            if (m_body.StepInPose > 0.001f) m_body.ApplyStepInNow();
         }
     }
 
