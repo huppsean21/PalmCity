@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PalmCity
@@ -760,16 +761,17 @@ namespace PalmCity
             transform.SetPositionAndRotation(target(), facing());
         }
 
-        /// <summary>Runs (walks when close) to a moving point, turning to face the way we go.</summary>
-        IEnumerator RunTo(System.Func<Vector3> target, float timeout)
+        /// <summary>Runs (walks when close) to a moving point, turning to face the way we go. A waypoint on the way
+        /// (slowNear false) is passed at full pace within arrive metres instead of slowing to a walk for it.</summary>
+        IEnumerator RunTo(System.Func<Vector3> target, float timeout, float arrive = 0.12f, bool slowNear = true)
         {
             for (float t = 0f; t < timeout; t += Time.deltaTime)
             {
                 Vector3 to = target() - transform.position;
                 to.y = 0f;
                 float d = to.magnitude;
-                if (d < 0.12f) break;
-                float speed = d > 2.5f ? 5.5f : 3.2f;
+                if (d < arrive) break;
+                float speed = d > 2.5f || !slowNear ? 5.5f : 3.2f;
                 Vector3 p = transform.position + to / d * Mathf.Min(d, speed * Time.deltaTime);
                 p.y = Mathf.Lerp(p.y, target().y, Mathf.Min(1f, Time.deltaTime * 8f));
                 transform.position = p;
@@ -777,25 +779,95 @@ namespace PalmCity
                 Body.SetMotion(speed, true);
                 yield return null;
             }
-            Body.SetMotion(0f, true);
+            if (slowNear) Body.SetMotion(0f, true);
+        }
+
+        /// <summary>Does the segment a-b (car-local x, z) cross the open rectangle |x| less than half.x, |z| less than half.y?</summary>
+        static bool SegmentCrosses(Vector2 a, Vector2 b, Vector2 half)
+        {
+            Vector2 d = b - a;
+            float t0 = 0f, t1 = 1f;
+            for (int i = 0; i < 2; i++)
+            {
+                if (Mathf.Abs(d[i]) < 1e-6f)
+                {
+                    if (a[i] <= -half[i] || a[i] >= half[i]) return false;
+                    continue;
+                }
+                float ta = (-half[i] - a[i]) / d[i], tb = (half[i] - a[i]) / d[i];
+                if (ta > tb) { float sw = ta; ta = tb; tb = sw; }
+                t0 = Mathf.Max(t0, ta);
+                t1 = Mathf.Min(t1, tb);
+                if (t0 >= t1 - 1e-4f) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The way to a car's door that stays out of the car: nothing (go straight) when the line to the stand spot clears the shell,
+        /// else the corners of a box 0.85 m out from it, the shorter way round (one, two or three corners). Points are in the world.
+        /// A straight line from the bonnet, the boot or a far corner used to cut through the body (the player ran through the car).
+        /// </summary>
+        public static List<Vector3> DoorRoute(Car car, Vector3 from, int side)
+        {
+            var route = new List<Vector3>();
+            Vector3 size = car.Size.sqrMagnitude > 0.01f ? car.Size : new Vector3(2f, 1.5f, 4.5f);
+            Vector2 half = new Vector2(size.x * 0.5f + 0.32f, size.z * 0.5f + 0.32f);
+            Vector2 far = new Vector2(size.x * 0.5f + 0.85f, size.z * 0.5f + 0.85f);
+            Vector3 pl = car.transform.InverseTransformPoint(from);
+            Vector3 gl = car.transform.InverseTransformPoint(car.ExitPositionOf(side));
+            Vector2 p = new Vector2(pl.x, pl.z), g = new Vector2(gl.x, gl.z);
+            bool Inside(Vector2 v) => Mathf.Abs(v.x) < half.x && Mathf.Abs(v.y) < half.y;
+            if (Inside(p) || Inside(g) || !SegmentCrosses(p, g, half)) return route;
+            Vector2[] c = { new Vector2(far.x, far.y), new Vector2(far.x, -far.y), new Vector2(-far.x, -far.y), new Vector2(-far.x, far.y) };
+            float best = float.MaxValue;
+            int[] bestIdx = null;
+            for (int start = 0; start < 4; start++)
+                for (int dir = -1; dir <= 1; dir += 2)
+                    for (int n = 1; n <= 3; n++)
+                    {
+                        var idx = new int[n];
+                        for (int k = 0; k < n; k++) idx[k] = ((start + dir * k) % 4 + 4) % 4;
+                        float len = 0f;
+                        bool clear = true;
+                        Vector2 prev = p;
+                        for (int k = 0; k < n && clear; k++)
+                        {
+                            clear = !SegmentCrosses(prev, c[idx[k]], half);
+                            len += Vector2.Distance(prev, c[idx[k]]);
+                            prev = c[idx[k]];
+                        }
+                        if (clear) { clear = !SegmentCrosses(prev, g, half); len += Vector2.Distance(prev, g); }
+                        if (clear && len < best) { best = len; bestIdx = idx; }
+                    }
+            if (bestIdx != null)
+                foreach (int i in bestIdx)
+                    route.Add(car.transform.TransformPoint(new Vector3(c[i].x, pl.y, c[i].y)));
+            return route;
         }
 
         /// <summary>Goes round the car (not through it) to where we stand to use a door.</summary>
         IEnumerator GoToDoor(Car car, int side)
         {
-            Vector3 size = car.Size.sqrMagnitude > 0.01f ? car.Size : new Vector3(2f, 1.5f, 4.5f);
-            float hx = size.x * 0.5f + 0.7f, hz = size.z * 0.5f + 0.7f;
-            Vector3 local = car.transform.InverseTransformPoint(transform.position);
-            float doorX = car.transform.InverseTransformPoint(car.ExitPositionOf(side)).x;
-            if (Mathf.Sign(local.x) != Mathf.Sign(doorX) && Mathf.Abs(local.z) < hz)
+            List<Vector3> route = DoorRoute(car, transform.position, side);
+            for (int i = 0; i < route.Count; i++)
             {
-                // on the far side: round the nearer end
-                float endZ = local.z >= 0f ? hz : -hz;
-                float nearX = Mathf.Sign(local.x) * hx;
-                yield return RunTo(() => car.transform.TransformPoint(new Vector3(nearX, local.y, endZ)), 2f);
-                yield return RunTo(() => car.transform.TransformPoint(new Vector3(Mathf.Sign(doorX) * hx, local.y, endZ)), 2f);
+                Vector3 via = route[i];
+                yield return RunTo(() => via, 2.5f, 0.45f, false);
             }
             yield return RunTo(() => car.ExitPositionOf(side), 3f);
+        }
+
+        /// <summary>Moves along a line in the car's own frame (so it follows the car), turning as it goes.</summary>
+        IEnumerator Climb(Car car, Vector3 fromLocal, Vector3 toLocal, Quaternion fromRot, System.Func<Quaternion> toRot, float seconds)
+        {
+            for (float t = 0f; t < 1f; t += Time.deltaTime / seconds)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t);
+                transform.SetPositionAndRotation(car.transform.TransformPoint(Vector3.Lerp(fromLocal, toLocal, k)), Quaternion.Slerp(fromRot, toRot(), k));
+                yield return null;
+            }
+            transform.SetPositionAndRotation(car.transform.TransformPoint(toLocal), toRot());
         }
 
         Quaternion FacingDoor(Car car, int side) => Quaternion.LookRotation(car.transform.right * (side == Car.DriverSide ? 1f : -1f), Vector3.up);
@@ -828,7 +900,7 @@ namespace PalmCity
             }
 
             yield return GoToDoor(car, side);
-            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.15f);
+            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.18f);
 
             if (car.Driver != null || car.Wrecked)
             {
@@ -875,9 +947,16 @@ namespace PalmCity
                 yield break;
             }
 
+            if (car.HasDoorOn(side))
+            {
+                // a hand on the handle first, then the door swings open
+                Body.SetReach(car.HandlePosition(side), 1f, true);
+                yield return new WaitForSeconds(0.2f);
+            }
             car.SetDoor(side, true);
             for (float w = 0f; w < 0.5f && car.HasDoorOn(side) && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime)
                 yield return null;
+            Body.ClearReach();
             if (!car.HasDoorOn(side))
                 yield return new WaitForSeconds(0.25f);
 
@@ -906,9 +985,17 @@ namespace PalmCity
                 }
             }
 
-            // climb in and sit down
+            // climb in: step up to the sill (walking, turning toward the seat), then sit down into the seat
+            Vector3 standL = car.transform.InverseTransformPoint(car.ExitPositionOf(side));
+            Vector3 seatL = car.transform.InverseTransformPoint(car.SeatPositionOf(side)) + Vector3.up * Occupant.SeatLift;
+            float halfW = (car.Size.x > 0.1f ? car.Size.x : 2f) * 0.5f;
+            Vector3 sillL = new Vector3(Mathf.Sign(standL.x) * (halfW - 0.08f), standL.y, seatL.z);
+            Body.SetMotion(1.6f, true);
+            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.6f), 0.4f);
+            Body.SetMotion(0f, true);
             Body.SetSeated(1f);
-            yield return Glide(() => car.SeatPositionOf(side) + car.transform.up * Occupant.SeatLift, () => car.transform.rotation, 0.42f);
+            yield return Climb(car, sillL, seatL, transform.rotation, () => car.transform.rotation, 0.45f);
+            if (car.HasDoorOn(side)) Body.SetReach(car.HandlePosition(side), 1f, side != Car.DriverSide);   // pull the door to
             if (npc != null) car.SlamDoor(side);   // a getaway: the door is slammed
             else car.SetDoor(side, false);
             EnteredSide = side;
@@ -921,6 +1008,7 @@ namespace PalmCity
             }
             for (float w = 0f; w < 0.4f && car.DoorAngleOf(side) > 2f; w += Time.deltaTime)
                 yield return null;
+            Body.ClearReach();
             if (car.Driver != null || car.NpcDriver != null)
             {
                 Body.SetSeated(0f);
@@ -934,6 +1022,7 @@ namespace PalmCity
 
         void Finish(bool seated)
         {
+            Body.ClearReach();
             Body.SetMotion(0f, true);
             Body.SetAim(0f);
             if (!seated)

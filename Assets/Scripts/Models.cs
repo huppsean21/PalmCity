@@ -413,6 +413,35 @@ namespace PalmCity
 
         /// <summary>0 = standing, 1 = sitting in a car seat.</summary>
         public void SetSeated(float amount) { m_seatTarget = Mathf.Clamp01(amount); }
+        Vector3 m_reachAt;
+        float m_reachW, m_reachTarget;
+        bool m_reachRight = true;
+        /// <summary>An arm reaches for a point in the world (a door handle): the shoulder, elbow and hand are solved to it (two-bone IK), 0..1 blended over the clip.</summary>
+        public void SetReach(Vector3 worldTarget, float amount, bool rightHand = true)
+        {
+            if (m_reachW < 0.01f || m_reachRight != rightHand) m_reachRight = rightHand;
+            m_reachAt = worldTarget;
+            m_reachTarget = Mathf.Clamp01(amount);
+        }
+        /// <summary>Lets the reaching arm go back to the clip.</summary>
+        public void ClearReach() { m_reachTarget = 0f; }
+        /// <summary>How far the arm is reaching right now, 0..1.</summary>
+        public float ReachPose => m_reachW;
+        /// <summary>How far the reaching palm is from its target (metres), -1 when not reaching.</summary>
+        public float ReachError => m_reachW > 0.01f ? Vector3.Distance(m_reachRight ? PalmR : PalmL, m_reachAt) : -1f;
+
+        void ApplyReach()
+        {
+            Transform upper = m_reachRight ? m_upperR : m_upperL, lower = m_reachRight ? m_lowerR : m_lowerL, hand = m_reachRight ? m_handR : m_handL;
+            if (upper == null || lower == null || hand == null) return;
+            Quaternion u0 = upper.rotation, l0 = lower.rotation;
+            Vector3 palmOffset = (m_reachRight ? PalmR : PalmL) - hand.position;
+            float side = m_reachRight ? 1f : -1f;
+            TwoBone(upper, lower, hand, m_reachAt - palmOffset, upper.position - transform.up * 0.5f - transform.forward * 0.15f + transform.right * 0.3f * side);
+            Quaternion u1 = upper.rotation, l1 = lower.rotation;
+            upper.rotation = Quaternion.Slerp(u0, u1, m_reachW);
+            lower.rotation = Quaternion.Slerp(l0, l1, m_reachW);
+        }
         /// <summary>1 = arms raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
         /// <summary>Holding a barbell: amount 0..1 raises the arms, rep 0..1 curls them.</summary>
@@ -738,6 +767,7 @@ namespace PalmCity
             float dt = Time.deltaTime;
             float moving = Mathf.Clamp01(m_speed / 1.2f);
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
+            m_reachW = Mathf.MoveTowards(m_reachW, m_reachTarget, dt * 6f);
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
@@ -808,6 +838,7 @@ namespace PalmCity
             }
 
             ApplyPoses();
+            if (m_reachW > 0.001f) ApplyReach();
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
             ApplyRidePose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
