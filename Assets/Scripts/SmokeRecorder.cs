@@ -23,6 +23,10 @@ namespace PalmCity
         public bool Recording { get; private set; }
         /// <summary>Milliseconds the last capture (render, read-back, JPEG) took: recording overhead, not game cost.</summary>
         public float LastCaptureMs { get; private set; }
+        /// <summary>Real-time mode: mean and worst main-thread cost of a capture (render + request) in ms, for the report.</summary>
+        public float MeanCaptureMs => m_capCount > 0 ? m_capSum / m_capCount : 0f;
+        public float MaxCaptureMs { get; private set; }
+        float m_capSum; int m_capCount;
         readonly System.Diagnostics.Stopwatch m_watch = new System.Diagnostics.Stopwatch();
         string m_dir;
         RenderTexture m_rt;
@@ -36,12 +40,13 @@ namespace PalmCity
             Directory.CreateDirectory(m_dir);
             foreach (string f in Directory.GetFiles(m_dir, "f*.jpg")) File.Delete(f);
             if (m_rt != null) m_rt.Release();
-            m_rt = new RenderTexture(width, height, 24) { antiAliasing = 2 };
+            // real time: no MSAA (an async read-back of an unresolved multisampled target comes back as torn blocks)
+            m_rt = new RenderTexture(width, height, 24) { antiAliasing = realTime ? 1 : 2 };
             m_tex = new Texture2D(width, height, TextureFormat.RGB24, false);
             if (realTime)
             {
                 foreach (string f in Directory.GetFiles(m_dir, "f*.rgba")) File.Delete(f);
-                m_times.Clear();
+                m_times.Clear(); m_capSum = 0f; m_capCount = 0; MaxCaptureMs = 0f;
                 m_t0 = Time.realtimeSinceStartupAsDouble;
             }
             else Time.captureFramerate = fps;
@@ -81,6 +86,7 @@ namespace PalmCity
                     File.WriteAllBytes(path, req.GetData<byte>().ToArray());
                 });
                 LastCaptureMs = (float)m_watch.Elapsed.TotalMilliseconds;
+                m_capSum += LastCaptureMs; m_capCount++; MaxCaptureMs = Mathf.Max(MaxCaptureMs, LastCaptureMs);
                 return;
             }
             RenderTexture.active = m_rt;

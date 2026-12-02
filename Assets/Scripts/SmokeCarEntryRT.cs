@@ -123,7 +123,7 @@ namespace PalmCity
         {
             m_reelRec.End();
             m_reelRec.realTime = false;
-            Debug.Log($"SMOKE INFO: rt clip {name} frames={m_reelRec.Frames} folder=DevLog/video_{name} (raw RGBA frames + times.txt)");
+            Debug.Log($"SMOKE INFO: rt clip {name} frames={m_reelRec.Frames} capture cost mean {m_reelRec.MeanCaptureMs:F1} ms max {m_reelRec.MaxCaptureMs:F1} ms (render + request, main thread) folder=DevLog/video_{name} (raw RGBA frames + times.txt)");
         }
     }
 }
