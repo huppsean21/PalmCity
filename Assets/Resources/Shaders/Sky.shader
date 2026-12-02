@@ -1,7 +1,7 @@
 // Photographed sky (Poly Haven CC0 HDRIs) for the built-in pipeline. Blends day, dusk, night and overcast
 // panoramas by time of day and weather, turns each so its sun sits where the game's sun is, and flashes for lightning.
 // On top of that sits a cloud dome: a baked 2048 px Perlin-Worley texture (Tools/bake_cloud_dome.py, no photos) projected onto a
-// flattened sky plane, scrolled slowly by the game clock, litC from the sun side with silver rims, tinted per time of day, with a dark
+// flattened sky plane, scrolled slowly by the game clock, lit from the sun side with silver rims, tinted per time of day, with a dark
 // cloudy bank along the horizon at dusk and a grey sheet in storms. (Puff sprites and the ray-marched slab were both rejected by eye.)
 Shader "PalmCity/Sky"
 {
@@ -22,7 +22,7 @@ Shader "PalmCity/Sky"
         _Tint ("Smog tint", Color) = (1, 1, 1, 1)
         _HorizonHaze ("Haze colour near the horizon", Color) = (0.8, 0.76, 0.66, 1)
         _HazeAmount ("Haze amount", Range(0, 1)) = 0.35
-        _CloudTex ("Cloud dome (R cumulus, G billow, B wisps, A macro)", 2D) = "black" {}
+        _CloudTex ("Cloud dome (R cumulus, G billow, B wisps, A macroC)", 2D) = "black" {}
         _DomeOn ("Cloud dome on", Range(0, 1)) = 0
         _DomeCover ("Cloud cover", Range(0, 1)) = 0.38
         _DomeDark ("Cloud darkness (storm)", Range(0, 1)) = 0
@@ -77,10 +77,10 @@ Shader "PalmCity/Sky"
                 float2 sxz = _DomeSun.xz / max(length(_DomeSun.xz), 1e-4);
                 float cover = _DomeCover, dark = _DomeDark, duskW = _DuskW, nightW = _NightW, day = 1.0 - nightW;
                 float2 uv = p * 0.20 + wind;
-                float macro = tex2D(_CloudTex, p * 0.10 + 0.3 + wind * 0.5).a;
+                float macroC = tex2D(_CloudTex, p * 0.10 + 0.3 + wind * 0.5).a;
                 float band = 1.0 - smoothstep(0.04, 0.50, up);
                 float cov = saturate(cover + 0.22 * duskW + 0.40 * duskW * band + 0.2 * dark * band);
-                float mshape = 0.55 + 0.9 * macro;
+                float mshape = 0.55 + 0.9 * macroC;
                 float4 tA = tex2D(_CloudTex, uv);
                 float dens = tA.r * mshape - (1.0 - tex2D(_CloudTex, uv * 2.0).g) * 0.16;
                 float thr = 1.0 - 0.94 * cov;
@@ -88,9 +88,9 @@ Shader "PalmCity/Sky"
                 float alpha = smoothstep(thr, thr + lerp(0.004, 0.30, soft), dens);   // fair-weather rims are a hard cut; storms soften
                 float baseD = tA.r * mshape;
                 float dS = tex2D(_CloudTex, uv + sxz * 0.028).r * mshape;
-                float toward = saturate(0.55 - (dS - baseD) * 9.0);                // thickness toward the sun = shadeC, soft lobes
+                float toward = saturate(0.55 - (dS - baseD) * 9.0);                // thickness toward the sun = shade, soft lobes
                 float az = dot(d.xz, sxz);
-                toward *= lerp(1.0, 0.15 + 0.85 * smoothstep(-0.1, 0.9, az), duskW);   // at dusk only the sun side of the bank is litC
+                toward *= lerp(1.0, 0.15 + 0.85 * smoothstep(-0.1, 0.9, az), duskW);   // at dusk only the sun side of the bank is lit
                 float core = saturate((dens - thr) / 0.55);
                 float w = lerp(0.075, 0.30, saturate(dark + (cover - 0.6) * 1.2));
                 half3 litC = lerp(half3(0.90, 0.90, 0.88), half3(0.50, 0.24, 0.14), duskW) * (1.0 - dark * 0.55) * day + half3(0.05, 0.06, 0.10) * nightW;
