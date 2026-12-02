@@ -298,17 +298,30 @@ namespace PalmCity
                             float dist = (topFrom - topAt).magnitude;
                             float mPerPx = (2f * dist * Mathf.Tan(40f * 0.5f * Mathf.Deg2Rad)) / 960f;
                             int lag = Mathf.Max(1, Mathf.RoundToInt(4f / Mathf.Max(0.001f, mPerPx)));
+                            // every mid-grey tarmac pixel on the lot (a 24x28 grid left too few pairs at a 4 m lag, so Corr returned 1)
+                            Vector2 LotPx(float lx, float lz)
+                            {
+                                Vector3 w = gymT.TransformPoint(new Vector3(lx, 0.07f, lz));
+                                Vector3 cv = Quaternion.Inverse(rot) * (w - topFrom);
+                                if (cv.z <= 0.1f) return new Vector2(-999f, -999f);
+                                return new Vector2((cv.x / (cv.z * tanH) * 0.5f + 0.5f) * 959f, (cv.y / (cv.z * tanH) * 0.5f + 0.5f) * 959f);
+                            }
+                            Vector2 c0 = LotPx(lx0 + 0.3f, lz1), c1 = LotPx(lx1 - 0.3f, lz1), c2 = LotPx(lx1 - 0.3f, lz0 - 0.3f), c3 = LotPx(lx0 + 0.3f, lz0 - 0.3f);
+                            float Cross(Vector2 a, Vector2 b, Vector2 p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+                            bool InTri(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+                            {
+                                float u = Cross(a, b, p), v = Cross(b, c, p), w = Cross(c, a, p);
+                                return (u >= 0f && v >= 0f && w >= 0f) || (u <= 0f && v <= 0f && w <= 0f);
+                            }
                             var luma = new float[960 * 960];
                             int marked = 0;
                             for (int i = 0; i < luma.Length; i++) luma[i] = -1f;
-                            for (int gx = 0; gx < 24; gx++)
-                                for (int gz = 0; gz < 28; gz++)
+                            var pt = new Vector2();
+                            for (int py = 2; py < 958; py++)
+                                for (int px = 2; px < 958; px++)
                                 {
-                                    Vector3 w = gymT.TransformPoint(new Vector3(Mathf.Lerp(lx0 + 0.3f, lx1 - 0.3f, gx / 23f), 0.07f, Mathf.Lerp(lz1, lz0 - 0.3f, gz / 27f)));
-                                    Vector3 cv = Quaternion.Inverse(rot) * (w - topFrom);
-                                    if (cv.z <= 0.1f) continue;
-                                    int px = Mathf.RoundToInt((cv.x / (cv.z * tanH) * 0.5f + 0.5f) * 959f), py = Mathf.RoundToInt((cv.y / (cv.z * tanH) * 0.5f + 0.5f) * 959f);
-                                    if (px < 2 || px > 957 || py < 2 || py > 957) continue;
+                                    pt.x = px; pt.y = py;
+                                    if (!(InTri(pt, c0, c1, c2) || InTri(pt, c0, c2, c3))) continue;
                                     Color pc = top.GetPixel(px, py);
                                     float sat = Mathf.Max(pc.r, Mathf.Max(pc.g, pc.b)) - Mathf.Min(pc.r, Mathf.Min(pc.g, pc.b));
                                     // mid-grey tarmac only: skip grass, painted lines, cars
