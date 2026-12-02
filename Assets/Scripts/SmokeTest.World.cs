@@ -822,6 +822,7 @@ namespace PalmCity
                         if (roadN > 0) road /= roadN;
                         string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : s == 1 ? "dark" : s == 2 ? "country" : "pale")}";
                         Snapshot("world_night_player_" + tag, nEye, nAt);
+                        if (rain && hr == 17f && (s == 1 || s == 3)) PlazaDump(tag, spot, nEye, nAt);   // measurement only (ticket: why the 17:00 rain pale lot stays white)
                         if (hr == 13f && !rain) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
                         float ratio = (Mathf.Max(lp, lb) + 0.05f) / (Mathf.Min(lp, lb) + 0.05f);
                         string what = rain ? "in rain " : "";
@@ -1117,6 +1118,76 @@ namespace PalmCity
                 rt.Release();
             }
         }
+
+        /// <summary>Measurement only: what is the surface under the 17:00 rain shot and where does its brightness come from?
+        /// Logs the hit surface (material, shader, wet-list membership, albedo before/after the wet pass, gloss) and the
+        /// lighting/post state, then re-renders the same 320x180 view with one factor switched off at a time and logs the mean
+        /// of the ground rows (bottom 45) and of the whole frame. Everything is restored. No check is affected.</summary>
+        void PlazaDump(string tag, Vector3 spot, Vector3 eye, Vector3 at)
+        {
+            float Lm(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+            string hitInfo = "no hit";
+            Renderer gr = null; Material gm = null;
+            if (Physics.Raycast(new Vector3(spot.x, 300f, spot.z), Vector3.down, out RaycastHit h, 400f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                gr = h.collider.GetComponent<Renderer>() ?? h.collider.GetComponentInParent<Renderer>();
+                gm = gr != null ? gr.sharedMaterial : null;
+                string path = h.collider.name; Transform t = h.collider.transform.parent; for (int k = 0; k < 3 && t != null; k++, t = t.parent) path = t.name + "/" + path;
+                bool known = gm != null && Prims.SurfaceOf(gm, out Surface sf0);
+                Surface sf1 = Surface.Plain; if (gm != null) Prims.SurfaceOf(gm, out sf1);
+                int wetIdx = -1; Color orig = Color.clear; float origSmooth = 0f;
+                if (gm != null) for (int k = 0; k < Prims.WetMaterials.Count; k++) if (Prims.WetMaterials[k].mat == gm) { wetIdx = k; orig = Prims.WetMaterials[k].color; origSmooth = Prims.WetMaterials[k].smooth; break; }
+                hitInfo = $"collider={h.collider.GetType().Name} path={path} renderer={(gr != null ? gr.GetType().Name : "none")} material={(gm != null ? gm.name : "none")} shader={(gm != null ? gm.shader.name : "-")}" +
+                          $" generatedSurface={(known ? sf1.ToString() : "NOT a Prims material")} inWetList={(wetIdx >= 0)}" +
+                          (gm != null ? $" colorNow=({gm.color.r:F2},{gm.color.g:F2},{gm.color.b:F2}) lumNow={Lm(gm.color):F3}" : "") +
+                          (wetIdx >= 0 ? $" colorOrig=({orig.r:F2},{orig.g:F2},{orig.b:F2}) lumOrig={Lm(orig):F3} smoothOrig={origSmooth:F2}" : "") +
+                          (gm != null && gm.HasProperty("_Glossiness") ? $" glossNow={gm.GetFloat("_Glossiness"):F2}" : "") +
+                          (gm != null && gm.HasProperty("_Metallic") ? $" metallic={gm.GetFloat("_Metallic"):F2}" : "") +
+                          (gm != null && gm.mainTexture != null ? $" tex={gm.mainTexture.name}" : " tex=none") +
+                          $" hit.y={h.point.y:F2}";
+            }
+            Light sun = RenderSettings.sun; PostFX fx = PostFX.Instance; Weather w = Weather.Instance;
+            Debug.Log($"SMOKE INFO: PLAZA {tag} surface: {hitInfo}");
+            Debug.Log($"SMOKE INFO: PLAZA {tag} state: wetness={(w != null ? w.Wetness : -1f):F2} rain={(w != null ? w.RainAmount : -1f):F2} night={(game_ClockNight()):F2} sun={(sun != null ? sun.intensity : -1f):F2}" +
+                      $" sunCol=({(sun != null ? sun.color.r : 0):F2},{(sun != null ? sun.color.g : 0):F2},{(sun != null ? sun.color.b : 0):F2}) ambientMode={RenderSettings.ambientMode} ambientIntensity={RenderSettings.ambientIntensity:F2}" +
+                      $" ambientSky=({RenderSettings.ambientSkyColor.r:F2},{RenderSettings.ambientSkyColor.g:F2},{RenderSettings.ambientSkyColor.b:F2}) reflIntensity={RenderSettings.reflectionIntensity:F2} defReflection={RenderSettings.defaultReflectionMode}" +
+                      $" fog={RenderSettings.fog} fogDensity={RenderSettings.fogDensity:F5} fogColor=({RenderSettings.fogColor.r:F2},{RenderSettings.fogColor.g:F2},{RenderSettings.fogColor.b:F2})" +
+                      $" post: exposure={(fx != null ? fx.exposure : -1f):F2} moodExposure={(fx != null ? fx.moodExposure : -1f):F2} bloomIntensity={(fx != null ? fx.intensity : -1f):F2} bloomThreshold={(fx != null ? fx.threshold : -1f):F2} wetRefl={(fx != null ? fx.wetReflections : -1f):F2} grade={(fx != null ? fx.grade : -1f):F2} contrast={(fx != null ? fx.contrast : -1f):F2}" +
+                      $" wetProbe={(w != null && w.WetProbe != null ? w.WetProbe.intensity : -1f):F2}");
+            Color[] Render() => RenderPixels(eye, at, 320, 180);
+            void Report(string name, Color[] px)
+            {
+                float fr = 0f, gd = 0f, sk = 0f, mx = 0f; int gn = 0;
+                for (int i = 0; i < px.Length; i++)
+                {
+                    float l = Lm(px[i]); fr += l; if (l > mx) mx = l;
+                    if (i < 320 * 45) { gd += l; gn++; }
+                    if (i >= px.Length - 320 * 30) sk += l;
+                }
+                Debug.Log($"SMOKE INFO: PLAZA {tag} ablation {name,-26} frame={fr / px.Length:F3} ground(bottom 45 rows)={gd / Mathf.Max(1, gn):F3} sky(top 30 rows)={sk / (320 * 30):F3} max={mx:F2}");
+            }
+            Report("baseline", Render());
+            if (sun != null) { float v = sun.intensity; sun.intensity = 0f; Report("sun off", Render()); sun.intensity = v; }
+            { float v = RenderSettings.ambientIntensity; RenderSettings.ambientIntensity = 0f; Report("ambient off", Render()); RenderSettings.ambientIntensity = v; }
+            { float v = RenderSettings.reflectionIntensity; RenderSettings.reflectionIntensity = 0f; Report("reflection probe off", Render()); RenderSettings.reflectionIntensity = v; }
+            { bool v = RenderSettings.fog; RenderSettings.fog = false; Report("fog off", Render()); RenderSettings.fog = v; }
+            if (fx != null)
+            {
+                { float v = fx.intensity; fx.intensity = 0f; Report("bloom off", Render()); fx.intensity = v; }
+                { float v = fx.wetReflections, o = fx.wetReflectionsOverride; fx.wetReflections = 0f; fx.wetReflectionsOverride = 0f; Report("SSR wet mirror off", Render()); fx.wetReflections = v; fx.wetReflectionsOverride = o; }
+                { float v = fx.moodExposure; fx.moodExposure = v * 0.5f; Report("exposure x0.5", Render()); fx.moodExposure = v; }
+            }
+            if (gm != null)
+            {
+                Color c0 = gm.color; bool hasG = gm.HasProperty("_Glossiness"); float g0 = hasG ? gm.GetFloat("_Glossiness") : 0f;
+                gm.color = c0 * 0.4f; Report("ground albedo x0.4", Render()); gm.color = c0;
+                if (hasG) { gm.SetFloat("_Glossiness", 0f); Report("ground gloss 0", Render()); gm.SetFloat("_Glossiness", g0); }
+                if (hasG) { gm.color = c0 * 0.4f; gm.SetFloat("_Glossiness", 0f); Report("albedo x0.4 + gloss 0", Render()); gm.SetFloat("_Glossiness", g0); gm.color = c0; }
+            }
+            Report("restored baseline", Render());
+        }
+
+        float game_ClockNight() => DayNight.Instance != null ? DayNight.Instance.Night01 : -1f;
 
         /// <summary>Cloud cover, outline sharpness and interior shading of a sky-only picture (see the cloud check).</summary>
         /// <summary>Macro variation of a picture: split into 20x20 pixel blocks, keep blocks that are almost all of one kind of surface
