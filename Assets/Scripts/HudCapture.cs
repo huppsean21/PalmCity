@@ -15,6 +15,10 @@ namespace PalmCity
 
         /// <summary>A test turns the text drawing off to show what pictures looked like before.</summary>
         public static bool LegacyNoTextForTest;
+        /// <summary>Draw the cheat panel and its title, but no row text (baseline for the picture check).</summary>
+        public static bool LegacyNoCheatRowsForTest;
+        /// <summary>Draw the old one-column scrolling list, so the last codes are clipped.</summary>
+        public static bool LegacyClipCheatListForTest;
 
         static Font s_font;
         static bool s_fontTried;
@@ -181,7 +185,11 @@ namespace PalmCity
                 Outlined(L.zone, hud.Zone.Text, ZonePx, FontStyle.BoldAndItalic, TextAnchor.MiddleRight, ZoneColor(za));
 
             if (cheats)
+            {
+                if (LegacyClipCheatListForTest)
+                    L = Hud.LegacyClipCheatLayout(w, h, all, CheatCodes.Count);
                 DrawCheats(L);
+            }
             return L;
         }
 
@@ -193,6 +201,8 @@ namespace PalmCity
             Shadowed(new Rect(p.x, p.y + 8f, p.width, 44f), "CHEAT CODES", TitlePx, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.55f, 0.75f));
             Shadowed(new Rect(p.x, p.y + 52f, p.width, 24f), L.cheatFits ? "Type a code during play   Esc resumes" : "Type a code during play   wheel to scroll   Esc resumes",
                 ToastPx, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.85f, 0.85f, 0.85f));
+            if (LegacyNoCheatRowsForTest)
+                return;
             var entries = CheatCodes.Entries;
             for (int i = 0; i < entries.Count; i++)
             {

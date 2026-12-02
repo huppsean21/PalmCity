@@ -127,6 +127,30 @@ namespace PalmCity
             return L;
         }
 
+        /// <summary>
+        /// The old one-column cheat list: the panel is 110 px plus a row per code, and the view is 136 px
+        /// shorter, so the last codes do not fit. Used only to prove the picture check still fails a clipped list.
+        /// </summary>
+        public static Layout LegacyClipCheatLayout(float w, float h, Rect screenSafe, int cheatRows)
+        {
+            Layout L = ComputeLayout(w, h, screenSafe, new int[0], cheatRows);
+            Rect s = L.safe;
+            float colBottom = L.weapon.yMax;
+            int rows = Mathf.Max(1, cheatRows);
+            float oldPh = Mathf.Min(110f + rows * CheatRowHeight, s.yMax - (colBottom + 12f));
+            float pw = Mathf.Min(720f, s.width - 40f);
+            float cx = s.center.x;
+            float py = Mathf.Max(colBottom + 12f, s.y + (s.height - oldPh) * 0.5f);
+            oldPh = Mathf.Min(oldPh, s.yMax - py);
+            L.cheatPanel = new Rect(cx - pw * 0.5f, py, pw, oldPh);
+            L.cheatView = new Rect(L.cheatPanel.x + 20f, L.cheatPanel.y + 84f, pw - 40f, Mathf.Max(0f, oldPh - 136f));
+            L.cheatColumns = 1;
+            L.cheatRowsPerColumn = rows;
+            L.cheatFits = false;
+            L.cheatCellWidth = L.cheatView.width;
+            return L;
+        }
+
         // ---------- the San Andreas style cheat banner ----------
 
         string m_banner, m_bannerSub;

@@ -291,22 +291,56 @@ namespace PalmCity
                 Check("the same picture also shows the radar and the health bar", fr > 0.3f && fh > 0.3f, $"radar={fr * 100f:F0}% health={fh * 100f:F0}%");
             }
 
-            // the pause menu's cheat list, drawn the same way
+            // the pause menu's cheat list, drawn the same way. Ticket 137 failed this check on a
+            // still that clearly showed every row: TextPixels was subtracted from the bare world
+            // plate, and bright sky/buildings in the row rects made every delta negative. Compare
+            // each row to the same panel drawn with no rows. Bar unchanged (panel 60%, 40 text px).
             Texture2D listShot = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
             CompositeHud(listShot, true);
             SaveShot(listShot, "hud_cheats_capture_1280x720.png");
+            Texture2D emptyShot = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            HudCapture.LegacyNoCheatRowsForTest = true;
+            CompositeHud(emptyShot, true);
+            HudCapture.LegacyNoCheatRowsForTest = false;
+            SaveShot(emptyShot, "hud_cheats_empty_1280x720.png");
+            Texture2D oldShot = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            HudCapture.LegacyClipCheatListForTest = true;
+            CompositeHud(oldShot, true);
+            HudCapture.LegacyClipCheatListForTest = false;
+            SaveShot(oldShot, "hud_cheats_old_1280x720.png");
+            Texture2D oldEmpty = RenderView(cam, eye, look, cam.fieldOfView, 1280, 720);
+            HudCapture.LegacyClipCheatListForTest = true;
+            HudCapture.LegacyNoCheatRowsForTest = true;
+            CompositeHud(oldEmpty, true);
+            HudCapture.LegacyClipCheatListForTest = false;
+            HudCapture.LegacyNoCheatRowsForTest = false;
+
             Hud.Layout CC = Hud.ComputeLayout(1280, 720, full, new int[0], CheatCodes.Count);
             float panelChanged = ChangedFraction(bare, listShot, CC.cheatPanel);
-            var emptyRows = new List<string>();
-            for (int i = 0; i < entries.Count; i++)
+            System.Func<Texture2D, Texture2D, Hud.Layout, List<string>> emptyRowsOf = (shot, blank, lay) =>
             {
-                Rect cell = Hud.CheatCell(CC, i);
-                Rect row = new Rect(CC.cheatView.x + cell.x, CC.cheatView.y + cell.y, cell.width - 8f, cell.height);
-                int px = TextPixels(listShot, row), pxBare = TextPixels(bare, row);
-                if (px - pxBare < 40) emptyRows.Add(entries[i].code + ":" + (px - pxBare));
-            }
+                var missing = new List<string>();
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    Rect cell = Hud.CheatCell(lay, i);
+                    Rect row = new Rect(lay.cheatView.x + cell.x, lay.cheatView.y + cell.y, cell.width - 8f, cell.height);
+                    int d = TextPixels(shot, row) - TextPixels(blank, row);
+                    if (d < 40) missing.Add(entries[i].code + ":" + d);
+                }
+                return missing;
+            };
+            var emptyRows = emptyRowsOf(listShot, emptyShot, CC);
             Check("a batchmode picture shows the whole cheat list: the panel and a line of text for every code", FontOk() && panelChanged > 0.6f && emptyRows.Count == 0,
                 $"panel changed {panelChanged * 100f:F0}% empty rows: {string.Join(", ", emptyRows)}");
+            var blankRows = emptyRowsOf(emptyShot, emptyShot, CC);
+            Check("the empty cheat list really fails the picture check: every row is blank against the same panel with no rows",
+                FontOk() && blankRows.Count == entries.Count,
+                $"blank rows={blankRows.Count}/{entries.Count}");
+            Hud.Layout oldL = Hud.LegacyClipCheatLayout(1280, 720, full, entries.Count);
+            var clippedRows = emptyRowsOf(oldShot, oldEmpty, oldL);
+            Check("the old clipped cheat list really fails the picture check: the last rows are blank",
+                FontOk() && clippedRows.Count > 0,
+                $"missing rows={clippedRows.Count}/{entries.Count} {string.Join(", ", clippedRows)}");
 
             Object.Destroy(bare); Object.Destroy(bare2); Object.Destroy(old2); Object.Destroy(comp); Object.Destroy(listShot);
             arms.SetAmmo(new int[] { 0, 0, 0, 0 });
