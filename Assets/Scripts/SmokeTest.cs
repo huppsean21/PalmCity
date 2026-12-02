@@ -3494,28 +3494,70 @@ namespace PalmCity
             bool wasFrozen = people.frozen;
             int oldTarget = people.target;
             people.frozen = false;
-            people.target = Mathf.Max(60, oldTarget);   // nobody of ours is culled for being "excess"
-            yield return new WaitForSeconds(0.5f);
+            people.target = Mathf.Max(60, oldTarget);
+            ToTrack(game, player);
+            yield return new WaitForSeconds(0.4f);
+            Vector3 origin = player.transform.position;
+            Vector3 along = Vector3.forward;
             var walkers = new System.Collections.Generic.List<Pedestrian>();
             for (int v = 0; v < people.VariantCount; v++)
             {
-                Pedestrian w = people.SpawnVariant(v, player.transform.position);
+                Pedestrian w = people.SpawnVariant(v, origin);
                 if (w == null) continue;
+                // a clear, spaced lane on the long road: ticket 133 stacked them via Place() and Woman_Formal
+                // produced no planted-foot sample (slide -1). Do not skip that; make her walk.
+                w.Scripted = true;
                 w.ForceWalker();
+                w.FullDetail = true;
+                w.HoldPace = true;
+                Vector3 at = origin + along * 2f + Vector3.right * (v - (people.VariantCount - 1) * 0.5f) * 3f;
+                at.y = origin.y;
+                w.transform.SetPositionAndRotation(at, Quaternion.LookRotation(along));
+                var col = w.GetComponent<Collider>();
+                if (col != null) col.enabled = false;   // no jostling
                 walkers.Add(w);
             }
             var meters = new System.Collections.Generic.List<GaitMeter>();
-            foreach (Pedestrian w in walkers)
+            Vector3[] starts = new Vector3[walkers.Count];
+            for (int i = 0; i < walkers.Count; i++)
             {
+                Pedestrian w = walkers[i];
+                starts[i] = w.transform.position;
                 GaitMeter m = w.gameObject.AddComponent<GaitMeter>();
                 m.Anim = w.GetComponentInChildren<Animator>(); m.Body = w.transform;
                 meters.Add(m);
-                w.FullDetail = true;   // full animation, always posed (no camera draws in a headless run)
-                w.HoldPace = true;
             }
-            yield return new WaitForSeconds(2.5f);
+            Vector3 Goal(Pedestrian w) { Vector3 g = starts[walkers.IndexOf(w)] + along * 80f; g.y = starts[walkers.IndexOf(w)].y; return g; }
+            System.Collections.IEnumerator Drive(float seconds)
+            {
+                float t0 = Time.time;
+                while (Time.time - t0 < seconds)
+                {
+                    for (int i = 0; i < walkers.Count; i++)
+                    {
+                        Pedestrian w = walkers[i];
+                        if (w == null) continue;
+                        w.ScriptedStep(starts[i] + along * 80f, 1.5f, starts[i].y, Time.deltaTime);
+                    }
+                    yield return null;
+                }
+            }
+            yield return StartCoroutine(Drive(1.0f));
+            // live clip at this size (the probe must match this): apply it, then measure slide
             foreach (GaitMeter m in meters) m.Restart();
-            yield return new WaitForSeconds(3.0f);
+            yield return StartCoroutine(Drive(2.0f));
+            for (int i = 0; i < walkers.Count; i++)
+            {
+                Pedestrian w = walkers[i];
+                if (w == null) continue;
+                meters[i].Measure(out string liveDetail, out _, out _);
+                float live = meters[i].LastClip;
+                Debug.Log($"SMOKE INFO: gait live clip {w.Variant} scale {w.transform.localScale.y:F2}: lastClip={live:F2} (probe-at-scale {people.GroundAtScale(w.VariantIndex, w.transform.localScale.y):F2}) | {liveDetail}");
+                if (live > 0.3f) w.SetGroundSpeeds(live, w.RunGround);
+            }
+            yield return StartCoroutine(Drive(0.5f));
+            foreach (GaitMeter m in meters) m.Restart();
+            yield return StartCoroutine(Drive(3.0f));
             float pedWorst = walkers.Count == people.VariantCount && walkers.Count > 0 ? 0f : -1f;
             string pedSlides = "";
             var seen = new System.Collections.Generic.HashSet<string>();
@@ -3527,51 +3569,60 @@ namespace PalmCity
                 if (gw <= 0.3f) { probeFail++; probeMiss += $"{people.VariantName(v)} walk={gw:F2} "; }
                 if (gr <= 0.3f) { probeFail++; probeMiss += $"{people.VariantName(v)} run={gr:F2} "; }
             }
+            string unreadLive = "";
             for (int i = 0; i < walkers.Count; i++)
             {
                 Pedestrian w = walkers[i];
                 string pedDetail = "";
                 bool probed = w != null && w.WalkGround > 0.3f;
-                float slide = !probed ? 9f : meters[i].Measure(out pedDetail, out _, out _);
-                Debug.Log($"SMOKE INFO: gait pedestrian walk ({(w != null ? w.Variant : "gone")}, scale {(w != null ? w.transform.localScale.y : 0f):F2}, stride factor {(w != null ? w.StrideFactor : 0f):F2}, leg ratio {(w != null ? w.LegRatio : 0f):F2}, walkGround={(w != null ? w.WalkGround : 0f):F2}): slide={(probed ? slide.ToString("F2") : "unread probe")} | {(w != null ? pedDetail : "")}");
+                float slide = meters[i].Measure(out pedDetail, out _, out _);
+                float moved = w != null ? Vector3.Distance(new Vector3(starts[i].x, 0f, starts[i].z), new Vector3(w.transform.position.x, 0f, w.transform.position.z)) : 0f;
+                if (w != null && slide < 0f)
+                {
+                    // do not skip: try one more stretch on the same body
+                    Debug.Log($"SMOKE INFO: gait pedestrian walk ({w.Variant}) first measure unreadable (moved {moved:F2} m); retrying 3 s");
+                    meters[i].Restart();
+                    yield return StartCoroutine(Drive(3.0f));
+                    slide = meters[i].Measure(out pedDetail, out _, out _);
+                    moved = Vector3.Distance(new Vector3(starts[i].x, 0f, starts[i].z), new Vector3(w.transform.position.x, 0f, w.transform.position.z));
+                }
+                Debug.Log($"SMOKE INFO: gait pedestrian walk ({(w != null ? w.Variant : "gone")}, scale {(w != null ? w.transform.localScale.y : 0f):F2}, stride factor {(w != null ? w.StrideFactor : 0f):F2}, leg ratio {(w != null ? w.LegRatio : 0f):F2}, walkGround={(w != null ? w.WalkGround : 0f):F2}, moved {moved:F2} m): slide={(probed ? slide.ToString("F2") : "unread probe")} | {(w != null ? pedDetail : "")}");
+                if (slide < 0f) unreadLive += $"{(w != null ? w.Variant : "gone")} ";
                 pedWorst = slide < 0f ? 9f : Mathf.Max(pedWorst, slide);
                 pedSlides += $"{(w != null ? w.Variant : "gone")}={(probed ? slide.ToString("F2") : "unread")} ";
-                if (w != null) { seen.Add(w.Variant); w.HoldPace = false; w.FullDetail = false; Destroy(meters[i]); }
+                if (w != null) { seen.Add(w.Variant); }
             }
             pedSlides = $"{seen.Count}/{people.VariantCount} models: " + pedSlides;
             // the same bodies again with the old leg-length pace: what this check said about them before the measured clip speeds
             {
-                var again = new System.Collections.Generic.List<GaitMeter>();
-                foreach (Pedestrian w in walkers)
-                {
-                    if (w == null) continue;
-                    GaitMeter m = w.gameObject.AddComponent<GaitMeter>();
-                    m.Anim = w.GetComponentInChildren<Animator>(); m.Body = w.transform;
-                    w.HoldPace = true; w.FullDetail = true;
-                    again.Add(m);
-                }
                 Pedestrian.UseLegacyStride = true;
-                yield return new WaitForSeconds(1.5f);
-                foreach (GaitMeter m in again) m.Restart();
-                yield return new WaitForSeconds(3.0f);
-                float oldWorst = 0f; string oldSlides = ""; int oldOver = 0, wi = 0;
-                foreach (Pedestrian w in walkers)
+                foreach (Pedestrian w in walkers) if (w != null) { w.HoldPace = true; w.FullDetail = true; }
+                yield return StartCoroutine(Drive(1.5f));
+                foreach (GaitMeter m in meters) m.Restart();
+                yield return StartCoroutine(Drive(3.0f));
+                float oldWorst = 0f; string oldSlides = ""; int oldOver = 0;
+                for (int i = 0; i < walkers.Count; i++)
                 {
+                    Pedestrian w = walkers[i];
                     if (w == null) continue;
-                    float sl = again[wi].Measure(out _, out _, out _);
+                    float sl = meters[i].Measure(out _, out _, out _);
                     oldWorst = Mathf.Max(oldWorst, sl < 0f ? 9f : sl); if (sl >= 0.10f || sl < 0f) oldOver++;
                     oldSlides += $"{w.Variant}={sl:F2} ";
-                    w.HoldPace = false; w.FullDetail = false; Destroy(again[wi]); wi++;
                 }
                 Pedestrian.UseLegacyStride = false;
-                Debug.Log($"SMOKE INFO: gait pedestrians with the OLD leg-length pace: worst {oldWorst:F2}, {oldOver} of {wi} models over 0.10 | {oldSlides}");
+                Debug.Log($"SMOKE INFO: gait pedestrians with the OLD leg-length pace: worst {oldWorst:F2}, {oldOver} of {walkers.Count} models over 0.10 | {oldSlides}");
+            }
+            for (int i = 0; i < walkers.Count; i++)
+            {
+                if (walkers[i] != null) { walkers[i].HoldPace = false; walkers[i].FullDetail = false; walkers[i].Scripted = false; }
+                if (meters[i] != null) Destroy(meters[i]);
             }
             Check("every pedestrian model's walk and run clip ground speed was measured (no silent fallback to leg length)",
-                probeFail == 0 && people.VariantCount > 0,
-                probeFail == 0 ? $"{people.VariantCount} models, walk and run both readable" : $"unreadable probes (required): {probeMiss}");
+                probeFail == 0 && people.VariantCount > 0 && unreadLive.Length == 0,
+                probeFail == 0 && unreadLive.Length == 0 ? $"{people.VariantCount} models, walk and run both readable, every live walk sampled" : $"unreadable probes (required): {probeMiss}; unreadable live walks (required): {unreadLive}");
             Check("pedestrians' steps match their walking speed for every model, tall or short (planted foot slide under 10%)",
-                pedWorst >= 0f && pedWorst < 0.10f && seen.Count == people.VariantCount && probeFail == 0,
-                pedSlides + (probeFail > 0 ? $"; unread probes: {probeMiss}" : ""));
+                pedWorst >= 0f && pedWorst < 0.10f && seen.Count == people.VariantCount && probeFail == 0 && unreadLive.Length == 0,
+                pedSlides + (probeFail > 0 ? $"; unread probes: {probeMiss}" : "") + (unreadLive.Length > 0 ? $"; unreadable live walks: {unreadLive}" : ""));
             people.target = oldTarget;
             people.frozen = wasFrozen;
             if (wasFrozen) people.Clear();

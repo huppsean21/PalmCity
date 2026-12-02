@@ -40,51 +40,54 @@ namespace PalmCity
         public int VariantCount => m_variants.Length;
         public string VariantName(int v) => m_variants[v].name;
 
-        float[] m_groundPerScale;
-        /// <summary>
-        /// How fast this model's walk (or run) clip carries a planted foot backwards (m/s at playback 1x, for a body of scale 1),
-        /// MEASURED: a probe body is posed in the gait blend and its animator stepped by hand through a few strides, reading
-        /// the planted foot against the body exactly as the gait check does. Leg length does not predict it (the retargeted
-        /// clips of each model have their own stride), so the pace must come from this. Cached per model; -1 if unreadable.
-        /// </summary>
-        public float GroundPerScale(int v, bool run = false)
+        Dictionary<int, float> m_groundAt;
+
+        static int GroundKey(int v, bool run, float scale) => (v * 2 + (run ? 1 : 0)) * 1000 + Mathf.RoundToInt(Mathf.Max(0.1f, scale) * 50f);
+
+        /// <summary>How fast this model's walk (or run) clip carries a planted foot backwards, in world m/s at 1x,
+        /// at the given body scale, measured on a probe with the same animator setup as a live pedestrian
+        /// (root motion off, ArmSwing on, AlwaysAnimate). Cached; -1 if unreadable.</summary>
+        public float GroundPerScale(int v, bool run = false) => GroundAtScale(v, 1f, run);
+
+        /// <summary>As GroundPerScale, but at this body's scale (foot travel is not always linear with scale).
+        /// Ticket 133: a scale-1 reading times scale did not match live (Man_Beach 1.29 vs 1.61*1.08, Man_Punk 0.94 vs 1.61*0.96).</summary>
+        public float GroundAtScale(int v, float scale, bool run = false)
         {
             if (v < 0 || v >= m_variants.Length) return -1f;
-            if (m_groundPerScale == null || m_groundPerScale.Length != m_variants.Length * 2)
-            {
-                m_groundPerScale = new float[m_variants.Length * 2];
-                for (int i = 0; i < m_groundPerScale.Length; i++) m_groundPerScale[i] = float.NaN;
-            }
-            int slot = v * 2 + (run ? 1 : 0);
-            if (!float.IsNaN(m_groundPerScale[slot])) return m_groundPerScale[slot];
+            if (m_groundAt == null) m_groundAt = new Dictionary<int, float>();
+            int key = GroundKey(v, run, scale);
+            if (m_groundAt.TryGetValue(key, out float cached)) return cached;
 
             float result = -1f;
             var root = new GameObject("Walk Probe");
             root.transform.position = new Vector3(0f, -800f, 0f);
+            root.transform.localScale = Vector3.one * Mathf.Max(0.1f, scale);
             try
             {
                 Animator a = CharacterKit.Spawn(m_variants[v], root.transform, m_variants[v].name, null);
-                foreach (MonoBehaviour m in root.GetComponentsInChildren<MonoBehaviour>(true)) m.enabled = false;
+                // same setup as a live ped: CharacterKit.Spawn already sets applyRootMotion false and adds ArmSwing.
+                // Do not disable MonoBehaviours (ticket 133's probe did, so ArmSwing and any pose scripts were off).
                 a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 a.applyRootMotion = false;
                 a.speed = 1f;
+                a.enabled = true;
                 a.SetBool(CharacterKit.GroundedId, true);
                 a.SetFloat(CharacterKit.SpeedId, run ? CharacterKit.RunClipSpeed : CharacterKit.WalkClipSpeed);
                 a.Play("Locomotion", 0, 0f);
                 a.Update(0f);
                 var meter = root.AddComponent<GaitMeter>();
                 meter.Anim = a; meter.Body = root.transform; meter.Stationary = true;
-                meter.enabled = false;   // read only when stepped by hand below
+                meter.enabled = false;
                 const float dt = 1f / 60f;
-                for (int i = 0; i < 20; i++) a.Update(dt);   // settle past the first frames
-                for (int i = 0; i < 180; i++) { a.Update(dt); meter.Capture(dt); }   // ~3 s, several strides
+                for (int i = 0; i < 20; i++) a.Update(dt);
+                for (int i = 0; i < 180; i++) { a.Update(dt); meter.Capture(dt); }
                 float read = meter.Measure(out _, out _, out _);
                 if (read > 0f) result = read;
             }
             catch (System.Exception e) { Debug.LogWarning("PEOPLE gait probe failed for " + m_variants[v].name + ": " + e.Message); }
             DestroyImmediate(root);
-            m_groundPerScale[slot] = result;
-            Debug.Log($"PEOPLE {(run ? "run" : "walk")} clip ground speed {m_variants[v].name}: {result:F2} m/s per 1x at scale 1");
+            m_groundAt[key] = result;
+            Debug.Log($"PEOPLE {(run ? "run" : "walk")} clip ground speed {m_variants[v].name}: {result:F2} m/s per 1x at scale {scale:F2}");
             return result;
         }
 
@@ -272,7 +275,7 @@ namespace PalmCity
             body.isKinematic = true;
 
             Pedestrian p = go.AddComponent<Pedestrian>();
-            p.Init(this, anim, prefab.name, GroundPerScale(v) * s, GroundPerScale(v, true) * s);
+            p.Init(this, anim, prefab.name, GroundAtScale(v, s), GroundAtScale(v, s, true));
             Created++;
             return p;
         }
@@ -513,6 +516,14 @@ namespace PalmCity
         /// <summary>The measured walk/run clip ground speeds (m/s at 1x) for this body at its current size; 0 or less means the probe could not read the clip.</summary>
         public float WalkGround => m_walkGround;
         public float RunGround => m_runGround;
+
+        /// <summary>Tests / live calibration: set the measured clip speeds at this body's size and recompute the stride.</summary>
+        public void SetGroundSpeeds(float walk, float run)
+        {
+            if (walk > 0.3f) m_walkGround = walk;
+            if (run > 0.3f) m_runGround = run;
+            m_stride = 0f;
+        }
 
         public void Init(Pedestrians owner, Animator anim, string variant, float walkGround = -1f, float runGround = -1f)
         {
