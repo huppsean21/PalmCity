@@ -1691,7 +1691,12 @@ namespace PalmCity
 
             IEnumerator Prep(Vector3 at)
             {
-                if (ped.Dead) ped.Revive();
+                // fully stand them up each time (a knocked-down person ignores the next car: integ_int3 left 100 hp after the heavy hit because
+                // the light hit's knock-down was still running); keeps the hold-still and fixture state
+                bool wasScripted = ped.Scripted;
+                ped.Revive();
+                ped.HoldPace = true;
+                ped.Scripted = wasScripted || fixture;
                 ped.GetComponent<Collider>().enabled = true;
                 Place(ped, at, at + Vector3.forward);
                 ped.health = 100f;

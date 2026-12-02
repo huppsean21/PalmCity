@@ -126,8 +126,10 @@ namespace PalmCity
         IEnumerator IntPoliceOverturn(Game game, PlayerController player, Wanted heat, string tag)
         {
             if (heat == null) { Check("INT-B3 police system present" + tag, false); yield break; }
-            Vector3 deck = Traffic.Node(3, 3) + Vector3.up * 95f;
-            GameObject floor = IntDeck(deck, new Vector3(60f, 0f, 60f));
+            // on the beach shelf (real ground, the same place INT-C3/C5 use), not on a private deck: integ_int3 showed the flipped car
+            // reaching y=-50 at 35 m/s on the deck, i.e. falling away, so it never became "going nowhere" and the rule never applied
+            Vector3 deck = OnShelf(790f, -300f, 0.15f);
+            GameObject floor = null;
             player.Teleport(deck + new Vector3(12f, 0.2f, 0f), Quaternion.identity);
             game.Me.SetStars(2);
             bool calm = heat.calm;
@@ -141,11 +143,16 @@ namespace PalmCity
             c.Body.rotation = Quaternion.AngleAxis(180f, c.transform.forward) * c.transform.rotation;
             c.Body.linearVelocity = Vector3.zero;
             c.Body.angularVelocity = Vector3.zero;
-            float t = 0f;
+            float t = 0f, nextLog = 0f;
             bool resolved = false;
             while (t < 6f)
             {
                 t += Time.deltaTime;
+                if (t >= nextLog && cop != null && cop.Car != null)
+                {
+                    nextLog += 1f;
+                    Debug.Log($"SMOKE INFO: INT-B3 t={t:F1} car rel=({cop.Car.transform.position.x - deck.x:F1},{cop.Car.transform.position.y - deck.y:F1},{cop.Car.transform.position.z - deck.z:F1}) up={cop.Car.transform.up.y:F2} speed={(cop.Car.Body != null ? cop.Car.Body.linearVelocity.magnitude : -1f):F1} seated={(cop.Officer != null && cop.Officer.Seated)} overturns={cop.Overturns}");
+                }
                 if (cop == null || cop.Car == null) break;
                 bool officerOut = cop.Officer != null && !cop.Officer.Seated && !cop.Officer.Busy;
                 if (officerOut || (cop.Car.transform.up.y > 0.5f && t > 1f)) { resolved = true; break; }
@@ -160,7 +167,7 @@ namespace PalmCity
                 $"seated first={seatedFirst} resolved={resolved} t={t:F1} upright={(cop != null && cop.Car != null ? cop.Car.transform.up.y : 0f):F2} officerOut={(o != null && !o.Seated)} officerY={oy:F2} overturns={(cop != null ? cop.Overturns : 0)}");
             game.Me.ClearWanted();
             heat.DismissAll();
-            Object.Destroy(floor);
+            if (floor != null) Object.Destroy(floor);
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return new WaitForSeconds(0.3f);
         }
