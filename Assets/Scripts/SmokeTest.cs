@@ -137,7 +137,7 @@ namespace PalmCity
                 }
                 if (Only.Contains("soak")) yield return StartCoroutine(SoakChecks(game, player));
                 if (Only.Contains("radio")) yield return StartCoroutine(RadioChecks(game, player));   // radio functional (synthetic fixtures) + content availability
-                if (Only.Contains("deaths")) yield return StartCoroutine(DeathCauseChecks(game, player));   // INT-D1..D3 alone   // INT-S1 10-minute soak alone
+                if (Only.Contains("deaths")) yield return StartCoroutine(DeathCauseChecks(game, player));   // INT-D1..D4   // INT-S1 10-minute soak alone
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
