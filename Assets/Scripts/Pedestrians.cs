@@ -225,6 +225,21 @@ namespace PalmCity
         }
 
         /// <summary>
+        /// Fill the ring around this point now (a concealed load, fade or long teleport). People may stand in
+        /// view. Does nothing while frozen: tests that have emptied the streets stay empty until they ask.
+        /// </summary>
+        public void FillAround(Vector3 centre)
+        {
+            if (!Ready || frozen || !Density.HostSpawns) return;
+            m_centres.Clear();
+            m_centres.Add(centre);
+            TargetNow = target >= 0 ? target : Density.Total(m_centres, Density.PeopleNear);
+            int guard = 80;
+            while (All.Count < TargetNow && guard-- > 0)
+                Spawn(centre);
+        }
+
+        /// <summary>
         /// Puts a person on a pavement somewhere around the player, San Andreas style: 25-60 m away (15 m when out of
         /// the camera's view), where the camera cannot see them. Returns false when no hidden spot turned up, so
         /// nobody is ever placed in view (the caller tries again next frame).
@@ -264,6 +279,7 @@ namespace PalmCity
             }
             if (!placed) return false;
             p.AmbientFrame = Time.frameCount;
+            p.AmbientOpen = !AmbientRing.Concealed;
             p.UnseenFor = 0f;
             // the hood: some of the people on its corners are gang members
             p.SetGang(g.gang && Random.value < 0.4f);
@@ -450,8 +466,10 @@ namespace PalmCity
         public float DeadFor => Dead ? Time.time - m_deadAt : 0f;
         /// <summary>Seconds this person has been out of the camera's view (the ring recycles the long unseen).</summary>
         public float UnseenFor;
-        /// <summary>The frame the ambient ring placed this person (0: not placed by the ring). Tests check nobody appears in view.</summary>
+        /// <summary>The frame the ambient ring placed this person (0: not placed by the ring).</summary>
         public int AmbientFrame;
+        /// <summary>True when they were placed while the world was on screen. Tests count only these as pop-ins; a concealed fill (load, fade, teleport) may place people in view.</summary>
+        public bool AmbientOpen;
         SkinnedMeshRenderer[] m_skins = new SkinnedMeshRenderer[0];
         float m_lodTime;
         int m_lodSlot;
@@ -478,6 +496,7 @@ namespace PalmCity
             Scripted = false;
             Stationed = false;
             AmbientFrame = 0;
+            AmbientOpen = false;
             UnseenFor = 0f;
             Ragdoll.Clear(m_anim);
             m_playing = null;

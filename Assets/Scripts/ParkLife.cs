@@ -198,6 +198,27 @@ namespace PalmCity
             return best;
         }
 
+        /// <summary>
+        /// Fill the park now (a concealed load, fade or long teleport). Strollers may stand in view. Does nothing
+        /// while frozen, or while no player is near the park.
+        /// </summary>
+        public void FillAround()
+        {
+            Pedestrians pool = Pedestrians.Instance;
+            if (pool == null || !pool.Ready || !Density.HostSpawns || frozen || pool.frozen) return;
+            if (Game.Instance == null || Game.Instance.City == null) return;
+            m_middle = Game.Instance.City.PlayerSpawn; m_middle.y = 0f;
+            EnsureLayout();
+            Density.Centres(m_centres);
+            bool near = false;
+            foreach (Vector3 c in m_centres) if (FromPark(c) < Reach) near = true;
+            if (!near) return;
+            Target = Mathf.RoundToInt(Base * Density.Level * Density.People(Hour));
+            int guard = 40;
+            while (m_people.Count < Target && guard-- > 0)
+                if (!Spawn()) break;
+        }
+
         bool Spawn()
         {
             Pedestrian body = Pedestrians.Instance.Borrow();
@@ -231,6 +252,7 @@ namespace PalmCity
             Quaternion face = mate != null ? Quaternion.LookRotation(mateAt - at) : Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
             body.transform.SetPositionAndRotation(at, face);
             body.AmbientFrame = Time.frameCount;
+            body.AmbientOpen = !AmbientRing.Concealed;
             s.goal = NextGoal(s, at);
             if (mate != null)
             {
@@ -238,6 +260,7 @@ namespace PalmCity
                 var m2 = new Stroller { body = mate, speed = Random.Range(1.0f, 1.5f), wait = s.wait + Random.Range(-3f, 3f), lane = s.lane, dir = s.dir };
                 mate.transform.SetPositionAndRotation(mateAt, Quaternion.LookRotation(at - mateAt));
                 mate.AmbientFrame = Time.frameCount;
+                mate.AmbientOpen = !AmbientRing.Concealed;
                 m2.goal = NextGoal(m2, mateAt);
                 m_people.Add(m2);
             }

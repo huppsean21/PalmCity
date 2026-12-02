@@ -62,7 +62,9 @@ namespace PalmCity
                     if (game.Park != null) everyone.AddRange(game.Park.Bodies());
                     foreach (Pedestrian q in everyone)
                     {
-                        if (q == null || q.AmbientFrame == 0 || q.Dead) continue;
+                        // only placements after the first visible frame: a concealed fill (load, fade, teleport)
+                        // may put people in view, because nobody sees them appear
+                        if (q == null || !q.AmbientOpen || q.Dead) continue;
                         if (testedAt.TryGetValue(q, out int seenFrame) && seenFrame == q.AmbientFrame) continue;
                         testedAt[q] = q.AmbientFrame;
                         if (Time.frameCount - q.AmbientFrame > 1) continue;   // placed in an earlier frame, not watched live
@@ -97,7 +99,7 @@ namespace PalmCity
                 nearOk &= ok;
                 nearInfo += $"{spot.name} {within60}/{total} ";
             }
-            Check("nobody pops in: no one the ambient ring places appears inside the camera's view within 40 m (unblocked)",
+            Check("nobody pops in after the first visible frame: no one the ambient ring places appears inside the camera's view within 40 m (unblocked)",
                 popIns == 0 && watched >= 40,
                 $"pop-ins={popIns} watched={watched} (spawned within the view but hidden behind cover: {withinView}) {first}");
             Check("the people who exist are round the player wherever they go (at least 60% within 60 m, and 25+)", nearOk, nearInfo);

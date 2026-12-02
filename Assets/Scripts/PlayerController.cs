@@ -771,6 +771,7 @@ namespace PalmCity
 
         public void Teleport(Vector3 position, Quaternion rotation)
         {
+            float moved = Vector3.Distance(transform.position, position);
             // a CharacterController ignores direct position changes unless it is disabled first
             m_controller.enabled = false;
             transform.SetPositionAndRotation(position, rotation);
@@ -779,6 +780,9 @@ namespace PalmCity
             m_groundSpeed = 0f;
             m_burst = 0f;
             if (Swim != null) Swim.Reset();
+            // a new area (respawn, a long teleport): fill it before the first visible frame, including in view
+            if (moved > AmbientRing.Relocate)
+                AmbientRing.PopulateAround(position);
         }
     }
 }

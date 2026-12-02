@@ -204,6 +204,11 @@ namespace PalmCity
             else
                 Hud.Toast("Welcome to Palm City");
 
+            // first visible frame of a new game (or of a loaded save if Load did not already teleport far
+            // enough to fill): the streets and the park are already busy, including in view
+            if (People != null && !People.frozen && Player != null)
+                AmbientRing.PopulateAround(Player.transform.position);
+
             m_nextAutosave = Time.time + autosaveInterval;
 
 #if UNITY_EDITOR
