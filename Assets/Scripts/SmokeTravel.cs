@@ -35,6 +35,25 @@ namespace PalmCity
             return w;
         }
 
+        /// <summary>Gets the player out of a car after a walk-to-the-car test and waits until nothing is left over: the loops press
+        /// "enter" every frame near the door, so the last press could land after the exit and send the player back in (trav6: the
+        /// gait and arm checks that followed ran on a player gliding into the seat). Never leave a press pending.</summary>
+        IEnumerator LeaveCar(PlayerController player)
+        {
+            GameInput.overrideEnterExitDown = false;
+            GameInput.overrideMove = Vector2.zero;
+            float tb = Time.time;
+            while (player.Busy && Time.time - tb < 4f) yield return null;   // an enter still under way finishes first
+            yield return new WaitForSeconds(0.4f);
+            GameInput.overrideEnterExitDown = false;
+            if (player.CurrentCar != null) player.ExitCar();
+            yield return null;
+            GameInput.overrideEnterExitDown = false;
+            float t = Time.time;
+            while (player.Busy && Time.time - t < 4f) yield return null;
+            yield return new WaitForSeconds(0.3f);
+        }
+
         void TravReset()
         {
             GameInput.overrideMove = Vector2.zero;
@@ -599,7 +618,7 @@ namespace PalmCity
                     if (game.Rig != null) game.Rig.yaw = player.lookYaw;
                     GameInput.overrideMove = new Vector2(0f, 1f);
                     GameInput.overrideSprint = false;
-                    if (to.magnitude < player.enterCarDistance + 0.2f) GameInput.overrideEnterExitDown = true;
+                    if (to.magnitude < player.enterCarDistance + 0.2f && !player.Busy) GameInput.overrideEnterExitDown = true;
                     yield return null;
                     if ((player.transform.position - last).sqrMagnitude < 0.0004f) stuck += Time.deltaTime; else stuck = 0f;
                     last = player.transform.position;
@@ -611,7 +630,7 @@ namespace PalmCity
                 Check("Walk: from 20-50 m away the player reaches a parked car and gets in, without pinning on a wall",
                     entered && left < player.enterCarDistance + 1f,
                     $"start 32 m; closest {closest:F1} m; left {left:F1} m; entered={entered}; stuck={stuck:F1} s");
-                if (player.CurrentCar != null) player.ExitCar();
+                yield return StartCoroutine(LeaveCar(player));
                 if (car != null) Object.Destroy(car.gameObject);
                 Object.Destroy(shop);
                 TravReset();
@@ -647,7 +666,7 @@ namespace PalmCity
                     if (game.Rig != null) game.Rig.yaw = player.lookYaw;
                     GameInput.overrideMove = new Vector2(0f, 1f);
                     GameInput.overrideSprint = false;
-                    if (to.magnitude < player.enterCarDistance + 0.2f) GameInput.overrideEnterExitDown = true;
+                    if (to.magnitude < player.enterCarDistance + 0.2f && !player.Busy) GameInput.overrideEnterExitDown = true;
                     yield return null;
                     if (cityCar != null) door = cityCar.HandlePosition(Car.DriverSide);
                 }
@@ -657,7 +676,7 @@ namespace PalmCity
                 Check("Walk: from the spawn, a 20 s walk reaches a parked car within 3 m of the door",
                     leftCity < 3f || enteredCity,
                     $"start {(cityCar != null ? Vector3.Distance(spawn, cityCar.transform.position) : 34f):F1} m; closest {closestCity:F1} m; left {leftCity:F1} m; entered={enteredCity}; spawned={spawnedCar}");
-                if (player.CurrentCar != null) player.ExitCar();
+                yield return StartCoroutine(LeaveCar(player));
                 if (spawnedCar && cityCar != null) Object.Destroy(cityCar.gameObject);
                 TravReset();
                 yield return new WaitForSeconds(0.3f);

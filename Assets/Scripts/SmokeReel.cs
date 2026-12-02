@@ -329,14 +329,14 @@ namespace PalmCity
                     if (game.Rig != null) game.Rig.yaw = player.lookYaw;
                     GameInput.overrideMove = new Vector2(0f, 1f);
                     GameInput.overrideSprint = false;
-                    if (to.magnitude < player.enterCarDistance + 0.2f) GameInput.overrideEnterExitDown = true;
+                    if (to.magnitude < player.enterCarDistance + 0.2f && !player.Busy) GameInput.overrideEnterExitDown = true;
                     yield return null;
                 }
                 GameInput.overrideMove = Vector2.zero;
                 yield return new WaitForSeconds(1.6f);
                 ReelStop("skirt");
                 Debug.Log($"SMOKE INFO: reel skirt entered={player.CurrentCar == car} closest finish {(player.transform.position - car.transform.position).magnitude:F1} m");
-                if (player.CurrentCar != null) player.ExitCar();
+                yield return StartCoroutine(LeaveCar(player));
                 if (car != null) Destroy(car.gameObject);
                 Destroy(shop); Destroy(window); Destroy(awning);
                 TravReset();
