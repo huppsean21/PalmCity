@@ -769,7 +769,7 @@ namespace PalmCity
                         for (int i = 0; i < with.Length; i++)
                         {
                             frame += Lum(with[i]);
-                            if (Mathf.Min(with[i].r, Mathf.Min(with[i].g, with[i].b)) > 0.95f) frameClipped++;
+                            if (Lum(with[i]) >= 0.85f) frameClipped++;   // filmic almost never reaches 0.95 on all channels; luma 0.85 is the white-blob / blown-lamp floor locked from the playtest2 stills
                             if (i < 320 * 45 && Mathf.Abs(Lum(with[i]) - Lum(without[i])) < 0.01f) { road += Lum(with[i]); roadN++; }   // bottom 25% of rows, away from the player
                             if (i >= with.Length - 320 * 30) sky += Lum(with[i]);   // top 30 rows (rows are bottom-up)
                             Color d = with[i] - without[i];
@@ -777,7 +777,7 @@ namespace PalmCity
                             {
                                 n++; lp += Lum(with[i]); lb += Lum(without[i]); mad += Mathf.Abs(Lum(with[i]) - Lum(without[i]));
                                 playerLum.Add(Lum(with[i]));
-                                if (Mathf.Min(with[i].r, Mathf.Min(with[i].g, with[i].b)) > 0.95f) playerClipped++;
+                                if (Lum(with[i]) >= 0.85f) playerClipped++;
                             }
                         }
                         frame /= with.Length; sky /= 320 * 30;
@@ -841,16 +841,18 @@ namespace PalmCity
                 Color afternoon = MeanColour(sEye, sLook, out _);
                 Snapshot("world_look_14h_street", sEye, sLook);
                 float aWarm = afternoon.r / Mathf.Max(0.01f, afternoon.b);
-                Check("at 14:00 the street picture is warm, not grey (red over blue 1.30 or more)", aWarm >= 1.30f, $"mean rgb={afternoon} red/blue={aWarm:F2}");
+                Check("at 14:00 the street picture is warm, not grey (red over blue 1.45 or more)", aWarm >= 1.45f, $"mean rgb={afternoon} red/blue={aWarm:F2}");
 
                 // turf: not one even green. Block-by-block brightness over a lawn view varies by 7% or more.
                 Vector3 spawnLawn = game.City != null ? game.City.PlayerSpawn : Vector3.zero;
                 Vector3 lawnEye = new Vector3(spawnLawn.x + 14f, 9f, spawnLawn.z - 14f), lawnAt = new Vector3(spawnLawn.x + 14f, 0f, spawnLawn.z + 4f);
                 Color[] lawn = RenderPixels(lawnEye, lawnAt, 320, 180);
                 Snapshot("world_look_14h_lawn", lawnEye, lawnAt);
-                float lawnCv = MacroMottle(lawn, 320, 180, c => c.g > c.r * 1.05f && c.g > c.b * 1.15f, out int lawnBlocks);
-                Check("turf is broken up: patches of lush, dry and worn grass, not one even green (block brightness varies 8% or more over at least 8 lawn blocks)",
-                    lawnBlocks >= 8 && lawnCv >= 0.08f, $"lawn mottle={lawnCv:P1} (min 8%) over {lawnBlocks} lawn blocks");
+                // chromatic, not luma: the even plasticky lawn in playtest2 already had ~29% luma CV from blade shadows, so an 8% luma bar would pass it.
+                // locked bar: std of block-mean (green-red) >= 0.05 (that still measured 0.031).
+                float lawnChroma = MacroChroma(lawn, 320, 180, c => c.g > c.r * 1.05f && c.g > c.b * 1.15f, c => c.g - c.r, out int lawnBlocks);
+                Check("turf is broken up: patches of lush, dry and worn grass, not one even green (block green-minus-red spreads 0.05 or more over at least 8 lawn blocks)",
+                    lawnBlocks >= 8 && lawnChroma >= 0.05f, $"lawn (g-r) std={lawnChroma:F3} (min 0.05) over {lawnBlocks} lawn blocks");
 
                 // brick: a wall seen face-on varies from patch to patch, not one repeated tile
                 Renderer brickWall = null; float bestD = 1e9f;
@@ -874,11 +876,11 @@ namespace PalmCity
                         Vector3 wcam = target + dir * reach;
                         if (!Physics.Raycast(wcam, (target - wcam).normalized, out RaycastHit wh, reach + 5f, ~0, QueryTriggerInteraction.Ignore) || wh.collider.GetComponentInParent<Renderer>() != brickWall && wh.collider.gameObject != brickWall.gameObject) continue;
                         Color[] wall = RenderPixels(wcam, target, 320, 180);
-                        float m = MacroMottle(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, out int bl);
+                        float m = MacroChroma(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, c => c.r - c.b, out int bl);
                         if (bl > bestBlocks) { bestBlocks = bl; bestMottle = m; face = dir.ToString(); Snapshot("world_look_14h_brick", wcam, target); }
                     }
-                    Check("brick does not tile like wallpaper (block brightness varies 8% or more over at least 8 brick blocks, seen face-on)",
-                        bestBlocks >= 8 && bestMottle >= 0.08f, $"brick mottle={bestMottle:P1} (min 8%) over {bestBlocks} blocks, face {face}, wall {brickWall.name} at {wb.center}");
+                    Check("brick does not tile like wallpaper (block red-minus-blue spreads 0.04 or more over at least 8 brick blocks, seen face-on)",
+                        bestBlocks >= 8 && bestMottle >= 0.04f, $"brick (r-b) std={bestMottle:F3} (min 0.04) over {bestBlocks} blocks, face {face}, wall {brickWall.name} at {wb.center}");
                 }
 
                 // kerbside props: parking meters, mail boxes and rubbish dress the downtown kerbs, so a still is not a blank pavement
@@ -1069,6 +1071,30 @@ namespace PalmCity
             float mean = 0f; foreach (float m in means) mean += m; mean /= blocks;
             float var = 0f; foreach (float m in means) var += (m - mean) * (m - mean);
             return Mathf.Sqrt(var / blocks) / Mathf.Max(0.02f, mean);
+        }
+
+        /// <summary>Macro colour variation: 20x20 blocks that are almost all inClass, then the standard deviation of a chroma
+        /// measure (green-red for turf, red-blue for brick). Luma mottle is not used — blade shadows already swing brightness.</summary>
+        static float MacroChroma(Color[] px, int W, int H, System.Func<Color, bool> inClass, System.Func<Color, float> chroma, out int blocks)
+        {
+            var means = new List<float>();
+            for (int by = 0; by + 20 <= H; by += 20)
+                for (int bx = 0; bx + 20 <= W; bx += 20)
+                {
+                    int ok = 0; float sum = 0f;
+                    for (int y = by; y < by + 20; y++)
+                        for (int x = bx; x < bx + 20; x++)
+                        {
+                            Color c = px[y * W + x];
+                            if (inClass(c)) { ok++; sum += chroma(c); }
+                        }
+                    if (ok >= 360) means.Add(sum / ok);
+                }
+            blocks = means.Count;
+            if (blocks < 2) return 0f;
+            float mean = 0f; foreach (float m in means) mean += m; mean /= blocks;
+            float var = 0f; foreach (float m in means) var += (m - mean) * (m - mean);
+            return Mathf.Sqrt(var / blocks);
         }
 
         static void CloudQuality(Color[] px, int W, int H, out float cover, out float edge, out float shade)
