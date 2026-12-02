@@ -55,7 +55,8 @@ namespace PalmCity
             yield return new WaitForSeconds(0.3f);
         }
 
-        // INT-D3p positive control for D3: a genuinely severe bike crash (impact above the 45 m/s fatal threshold) still kills.
+        // INT-D3p positive control for D3: a genuinely severe bike crash (impact above the 45 m/s fatal threshold) still kills a rider
+        // whose health is within the 60 hp a throw-off can take (a full-health rider cannot die from the throw alone: that is by design).
         IEnumerator IntSevereBikeCrashKills(Game game, PlayerController player)
         {
             PlayerFlow flow = PlayerFlow.Of(player);
@@ -66,11 +67,11 @@ namespace PalmCity
             player.Teleport(bike.ExitPosition, Quaternion.identity);
             yield return null;
             player.EnterCar(bike);
-            player.health = player.maxHealth;
+            player.health = 50f;   // the same 50 hp rider as INT-D3: there 36 m/s leaves them at 1 hp, here 60 m/s (above FatalThrowOffImpact) kills
             int terminals0 = flow.Terminals, respawns0 = game.Respawns;
-            player.ThrowOff(bike, 60f);   // far above FatalThrowOffImpact (45 m/s): more than the rider's whole health
+            player.ThrowOff(bike, 60f);   // a throw-off takes at most 60 hp; only above 45 m/s may it take the rider's last hp
             yield return new WaitForSeconds(1.2f);
-            Check("INT-D3p positive control: a genuinely severe bike crash (60 m/s) still kills the rider, exactly one Wasted and one respawn",
+            Check("INT-D3p positive control: the same 50 hp rider thrown off at a genuinely severe 60 m/s (above the fatal threshold) still dies, exactly one Wasted and one respawn",
                 flow.Terminals == terminals0 + 1 && game.Respawns == respawns0 + 1 && player.CurrentCar == null,
                 $"terminals={flow.Terminals - terminals0} respawns={game.Respawns - respawns0} health={player.health:F0} inCar={player.CurrentCar != null}");
             IntIsolate(player);
