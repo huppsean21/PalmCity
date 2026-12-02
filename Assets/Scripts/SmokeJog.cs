@@ -43,9 +43,21 @@ namespace PalmCity
                 m.Anim = p.GetComponentInChildren<Animator>(); m.Body = p.transform;
                 meters.Add(m);
             }
-            yield return new WaitForSeconds(2.5f);   // a jogger trims its stride to its own body's clip in about two seconds, then holds it for as long as it runs
+            yield return new WaitForSeconds(5.5f);   // a jogger reads its planted feet over 1.4 s windows and trims its stride to its own body's clip in about two of them, then holds it for as long as it runs
             foreach (GaitMeter m in meters) m.Restart();
             yield return new WaitForSeconds(3f);
+            // a jogger held up at a crossing or a kerb has nothing to measure: give it up to two more spells running (the limit stays the same)
+            for (int again = 0; again < 2; again++)
+            {
+                bool missing = false;
+                for (int i = 0; i < picked.Count; i++)
+                {
+                    string dd;
+                    if (picked[i] != null && meters[i].Measure(out dd, out _, out _) < 0f) { meters[i].Restart(); missing = true; }
+                }
+                if (!missing) break;
+                yield return new WaitForSeconds(3f);
+            }
             float worst = picked.Count > 0 ? 0f : -1f;
             string slides = "";
             for (int i = 0; i < picked.Count; i++)

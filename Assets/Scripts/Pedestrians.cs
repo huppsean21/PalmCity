@@ -515,41 +515,70 @@ namespace PalmCity
         /// <summary>The playback trim a jogger has settled on (1 = the nominal rate), and the last planted-foot/body speed ratio it measured.</summary>
         public float RunTrim => m_runTrim;
         public float LastFootRatio { get; private set; }
-        Transform m_ankleL, m_ankleR;
-        float m_lowL = 9f, m_lowR = 9f, m_prevZL, m_prevZR, m_footSum, m_footTime, m_window;
-        bool m_footPrev;
+        Transform m_ankleL, m_ankleR, m_toeL, m_toeR;
+        struct FootSample { public Vector3 ankleL, toeL, ankleR, toeR, body; public Quaternion facing; public float dt; }
+        readonly List<FootSample> m_footSamples = new List<FootSample>();
 
         void LateUpdate()
         {
             if (!m_jogger || m_anim == null || !m_anim.isHuman || Detail != 0 || Scripted || state != State.Walk || m_moveSpeed < 2.6f || Time.deltaTime <= 0f)
             {
-                m_footPrev = false;
+                m_footSamples.Clear();
                 return;
             }
-            if (m_ankleL == null) { m_ankleL = m_anim.GetBoneTransform(HumanBodyBones.LeftFoot); m_ankleR = m_anim.GetBoneTransform(HumanBodyBones.RightFoot); }
-            if (m_ankleL == null || m_ankleR == null) return;
-            Vector3 l = transform.InverseTransformPoint(m_ankleL.position), r = transform.InverseTransformPoint(m_ankleR.position);
-            m_lowL = Mathf.Min(m_lowL, l.y); m_lowR = Mathf.Min(m_lowR, r.y);
-            float dt = Time.deltaTime;
-            if (m_footPrev)
+            if (m_ankleL == null)
             {
-                // a foot within 6 cm of its lowest is on the ground: it moves back in the body's frame at the clip's speed
-                if (l.y < m_lowL + 0.06f) { m_footSum += -(l.z - m_prevZL) / dt; m_footTime += 1f; }
-                if (r.y < m_lowR + 0.06f) { m_footSum += -(r.z - m_prevZR) / dt; m_footTime += 1f; }
-                m_window += dt;
-                if (m_window >= (m_footTime > 0f && Mathf.Abs(m_runTrim - 1f) < 0.001f ? 0.5f : 0.9f) && m_footTime >= 6f)
+                m_ankleL = m_anim.GetBoneTransform(HumanBodyBones.LeftFoot); m_ankleR = m_anim.GetBoneTransform(HumanBodyBones.RightFoot);
+                m_toeL = m_anim.GetBoneTransform(HumanBodyBones.LeftToes); if (m_toeL == null) m_toeL = m_ankleL != null && m_ankleL.childCount > 0 ? m_ankleL.GetChild(0) : m_ankleL;
+                m_toeR = m_anim.GetBoneTransform(HumanBodyBones.RightToes); if (m_toeR == null) m_toeR = m_ankleR != null && m_ankleR.childCount > 0 ? m_ankleR.GetChild(0) : m_ankleR;
+            }
+            if (m_ankleL == null || m_ankleR == null) return;
+            m_footSamples.Add(new FootSample { ankleL = m_ankleL.position, toeL = m_toeL.position, ankleR = m_ankleR.position, toeR = m_toeR.position,
+                body = transform.position, facing = transform.rotation, dt = Time.deltaTime });
+            float span = 0f;
+            foreach (FootSample f in m_footSamples) span += f.dt;
+            if (span < 1.4f) return;
+            // the same reading the planted-foot test takes: the contact point (toe or ankle, the lower) of a foot within a
+            // few cm of its lowest is on the ground, and moves along the way the body travels by the slide
+            float lowL = float.MaxValue, lowR = float.MaxValue;
+            foreach (FootSample f in m_footSamples)
+            {
+                lowL = Mathf.Min(lowL, Mathf.Min(f.ankleL.y, f.toeL.y) - f.body.y);
+                lowR = Mathf.Min(lowR, Mathf.Min(f.ankleR.y, f.toeR.y) - f.body.y);
+            }
+            Vector3 foot, body; float planted, total;
+            CollectFeet(lowL, lowR, 0.03f, out foot, out body, out planted, out total);
+            if (planted < total * 0.15f) CollectFeet(lowL, lowR, 0.06f, out foot, out body, out planted, out total);
+            m_footSamples.Clear();
+            if (planted < 0.05f || body.z < 0.05f) return;
+            float bodyZ = body.z / planted, footZ = foot.z / planted;
+            // how fast the clip carries a planted foot back, against how fast the body goes: 1 = the steps match the ground
+            float ratio = (bodyZ - footZ) / bodyZ;
+            LastFootRatio = ratio;
+            if (ratio > 0.3f && ratio < 3f)
+                m_runTrim = Mathf.Clamp(m_runTrim * Mathf.Pow(1f / ratio, 0.8f), 0.6f, 1.5f);
+        }
+
+        void CollectFeet(float lowL, float lowR, float band, out Vector3 foot, out Vector3 body, out float planted, out float total)
+        {
+            foot = Vector3.zero; body = Vector3.zero; planted = 0f; total = 0f;
+            for (int i = 1; i < m_footSamples.Count; i++)
+            {
+                FootSample p = m_footSamples[i - 1], n = m_footSamples[i];
+                Quaternion toLocal = Quaternion.Inverse(n.facing);
+                Vector3 b = toLocal * (n.body - p.body);
+                total += n.dt;
+                for (int side = 0; side < 2; side++)
                 {
-                    float foot = m_footSum / m_footTime;
-                    // world speed of the feet against the body: the animator's speed scales the clip's own motion
-                    float ratio = foot / Mathf.Max(0.5f, m_moveSpeed);
-                    LastFootRatio = ratio;
-                    if (ratio > 0.3f && ratio < 3f)
-                        m_runTrim = Mathf.Clamp(m_runTrim * Mathf.Pow(1f / ratio, 0.7f), 0.6f, 1.5f);
-                    m_footSum = m_footTime = m_window = 0f;
+                    Vector3 pa = side == 0 ? p.ankleL : p.ankleR, pt = side == 0 ? p.toeL : p.toeR;
+                    Vector3 na = side == 0 ? n.ankleL : n.ankleR, nt = side == 0 ? n.toeL : n.toeR;
+                    float low = side == 0 ? lowL : lowR;
+                    bool toe = nt.y < na.y && pt.y < pa.y;
+                    Vector3 pc = toe ? pt : pa, nc = toe ? nt : na;
+                    if (nc.y - n.body.y > low + band || pc.y - p.body.y > low + band) continue;
+                    foot += toLocal * (nc - pc); body += b; planted += n.dt;
                 }
             }
-            m_prevZL = l.z; m_prevZR = r.z;
-            m_footPrev = true;
         }
 
         static float s_refStride;
