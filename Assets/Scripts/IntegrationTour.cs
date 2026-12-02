@@ -45,6 +45,8 @@ namespace PalmCity
         string m_scene = "start";
         float m_tourT0;
         int m_glitches;
+        int m_perfSpikes;
+        readonly System.Collections.Generic.List<float> m_frameMs = new System.Collections.Generic.List<float>(8192);
         readonly StringBuilder m_frameLog = new StringBuilder();
         readonly StringBuilder m_events = new StringBuilder();
         SmokeRecorder m_rec;
@@ -190,8 +192,16 @@ namespace PalmCity
                 m_lastRespawns = game.Respawns;
             }
             float ms = Time.unscaledDeltaTime * 1000f - (m_rec != null ? m_rec.LastCaptureMs : 0f);
-            if (Time.time - m_tourT0 > 3f && ms > 50f && !m_tourRecording)
-                TourEvent("GLITCH", $"frame spike {ms:F0} ms");
+            if (Time.time - m_tourT0 > 3f)
+            {
+                m_frameMs.Add(ms);
+                // gameplay glitches stay on INT-T1; spikes are logged as PERF and judged by INT-T1p (enforced on a perf run)
+                if (ms > 50f && !m_tourRecording)
+                {
+                    m_perfSpikes++;
+                    TourEvent("PERF", $"frame spike {ms:F0} ms");
+                }
+            }
             if (Time.time >= m_nextPoseCheck && player.Body != null && player.Body.Anim != null && player.CurrentCar == null && !player.Busy)
             {
                 m_nextPoseCheck = Time.time + 1f;
@@ -557,10 +567,29 @@ namespace PalmCity
             PadSet(default, default, 1f, 0f, GamepadButton.South);
             yield return Hold(8f, player, game);
             Scene("police: break line of sight behind a building");
+            // ticket 109: a cube 12 m off along world X did not sit between the player and the cops, so a stopped
+            // player (just after the ram) was booked in the open at t=185 s. Put a solid wall on the line to the
+            // nearest unit and step the player behind it so line of sight is actually broken.
+            Vector3 from = player.transform.position;
+            Vector3 threat = from + player.transform.forward * 8f;
+            float closest = 999f;
+            if (heat != null)
+                foreach (PoliceCar unit in heat.Cops)
+                {
+                    if (unit == null || unit.Car == null) continue;
+                    float d = Vector3.Distance(unit.Car.transform.position, from);
+                    if (d < closest) { closest = d; threat = unit.Car.transform.position; }
+                }
+            Vector3 toThreat = threat - from; toThreat.y = 0f;
+            if (toThreat.sqrMagnitude < 1f) toThreat = player.transform.forward;
+            toThreat.Normalize();
             var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
             block.name = "Tour Building";
-            block.transform.position = player.transform.position + new Vector3(-12f, 6f, 0f);
-            block.transform.localScale = new Vector3(10f, 12f, 30f);
+            block.transform.position = from + toThreat * 6f + Vector3.up * 6f;
+            block.transform.rotation = Quaternion.LookRotation(toThreat);
+            block.transform.localScale = new Vector3(20f, 12f, 4f);
+            player.Teleport(from - toThreat * 5f, Quaternion.LookRotation(toThreat));
+            Physics.SyncTransforms();
             yield return Hold(6f, player, game);
             RequireWanted(game, "arrest attempt through a wall", 3);
             Scene("police: arrest attempt through a wall (must fail)");
@@ -582,11 +611,27 @@ namespace PalmCity
             Destroy(block);   // in the open: the line-of-sight building stays behind
             RequireWanted(game, "stand still in the open", 2);
             Scene("police: stand still in the open: held, then booked");
-            m_expectRespawn++;
+            int busted0 = game.Me.TimesBusted;
             int respawns0 = game.Respawns;
             tw = 0f;
-            while (tw < 25f && game.Respawns == respawns0) { tw += Time.deltaTime; Watch(player, game); yield return null; }
-            if (game.Respawns == respawns0) { m_expectRespawn--; TourEvent("GLITCH", "not arrested after 25 s standing still with police around"); }
+            while (tw < 25f && game.Me.TimesBusted == busted0 && game.Respawns == respawns0)
+            {
+                tw += Time.deltaTime;
+                Watch(player, game);
+                yield return null;
+            }
+            if (game.Me.TimesBusted > busted0)
+            {
+                // a booking (and its respawn) was the expected outcome; do not let Watch call it unexpected
+                if (game.Respawns > respawns0) { m_expectRespawn++; m_lastRespawns = game.Respawns; }
+            }
+            else if (game.Respawns > respawns0)
+            {
+                TourEvent("GLITCH", "Wasted (or a non-booking respawn) during stand-still; a booking was expected, last=" + PlayerFlow.Of(player).LastTerminal);
+                m_lastRespawns = game.Respawns;   // already logged as the stand-still failure; do not also say 'unexpected respawn'
+            }
+            else
+                TourEvent("GLITCH", "not arrested after 25 s standing still with police around");
             yield return Hold(3f, player, game);
             Scene("police: shot down: Wasted and respawn");
             game.Me.SetStars(3);
@@ -686,5 +731,43 @@ namespace PalmCity
             Game.SavePathOverride = oldSave;
             GameInput.overrideEnabled = true;
         }
-    }
+    
+        /// <summary>Gameplay glitches only (melee, bail-out, wanted, arrest). Frame spikes are judged by <see cref="TourPerfChecks"/>.</summary>
+        void TourGameplayChecks()
+        {
+            Check("INT-T1 the integration tour runs end to end with no gameplay glitch: melee target found, car for the bail-out, no unexpected Wasted, wanted level kept through the police scenes, stand-still is a booking not a Wasted",
+                m_glitches == 0, $"glitches={m_glitches}");
+        }
+
+        /// <summary>
+        /// Frame times collected during the tour (spikes &gt; 50 ms are logged as TOUR PERF, not as gameplay glitches).
+        /// A perf run (smoke.request contains perf) enforces p95 at 16.7 ms. An ordinary editor tour still has to
+        /// record the samples so the figures are never unchecked; the official 16.7 ms bar is the standalone perf of record.
+        /// </summary>
+        void TourPerfChecks(bool enforceBudget)
+        {
+            float p50 = Percentile(m_frameMs, 0.50f), p95 = Percentile(m_frameMs, 0.95f), p99 = Percentile(m_frameMs, 0.99f);
+            Debug.Log($"SMOKE INFO: INT-T1p tour frames={m_frameMs.Count} spikes(>50ms)={m_perfSpikes} p50={p50:F1} p95={p95:F1} p99={p99:F1} ms enforce={enforceBudget}");
+            if (enforceBudget)
+                Check("INT-T1p tour frame time p95 is at most 16.7 ms (perf of record: 1080p, standalone, quiet machine)",
+                    m_frameMs.Count >= 100 && p95 <= 16.7f,
+                    $"frames={m_frameMs.Count} spikes={m_perfSpikes} p50={p50:F1} p95={p95:F1} p99={p99:F1} ms");
+            else
+                Check("INT-T1p tour frame times were recorded (p95 is enforced on a perf run, not on this editor smoke)",
+                    m_frameMs.Count >= 100,
+                    $"frames={m_frameMs.Count} spikes={m_perfSpikes} p50={p50:F1} p95={p95:F1} p99={p99:F1} ms");
+        }
+
+        static float Percentile(System.Collections.Generic.List<float> values, float p)
+        {
+            if (values == null || values.Count == 0) return 0f;
+            var copy = values.ToArray();
+            System.Array.Sort(copy);
+            float i = Mathf.Clamp01(p) * (copy.Length - 1);
+            int lo = Mathf.FloorToInt(i), hi = Mathf.CeilToInt(i);
+            if (lo == hi) return copy[lo];
+            return copy[lo] + (copy[hi] - copy[lo]) * (i - lo);
+        }
+
+}
 }

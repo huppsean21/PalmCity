@@ -146,8 +146,8 @@ namespace PalmCity
                 if (Only.Contains("tour"))   // the integration tour, unrecorded, last (it ends in a save reload and leaves the player downtown)
                 {
                     yield return StartCoroutine(IntegrationTour(game, player, false));
-                    Check("INT-T1 the integration tour runs end to end with no glitch: melee target found, car for the bail-out, no unexpected Wasted, wanted level kept through the police scenes, stand-still arrest",
-                        m_glitches == 0, $"glitches={m_glitches}");
+                    TourGameplayChecks();
+                    TourPerfChecks(false);
                 }
                 Debug.Log($"SMOKE INFO: targeted pass took {Time.realtimeSinceStartup - tOnly:F0} s of play time");
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun} (targeted: {string.Join(",", Only)})");
@@ -158,6 +158,8 @@ namespace PalmCity
             if (OnlyTour || OnlyPerf)
             {
                 yield return StartCoroutine(IntegrationTour(game, player, OnlyTour));
+                TourGameplayChecks();
+                TourPerfChecks(OnlyPerf);
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
@@ -1667,18 +1669,42 @@ namespace PalmCity
             // streets empty until they ask for people"), so the targeted run never had an ordinary population and the check was failing the
             // harness, not the game. Here the test asks for people: it puts the player downtown, lets the real spawner run at the ordinary
             // density (target -1: Density.Total near the player) and checks it fills the streets; then it freezes and empties the crowd again.
+            // Meaningful fill, not a first-burst rubber stamp: ticket 109 passed at 4 active vs target 90 after 0.0 s
+            // because the check only asked for 3 and the empty-street path spawns 4 on the first frame, then the test
+            // froze and cleared the crowd. DensityChecks already requires the San Andreas band (60-100 downtown at
+            // noon). PR #31 (liveworld, GP-PED-2) requires 8+ walking in 15 s. C1b now waits downtown at noon until
+            // the ring reaches that band (or 25 s). This does not close world-lane N3 (people off-camera / 40 m
+            // animator cutoff, playthrough stills still look empty); that stays with #31 and the world lane.
             bool wasFrozen = people.frozen;
             int oldTarget = people.target;
-            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            float oldHour = game.Clock != null ? game.Clock.hour : 12f;
+            if (game.Clock != null) game.Clock.SetHour(12f);
+            player.Teleport(Traffic.Node(3, 3) + new Vector3(10f, 0.3f, 10f), Quaternion.identity);
             people.target = -1;
             people.frozen = false;
             float spawnWait = 0f;
-            while (spawnWait < 25f && people.All.Count < 3) { spawnWait += Time.deltaTime; yield return null; }
-            int active = 0, targetNow = people.TargetNow;
-            foreach (Pedestrian p in people.All)
-                if (p != null && p.gameObject.activeInHierarchy) active++;
-            Check("INT-C1b ordinary population: with the crowd running at the ordinary density the streets fill (at least 3 active people downtown within 25 s)",
-                active >= 3, $"active={active} listed={people.All.Count} target={targetNow} after {spawnWait:F1} s (smoke default: frozen={wasFrozen} target={oldTarget})");
+            int active = 0, targetNow = 0, walking = 0;
+            const int SaBand = 60;   // same floor as "Busy streets downtown at noon reach the San Andreas bands"
+            int need = SaBand;
+            while (spawnWait < 25f)
+            {
+                targetNow = people.TargetNow;
+                need = Mathf.Max(8, Mathf.Min(targetNow > 0 ? targetNow : SaBand, SaBand));
+                active = 0; walking = 0;
+                foreach (Pedestrian person in people.All)
+                    if (person != null && person.gameObject.activeInHierarchy)
+                    {
+                        active++;
+                        if (!person.Dead && person.isActiveAndEnabled) walking++;
+                    }
+                if (active >= need) break;
+                spawnWait += Time.deltaTime;
+                yield return null;
+            }
+            Check("INT-C1b ordinary population: with the crowd running at the ordinary density downtown at noon the streets fill to the San Andreas band (at least 60 active people, or the current target if lower, within 25 s)",
+                active >= need && targetNow >= 8,
+                $"active={active} walking={walking} listed={people.All.Count} target={targetNow} need={need} after {spawnWait:F1} s (smoke default: frozen={wasFrozen} target={oldTarget})");
+            if (game.Clock != null) game.Clock.SetHour(oldHour);
             people.frozen = wasFrozen;
             people.target = oldTarget;
             people.Clear();
