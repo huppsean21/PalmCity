@@ -1206,7 +1206,11 @@ namespace PalmCity
             }
             else if (car.HasCabin)
             {
-                transform.SetPositionAndRotation(car.SeatPosition, car.transform.rotation);
+                // already climbed onto the seat: only close a leftover gap, never a one-frame teleport
+                Vector3 seat = car.SeatPosition + car.transform.up * Occupant.SeatLift;
+                if ((transform.position - seat).sqrMagnitude > 0.01f)
+                    transform.position = Vector3.MoveTowards(transform.position, seat, 0.08f);
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, car.transform.rotation, 25f);
                 SitAtWheel(car);
             }
         }
@@ -1214,7 +1218,8 @@ namespace PalmCity
         /// <summary>Seated behind the wheel: hips on the cushion, back on the seat back, hands on the rim, feet by the pedals.</summary>
         void SitAtWheel(Car car)
         {
-            Body.SetSeated(0f);
+            // keep the seated pose; fade onto the wheel (ApplyRidePose blends with m_ride). snapping SetSeated(0)/SetRide(1) was a one-frame pop
+            if (Body.Seated < 0.5f) Body.SetSeated(1f);
             Body.SetRide(1f, 0f, 0f, 0f);
             Body.SetDriveTargets(car.CabinSeat, car.CabinBack, car.CabinRoof, car.CabinFootL, car.CabinFootR, car.CabinGripL, car.CabinGripR, car.CabinScale);
         }

@@ -175,6 +175,7 @@ namespace PalmCity
             public int violations;
             public float openDist = -1f, openFace = -1f, openHand = -1f, sitDist = -1f, maxSpeed, closedAfter = -1f, maxInside = -99f, doorAtCross = -1f, reachW = -1f, reachErr = -1f, armLen = -1f, shToHandle = -1f;
             public float openLean = -1f, openHeadGlass = -1f, maxBoneRate, maxHipJump;
+            public string maxBoneAt = "";
             public bool opened;
             public string doorInfo;
         }
@@ -193,7 +194,7 @@ namespace PalmCity
         const float GrabLeanCap = 20f;
         const float HeadGlassMin = 0.15f;
 
-        static void SampleBoneRates(Animator an, Quaternion[] prev, ref bool hasPrev, ref float maxRate, float dt)
+        static void SampleBoneRates(Animator an, Quaternion[] prev, ref bool hasPrev, ref float maxRate, ref string maxAt, float dt)
         {
             if (an == null) return;
             for (int i = 0; i < PoseBones.Length; i++)
@@ -201,16 +202,20 @@ namespace PalmCity
                 Transform t = an.GetBoneTransform(PoseBones[i]);
                 if (t == null) continue;
                 if (hasPrev)
-                    maxRate = Mathf.Max(maxRate, Quaternion.Angle(prev[i], t.rotation) / Mathf.Max(dt, 1e-4f));
+                {
+                    float rate = Quaternion.Angle(prev[i], t.rotation) / Mathf.Max(dt, 1e-4f);
+                    if (rate > maxRate) { maxRate = rate; maxAt = PoseBones[i].ToString(); }
+                }
                 prev[i] = t.rotation;
             }
             hasPrev = true;
         }
 
+        /// <summary>Positive = the head is outside the side glass; 0 or negative = on or through it.</summary>
         static float HeadToSideGlass(Car car, Vector3 head)
         {
             Vector3 local = car.transform.InverseTransformPoint(head);
-            return Mathf.Abs(Mathf.Abs(local.x) - car.Size.x * 0.5f);
+            return Mathf.Abs(local.x) - car.Size.x * 0.5f;
         }
 
         IEnumerator EnterTraceRun(Game game, PlayerController player, string label, float yaw, Vector2 startLocal, int side, EnterTrace tr, string still)
@@ -257,7 +262,7 @@ namespace PalmCity
                     tr.maxHipJump = Mathf.Max(tr.maxHipJump, (hipDelta - rootDelta).magnitude);
                     lastHip = hips.position;
                 }
-                SampleBoneRates(player.Body != null ? player.Body.Anim : null, prevBone, ref hasPrevBone, ref tr.maxBoneRate, dt);
+                SampleBoneRates(player.Body != null ? player.Body.Anim : null, prevBone, ref hasPrevBone, ref tr.maxBoneRate, ref tr.maxBoneAt, dt);
                 lastPos = pos;
                 float door = car.DoorAngleOf(side);
                 float depth = CarFootDepth(car, pos);
@@ -362,7 +367,7 @@ namespace PalmCity
                 var tr = new EnterTrace();
                 yield return StartCoroutine(EnterTraceRun(game, player, label, yaw, new Vector2(sx, sz), side, tr, still));
                 cases.Add(tr);
-                Debug.Log($"SMOKE INFO: carenter {label}: entered={tr.entered} violations={tr.violations} maxInside={tr.maxInside:F2} doorAtCross={tr.doorAtCross:F0} open: dist {tr.openDist:F2} face {tr.openFace:F0} hand {tr.openHand:F2} reachW {tr.reachW:F2} reachErr {tr.reachErr:F2} arm {tr.armLen:F2} sh {tr.shToHandle:F2} lean {tr.openLean:F1} headGlass {tr.openHeadGlass:F2}; sit at {tr.sitDist:F2} m; closed={tr.closed} after {tr.closedAfter:F2} s; max speed {tr.maxSpeed:F1}; bone {tr.maxBoneRate:F0} deg/s hipJump {tr.maxHipJump:F3} m");
+                Debug.Log($"SMOKE INFO: carenter {label}: entered={tr.entered} violations={tr.violations} maxInside={tr.maxInside:F2} doorAtCross={tr.doorAtCross:F0} open: dist {tr.openDist:F2} face {tr.openFace:F0} hand {tr.openHand:F2} reachW {tr.reachW:F2} reachErr {tr.reachErr:F2} arm {tr.armLen:F2} sh {tr.shToHandle:F2} lean {tr.openLean:F1} headGlass {tr.openHeadGlass:F2}; sit at {tr.sitDist:F2} m; closed={tr.closed} after {tr.closedAfter:F2} s; max speed {tr.maxSpeed:F1}; bone {tr.maxBoneRate:F0} deg/s at {tr.maxBoneAt} hipJump {tr.maxHipJump:F3} m");
             }
             string Join(System.Func<EnterTrace, string> f) { var sb = new StringBuilder(); foreach (var c in cases) sb.Append($"[{c.label}: {f(c)}] "); return sb.ToString(); }
             bool all(System.Func<EnterTrace, bool> f) { foreach (var c in cases) if (!f(c)) return false; return cases.Count == 6; }
@@ -420,17 +425,11 @@ namespace PalmCity
             // the after6 stand: 0.42 m outboard of the handle + 0.22 m toward the hinge
             Vector3 stand = Occupant.Grounded(handle + outboard * 0.42f + car.transform.forward * 0.22f + Vector3.up * 0.5f);
             Quaternion face = Quaternion.LookRotation(car.transform.right * (side == Car.DriverSide ? 1f : -1f), Vector3.up);
-            player.Teleport(stand, face * Quaternion.Euler(8f, 0f, 0f));
+            // after6 combined lean was 8 deg of root pitch plus 16 deg of trunk (24 deg toward the door). applying it on the root
+            // so the hips-to-head line and the head-to-glass distance actually measure that pose (a LateUpdate bone write was overwritten).
+            player.Teleport(stand, face * Quaternion.Euler(24f, 0f, 0f));
             yield return null;
             yield return null;
-            Transform trunk = player.Body != null ? player.Body.SpineBone : null;
-            if (trunk != null)
-            {
-                Vector3 to = handle - trunk.position;
-                Vector3 axis = Vector3.Cross(player.transform.up, to);
-                if (axis.sqrMagnitude > 1e-6f)
-                    trunk.rotation = Quaternion.AngleAxis(16f, axis.normalized) * trunk.rotation;
-            }
             float after6Lean = player.Body != null ? player.Body.SpineLeanFromVertical() : 0f;
             float after6Glass = player.Body != null ? HeadToSideGlass(car, player.Body.HeadWorld) : 0f;
             Check("CarEnter: the after6 grab pose (8 deg root + 16 deg trunk at the after6 stand) leans more than 20 deg",
@@ -486,15 +485,14 @@ namespace PalmCity
             yield return new WaitForSeconds(0.25f);
             player.BeginEnter(car, Car.DriverSide);
             float t0 = Time.time;
+            float seatedShut = 0f;
             while (Time.time - t0 < 9f && (player.Busy || Time.time - t0 < 0.3f))
             {
                 if (game.Rig != null) { game.Rig.yaw = reelYaw; player.lookYaw = reelYaw; }
-                yield return null;
-            }
-            // a short hold on the same 3/4 frame; EnterRoutine already waits a beat after the door shuts before EnterCar
-            for (float w = 0f; w < 0.4f; w += Time.deltaTime)
-            {
-                if (game.Rig != null && player.CurrentCar == null) { game.Rig.yaw = reelYaw; player.lookYaw = reelYaw; }
+                bool shut = player.Body != null && player.Body.Seated > 0.8f && car.DoorAngleOf(Car.DriverSide) < 2f && player.CurrentCar == null;
+                seatedShut = shut ? seatedShut + Time.deltaTime : 0f;
+                // stop on the 3/4 seated hold, before EnterCar hands the camera to the driving view (after6 f129–f132 / after7 f161–f163)
+                if (seatedShut >= 0.2f) break;
                 yield return null;
             }
             ReelStop("carenter");

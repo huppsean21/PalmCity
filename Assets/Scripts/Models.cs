@@ -289,7 +289,7 @@ namespace PalmCity
             Transform hips = Hips;
             if (m_tSeat == null && transform.localScale != Vector3.one)
                 transform.localScale = Vector3.one;
-            if (m_tSeat == null || m_ride < 0.5f || hips == null)
+            if (m_tSeat == null || m_ride < 0.01f || hips == null)
             {
                 // put the body back square once after a ride (only then: feature/movement pitches and lifts it to swim)
                 if (m_rideTarget <= 0f && m_ridePosed)
@@ -300,30 +300,46 @@ namespace PalmCity
                 FootErrorL = FootErrorR = HandErrorL = HandErrorR = 0f;
                 return;
             }
+            // fade in with m_ride (0.25 s). a 0.5 threshold used to slam the hips onto the seat and the hands onto the wheel in one frame
+            float w = Mathf.SmoothStep(0f, 1f, m_ride);
             Vector3 up = m_tSeat.parent != null ? m_tSeat.parent.up : Vector3.up;
             m_ridePosed = true;
-            if (m_tSeat.parent != null) transform.rotation = m_tSeat.parent.rotation;
+            if (m_tSeat.parent != null)
+                transform.rotation = Quaternion.Slerp(transform.rotation, m_tSeat.parent.rotation, w);
             bool wheel = m_tBack != null;
             float hipClear = HipClearance * (wheel ? m_driveScale : 1f);
             Vector3 fwd = transform.forward, right = transform.right;
             if (wheel)
             {
                 // a car seat: the body at the cab's scale, the spine along the seat back (on top of the Animator's driving pose)
-                transform.localScale = Vector3.one * m_driveScale;
+                transform.localScale = Vector3.Lerp(Vector3.one, Vector3.one * m_driveScale, w);
                 Quaternion frame = m_tSeat.parent != null ? m_tSeat.parent.rotation : Quaternion.identity;
                 Vector3 d = Quaternion.Inverse(frame) * (m_tBack.position - m_tSeat.position);
                 float recline = Mathf.Atan2(-d.z, Mathf.Max(0.01f, d.y)) * Mathf.Rad2Deg;
                 ContactRecline = recline;
-                hips.rotation = Quaternion.AngleAxis(-recline * 0.5f, right) * hips.rotation;
+                hips.rotation = Quaternion.AngleAxis(-recline * 0.5f * w, right) * hips.rotation;
             }
             else
             {
                 // a slight forward lean from the hips, as the vehicle asks
-                hips.rotation = Quaternion.AngleAxis(m_rideLean * 0.5f, right) * hips.rotation;
+                hips.rotation = Quaternion.AngleAxis(m_rideLean * 0.5f * w, right) * hips.rotation;
             }
-            transform.position += m_tSeat.position + up * hipClear - hips.position;
+            Vector3 hipDelta = m_tSeat.position + up * hipClear - hips.position;
+            transform.position += hipDelta * w;
 
             Transform footL = FootL, footR = FootR;
+            Quaternion thighL0 = m_thighL != null ? m_thighL.rotation : Quaternion.identity;
+            Quaternion thighR0 = m_thighR != null ? m_thighR.rotation : Quaternion.identity;
+            Quaternion kneeL0 = m_kneeL != null ? m_kneeL.rotation : Quaternion.identity;
+            Quaternion kneeR0 = m_kneeR != null ? m_kneeR.rotation : Quaternion.identity;
+            Quaternion footL0 = footL != null ? footL.rotation : Quaternion.identity;
+            Quaternion footR0 = footR != null ? footR.rotation : Quaternion.identity;
+            Quaternion upperL0 = m_upperL != null ? m_upperL.rotation : Quaternion.identity;
+            Quaternion upperR0 = m_upperR != null ? m_upperR.rotation : Quaternion.identity;
+            Quaternion lowerL0 = m_lowerL != null ? m_lowerL.rotation : Quaternion.identity;
+            Quaternion lowerR0 = m_lowerR != null ? m_lowerR.rotation : Quaternion.identity;
+            Quaternion handL0 = m_handL != null ? m_handL.rotation : Quaternion.identity;
+            Quaternion handR0 = m_handR != null ? m_handR.rotation : Quaternion.identity;
             if (m_tFootL != null) FootErrorL = TwoBone(m_thighL, m_kneeL, footL, m_tFootL.position + up * AnkleHeight, m_kneeL != null ? m_thighL.position + fwd + up * 0.3f - right * 0.1f : Vector3.zero);
             if (m_tFootR != null) FootErrorR = TwoBone(m_thighR, m_kneeR, footR, m_tFootR.position + up * AnkleHeight, m_kneeR != null ? m_thighR.position + fwd + up * 0.3f + right * 0.1f : Vector3.zero);
             // feet flat to the vehicle
@@ -358,6 +374,21 @@ namespace PalmCity
             }
             if (m_tGripL != null) HandErrorL = Vector3.Distance(PalmL, m_tGripL.position);
             if (m_tGripR != null) HandErrorR = Vector3.Distance(PalmR, m_tGripR.position);
+            if (w < 0.999f)
+            {
+                if (m_thighL != null) m_thighL.rotation = Quaternion.Slerp(thighL0, m_thighL.rotation, w);
+                if (m_thighR != null) m_thighR.rotation = Quaternion.Slerp(thighR0, m_thighR.rotation, w);
+                if (m_kneeL != null) m_kneeL.rotation = Quaternion.Slerp(kneeL0, m_kneeL.rotation, w);
+                if (m_kneeR != null) m_kneeR.rotation = Quaternion.Slerp(kneeR0, m_kneeR.rotation, w);
+                if (footL != null) footL.rotation = Quaternion.Slerp(footL0, footL.rotation, w);
+                if (footR != null) footR.rotation = Quaternion.Slerp(footR0, footR.rotation, w);
+                if (m_upperL != null) m_upperL.rotation = Quaternion.Slerp(upperL0, m_upperL.rotation, w);
+                if (m_upperR != null) m_upperR.rotation = Quaternion.Slerp(upperR0, m_upperR.rotation, w);
+                if (m_lowerL != null) m_lowerL.rotation = Quaternion.Slerp(lowerL0, m_lowerL.rotation, w);
+                if (m_lowerR != null) m_lowerR.rotation = Quaternion.Slerp(lowerR0, m_lowerR.rotation, w);
+                if (m_handL != null) m_handL.rotation = Quaternion.Slerp(handL0, m_handL.rotation, w);
+                if (m_handR != null) m_handR.rotation = Quaternion.Slerp(handR0, m_handR.rotation, w);
+            }
             if (m_thighL != null && m_kneeL != null)
                 LeftThighAngle = Vector3.SignedAngle(-up, m_kneeL.position - m_thighL.position, right);
 
