@@ -38,6 +38,55 @@ namespace PalmCity
         float m_nextSpawn;
         /// <summary>How many different people models there are to choose from.</summary>
         public int VariantCount => m_variants.Length;
+        public string VariantName(int v) => m_variants[v].name;
+
+        float[] m_groundPerScale;
+        /// <summary>
+        /// How fast this model's walk (or run) clip carries a planted foot backwards (m/s at playback 1x, for a body of scale 1),
+        /// MEASURED: a probe body is posed in the gait blend and its animator stepped by hand through a few strides, reading
+        /// the planted foot against the body exactly as the gait check does. Leg length does not predict it (the retargeted
+        /// clips of each model have their own stride), so the pace must come from this. Cached per model; -1 if unreadable.
+        /// </summary>
+        public float GroundPerScale(int v, bool run = false)
+        {
+            if (v < 0 || v >= m_variants.Length) return -1f;
+            if (m_groundPerScale == null || m_groundPerScale.Length != m_variants.Length * 2)
+            {
+                m_groundPerScale = new float[m_variants.Length * 2];
+                for (int i = 0; i < m_groundPerScale.Length; i++) m_groundPerScale[i] = float.NaN;
+            }
+            int slot = v * 2 + (run ? 1 : 0);
+            if (!float.IsNaN(m_groundPerScale[slot])) return m_groundPerScale[slot];
+
+            float result = -1f;
+            var root = new GameObject("Walk Probe");
+            root.transform.position = new Vector3(0f, -800f, 0f);
+            try
+            {
+                Animator a = CharacterKit.Spawn(m_variants[v], root.transform, m_variants[v].name, null);
+                foreach (MonoBehaviour m in root.GetComponentsInChildren<MonoBehaviour>(true)) m.enabled = false;
+                a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                a.applyRootMotion = false;
+                a.speed = 1f;
+                a.SetBool(CharacterKit.GroundedId, true);
+                a.SetFloat(CharacterKit.SpeedId, run ? CharacterKit.RunClipSpeed : CharacterKit.WalkClipSpeed);
+                a.Play("Locomotion", 0, 0f);
+                a.Update(0f);
+                var meter = root.AddComponent<GaitMeter>();
+                meter.Anim = a; meter.Body = root.transform; meter.Stationary = true;
+                meter.enabled = false;   // read only when stepped by hand below
+                const float dt = 1f / 60f;
+                for (int i = 0; i < 20; i++) a.Update(dt);   // settle past the first frames
+                for (int i = 0; i < 180; i++) { a.Update(dt); meter.Capture(dt); }   // ~3 s, several strides
+                float read = meter.Measure(out _, out _, out _);
+                if (read > 0f) result = read;
+            }
+            catch (System.Exception e) { Debug.LogWarning("PEOPLE gait probe failed for " + m_variants[v].name + ": " + e.Message); }
+            DestroyImmediate(root);
+            m_groundPerScale[slot] = result;
+            Debug.Log($"PEOPLE {(run ? "run" : "walk")} clip ground speed {m_variants[v].name}: {result:F2} m/s per 1x at scale 1");
+            return result;
+        }
 
         void Awake()
         {
@@ -195,10 +244,10 @@ namespace PalmCity
             Place(p, centre);
         }
 
-        Pedestrian Build()
+        Pedestrian Build(int pick = -1)
         {
             // take the models in turn, so the street always shows a mix
-            int v = m_spawned++ % m_variants.Length;
+            int v = pick >= 0 ? pick % m_variants.Length : m_spawned++ % m_variants.Length;
             GameObject prefab = m_variants[v];
             var go = new GameObject("Pedestrian");
             var recolour = new Dictionary<string, Color>
@@ -223,7 +272,7 @@ namespace PalmCity
             body.isKinematic = true;
 
             Pedestrian p = go.AddComponent<Pedestrian>();
-            p.Init(this, anim, prefab.name);
+            p.Init(this, anim, prefab.name, GroundPerScale(v) * s, GroundPerScale(v, true) * s);
             Created++;
             return p;
         }
@@ -272,6 +321,26 @@ namespace PalmCity
             p.gameObject.SetActive(true);
             p.Revive();
             p.Scripted = true;
+            return p;
+        }
+
+        /// <summary>Tests: a body of one particular model, placed on the pavements like anyone else (a new one if none is pooled).</summary>
+        public Pedestrian SpawnVariant(int v, Vector3 centre)
+        {
+            if (!Ready) return null;
+            Pedestrian p = null;
+            var keep = new Stack<Pedestrian>();
+            while (m_pool.Count > 0)
+            {
+                Pedestrian q = m_pool.Pop();
+                if (p == null && q != null && q.VariantIndex == v % m_variants.Length) p = q; else keep.Push(q);
+            }
+            while (keep.Count > 0) m_pool.Push(keep.Pop());
+            if (p == null) p = Build(v);
+            p.gameObject.SetActive(true);
+            p.Revive();
+            All.Add(p);
+            Place(p, centre);
             return p;
         }
 
@@ -438,11 +507,20 @@ namespace PalmCity
         float m_lodTime;
         int m_lodSlot;
 
-        public void Init(Pedestrians owner, Animator anim, string variant)
+        /// <summary>Index of this body's model among the crowd models.</summary>
+        public int VariantIndex { get; private set; }
+        float m_walkGround, m_runGround;
+        /// <summary>The measured walk/run clip ground speeds (m/s at 1x) for this body at its current size; 0 or less means the probe could not read the clip.</summary>
+        public float WalkGround => m_walkGround;
+        public float RunGround => m_runGround;
+
+        public void Init(Pedestrians owner, Animator anim, string variant, float walkGround = -1f, float runGround = -1f)
         {
             m_owner = owner;
             m_anim = anim;
             Variant = variant;
+            m_walkGround = walkGround; m_runGround = runGround;
+            for (int i = 0; i < owner.VariantCount; i++) if (owner.VariantName(i) == variant) { VariantIndex = i; break; }
             m_skins = GetComponentsInChildren<SkinnedMeshRenderer>(true);
             if (m_anim != null)
             {
@@ -530,13 +608,25 @@ namespace PalmCity
             float gait = speed < 0.05f ? 0f : speed < 2.6f ? CharacterKit.WalkClipSpeed : speed < 7f ? CharacterKit.RunClipSpeed : CharacterKit.SprintClipSpeed;
             m_anim.SetFloat(CharacterKit.SpeedId, gait);
             // a taller person takes longer steps: the gait rates are set for the player's build, so scale by size
-            Play(m_locomotion, gait > 0f ? Mathf.Clamp(speed / (gait * Stride()), 0.6f, 1.6f) : 1f);
+            Play(m_locomotion, gait > 0f ? Mathf.Clamp(speed / (gait * StrideAt(gait)), 0.6f, 1.6f) : 1f);
         }
 
         static float s_refStride;
         float m_stride;
 
         public float StrideFactor => Stride();
+
+        /// <summary>Stride factor for a gait: the model's measured clip ground speed over the nominal one (the walk's for a walk,
+        /// the run's for a run or sprint); the walk's own factor when the run could not be read.</summary>
+        float StrideAt(float gait)
+        {
+            if (!UseLegacyStride && gait > CharacterKit.WalkClipSpeed + 0.1f && m_runGround > 0.3f)
+                return Mathf.Clamp(m_runGround / CharacterKit.RunClipSpeed, 0.5f, 2f);
+            return Stride();
+        }
+
+        /// <summary>Tests: a walker, not a jogger.</summary>
+        public void ForceWalker() { m_jogger = false; m_speed = Random.Range(1.2f, 1.8f); }
         static float s_refLeg;
         /// <summary>Leg length (hip to knee to ankle, world metres) of an animator.</summary>
         public static float LegLength(Animator a)
@@ -556,10 +646,28 @@ namespace PalmCity
         }
 
         /// <summary>This body's step length against the player's (the humanoid's size times its scale).</summary>
+        /// <summary>Tests: the old pace (from leg length, not the measured clip), to show what the check said before.</summary>
+        public static bool UseLegacyStride;
+        float m_legacyStride;
+
         float Stride()
         {
+            if (UseLegacyStride) return LegacyStride();
             if (m_stride > 0f)
                 return m_stride;
+            // the measured walk clip speed of this model at this size (see Pedestrians.GroundPerScale), against the nominal one
+            if (m_walkGround > 0.3f)
+            {
+                m_stride = Mathf.Clamp(m_walkGround / CharacterKit.WalkClipSpeed, 0.5f, 2f);
+                return m_stride;
+            }
+            return LegacyStride();   // unreadable probe: fall back to the leg-length estimate
+        }
+
+        float LegacyStride()
+        {
+            if (m_legacyStride > 0f)
+                return m_legacyStride;
             if (s_refStride <= 0f && Game.Instance != null && Game.Instance.Player != null)
             {
                 Animator pa = Game.Instance.Player.GetComponentInChildren<Animator>();
@@ -572,8 +680,8 @@ namespace PalmCity
             float legs = LegRatio;
             float factor = legs > 0f ? legs * (Variant != null && Variant.StartsWith("Woman") ? 1.06f : 1f)
                 : m_anim.humanScale * m_anim.transform.lossyScale.y / s_refStride;
-            m_stride = Mathf.Clamp(factor, 0.7f, 1.4f);
-            return m_stride;
+            m_legacyStride = Mathf.Clamp(factor, 0.7f, 1.4f);
+            return m_legacyStride;
         }
 
         void Play(string clip, float speed)

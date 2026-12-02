@@ -320,7 +320,19 @@ namespace PalmCity
             return ankle != null && ankle.childCount > 0 ? ankle.GetChild(0) : ankle;
         }
 
+        /// <summary>Measuring a clip on a body that stands still (a calibration probe): no body travel is needed to read it.</summary>
+        public bool Stationary;
+        /// <summary>The clip ground speed (m/s per 1x playback) from the last Measure that could read one.</summary>
+        public float LastClip = -1f;
+
         void LateUpdate()
+        {
+            if (!enabled) return;
+            Capture(Time.deltaTime);
+        }
+
+        /// <summary>Records one frame's feet and body (LateUpdate does it every frame; a probe stepping its animator by hand calls it).</summary>
+        public void Capture(float dt)
         {
             if (Anim == null || Body == null || !Anim.isHuman)
                 return;
@@ -338,7 +350,7 @@ namespace PalmCity
             m_samples.Add(new Sample
             {
                 ankleL = m_ankleL.position, toeL = m_toeL.position, ankleR = m_ankleR.position, toeR = m_toeR.position,
-                body = Body.position, facing = Body.rotation, dt = Time.deltaTime,
+                body = Body.position, facing = Body.rotation, dt = dt,
                 hipYaw = Vector3.SignedAngle(travel, hipsForward, Vector3.up),
             });
         }
@@ -409,11 +421,13 @@ namespace PalmCity
                 band = 0.06f;
                 Collect(lowL, lowR, band, out foot, out body, out planted, out total);
             }
-            if (planted < 0.02f || body.z < 0.02f) return -1f;
+            if (planted < 0.02f || (!Stationary && body.z < 0.02f)) return -1f;
             Vector3 fv = foot / planted, bv = body / planted;
             sideways = fv.x;
             // how fast the clip carries a planted foot backwards (in the body's frame), per unit of playback speed
             float clip = Mathf.Sqrt((bv.z - fv.z) * (bv.z - fv.z) + fv.x * fv.x) / Mathf.Max(0.05f, Anim != null ? Anim.speed : 1f);
+            LastClip = clip;
+            if (Stationary) { detail = $"clip ground speed={clip:F2} m/s per 1x ({planted / Mathf.Max(total, 1e-4f) * 100f:F0}% planted)"; return clip; }
             detail = $"clip ground speed={clip:F2} m/s per 1x, planted foot forward={fv.z:F2} sideways={fv.x:F2} m/s, body={bv.z:F2} m/s (sideways {bv.x:F2}), planted {planted / Mathf.Max(total, 1e-4f) * 100f:F0}% (band {band * 100f:F0} cm), hips turned {hipYaw:F0} deg, animSpeed={(Anim != null ? Anim.speed : 0f):F2}";
             return Mathf.Abs(fv.z) / bv.z;
         }
