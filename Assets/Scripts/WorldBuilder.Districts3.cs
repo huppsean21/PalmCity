@@ -207,8 +207,24 @@ namespace PalmCity
         /// the UVs), keeping every collider where it was. Signs, lamp bulbs, light pools and neon stay separate.
         /// A merged square stops drawing once it is tiny on screen (far into the haze).
         /// </summary>
+        // Merge destroys every fixed part's renderer and keeps its collider, so "what surface is under this ray" can no longer be read
+        // off the collider's own renderer (night visibility found no asphalt or open ground anywhere because of that). The merged
+        // part's material is remembered per collider here.
+        static readonly Dictionary<Collider, Material> s_colliderMaterial = new Dictionary<Collider, Material>();
+
+        /// <summary>The material a collider's part was drawn with: its own renderer if it still has one, else the one it had before Merge.</summary>
+        public static bool MaterialOfCollider(Collider c, out Material mat)
+        {
+            mat = null;
+            if (c == null) return false;
+            Renderer r = c.GetComponent<Renderer>() ?? c.GetComponentInParent<Renderer>();
+            if (r != null && r.sharedMaterial != null) { mat = r.sharedMaterial; return true; }
+            return s_colliderMaterial.TryGetValue(c, out mat) && mat != null;
+        }
+
         public static void Merge(Transform root, float cell)
         {
+            s_colliderMaterial.Clear();
             var groups = new Dictionary<(int, int, Material, ShadowCastingMode), List<CombineInstance>>();
             var baked = new Dictionary<(Mesh, Vector4), Mesh>();
             var block = new MaterialPropertyBlock();
@@ -242,6 +258,7 @@ namespace PalmCity
                 Vector3 c = mr.bounds.center;
                 var key = (Mathf.FloorToInt(c.x / cell), Mathf.FloorToInt(c.z / cell), mr.sharedMaterial, mr.shadowCastingMode);
                 if (!groups.TryGetValue(key, out var list)) groups[key] = list = new List<CombineInstance>();
+                if (mr.TryGetComponent(out Collider own)) s_colliderMaterial[own] = mr.sharedMaterial;
                 list.Add(new CombineInstance { mesh = mesh, transform = mf.transform.localToWorldMatrix });
                 Object.Destroy(mr);
                 Object.Destroy(mf);

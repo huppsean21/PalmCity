@@ -745,8 +745,7 @@ namespace PalmCity
                     sf = Surface.Plain; at = p;
                     if (!Physics.Raycast(new Vector3(p.x, 300f, p.z), Vector3.down, out RaycastHit h, 400f, ~0, QueryTriggerInteraction.Ignore)) return false;
                     at = h.point;
-                    Renderer rnd = h.collider.GetComponent<Renderer>() ?? h.collider.GetComponentInParent<Renderer>();
-                    return rnd != null && Prims.SurfaceOf(rnd.sharedMaterial, out sf);
+                    return WorldBuilder.MaterialOfCollider(h.collider, out Material hm) && Prims.SurfaceOf(hm, out sf);   // merged parts have no renderer of their own
                 }
                 bool IsAsphalt(Surface sf) => sf == Surface.Asphalt || sf == Surface.Road;
                 // lit: the lamp nearest the main street
@@ -893,7 +892,7 @@ namespace PalmCity
                     // info only: which ground material is under the lawn view and how its detail map is tiled
                     if (Physics.Raycast(lawnAt + Vector3.up * 20f, Vector3.down, out RaycastHit lh, 60f, ~0, QueryTriggerInteraction.Ignore))
                     {
-                        Renderer lr = lh.collider.GetComponentInParent<Renderer>(); Material lm = lr != null ? lr.sharedMaterial : null;
+                        Renderer lr = lh.collider.GetComponentInParent<Renderer>(); WorldBuilder.MaterialOfCollider(lh.collider, out Material lm);
                         Debug.Log($"SMOKE INFO: lawn ground under view: collider {lh.collider.name} renderer {(lr != null ? lr.name : "none")} material {(lm != null ? lm.name : "none")} detail {(lm != null && lm.HasProperty("_DetailAlbedoMap") && lm.GetTexture("_DetailAlbedoMap") != null ? lm.GetTexture("_DetailAlbedoMap").name + " scale " + lm.GetTextureScale("_DetailAlbedoMap") : "none")}");
                     }
                 }
@@ -1131,7 +1130,7 @@ namespace PalmCity
             if (Physics.Raycast(new Vector3(spot.x, 300f, spot.z), Vector3.down, out RaycastHit h, 400f, ~0, QueryTriggerInteraction.Ignore))
             {
                 gr = h.collider.GetComponent<Renderer>() ?? h.collider.GetComponentInParent<Renderer>();
-                gm = gr != null ? gr.sharedMaterial : null;
+                WorldBuilder.MaterialOfCollider(h.collider, out gm);
                 string path = h.collider.name; Transform t = h.collider.transform.parent; for (int k = 0; k < 3 && t != null; k++, t = t.parent) path = t.name + "/" + path;
                 bool known = gm != null && Prims.SurfaceOf(gm, out Surface sf0);
                 Surface sf1 = Surface.Plain; if (gm != null) Prims.SurfaceOf(gm, out sf1);
