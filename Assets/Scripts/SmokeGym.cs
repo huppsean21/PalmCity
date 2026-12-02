@@ -205,10 +205,153 @@ namespace PalmCity
                     SaveBodyShot(t, "gym_bag_corner.png");
                     Object.Destroy(t);
                 }
+                // ---- the gym from outside: a real building (brick, glazed front, canopy, lit name board, forecourt, car park) ----
                 {
-                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(Lifestyle.GymHalfX, 1.8f, 0f)), 55f, 1280, 720);
+                    float hx = Lifestyle.GymHalfX;
+                    float hour0 = game.Clock.hour;
+                    game.Clock.SetHour(13f);
+                    Weather.Instance?.Set(WeatherKind.Clear, true);
+                    yield return null; yield return null;
+                    Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(hx, 1.8f, 0f)), 55f, 1280, 720);
                     SaveBodyShot(t, "gym_outside.png");
                     Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 6.2f, 1.8f, 0f)), gymT.TransformPoint(new Vector3(hx, 2.2f, 0f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_front.png");
+                    Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 2.4f, -3.0f)), gymT.TransformPoint(new Vector3(-1.5f, 0.7f, -12.5f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_carpark.png");
+                    Object.Destroy(t);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 3.2f, 1.7f, 3.3f)), gymT.TransformPoint(new Vector3(0f, 1.5f, 3.3f)), 62f, 1280, 720);
+                    SaveBodyShot(t, "gym_window.png");
+                    Object.Destroy(t);
+                    // from above, at the first spot where the camera is not inside a tree
+                    Vector3 air = gymT.TransformPoint(new Vector3(hx + 7f, 6.5f, -10f));
+                    foreach (Vector3 cand in new[] { new Vector3(hx + 7f, 6.5f, -10f), new Vector3(hx + 9f, 7.5f, 3f), new Vector3(hx + 5f, 8f, 10f), new Vector3(-hx - 6f, 7f, -9f) })
+                    {
+                        Vector3 w = gymT.TransformPoint(cand);
+                        if (Physics.OverlapSphere(w, 1.4f, ~0, QueryTriggerInteraction.Ignore).Length == 0 && !Physics.Linecast(w, gymT.TransformPoint(new Vector3(hx + 1.5f, 3.2f, 0f)))) { air = w; break; }
+                    }
+                    t = RenderView(cam, air, gymT.TransformPoint(new Vector3(-0.5f, 1.8f, -2f)), 58f, 1280, 720);
+                    SaveBodyShot(t, "gym_aerial.png");
+                    Object.Destroy(t);
+
+                    // the glazed front shows the gym from outside, and it is still a wall you cannot walk through
+                    Vector3 eye = gymT.TransformPoint(new Vector3(hx + 2.5f, 1.9f, 3.3f)), pastGlass = gymT.TransformPoint(new Vector3(0f, 1.9f, 3.3f));
+                    bool glass = Physics.Linecast(eye, pastGlass, out RaycastHit gh) && gh.collider.name == "Wall East Window";
+                    Transform ex = gymT.Find("Gym Exterior");
+                    GymFacadeLights fl = ex != null ? ex.GetComponent<GymFacadeLights>() : null;
+                    int brick = 0;
+                    if (ex != null) foreach (Renderer r in ex.GetComponentsInChildren<Renderer>()) if (r.name.StartsWith("Wall Cladding")) brick++;
+                    Check("the gym is a building from outside: brick facade, glazed front, canopy, lit name board, forecourt and a car park with bays",
+                        ex != null && brick >= 12 && GymFacade.Windows >= 2 && glass && gymT.Find("Gym Exterior/Canopy") != null && gymT.Find("Gym Exterior/Forecourt") != null
+                        && GymFacade.Bays >= 4 && GymFacade.Lamps >= 6 && fl != null && fl.Count >= 6 && gymT.Find("Gym Exterior/Car Park") != null,
+                        $"exterior={(ex != null)} brick pieces={brick} windows={GymFacade.Windows} glass={glass}({(gh.collider != null ? gh.collider.name : "-")}) bays={GymFacade.Bays} lamps={GymFacade.Lamps}");
+
+                    // ---- the car park is its own tarmac lot, not the park lawn ----
+                    {
+                        float hz = Lifestyle.GymHalfZ;
+                        float lz0 = -hz - 2.6f, lz1 = lz0 - 7.2f, lx0 = -hx - 1.4f, lx1 = hx + 1.4f;
+                        // 1) under every point of the lot, the first thing a ray from above meets is the lot's tar, its paint, a kerb, a wheel stop or a car, never the ground or grass
+                        int pts = 0, onLot = 0, onTar = 0; string firstBad = "-";
+                        for (int gx = 0; gx < 12; gx++)
+                            for (int gz = 0; gz < 14; gz++)
+                            {
+                                Vector3 lp = new Vector3(Mathf.Lerp(lx0 + 0.3f, lx1 - 0.3f, gx / 11f), 6f, Mathf.Lerp(lz1, lz0 - 0.3f, gz / 13f));
+                                pts++;
+                                if (Physics.Raycast(gymT.TransformPoint(lp), Vector3.down, out RaycastHit lh, 12f, ~0, QueryTriggerInteraction.Ignore))
+                                {
+                                    bool lotPart = lh.collider.transform.IsChildOf(ex) || lh.collider.GetComponentInParent<Car>() != null;
+                                    if (lotPart) onLot++; else if (firstBad == "-") firstBad = lh.collider.name;
+                                    if (lh.collider.name == "Car Park" || lh.collider.name == "Car Park Entry") onTar++;
+                                }
+                            }
+                        Renderer tarR = ex != null && ex.Find("Car Park") != null ? ex.Find("Car Park").GetComponent<Renderer>() : null;
+                        bool tarTex = tarR != null && tarR.sharedMaterial != null && tarR.sharedMaterial.mainTexture != null && tarR.sharedMaterial.name.Contains("Tar");
+                        float tarTop = tarR != null ? tarR.bounds.max.y - gymT.position.y : -1f;
+                        // 2) from straight above, the picture over the lot has no grass-green in it, and it is dark tarmac
+                        Vector3 topFrom = gymT.TransformPoint(new Vector3((lx0 + lx1) * 0.5f, 24f, (lz0 + lz1) * 0.5f - 0.4f)), topAt = gymT.TransformPoint(new Vector3((lx0 + lx1) * 0.5f, 0f, (lz0 + lz1) * 0.5f));
+                        Texture2D top = RenderView(cam, topFrom, topAt, 40f, 960, 960);
+                        Quaternion rot = Quaternion.LookRotation(topAt - topFrom);
+                        float tanH = Mathf.Tan(40f * 0.5f * Mathf.Deg2Rad);
+                        int seen = 0, green = 0; float lumSum = 0f; int lumN = 0;
+                        for (int gx = 0; gx < 24; gx++)
+                            for (int gz = 0; gz < 28; gz++)
+                            {
+                                Vector3 w = gymT.TransformPoint(new Vector3(Mathf.Lerp(lx0 + 0.3f, lx1 - 0.3f, gx / 23f), 0.07f, Mathf.Lerp(lz1, lz0 - 0.3f, gz / 27f)));
+                                Vector3 cv = Quaternion.Inverse(rot) * (w - topFrom);
+                                if (cv.z <= 0.1f) continue;
+                                int px = Mathf.RoundToInt((cv.x / (cv.z * tanH) * 0.5f + 0.5f) * 959f), py = Mathf.RoundToInt((cv.y / (cv.z * tanH) * 0.5f + 0.5f) * 959f);
+                                if (px < 0 || px > 959 || py < 0 || py > 959) continue;
+                                Color pc = top.GetPixel(px, py);
+                                seen++;
+                                if (pc.g > pc.r + 0.03f && pc.g > pc.b + 0.03f) green++;
+                                lumSum += pc.grayscale; lumN++;
+                            }
+                        SaveBodyShot(top, "gym_carpark_top.png");
+                        Object.Destroy(top);
+                        float meanLot = lumN > 0 ? lumSum / lumN : -1f;
+                        Check("the car park is its own tarmac lot: asphalt, not grass, under every point of it and none showing through from above",
+                            pts > 100 && onLot >= pts * 0.99f && onTar >= pts * 0.6f && tarTex && tarTop > 0.04f && tarTop < 0.1f && seen > 400 && green <= seen * 0.02f && meanLot > 0.06f && meanLot < 0.5f,
+                            $"rays on the lot {onLot}/{pts} ({onTar} on tar, first stray={firstBad}) tarTexture={tarTex} top={tarTop:F3}m pixels over lot={seen} green={green} meanLuma={meanLot:F2}");
+
+                        // the lot has cars from the nineties parked in its bays: sitting on the tarmac, inside their bays, not floating or sunk
+                        int parked = 0, onBay = 0; string models = "";
+                        float bayW = 2.6f, bx0 = -2f * bayW;
+                        foreach (Car car in Object.FindObjectsByType<Car>(FindObjectsSortMode.None))
+                        {
+                            if (!car.name.StartsWith("Gym Car Park ")) continue;
+                            parked++; models += car.name.Substring(13) + ";";
+                            Vector3 lc = gymT.InverseTransformPoint(car.transform.position);
+                            bool inBay = lc.x > bx0 && lc.x < bx0 + 4 * bayW && lc.z > lz1 && lc.z < lz0 && Mathf.Abs(lc.y - 0.06f) < 0.5f;
+                            Rigidbody rb = car.GetComponent<Rigidbody>();
+                            if (inBay && (rb == null || rb.linearVelocity.sqrMagnitude < 4f)) onBay++;
+                        }
+                        Check("three cars are parked in the gym's car park bays", parked >= 3 && onBay >= 3 && GymFacade.CarsParked >= 3, $"cars={parked} in bays={onBay} spawned={GymFacade.CarsParked} [{models}]");
+
+                        // brick: every wall piece has its own offset and tiling; the foot of the wall is the grimy brick
+                        var offsets = new System.Collections.Generic.HashSet<string>(); int grime = 0, clean = 0;
+                        if (ex != null)
+                            foreach (Renderer br in ex.GetComponentsInChildren<Renderer>())
+                            {
+                                if (!br.name.StartsWith("Wall Cladding")) continue;
+                                var mpb = new MaterialPropertyBlock(); br.GetPropertyBlock(mpb);
+                                Vector4 st = mpb.GetVector("_MainTex_ST");
+                                offsets.Add($"{st.z:F2},{st.w:F2}");
+                                if (br.sharedMaterial != null && br.sharedMaterial.name.Contains("Grime")) grime++; else clean++;
+                            }
+                        Check("the brick is not one repeating tile: pieces start at different places in the pattern, and a grimy lower band runs round the foot of the walls",
+                            offsets.Count >= 8 && grime >= 6 && clean >= 6, $"distinct offsets={offsets.Count} grime pieces={grime} clean pieces={clean}");
+
+                        // the yard furniture is modelled, not primitives: bollards, bike rack loops and canopy posts are custom meshes with their own materials
+                        int modelled = 0, prim = 0;
+                        if (ex != null)
+                            foreach (MeshFilter mf in ex.GetComponentsInChildren<MeshFilter>())
+                            {
+                                if (!(mf.name == "Bollard" || mf.name == "Bike Rack Loop" || mf.name == "Canopy Post" || mf.name == "Canopy" || mf.name == "Car Park Lamp Post")) continue;
+                                string mn = mf.sharedMesh != null ? mf.sharedMesh.name : "";
+                                if (mn == "Cylinder" || mn == "Cube" || mn == "Capsule" || mn == "Sphere" || mn == "" ) prim++; else if (mf.sharedMesh.vertexCount > 40) modelled++;
+                            }
+                        Check("bollards, bike rack, canopy and posts are modelled shapes (bevels, lathe-turned, bent tube), not primitive cylinders and cubes",
+                            prim == 0 && modelled >= 10, $"modelled parts={modelled} primitives={prim}");
+                    }
+
+                    // at night the name board and the door are lit by the building's own lamps
+                    game.Clock.SetHour(22f);
+                    yield return null; yield return null; yield return new WaitForSeconds(0.3f);
+                    bool lampsOn = fl != null && fl.On;
+                    fl?.Force(false);
+                    Texture2D off = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 1.8f, 2.5f)), gymT.TransformPoint(new Vector3(hx, 2.3f, 0f)), 52f, 640, 360);
+                    float lumOff = MeanLuma(off);
+                    Object.Destroy(off);
+                    fl?.Force(true);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 1.8f, 2.5f)), gymT.TransformPoint(new Vector3(hx, 2.3f, 0f)), 52f, 1280, 720);
+                    float lumOn = MeanLuma(t);
+                    SaveBodyShot(t, "gym_night.png");
+                    Object.Destroy(t);
+                    Check("at night the gym's own lamps light its name board and doorway (they come on in the dark and the picture is brighter with them)",
+                        lampsOn && lumOn > lumOff + 0.01f, $"lamps on at 22:00={lampsOn} luma off={lumOff:F3} on={lumOn:F3}");
+                    game.Clock.SetHour(hour0);
+                    yield return null;
                 }
                 yield return StartCoroutine(GymVideo(gymT, cam, life, player));
             }

@@ -1223,6 +1223,9 @@ namespace PalmCity
 
             // long grass over the whole park
             GrassRenderer.AddArea(block.position + Vector3.up * CurbHeight, BlockSize - 1.5f, BlockSize - 1.5f, 0.34f, 0.7f);
+            if (block.position.sqrMagnitude < 1f)   // the spawn park: no grass through the gym's forecourt and car park
+                foreach (Rect r in GymFacade.GrassFree(block.position + new Vector3(-8.5f, 0f, 0f)))
+                    GrassRenderer.Exclude(r);
             if (block.position.sqrMagnitude < 1f)   // the spawn park: no grass through the shop strips or their pavement
                 for (int i = 0; i < StreetLife.StripArea.GetLength(0); i++)
                     GrassRenderer.Exclude(new Rect(block.position.x + StreetLife.StripArea[i, 0], block.position.z + StreetLife.StripArea[i, 2] - 0.4f,

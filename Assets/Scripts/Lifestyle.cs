@@ -399,14 +399,16 @@ namespace PalmCity
             Prims.Box("Console", mill, new Vector3(0f, 1.38f, 0.85f), new Vector3(0.9f, 0.3f, 0.1f), new Color(0.15f, 0.16f, 0.18f), false);
             Prims.Box("Screen", mill, new Vector3(0f, 1.38f, 0.79f), new Vector3(0.5f, 0.18f, 0.02f), new Color(0.2f, 0.7f, 0.9f), false, Surface.Glass);
 
-            // (the gym is an indoor room now: its Iron Grotto sign hangs over the door, see GymRoom)
+            // (the gym is an indoor room now: its Iron Pit Gym sign hangs over the door, see GymRoom)
 
             AddPlace(root, Kind.Weights, "lift weights", new Vector3(-8.3f, y, 0.55f), 180f);
             AddPlace(root, Kind.Treadmill, "run on the treadmill", new Vector3(-8.3f, y + 0.2f, 2.7f), 0f);
 
-            // the gym's name over the entrance on the east wall, facing the park centre: Iron Grotto (a parody, not a real gym)
+            // the gym's name over the entrance on the east wall, facing the park centre: Iron Pit Gym (a parody, not a real gym)
             GymRoom(gym, steel, black);
-            Grit.StoreSign(gym, "Gym", new Vector3(GymHalfX + 0.14f, 3.25f, 0f), 5.2f, Vector3.right);   // the city's storefront sign style
+            Grit.StoreSign(gym, "Gym", new Vector3(GymHalfX + 0.3f, 3.3f, 0f), 5.2f, Vector3.right);
+            GymFacade.Build(gym);   // the city's storefront sign style
+            GymFacade.ParkCars(gym);   // three nineties cars in the gym's car park
 
             // exercise bike: frame, saddle, cranks that turn, bars
             Transform bike = new GameObject("Exercise Bike").transform;
@@ -539,7 +541,7 @@ namespace PalmCity
         public static int GymLights { get; private set; }
 
         /// <summary>
-        /// The Iron Grotto as a room, like San Andreas's gyms: brick-red walls, a mirror wall behind the weights,
+        /// The Iron Pit Gym as a room, like San Andreas's gyms: brick-red walls, a mirror wall behind the weights,
         /// a ceiling with strip lights, a glass entrance door on the east side under the sign, and posters.
         /// </summary>
         void GymRoom(Transform gym, Color steel, Color black)
@@ -551,10 +553,15 @@ namespace PalmCity
             Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Concrete, 1.5f, 1f);
             Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 1.5f, 1f);
             Prims.Box("Wall South", room, new Vector3(0f, h * 0.5f, -hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 1.5f, 1f);
-            // east wall with the doorway in the middle
-            float side = (hz * 2f + t - GymDoorWidth) * 0.5f;
+            // east wall: the doorway in the middle, a window either side (a sill, a header and a pier each), see GymFacade
             for (int s = -1; s <= 1; s += 2)
-                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (GymDoorWidth * 0.5f + side * 0.5f)), new Vector3(t, h, side), wall, true, Surface.Concrete, 1f, 1f);
+            {
+                float zIn = GymDoorWidth * 0.5f, z0 = GymFacade.WindowZ0, z1 = GymFacade.WindowZ1, zEnd = hz + t * 0.5f, sy = GymFacade.SillY, hy = GymFacade.HeadY;
+                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (zIn + z0) * 0.5f), new Vector3(t, h, z0 - zIn), wall, true, Surface.Concrete, 0.4f, 1f);
+                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (z1 + zEnd) * 0.5f), new Vector3(t, h, zEnd - z1), wall, true, Surface.Concrete, 0.6f, 1f);
+                Prims.Box("Wall East Sill", room, new Vector3(hx, sy * 0.5f, s * (z0 + z1) * 0.5f), new Vector3(t, sy, z1 - z0), wall, true, Surface.Concrete, 1.5f, 0.5f);
+                Prims.Box("Wall East Header", room, new Vector3(hx, (hy + h) * 0.5f, s * (z0 + z1) * 0.5f), new Vector3(t, h - hy, z1 - z0), wall, true, Surface.Concrete, 1.5f, 0.5f);
+            }
             Prims.Box("Wall East Lintel", room, new Vector3(hx, (h + GymDoorHeight) * 0.5f, 0f), new Vector3(t, h - GymDoorHeight, GymDoorWidth), wall, true, Surface.Concrete);
             Prims.Box("Roof", room, new Vector3(0f, h + 0.1f, 0f), new Vector3(hx * 2f + 0.6f, 0.2f, hz * 2f + 0.6f), new Color(0.3f, 0.3f, 0.32f), true, Surface.Concrete);
             Prims.Box("Ceiling", room, new Vector3(0f, h - 0.01f, 0f), new Vector3(hx * 2f - t, 0.02f, hz * 2f - t), ceiling, false);
@@ -564,6 +571,7 @@ namespace PalmCity
             Prims.Box("Dado South", room, new Vector3(0f, 0.6f, -hz + 0.12f), new Vector3(hx * 2f - t, 1.2f, 0.03f), dado, false, Surface.Paint);
             Prims.Box("Stripe North", room, new Vector3(0f, 1.28f, hz - 0.12f), new Vector3(hx * 2f - t, 0.14f, 0.03f), stripe, false, Surface.Paint);
             Prims.Box("Stripe South", room, new Vector3(0f, 1.28f, -hz + 0.12f), new Vector3(hx * 2f - t, 0.14f, 0.03f), stripe, false, Surface.Paint);
+            float side = (hz * 2f + t - GymDoorWidth) * 0.5f;
             for (int s = -1; s <= 1; s += 2)
             {
                 float zc = s * (GymDoorWidth * 0.5f + side * 0.5f);
@@ -646,7 +654,7 @@ namespace PalmCity
             Sign(room, "poster_nopain", new Vector3(-2.2f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
             Sign(room, "poster_lift", new Vector3(1.6f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
             Sign(room, "poster_pump", new Vector3(-1.0f, 1.9f, -hz + 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
-            Sign(room, "poster_lift", new Vector3(hx - 0.12f, 1.9f, -3.8f), Quaternion.Euler(0f, 90f, 0f), new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(3.0f, 1.9f, -hz + 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
 
             // more kit, like an SA gym: a squat rack, a cable machine, a second treadmill, kettlebells, a plate tree, a water cooler
             Transform rack = new GameObject("Squat Rack").transform;
