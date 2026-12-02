@@ -288,11 +288,75 @@ namespace PalmCity
                                 lumSum += pc.grayscale; lumN++;
                             }
                         SaveBodyShot(top, "gym_carpark_top.png");
-                        Object.Destroy(top);
                         float meanLot = lumN > 0 ? lumSum / lumN : -1f;
                         Check("the car park is its own tarmac lot: asphalt, not grass, under every point of it and none showing through from above",
                             pts > 100 && onLot >= pts * 0.99f && onTar >= pts * 0.6f && tarTex && tarTop > 0.04f && tarTop < 0.1f && seen > 400 && green <= seen * 0.02f && meanLot > 0.06f && meanLot < 0.5f,
                             $"rays on the lot {onLot}/{pts} ({onTar} on tar, first stray={firstBad}) tarTexture={tarTex} top={tarTop:F3}m pixels over lot={seen} green={green} meanLuma={meanLot:F2}");
+
+                        // tiling: autocorrelation of mid-grey tarmac in the top shot, at the old 4 m tile period. A repeating tile peaks there; an irregular unique surface does not.
+                        {
+                            float dist = (topFrom - topAt).magnitude;
+                            float mPerPx = (2f * dist * Mathf.Tan(40f * 0.5f * Mathf.Deg2Rad)) / 960f;
+                            int lag = Mathf.Max(1, Mathf.RoundToInt(4f / Mathf.Max(0.001f, mPerPx)));
+                            var luma = new float[960 * 960];
+                            int marked = 0;
+                            for (int i = 0; i < luma.Length; i++) luma[i] = -1f;
+                            for (int gx = 0; gx < 24; gx++)
+                                for (int gz = 0; gz < 28; gz++)
+                                {
+                                    Vector3 w = gymT.TransformPoint(new Vector3(Mathf.Lerp(lx0 + 0.3f, lx1 - 0.3f, gx / 23f), 0.07f, Mathf.Lerp(lz1, lz0 - 0.3f, gz / 27f)));
+                                    Vector3 cv = Quaternion.Inverse(rot) * (w - topFrom);
+                                    if (cv.z <= 0.1f) continue;
+                                    int px = Mathf.RoundToInt((cv.x / (cv.z * tanH) * 0.5f + 0.5f) * 959f), py = Mathf.RoundToInt((cv.y / (cv.z * tanH) * 0.5f + 0.5f) * 959f);
+                                    if (px < 2 || px > 957 || py < 2 || py > 957) continue;
+                                    Color pc = top.GetPixel(px, py);
+                                    float sat = Mathf.Max(pc.r, Mathf.Max(pc.g, pc.b)) - Mathf.Min(pc.r, Mathf.Min(pc.g, pc.b));
+                                    // mid-grey tarmac only: skip grass, painted lines, cars
+                                    if (pc.g > pc.r + 0.03f || sat > 0.12f || pc.grayscale < 0.12f || pc.grayscale > 0.48f) continue;
+                                    luma[py * 960 + px] = pc.grayscale;
+                                    marked++;
+                                }
+                            // high-pass: subtract a ~1 m local mean so a lighting gradient does not inflate the score
+                            int rad = Mathf.Max(4, lag / 4);
+                            var hp = new float[960 * 960];
+                            for (int i = 0; i < hp.Length; i++) hp[i] = -1f;
+                            for (int y = rad; y < 960 - rad; y++)
+                                for (int x = rad; x < 960 - rad; x++)
+                                {
+                                    if (luma[y * 960 + x] < 0f) continue;
+                                    float sum = 0f; int n = 0;
+                                    for (int yy = y - rad; yy <= y + rad; yy += 3)
+                                        for (int xx = x - rad; xx <= x + rad; xx += 3)
+                                            if (luma[yy * 960 + xx] >= 0f) { sum += luma[yy * 960 + xx]; n++; }
+                                    if (n > 4) hp[y * 960 + x] = luma[y * 960 + x] - sum / n;
+                                }
+                            float Corr(int dx, int dy)
+                            {
+                                double s1 = 0, s2 = 0, s11 = 0, s22 = 0, s12 = 0; int n = 0;
+                                int x0 = Mathf.Max(0, -dx), x1 = Mathf.Min(960, 960 - dx);
+                                int y0 = Mathf.Max(0, -dy), y1 = Mathf.Min(960, 960 - dy);
+                                for (int y = y0; y < y1; y++)
+                                    for (int x = x0; x < x1; x++)
+                                    {
+                                        float a = hp[y * 960 + x], b = hp[(y + dy) * 960 + (x + dx)];
+                                        if (a < -0.5f || b < -0.5f) continue;
+                                        s1 += a; s2 += b; s11 += a * a; s22 += b * b; s12 += a * b; n++;
+                                    }
+                                if (n < 80) return 1f;
+                                double m1 = s1 / n, m2 = s2 / n;
+                                double v1 = s11 / n - m1 * m1, v2 = s22 / n - m2 * m2;
+                                if (v1 <= 1e-8 || v2 <= 1e-8) return 1f;
+                                return (float)((s12 / n - m1 * m2) / Mathf.Sqrt((float)(v1 * v2)));
+                            }
+                            // average the 4 m lag along both axes of the picture
+                            float corr4 = 0.5f * (Corr(lag, 0) + Corr(0, lag));
+                            int lagCtrl = Mathf.Max(1, Mathf.RoundToInt(2.1f / Mathf.Max(0.001f, mPerPx)));
+                            float corrCtrl = 0.5f * (Corr(lagCtrl, 0) + Corr(0, lagCtrl));
+                            Check("the car park's tarmac does not tile from above (low autocorrelation at a 4 m lag, the old tile period)",
+                                marked > 80 && corr4 < 0.35f,
+                                $"corr at 4 m={corr4:F2} (want < 0.35) at 2.1 m={corrCtrl:F2} lag={lag}px marked={marked} m/px={mPerPx:F3}");
+                        }
+                        Object.Destroy(top);
 
                         // the lot has cars from the nineties parked in its bays: sitting on the tarmac, inside their bays, not floating or sunk
                         int parked = 0, onBay = 0; string models = "";
@@ -347,9 +411,17 @@ namespace PalmCity
                     t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 1.8f, 2.5f)), gymT.TransformPoint(new Vector3(hx, 2.3f, 0f)), 52f, 1280, 720);
                     float lumOn = MeanLuma(t);
                     SaveBodyShot(t, "gym_night.png");
+                    int clipped = 0;
+                    for (int py = 0; py < t.height; py++)
+                        for (int px = 0; px < t.width; px++)
+                            if (t.GetPixel(px, py).grayscale >= 0.98f) clipped++;
+                    float clipFrac = clipped / (float)(t.width * t.height);
                     Object.Destroy(t);
                     Check("at night the gym's own lamps light its name board and doorway (they come on in the dark and the picture is brighter with them)",
                         lampsOn && lumOn > lumOff + 0.01f, $"lamps on at 22:00={lampsOn} luma off={lumOff:F3} on={lumOn:F3}");
+                    // same cap the world lane uses (PostFX bloom 20->5): the lamps must not bloom into hot white balls
+                    Check("at night the gym's lamps do not bloom into hot white balls (under 2% of the picture clipped white)",
+                        clipFrac < 0.02f, $"clipped white={clipFrac:P1} ({clipped} px)");
                     game.Clock.SetHour(hour0);
                     yield return null;
                 }

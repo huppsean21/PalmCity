@@ -310,6 +310,8 @@ namespace PalmCity
             float bayW = 2.6f, bx0 = -2f * bayW;          // four bays, 2.6 m each, centred on the gym
             const float lotTop = 0.06f;
             Color tar = new Color(0.62f, 0.62f, 0.64f);   // the tar texture is dark already; this tints it
+            // one unique texture covers the whole lot and the entry (no 4 m tile)
+            s_lotX0 = lx0; s_lotX1 = lx1; s_lotZ0 = lz1 - 0.3f; s_lotZ1 = -hz - 0.4f;
             Material kerbMat = GymProps.Concrete("Gym Kerb", new Color(0.72f, 0.71f, 0.69f));
             Material stopMat = GymProps.Concrete("Gym Wheel Stop", new Color(0.64f, 0.63f, 0.60f));
             LotPiece("Car Park", ex, lx0, lx1, lz1 - 0.3f, lz0, tar);
@@ -343,9 +345,8 @@ namespace PalmCity
             }
             // the disabled bay by the entrance: a blue ground panel and a white wheelchair-style mark
             float dx = bx0 + 3 * bayW + bayW * 0.5f;
-            B("Disabled Bay Mark", ex, dx - 0.55f, dx + 0.55f, lotTop, lotTop + 0.008f, lz1 + 2.6f, lz1 + 3.8f, new Color(0.10f, 0.30f, 0.75f), Surface.Paint);
-            B("Disabled Bay Mark Symbol", ex, dx - 0.12f, dx + 0.12f, lotTop + 0.008f, lotTop + 0.012f, lz1 + 2.9f, lz1 + 3.5f, Color.white, Surface.Paint);
-            B("Disabled Bay Mark Symbol", ex, dx - 0.12f, dx + 0.40f, lotTop + 0.008f, lotTop + 0.012f, lz1 + 3.0f, lz1 + 3.14f, Color.white, Surface.Paint);
+            GameObject dmark = B("Disabled Bay Mark", ex, dx - 0.55f, dx + 0.55f, lotTop, lotTop + 0.01f, lz1 + 2.5f, lz1 + 3.9f, Color.white, Surface.Paint);
+            dmark.GetComponent<Renderer>().sharedMaterial = DisabledBayMaterial();
             // a pole sign: GYM PARKING (the lettering is the name sign's own picture style, plain panel here)
             float spx = hx + 0.6f, spz = lz0 - 0.4f;
             GymProps.Part("Car Park Sign Post", ex, GymProps.Lathe("gym sign post", new[] { (0.0f, 0f), (0.07f, 0f), (0.07f, 0.04f), (0.035f, 0.07f), (0.03f, 2.6f), (0.036f, 2.64f), (0.0f, 2.66f) }, 14), steelMat, new Vector3(spx, 0f, spz), Quaternion.identity);
@@ -375,62 +376,93 @@ namespace PalmCity
             lights.Done();
         }
 
-        /// <summary>A slab of the lot's own tar, tiled (4 m a tile) so no two metres match; the top sits just above the lawn.</summary>
+        static float s_lotX0, s_lotX1, s_lotZ0, s_lotZ1;
+
+        /// <summary>A slab of the lot's own tar. One unique texture covers the whole lot and the entry, mapped in local x,z, so nothing repeats from above.</summary>
         static GameObject LotPiece(string name, Transform p, float x0, float x1, float z0, float z1, Color tint)
         {
             GameObject go = Prims.Box(name, p, new Vector3((x0 + x1) * 0.5f, 0.03f, (z0 + z1) * 0.5f), new Vector3(x1 - x0, 0.06f, z1 - z0), tint, true, Surface.Plain, 1f, 1f);
             Renderer r = go.GetComponent<Renderer>();
             r.sharedMaterial = LotMaterial();
+            float w = s_lotX1 - s_lotX0, d = s_lotZ1 - s_lotZ0;
             var mpb = new MaterialPropertyBlock();
-            mpb.SetVector("_MainTex_ST", new Vector4((x1 - x0) / 4f, (z1 - z0) / 4f, TexNoise.Hash(Mathf.RoundToInt(x0 * 10f), Mathf.RoundToInt(z0 * 10f), 91), TexNoise.Hash(Mathf.RoundToInt(z0 * 10f), Mathf.RoundToInt(x0 * 10f), 97)));
+            mpb.SetVector("_MainTex_ST", new Vector4((x1 - x0) / w, (z1 - z0) / d, (x0 - s_lotX0) / w, (z0 - s_lotZ0) / d));
             r.SetPropertyBlock(mpb);
             return go;
         }
 
         static Material s_lot;
-        /// <summary>Worn car-park tar, 4 m by 4 m a tile: coarse stone chips, lighter oxidised patches, dark repair patches, hairline cracks and oil drips.</summary>
+        /// <summary>
+        /// Worn car-park tar covering the whole lot once (clamped, not a repeating tile): coarse stone chips, large irregular
+        /// weathered regions, unique repair patches, hairline cracks and oil drips. Nothing in it repeats every 4 m.
+        /// </summary>
         static Material LotMaterial()
         {
             if (s_lot != null) return s_lot;
-            const int n = 512;
-            var tex = new Texture2D(n, n, TextureFormat.RGB24, true) { name = "Gym Car Park Tar", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, anisoLevel = 4 };
+            const int n = 1024;
+            var tex = new Texture2D(n, n, TextureFormat.RGB24, true) { name = "Gym Car Park Tar", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, anisoLevel = 4 };
             var px = new Color[n * n];
             for (int y = 0; y < n; y++)
                 for (int x = 0; x < n; x++)
                 {
+                    float u = (x + 0.5f) / n, v = (y + 0.5f) / n;
                     float chip = TexNoise.Hash(x, y, 7);
                     float coarse = TexNoise.Hash(x / 2, y / 2, 13);
-                    float v = 0.26f + 0.10f * chip + 0.06f * coarse;
-                    if (chip > 0.965f) v += 0.12f;                         // pale stone chips
-                    float patch = TexNoise.Hash(x / 64, y / 64, 19);
-                    v *= patch > 0.72f ? 1.25f : patch < 0.2f ? 0.70f : 1f;  // sun-bleached tar, fresh dark patch
-                    float soft = TexNoise.Hash(x / 20, y / 20, 23);
-                    v *= 0.88f + 0.22f * soft;
-                    px[y * n + x] = new Color(v, v, v * 1.04f);
+                    float vlu = 0.27f + 0.09f * chip + 0.05f * coarse;
+                    if (chip > 0.97f) vlu += 0.11f;                                          // pale stone chips
+                    // macro variation: a few large, irregular weathered regions across the whole lot (not a grid of cells)
+                    float macro = TexNoise.Fbm(u, v, 3, 4, 19);
+                    vlu *= 0.78f + 0.44f * macro;
+                    float soft = TexNoise.Fbm(u, v, 11, 3, 23);
+                    vlu *= 0.90f + 0.18f * soft;
+                    px[y * n + x] = new Color(vlu, vlu, vlu * 1.04f);
                 }
-            // hairline cracks wander across the tile (wrapping, so they carry on over the edge)
-            for (int c = 0; c < 6; c++)
+            // unique repair patches (irregular blobs, not on a grid, not wrapping)
+            for (int p = 0; p < 14; p++)
+            {
+                float ox = (0.08f + TexNoise.Hash(p, 1, 29) * 0.84f) * n, oy = (0.08f + TexNoise.Hash(p, 2, 29) * 0.84f) * n;
+                float rx = 28f + TexNoise.Hash(p, 3, 29) * 90f, ry = 22f + TexNoise.Hash(p, 4, 29) * 70f;
+                bool dark = TexNoise.Hash(p, 5, 29) < 0.45f;
+                Color dest = dark ? new Color(0.10f, 0.10f, 0.11f) : new Color(0.42f, 0.42f, 0.44f);
+                for (int y = -(int)ry - 2; y <= (int)ry + 2; y++)
+                    for (int x = -(int)rx - 2; x <= (int)rx + 2; x++)
+                    {
+                        int ix = (int)ox + x, iy = (int)oy + y;
+                        if ((uint)ix >= n || (uint)iy >= n) continue;
+                        float e = (x / rx) * (x / rx) + (y / ry) * (y / ry);
+                        // ragged edge, so patches are not clean ellipses
+                        e += 0.25f * (TexNoise.Hash(ix / 3, iy / 3, 31 + p) - 0.5f);
+                        if (e > 1f) continue;
+                        px[iy * n + ix] = Color.Lerp(px[iy * n + ix], dest, (1f - e) * (dark ? 0.7f : 0.45f));
+                    }
+            }
+            // hairline cracks, unique, they stop at the edge (no wrap)
+            for (int c = 0; c < 8; c++)
             {
                 float cx = TexNoise.Hash(c, 1, 31) * n, cy = TexNoise.Hash(c, 2, 31) * n, ang = TexNoise.Hash(c, 3, 31) * 6.28f;
-                for (int step = 0; step < 220; step++)
+                int steps = 80 + (int)(TexNoise.Hash(c, 4, 31) * 200f);
+                for (int step = 0; step < steps; step++)
                 {
                     ang += (TexNoise.Hash(c, step, 37) - 0.5f) * 0.5f;
                     cx += Mathf.Cos(ang) * 1.6f; cy += Mathf.Sin(ang) * 1.6f;
-                    int ix = ((int)cx % n + n) % n, iy = ((int)cy % n + n) % n;
+                    int ix = (int)cx, iy = (int)cy;
+                    if ((uint)ix >= n || (uint)iy >= n) break;
                     px[iy * n + ix] *= 0.35f;
-                    if (step % 3 == 0) px[iy * n + (ix + 1) % n] *= 0.6f;
+                    if (step % 3 == 0 && ix + 1 < n) px[iy * n + ix + 1] *= 0.6f;
                 }
             }
-            // oil drips: soft dark blobs with a faint sheen ring
-            for (int o = 0; o < 9; o++)
+            // oil drips: soft dark blobs, unique, no wrap
+            for (int o = 0; o < 11; o++)
             {
-                float ox = TexNoise.Hash(o, 5, 41) * n, oy = TexNoise.Hash(o, 6, 41) * n, rad = 10f + TexNoise.Hash(o, 7, 41) * 18f;
+                float ox = (0.1f + TexNoise.Hash(o, 5, 41) * 0.8f) * n, oy = (0.1f + TexNoise.Hash(o, 6, 41) * 0.8f) * n;
+                float rad = 12f + TexNoise.Hash(o, 7, 41) * 28f;
                 for (int y = -(int)rad - 4; y <= (int)rad + 4; y++)
                     for (int x = -(int)rad - 4; x <= (int)rad + 4; x++)
                     {
                         float d = Mathf.Sqrt(x * x + y * y) / rad;
                         if (d > 1.15f) continue;
-                        int ix = ((int)ox + x + n) % n, iy = ((int)oy + y + n) % n;
+                        int ix = (int)ox + x, iy = (int)oy + y;
+                        if ((uint)ix >= n || (uint)iy >= n) continue;
                         float k = d < 1f ? (1f - d * d) * 0.55f : 0f;
                         px[iy * n + ix] = Color.Lerp(px[iy * n + ix], new Color(0.07f, 0.07f, 0.08f), k);
                     }
@@ -440,7 +472,72 @@ namespace PalmCity
             s_lot = new Material(Prims.Mat(Color.white, Surface.Asphalt)) { name = "Gym Car Park Tar" };
             s_lot.mainTexture = tex;
             s_lot.color = Color.white;
+            s_lot.mainTexture.wrapMode = TextureWrapMode.Clamp;
             return s_lot;
+        }
+
+        static Material s_disabledBay;
+        /// <summary>A painted disabled-bay decal: a blue field with a white wheelchair-style stencil, drawn here (not a trademarked logo).</summary>
+        static Material DisabledBayMaterial()
+        {
+            if (s_disabledBay != null) return s_disabledBay;
+            const int n = 256;
+            var tex = new Texture2D(n, n, TextureFormat.RGB24, true) { name = "Gym Disabled Bay", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[n * n];
+            Color blue = new Color(0.10f, 0.28f, 0.78f), white = new Color(0.95f, 0.95f, 0.96f);
+            for (int i = 0; i < px.Length; i++) px[i] = blue;
+            // a simple original stencil: head, seated body, a large wheel, a footrest and an arm, all painted white
+            void Disk(float cx, float cy, float r)
+            {
+                int x0 = Mathf.Max(0, (int)(cx - r) - 1), x1 = Mathf.Min(n - 1, (int)(cx + r) + 1);
+                int y0 = Mathf.Max(0, (int)(cy - r) - 1), y1 = Mathf.Min(n - 1, (int)(cy + r) + 1);
+                float r2 = r * r;
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                        if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2) px[y * n + x] = white;
+            }
+            void Ring(float cx, float cy, float ro, float ri)
+            {
+                int x0 = Mathf.Max(0, (int)(cx - ro) - 1), x1 = Mathf.Min(n - 1, (int)(cx + ro) + 1);
+                int y0 = Mathf.Max(0, (int)(cy - ro) - 1), y1 = Mathf.Min(n - 1, (int)(cy + ro) + 1);
+                float ro2 = ro * ro, ri2 = ri * ri;
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                        if (d <= ro2 && d >= ri2) px[y * n + x] = white;
+                    }
+            }
+            void Capsule(float x0, float y0, float x1, float y1, float r)
+            {
+                float dx = x1 - x0, dy = y1 - y0, len = Mathf.Sqrt(dx * dx + dy * dy);
+                if (len < 1e-3f) { Disk(x0, y0, r); return; }
+                dx /= len; dy /= len;
+                int xa = Mathf.Max(0, (int)(Mathf.Min(x0, x1) - r) - 1), xb = Mathf.Min(n - 1, (int)(Mathf.Max(x0, x1) + r) + 1);
+                int ya = Mathf.Max(0, (int)(Mathf.Min(y0, y1) - r) - 1), yb = Mathf.Min(n - 1, (int)(Mathf.Max(y0, y1) + r) + 1);
+                for (int y = ya; y <= yb; y++)
+                    for (int x = xa; x <= xb; x++)
+                    {
+                        float t = Mathf.Clamp(((x - x0) * dx + (y - y0) * dy) / len, 0f, 1f);
+                        float px_ = x0 + dx * t * len, py_ = y0 + dy * t * len;
+                        if ((x - px_) * (x - px_) + (y - py_) * (y - py_) <= r * r) px[y * n + x] = white;
+                    }
+            }
+            // the figure sits facing right, wheel on the left, as a painted stencil reads on the ground
+            Disk(128, 200, 22);                    // head
+            Capsule(128, 178, 128, 118, 16);       // torso
+            Capsule(128, 155, 190, 148, 11);       // arm forward
+            Capsule(190, 148, 210, 130, 8);        // hand / grip
+            Capsule(128, 118, 175, 70, 12);        // thigh
+            Capsule(175, 70, 200, 70, 9);          // shin / footrest
+            Ring(118, 100, 62, 48);                // large wheel
+            Disk(200, 62, 10);                     // small front wheel
+            tex.SetPixels(px);
+            tex.Apply(true);
+            s_disabledBay = new Material(Prims.Mat(Color.white, Surface.Paint)) { name = "Gym Disabled Bay" };
+            s_disabledBay.mainTexture = tex;
+            s_disabledBay.color = Color.white;
+            return s_disabledBay;
         }
 
         public static int CarsParked;
