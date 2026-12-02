@@ -381,6 +381,85 @@ namespace PalmCity
                     $"leaves {newShare:P0} inside={newInside} distance={bd:F2} (old camera: {oldShare:P0}, inside={oldInside})");
             }
 
+            // thin posts (lamp posts, sign poles, palm trunks) never pull the camera in, so one standing between the lens and
+            // the player must be hidden, not left filling the screen; and it must come back once the view is clear
+            {
+                player.Teleport(origin + new Vector3(60f, 0.1f, 0f), Quaternion.identity);
+                game.Rig.yaw = 0f;
+                game.Rig.pitch = 12f;
+                yield return new WaitForSeconds(1.0f);
+                float groundY = player.transform.position.y - 0.1f;
+                // a real lamp-post pole, a sign pole and a palm trunk, as the city builds them (width = the primitive's scale)
+                (string name, float width, float height)[] kinds = { ("lamp post", 0.14f, 7f), ("sign pole", 0.06f, 2.5f), ("palm trunk", 0.24f, 6f) };
+                string detail = "";
+                bool oldCovers = true, newClear = true, comesBack = true;
+                foreach (var kind in kinds)
+                {
+                    Transform ct = Camera.main.transform;
+                    Vector3 flat = Vector3.ProjectOnPlane(ct.forward, Vector3.up).normalized;
+                    Vector3 at = ct.position + flat * 0.9f;
+                    GameObject post = Prims.Make(PrimitiveType.Cylinder, "Smoke " + kind.name, null, new Vector3(at.x, groundY + kind.height * 0.5f, at.z),
+                        new Vector3(kind.width, kind.height * 0.5f, kind.width), Color.white, true, Surface.Paint);
+                    props.Add(post);
+                    Renderer pr = post.GetComponent<Renderer>();
+                    Physics.SyncTransforms();
+                    System.Func<float> postShare = () =>
+                    {
+                        Transform c2 = Camera.main.transform;
+                        Vector3 eye = c2.position, look = c2.position + c2.forward * 10f;
+                        Color[] seen = RenderPixels(eye, look, 320, 180);
+                        bool was = pr.enabled;
+                        pr.enabled = false;
+                        Color[] without = RenderPixels(eye, look, 320, 180);
+                        pr.enabled = was;
+                        int ch = 0;
+                        for (int i = 0; i < seen.Length; i++)
+                        {
+                            Color a = seen[i], b = without[i];
+                            if ((Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f > 0.05f) ch++;
+                        }
+                        return ch / (float)seen.Length;
+                    };
+                    CameraRig.LegacyForTest = true;
+                    yield return new WaitForSeconds(1.0f);
+                    float oldShare = postShare();
+                    if (cam != null && kind.name == "lamp post")
+                    {
+                        Transform c3 = cam.transform;
+                        var tex = RenderView(cam, c3.position, c3.position + c3.forward * 10f, cam.fieldOfView, 1600, 900);
+                        SaveShot(tex, "thinpost_before.png");
+                        Object.Destroy(tex);
+                    }
+                    CameraRig.LegacyForTest = false;
+                    yield return new WaitForSeconds(1.0f);
+                    float newShare = postShare();
+                    int hidden = game.Rig.HiddenPosts;
+                    if (cam != null && kind.name == "lamp post")
+                    {
+                        Transform c3 = cam.transform;
+                        var tex = RenderView(cam, c3.position, c3.position + c3.forward * 10f, cam.fieldOfView, 1600, 900);
+                        SaveShot(tex, "thinpost_after.png");
+                        Object.Destroy(tex);
+                    }
+                    // turn the view away: the post is shown again (nothing stays hidden for good)
+                    game.Rig.yaw += 90f;
+                    yield return new WaitForSeconds(1.5f);
+                    bool back = pr.enabled;
+                    game.Rig.yaw -= 90f;
+                    yield return new WaitForSeconds(1.0f);
+                    oldCovers &= oldShare >= 0.03f;
+                    newClear &= newShare <= 0.005f && hidden >= 1;
+                    comesBack &= back;
+                    detail += $" [{kind.name}: old camera {oldShare:P1} of the screen, now {newShare:P1}, hidden={hidden}, shown again={back}]";
+                    Destroy(post);
+                    yield return null;
+                }
+                Check("posts in the way reproduce the bug: with the old camera a lamp post, sign pole or palm trunk at the lens covers 3% or more of the screen",
+                    oldCovers, detail);
+                Check("a thin post between the lens and the player is hidden (no more than 0.5% of the screen) and shown again when the view clears",
+                    newClear && comesBack, detail);
+            }
+
             foreach (GameObject g in props) if (g != null) Destroy(g);
             GameInput.forcedPad = null;
             InputSystem.RemoveDevice(pad);

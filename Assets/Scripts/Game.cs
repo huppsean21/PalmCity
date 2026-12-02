@@ -663,6 +663,74 @@ if (parts.Length >= 12
             return true;
         }
 
+        // ---------- thin posts in the way (lamp posts, sign poles, palm trunks) ----------
+        // They never pull the camera in (that pumped the view in and out), so while one stands between the lens and the
+        // player it is hidden instead, and shown again a moment after the view is clear of it.
+        static readonly Collider[] s_postHits = new Collider[32];
+        readonly Dictionary<Renderer, float> m_hiddenPosts = new Dictionary<Renderer, float>();
+        readonly List<Renderer> m_postScratch = new List<Renderer>();
+        /// <summary>Seconds a post stays hidden after it was last in the way, and the corridor round the view line (m).</summary>
+        public const float PostHideHold = 0.6f, PostCorridor = 0.45f;
+        /// <summary>How many posts are hidden right now (tests).</summary>
+        public int HiddenPosts => m_hiddenPosts.Count;
+
+        bool IsThinPost(Collider c, Car car)
+        {
+            if (c == null || c.isTrigger || c is CharacterController) return false;
+            if (c.attachedRigidbody != null) return false;
+            int layer = c.gameObject.layer;
+            if (layer == 2 || layer == 4) return false;
+            if (player != null && c.transform.IsChildOf(player.transform)) return false;
+            if (car != null && c.transform.IsChildOf(car.transform)) return false;
+            Vector3 e = c.bounds.extents;
+            return Mathf.Max(e.x, e.z) < ThinObstacle && e.y > 0.3f;   // narrow in both directions and upright
+        }
+
+        void HideThinPosts(Vector3 lens, Vector3 target, Car car)
+        {
+            float now = Time.unscaledTime;
+            Vector3 to = target - lens;
+            float len = to.magnitude;
+            if (len > 1.5f)
+            {
+                // from the lens to just short of the player (a post at the player's own shoulder is not in the way)
+                Vector3 end = lens + to / len * (len - 1.0f);
+                int n = Physics.OverlapCapsuleNonAlloc(lens, end, PostCorridor, s_postHits, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < n; i++)
+                {
+                    Collider c = s_postHits[i];
+                    if (!IsThinPost(c, car)) continue;
+                    Renderer r = c.GetComponent<Renderer>();
+                    if (r == null) continue;
+                    Vector3 size = r.bounds.size;
+                    if (size.x > 0.9f || size.z > 0.9f) continue;   // a mesh that is more than a post: leave it be
+                    if (r.enabled || m_hiddenPosts.ContainsKey(r))
+                    {
+                        r.enabled = false;
+                        m_hiddenPosts[r] = now + PostHideHold;
+                    }
+                }
+            }
+            if (m_hiddenPosts.Count == 0) return;
+            m_postScratch.Clear();
+            foreach (var kv in m_hiddenPosts)
+                if (kv.Key == null || now > kv.Value) m_postScratch.Add(kv.Key);
+            foreach (Renderer r in m_postScratch)
+            {
+                if (r != null) r.enabled = true;
+                m_hiddenPosts.Remove(r);
+            }
+        }
+
+        void ShowAllPosts()
+        {
+            foreach (var kv in m_hiddenPosts)
+                if (kv.Key != null) kv.Key.enabled = true;
+            m_hiddenPosts.Clear();
+        }
+
+        void OnDisable() => ShowAllPosts();
+
         float PullIn(Vector3 target, Vector3 back, Car car)
         {
             float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
@@ -755,6 +823,8 @@ if (parts.Length >= 12
             // keep the camera out of walls
             float distance = LegacyForTest ? LegacyPull(target, back) : PullIn(target, back, car);
             CurrentDistance = distance;
+            if (LegacyForTest) ShowAllPosts();
+            else HideThinPosts(target + back * distance, target, car);
 
             // field of view and shake: sprint and fall (on foot, out of the water)
             float wantFov = BaseFov, wantShake = 0f;
