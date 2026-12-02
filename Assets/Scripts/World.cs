@@ -27,7 +27,7 @@ namespace PalmCity
 
         // smoggy, warm distance like San Andreas' Los Santos rather than clean sea air
         public static readonly Color DayHaze = new Color(0.77f, 0.69f, 0.56f);
-        static readonly Color DuskHaze = new Color(0.95f, 0.55f, 0.28f);
+        static readonly Color DuskHaze = new Color(0.92f, 0.60f, 0.38f);
         static readonly Color NightHaze = new Color(0.03f, 0.04f, 0.08f);
 
         float m_nextEnvironment, m_nextLampUpdate;

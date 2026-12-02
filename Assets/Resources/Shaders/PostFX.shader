@@ -185,34 +185,49 @@ Shader "Hidden/PalmCity/PostFX"
         if (height > 0.5 || dot(n, up) < 0.9 || P.z > 160.0) return src;
 
         float3 V = normalize(P);
-        // rain ripples: a small, moving wobble of the mirror normal
+        // Wet asphalt is rough: a soft smeared mirror, not a sharp one (walls8: a mirror-sharp stippled player reflection and zig-zag lamp streaks from a big sine wobble).
+        // Three rays with the mirror normal jittered by a small roughness, and the colour of every hit is a wide blur that grows with the distance the ray travelled.
         float2 wp = float2(dot(P, float3(1, 0, 0)), P.z);
-        float rip = sin(wp.x * 7.1 + _WetSSR.z * 6.0) * sin(wp.y * 6.3 - _WetSSR.z * 5.0);
-        float3 N = normalize(up + float3(rip * 0.012, 0, rip * 0.012));
-        float3 R = reflect(V, N);
-        if (dot(R, up) <= 0.0) return src;
-
+        float rip = sin(wp.x * 2.3 + _WetSSR.z * 2.0) * sin(wp.y * 2.1 - _WetSSR.z * 1.7);   // slow, low-frequency swell only
         float noise = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
-        float t = 0.4 + noise * 0.4;
         float3 hitCol = 0; float hit = 0;
-        [loop] for (int k = 0; k < 40; k++)
+        float3 right = normalize(cross(up, float3(0, 0, 1)));
+        float3 fwd = normalize(cross(right, up));
+        float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(-V, up)), 5.0);
+        [loop] for (int r = 0; r < 3; r++)
         {
-            float3 Q = P + R * t;
-            if (Q.z < 0.2) break;
-            float2 quv = (Q.xy / (Q.z * _ProjInfo.xy)) * 0.5 + 0.5;
-            if (any(quv < 0.0) || any(quv > 1.0)) break;
-            float d = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(quv, 0, 0)));
-            float thick = max(0.6, t * 0.12);
-            if (Q.z > d && Q.z - d < thick)
+            float ang = (noise + r * 0.3333) * 6.2831853;
+            float3 N = normalize(up + (right * cos(ang) + fwd * sin(ang)) * 0.045 + (right + fwd) * rip * 0.006);
+            float3 R = reflect(V, N);
+            if (dot(R, up) <= 0.0) continue;
+            float t = 0.4 + frac(noise * 7.13 + r * 0.37) * 0.4;
+            [loop] for (int k = 0; k < 28; k++)
             {
-                float2 edge = min(quv, 1.0 - quv);
-                hit = saturate(min(edge.x, edge.y) * 12.0) * saturate(1.0 - t / 140.0);
-                hitCol = tex2Dlod(_MainTex, float4(DepthUv(quv), 0, 0)).rgb;
-                break;
+                float3 Q = P + R * t;
+                if (Q.z < 0.2) break;
+                float2 quv = (Q.xy / (Q.z * _ProjInfo.xy)) * 0.5 + 0.5;
+                if (any(quv < 0.0) || any(quv > 1.0)) break;
+                float d = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_LOD(_CameraDepthTexture, float4(quv, 0, 0)));
+                float thick = max(0.6, t * 0.12);
+                if (Q.z > d && Q.z - d < thick)
+                {
+                    float2 edge = min(quv, 1.0 - quv);
+                    float h = saturate(min(edge.x, edge.y) * 12.0) * saturate(1.0 - t / 140.0);
+                    float rad = 0.006 + saturate(t / 40.0) * 0.014;   // blur radius (uv) grows with travel
+                    float3 c = 0;
+                    c += tex2Dlod(_MainTex, float4(DepthUv(quv + float2(rad, 0)), 0, 0)).rgb;
+                    c += tex2Dlod(_MainTex, float4(DepthUv(quv - float2(rad, 0)), 0, 0)).rgb;
+                    c += tex2Dlod(_MainTex, float4(DepthUv(quv + float2(0, rad)), 0, 0)).rgb;
+                    c += tex2Dlod(_MainTex, float4(DepthUv(quv - float2(0, rad)), 0, 0)).rgb;
+                    c += tex2Dlod(_MainTex, float4(DepthUv(quv), 0, 0)).rgb * 2.0;
+                    hitCol += (c / 6.0) * h; hit += h;
+                    break;
+                }
+                t *= 1.13; t += 0.15;
             }
-            t *= 1.13; t += 0.15;
         }
-        float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(-V, N)), 5.0);
+        if (hit > 0.0) hitCol /= hit;
+        hit *= 0.3333;
         float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6);
         src.rgb = lerp(src.rgb, hitCol, k2);
         return src;

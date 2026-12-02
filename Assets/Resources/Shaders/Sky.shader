@@ -109,6 +109,10 @@ Shader "PalmCity/Sky"
                 float wal = smoothstep(0.50, 0.95, wi) * 0.35 * (1.0 - nightW) * (1.0 - dark) * smoothstep(0.25, 0.7, up);
                 // low clouds are seen through the smog: toward the horizon the cloud colour goes to the haze colour (thick brown distance, and no black storm wall)
                 float hazeK = (1.0 - smoothstep(0.0, 0.32, up)) * 0.60 * (1.0 - duskW) * (1.0 - nightW);
+                // dusk: the dark bank thins into the warm horizon glow instead of ending in a hard dark shape against the fogged towers (walls8: a dark tower-shaped blob between
+                // the far towers). Only the lowest ~10 degrees melt; the bank overhead stays dark.
+                hazeK += (1.0 - smoothstep(0.02, 0.24, up)) * 0.70 * duskW * (1.0 - nightW);
+                hazeK = saturate(hazeK);
                 col = lerp(col, _HorizonHaze.rgb * 0.85, hazeK);
                 float fade = smoothstep(0.015, 0.16, up);                           // the dome melts into the haze at the horizon
                 alpha *= fade * (1.0 - 0.45 * nightW);

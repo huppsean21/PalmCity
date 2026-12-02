@@ -270,14 +270,25 @@ namespace PalmCity
                 bool roadLike = lum < 0.08f || (Prims.SurfaceOf(mat, out Surface wsf) && (wsf == Surface.Road || wsf == Surface.Asphalt || wsf == Surface.Crosswalk));
                 float wetF = roadLike ? Mathf.Lerp(wetDark, 1.0f, dayWet) : wetDark;
                 float target = Mathf.Min(lum * wetF, paleCap);
+                // walls8 17:00 rain: the road read brown-black. Wet asphalt in San Andreas is a neutral-to-cool medium grey, so by day a near-black road tile is lifted toward ~0.085
+                // (not past it: pale ground keeps paleCap) and the warm cast of the dry tile is taken out of it.
+                if (roadLike && lum < 0.085f) target = Mathf.Max(target, Mathf.Lerp(lum, 0.085f, dayWet));
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
                 // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
                 float scale = Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
                 // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
                 float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
-                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(roadLike ? 0.28f : 0.72f, 0.55f, pale), dayWet);   // 0.08 flattened the SSR mirror (road change 0.014 < 0.02 in ticket 227) and bought no road luma: the 0.28 of ticket 225 keeps the visible reflections   // a rain road by day is a satin asphalt (gloss falls to 0.08 at full rain, 0.34 at 0.7): ticket 223 VISGROUND, gloss 0 lifted the 17:00 road 0.135 -> 0.155 and 0.144 -> 0.181, because the probe it reflects is a dark street. The visible mirror comes from the SSR pass, not from gloss
+                // walls8: wet walls at 0.72 mirrored the reflection probe as vertical bands/streaks on the left facade; a rain-dark wall is satin (0.45), the street keeps its mirror from the SSR pass
+                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(roadLike ? 0.28f : 0.45f, 0.55f, pale), dayWet);   // 0.08 flattened the SSR mirror (road change 0.014 < 0.02 in ticket 227) and bought no road luma: the 0.28 of ticket 225 keeps the visible reflections   // a rain road by day is a satin asphalt (gloss falls to 0.08 at full rain, 0.34 at 0.7): ticket 223 VISGROUND, gloss 0 lifted the 17:00 road 0.135 -> 0.155 and 0.144 -> 0.181, because the probe it reflects is a dark street. The visible mirror comes from the SSR pass, not from gloss
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
-                mat.color = color * scale;
+                Color wetColor = color * scale;
+                if (roadLike && dayWet > 0f)
+                {
+                    float wl = wetColor.r * 0.2126f + wetColor.g * 0.7152f + wetColor.b * 0.0722f;
+                    Color cool = new Color(wl * 0.97f, wl * 1.0f, wl * 1.05f, wetColor.a);   // neutral-cool grey: rain takes the brown out of the asphalt
+                    wetColor = Color.Lerp(wetColor, cool, 0.65f * dayWet * Wetness);
+                }
+                mat.color = wetColor;
             }
 
             UpdateWetReflections();
@@ -315,17 +326,18 @@ namespace PalmCity
                 float hrNow = clock != null ? clock.hour : 12f;
                 float afternoon = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(11f, 14f, hrNow)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(16.5f, 18.5f, hrNow)));
                 gain = Color.Lerp(gain, new Color(1.20f, 0.98f, 0.77f), afternoon);
-                gain = Color.Lerp(gain, new Color(1.48f, 0.92f, 0.48f), dusk);
+                // San Andreas dusk: warm light on what the sun still touches, cool blue-grey in the shade. 1.48/0.92/0.48 tinted the whole frame orange (walls8); r/b stays ~2
+                gain = Color.Lerp(gain, new Color(1.34f, 0.95f, 0.60f), dusk);
                 gain = Color.Lerp(gain, new Color(0.72f, 0.84f, 1.10f), night);
                 gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));
                 Color lift = new Color(0f, 0.004f, 0.012f);
-                lift = Color.Lerp(lift, new Color(0.05f, 0.018f, 0f), dusk);   // amber shadows at golden hour (blue lift cancelled the warmth)
+                lift = Color.Lerp(lift, new Color(0.012f, 0.030f, 0.075f), dusk);   // cool blue-grey shadows at golden hour, the warmth stays in the lit surfaces and the horizon
                 lift = Color.Lerp(lift, new Color(0.008f, 0.02f, 0.05f), night);   // moonlit blue shadows, not black
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 // rain grade: 0.91 by day made the whole 17:00 rain street ~6% too dark (road 0.136 against a readable 0.14+); a grey wet day dims by about 3%
                 fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.88f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
-                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.08f, dusk * (1f - wet));
+                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;
             }
