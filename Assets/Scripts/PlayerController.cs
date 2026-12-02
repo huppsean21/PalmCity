@@ -308,6 +308,59 @@ namespace PalmCity
             return pace;
         }
 
+        /// <summary>When the wanted step is blocked, follow the face of the obstacle instead of pinning in a corner or under a canopy (N1, N2).</summary>
+        Vector3 SlideAlong(Vector3 want, float speed, float dt, out float headOn)
+        {
+            headOn = 1f;
+            if (m_controller == null || want.sqrMagnitude < 0.01f || speed < 0.2f) return Vector3.zero;
+            want.y = 0f; want.Normalize();
+            Vector3 p = transform.position + m_controller.center;
+            float h = m_controller.height, r = Mathf.Max(0.05f, m_controller.radius * 0.92f);
+            Vector3 bot = p + Vector3.down * (h * 0.5f - r), top = p + Vector3.up * (h * 0.5f - r);
+            if (!Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, 0.65f, ~0, QueryTriggerInteraction.Ignore))
+                return Vector3.zero;
+            if (SlideIgnore(hit.collider)) return Vector3.zero;
+            Vector3 flatN = new Vector3(hit.normal.x, 0f, hit.normal.z);
+            headOn = flatN.sqrMagnitude > 0.01f ? Mathf.Clamp01(Vector3.Dot(want, -flatN.normalized)) : 1f;
+            Vector3 n = hit.normal;
+            // a low canopy or tilted awning over the head: step out horizontally, don't stay under it
+            if (n.y < -0.35f)
+            {
+                n.y = 0f;
+                if (n.sqrMagnitude < 0.01f) n = -want;
+                n.Normalize();
+                Vector3 outStep = n * speed * dt;
+                m_controller.Move(outStep);
+                return outStep;
+            }
+            Vector3 along = Vector3.Cross(Vector3.up, n); along.y = 0f;
+            if (along.sqrMagnitude < 0.0001f) return Vector3.zero;
+            along.Normalize();
+            if (Vector3.Dot(along, want) < 0f) along = -along;
+            if (Physics.CapsuleCast(bot, top, r, along, out RaycastHit side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
+                && !SlideIgnore(side.collider))
+            {
+                along = -along;
+                if (Physics.CapsuleCast(bot, top, r, along, out side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
+                    && !SlideIgnore(side.collider))
+                {
+                    Vector3 back = -want * speed * 0.7f * dt;
+                    m_controller.Move(back);
+                    return back;
+                }
+            }
+            Vector3 step = along * speed * dt;
+            m_controller.Move(step);
+            return step;
+        }
+
+        static bool SlideIgnore(Collider c)
+        {
+            if (c == null || c.isTrigger) return true;
+            return c.GetComponentInParent<PlayerController>() != null || c.GetComponentInParent<Pedestrian>() != null
+                || c.GetComponentInParent<Officer>() != null;
+        }
+
         // ---------- running into things (TRV-02) ----------
         /// <summary>Running at something solid cuts the stride within this long.</summary>
         public const float BumpAfter = 0.06f, BumpSeconds = 0.45f;
@@ -318,14 +371,15 @@ namespace PalmCity
 
         /// <summary>Compares the pace asked for with the ground actually covered: a blocked runner stops pumping his legs
         /// and, at a run, takes a bump (the trunk rocks back, a step recoils, the camera jolts).</summary>
-        void TrackBlocked(float actual, float dt, bool planted, ref float shown)
+        void TrackBlocked(float actual, float dt, bool planted, float headOn, ref float shown)
         {
             bool blocked = !planted && m_groundSpeed > 0.5f && actual < m_groundSpeed * 0.4f && m_controller.isGrounded && m_takeoff < 0f;
             m_blockedFor = blocked ? m_blockedFor + dt : 0f;
             if (!blocked) return;
             // the legs follow the ground that is really being covered, not the pace being asked for
             shown = Mathf.Min(shown, actual + 0.2f);
-            if (m_groundSpeed > 3.5f && m_blockedFor >= BumpAfter && Time.time >= m_bumpUntil)
+            // a glance along a shop front or awning post is not a bump (San Andreas only rocks back on a head-on hit)
+            if (m_groundSpeed > 3.5f && m_blockedFor >= BumpAfter && Time.time >= m_bumpUntil && headOn > 0.6f)
             {
                 Bumps++;
                 m_groundSpeed = 0f; m_burst = 0f; Sprinting = false;
@@ -502,10 +556,13 @@ namespace PalmCity
             if (Time.time < m_bumpPushUntil) velocity += -transform.forward * 1.6f;
             Vector3 before = transform.position;
             m_controller.Move(velocity * dt);
+            float headOn = 1f;
+            Vector3 wantFlat = heading; wantFlat.y = 0f;
+            SlideAlong(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt, out headOn);
             Vector3 moved = transform.position - before; moved.y = 0f;
             float actualSpeed = dt > 0f ? moved.magnitude / dt : 0f;
             float shownSpeed = m_groundSpeed;
-            TrackBlocked(actualSpeed, dt, locked || committed, ref shownSpeed);
+            TrackBlocked(actualSpeed, dt, locked || committed, headOn, ref shownSpeed);
 
             // footsteps while moving on the ground, and a thump when landing
             bool grounded = m_controller.isGrounded;

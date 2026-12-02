@@ -518,6 +518,80 @@ namespace PalmCity
                 ToTrack(game, player);
             }
 
+            // ---- N1: walk a block to a parked car and get in (no teleport to the door) ----
+            if (TravWants("walkcar"))
+            {
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.4f);
+                Vector3 start = player.transform.position;
+                // a shop-front wall between the player and the car, with a gap at one end (the kerb)
+                GameObject shop = TravWall(start + new Vector3(-2.2f, 0f, 9f), start.y, 3.2f, 14f, 0.45f);
+                Vector3 carAt = start + new Vector3(0f, 0f, 32f);
+                carAt.y = start.y;
+                Car car = Car.Spawn(CarType.Sedan, carAt, Quaternion.identity, 0);
+                yield return null;
+                float t0 = Time.time, stuck = 0f; Vector3 last = start; float closest = 99f;
+                while (Time.time - t0 < 16f && player.CurrentCar == null)
+                {
+                    Vector3 to = car.transform.position - player.transform.position; to.y = 0f;
+                    closest = Mathf.Min(closest, to.magnitude);
+                    player.lookYaw = Quaternion.LookRotation(to.sqrMagnitude > 0.01f ? to : Vector3.forward).eulerAngles.y;
+                    if (game.Rig != null) game.Rig.yaw = player.lookYaw;
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    GameInput.overrideSprint = false;
+                    if (to.magnitude < player.enterCarDistance + 0.2f) GameInput.overrideEnterExitDown = true;
+                    yield return null;
+                    if ((player.transform.position - last).sqrMagnitude < 0.0004f) stuck += Time.deltaTime; else stuck = 0f;
+                    last = player.transform.position;
+                    if (stuck > 2.5f) break;
+                }
+                bool entered = player.CurrentCar == car;
+                float left = Vector3.Distance(new Vector3(player.transform.position.x, 0f, player.transform.position.z),
+                    new Vector3(carAt.x, 0f, carAt.z));
+                Check("Walk: from 20-50 m away the player reaches a parked car and gets in, without pinning on a wall",
+                    entered && left < player.enterCarDistance + 1f,
+                    $"start 32 m; closest {closest:F1} m; left {left:F1} m; entered={entered}; stuck={stuck:F1} s");
+                if (player.CurrentCar != null) player.ExitCar();
+                if (car != null) Object.Destroy(car.gameObject);
+                Object.Destroy(shop);
+                TravReset();
+                yield return new WaitForSeconds(0.3f);
+            }
+
+            // ---- N2: a downtown awning or shop canopy does not trap the player ----
+            if (TravWants("awning"))
+            {
+                Transform awning = null;
+                foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                    if (t != null && t.name == "Awning" && Mathf.Abs(t.position.x) < 220f && Mathf.Abs(t.position.z) < 220f)
+                    { awning = t; break; }
+                if (awning == null)
+                    Check("Walk: the player can walk out from under a downtown awning", false, "no downtown awning in the city");
+                else
+                {
+                    Vector3 under = awning.position; under.y = 0.15f;
+                    Vector3 depth = awning.TransformDirection(Vector3.forward); depth.y = 0f;
+                    if (depth.sqrMagnitude < 0.01f) depth = awning.TransformDirection(Vector3.up);
+                    depth.y = 0f; depth.Normalize();
+                    player.Teleport(under - depth * 0.25f, Quaternion.LookRotation(depth));
+                    player.lookYaw = Quaternion.LookRotation(depth).eulerAngles.y;
+                    if (game.Rig != null) game.Rig.yaw = player.lookYaw;
+                    yield return new WaitForSeconds(0.3f);
+                    Vector3 p0 = player.transform.position;
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    yield return new WaitForSeconds(3.5f);
+                    TravReset();
+                    Vector3 p1 = player.transform.position;
+                    float away = Vector3.Dot(p1 - p0, depth);
+                    float fromAwning = Vector2.Distance(new Vector2(p1.x, p1.z), new Vector2(awning.position.x, awning.position.z));
+                    Check("Walk: the player can walk out from under a downtown awning",
+                        away > 1.6f || fromAwning > 2.4f,
+                        $"awning at {awning.position}; walked {away:F2} m toward the street, now {fromAwning:F2} m from the canopy");
+                }
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.3f);
+            }
+
             TravReset();
             game.Heat.calm = wasCalm;
         }

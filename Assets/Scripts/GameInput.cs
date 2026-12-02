@@ -30,7 +30,7 @@ namespace PalmCity
         /// <summary>Hold aim (bare handed: lock on to the nearest person) while the overrides drive the player.</summary>
         public static bool overrideAim;
         /// <summary>One-shot presses for the tests (consumed by the first read): jump and dodge.</summary>
-        public static bool overrideJumpDown, overrideDodgeDown;
+        public static bool overrideJumpDown, overrideDodgeDown, overrideEnterExitDown;
 
         // ---------- settings ----------
 
@@ -388,7 +388,7 @@ namespace PalmCity
         public static Vector2 Move => Current.move;
         public static bool Sprint => Current.sprint;
         public static bool Handbrake => Current.handbrake;
-        static int s_ovJumpFrame = -1, s_ovDodgeFrame = -1;
+        static int s_ovJumpFrame = -1, s_ovDodgeFrame = -1, s_ovEnterFrame = -1;
         /// <summary>Space or A, pressed this frame. The tests' one-shot press lasts the frame it is first read in, so every system sees it.</summary>
         public static bool JumpDown
         {
@@ -416,7 +416,18 @@ namespace PalmCity
             }
         }
         public static bool Horn => Current.horn;
-        public static bool EnterExitDown => Current.enterExitDown;
+        public static bool EnterExitDown
+        {
+            get
+            {
+                if (overrideEnabled)
+                {
+                    if (overrideEnterExitDown) { overrideEnterExitDown = false; s_ovEnterFrame = Time.frameCount; }
+                    return s_ovEnterFrame == Time.frameCount;
+                }
+                return Current.enterExitDown;
+            }
+        }
         /// <summary>G or d-pad up: get in by the passenger's door.</summary>
         public static bool EnterPassengerDown => Current.enterPassengerDown;
         public static Vector2 Look => Current.look;
