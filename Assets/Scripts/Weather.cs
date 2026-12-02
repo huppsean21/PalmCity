@@ -275,7 +275,7 @@ namespace PalmCity
                 float scale = Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
                 // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
                 float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
-                float wetGloss = roadLike ? Mathf.Lerp(0.9f, 0.08f, dayWet) : Mathf.Lerp(0.9f, Mathf.Lerp(0.72f, 0.55f, pale), dayWet);   // a rain road by day is a satin asphalt (gloss falls to 0.08 at full rain, 0.34 at 0.7): ticket 223 VISGROUND, gloss 0 lifted the 17:00 road 0.135 -> 0.155 and 0.144 -> 0.181, because the probe it reflects is a dark street. The visible mirror comes from the SSR pass, not from gloss
+                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(roadLike ? 0.28f : 0.72f, 0.55f, pale), dayWet);   // 0.08 flattened the SSR mirror (road change 0.014 < 0.02 in ticket 227) and bought no road luma: the 0.28 of ticket 225 keeps the visible reflections   // a rain road by day is a satin asphalt (gloss falls to 0.08 at full rain, 0.34 at 0.7): ticket 223 VISGROUND, gloss 0 lifted the 17:00 road 0.135 -> 0.155 and 0.144 -> 0.181, because the probe it reflects is a dark street. The visible mirror comes from the SSR pass, not from gloss
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
                 mat.color = color * scale;
             }
