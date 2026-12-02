@@ -240,16 +240,41 @@ namespace PalmCity
             public int n;
             public float rawLeg, rawArm, rawTrunk, discLeg, discArm, discTrunk;
             public string rawLegAt = "", discLegAt = "";
+            // swing: where the bone points (its child, in hips space), so twist about its own axis is not counted
+            public Vector3[] d0 = new Vector3[PoseBones.Length], d1 = new Vector3[PoseBones.Length];
+            public float swRawLeg, swDiscLeg, swRawArm, swDiscArm, swRawTrunk, swDiscTrunk;
+            static HumanBodyBones ChildOf(HumanBodyBones b)
+            {
+                switch (b)
+                {
+                    case HumanBodyBones.LeftUpperLeg: return HumanBodyBones.LeftLowerLeg;
+                    case HumanBodyBones.RightUpperLeg: return HumanBodyBones.RightLowerLeg;
+                    case HumanBodyBones.LeftUpperArm: return HumanBodyBones.LeftLowerArm;
+                    case HumanBodyBones.RightUpperArm: return HumanBodyBones.RightLowerArm;
+                    case HumanBodyBones.Spine: return HumanBodyBones.Chest;
+                    case HumanBodyBones.Chest: return HumanBodyBones.Neck;
+                    default: return HumanBodyBones.LastBone;
+                }
+            }
+            public static Vector3 SwingDir(Animator an, HumanBodyBones b)
+            {
+                HumanBodyBones c = ChildOf(b);
+                Transform hips = an.GetBoneTransform(HumanBodyBones.Hips), bt = an.GetBoneTransform(b), ct = c == HumanBodyBones.LastBone ? null : an.GetBoneTransform(c);
+                if (hips == null || bt == null || ct == null) return Vector3.forward;
+                return hips.InverseTransformDirection(ct.position - bt.position).normalized;
+            }
             public void Reset() { n = 0; }
             public void Max(PoseTrack o) { }
             public void Sample(Animator an, float now)
             {
                 if (an == null) return;
                 var qc = new Quaternion[PoseBones.Length];
+                var dc = new Vector3[PoseBones.Length];
                 for (int i = 0; i < PoseBones.Length; i++)
                 {
                     Transform b = an.GetBoneTransform(PoseBones[i]);
                     qc[i] = b != null ? b.localRotation : Quaternion.identity;
+                    dc[i] = SwingDir(an, PoseBones[i]);
                 }
                 if (n >= 1)
                 {
@@ -260,16 +285,30 @@ namespace PalmCity
                         float d = n >= 2 ? Disc(q0[i], t0, q1[i], t1, qc[i], now) : 0f;
                         bool leg = PoseBones[i] == HumanBodyBones.LeftUpperLeg || PoseBones[i] == HumanBodyBones.RightUpperLeg;
                         bool arm = PoseBones[i] == HumanBodyBones.LeftUpperArm || PoseBones[i] == HumanBodyBones.RightUpperArm;
+                        if (PoseBones[i] != HumanBodyBones.Hips)
+                        {
+                            float sraw = Vector3.Angle(d1[i], dc[i]) / dt;
+                            float sd = 0f;
+                            if (n >= 2)
+                            {
+                                float span = Mathf.Max(now - t0, 1e-5f);
+                                Vector3 mid = Vector3.Slerp(d0[i], dc[i], Mathf.Clamp01((t1 - t0) / span));
+                                sd = Vector3.Angle(mid, d1[i]);
+                            }
+                            if (leg) { swRawLeg = Mathf.Max(swRawLeg, sraw); swDiscLeg = Mathf.Max(swDiscLeg, sd); }
+                            else if (arm) { swRawArm = Mathf.Max(swRawArm, sraw); swDiscArm = Mathf.Max(swDiscArm, sd); }
+                            else { swRawTrunk = Mathf.Max(swRawTrunk, sraw); swDiscTrunk = Mathf.Max(swDiscTrunk, sd); }
+                        }
                         if (leg) { if (raw > rawLeg) { rawLeg = raw; rawLegAt = PoseBones[i].ToString(); } if (d > discLeg) { discLeg = d; discLegAt = PoseBones[i].ToString(); } }
                         else if (arm) { rawArm = Mathf.Max(rawArm, raw); discArm = Mathf.Max(discArm, d); }
                         else { rawTrunk = Mathf.Max(rawTrunk, raw); discTrunk = Mathf.Max(discTrunk, d); }
                     }
                 }
-                for (int i = 0; i < PoseBones.Length; i++) { q0[i] = q1[i]; q1[i] = qc[i]; }
+                for (int i = 0; i < PoseBones.Length; i++) { q0[i] = q1[i]; q1[i] = qc[i]; d0[i] = d1[i]; d1[i] = dc[i]; }
                 t0 = t1; t1 = now;
                 n = Mathf.Min(n + 1, 2);
             }
-            public string Summary() => $"legs raw {rawLeg:F0} deg/s ({rawLegAt}) disc {discLeg:F1} deg ({discLegAt}); arms raw {rawArm:F0} disc {discArm:F1}; trunk raw {rawTrunk:F0} disc {discTrunk:F1}";
+            public string Summary() => $"ROT legs raw {rawLeg:F0} deg/s ({rawLegAt}) disc {discLeg:F1} deg ({discLegAt}); arms raw {rawArm:F0} disc {discArm:F1}; trunk raw {rawTrunk:F0} disc {discTrunk:F1} | SWING legs raw {swRawLeg:F0} disc {swDiscLeg:F1}; arms raw {swRawArm:F0} disc {swDiscArm:F1}; trunk raw {swRawTrunk:F0} disc {swDiscTrunk:F1}";
         }
 
         /// <summary>Free walk and free jog with the stick (no car), from standing: the clean-gait baseline for the leg metrics, plus a per-frame dump of fast leg frames.</summary>
@@ -349,10 +388,12 @@ namespace PalmCity
                     for (float w = 0f; w < 3f; w += step) an.Update(step);   // settle into the cycle
                     int n = (int)(4f / step);
                     var ql = new Quaternion[n]; var qr = new Quaternion[n]; var nt = new float[n];
+                    var sl = new Vector3[n]; var sr = new Vector3[n];
                     for (int i = 0; i < n; i++)
                     {
                         an.Update(step);
                         ql[i] = lt.localRotation; qr[i] = rt.localRotation;
+                        sl[i] = PoseTrack.SwingDir(an, HumanBodyBones.LeftUpperLeg); sr[i] = PoseTrack.SwingDir(an, HumanBodyBones.RightUpperLeg);
                         nt[i] = an.GetCurrentAnimatorStateInfo(0).normalizedTime;
                     }
                     float maxRaw = 0f, maxDisc = 0f, sum = 0f; int rawAt = 0, discAt = 0; string rawBone = "", discBone = "";
@@ -370,6 +411,19 @@ namespace PalmCity
                     }
                     Debug.Log($"SMOKE INFO: clipstudy speed={spd:F1} step={step * 1000f:F1} ms: thigh raw max {maxRaw:F0} deg/s ({rawBone}, cycle frac {nt[rawAt] % 1f:F2}), mean {sum / (2f * (n - 2)):F0}; disc max {maxDisc:F1} deg ({discBone}, frac {nt[discAt] % 1f:F2})");
                     // the five fastest thigh frames, so a seam shows as the same fractions again and again
+                    float swMax = 0f, swDisc = 0f; float swAt = 0f;
+                    for (int i = 1; i < n - 1; i++)
+                    {
+                        for (int s = 0; s < 2; s++)
+                        {
+                            Vector3[] v = s == 0 ? sl : sr;
+                            float raw = Vector3.Angle(v[i], v[i + 1]) / step;
+                            float d = Vector3.Angle(Vector3.Slerp(v[i - 1], v[i + 1], 0.5f), v[i]);
+                            if (raw > swMax) { swMax = raw; swAt = nt[i] % 1f; }
+                            swDisc = Mathf.Max(swDisc, d);
+                        }
+                    }
+                    Debug.Log($"SMOKE INFO: clipstudy speed={spd:F1} step={step * 1000f:F1} ms thigh SWING (hip-to-knee direction, twist excluded) raw max {swMax:F0} deg/s at frac {swAt:F2}, disc max {swDisc:F1} deg");
                     var top = new List<(float rate, string b, float frac)>();
                     for (int i = 1; i < n - 1; i++)
                     {
