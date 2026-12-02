@@ -20,9 +20,53 @@ namespace PalmCity
         static readonly Color Brick = new Color(0.62f, 0.34f, 0.27f), Plinth = new Color(0.30f, 0.30f, 0.31f), Steel = new Color(0.16f, 0.17f, 0.18f),
             Cap = new Color(0.55f, 0.54f, 0.52f), Red = new Color(0.72f, 0.14f, 0.10f), Paint = new Color(0.86f, 0.86f, 0.84f);
 
-        /// <summary>A box from its extents (local x, y, z ranges).</summary>
+        /// <summary>A box from its extents (local x, y, z ranges). Brick gets the gym's own generated brick, tiled to the face.</summary>
         static GameObject B(string name, Transform p, float x0, float x1, float y0, float y1, float z0, float z1, Color c, Surface s = Surface.Plain, bool col = false, float tx = 1f, float ty = 1f)
-            => Prims.Box(name, p, new Vector3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f), new Vector3(x1 - x0, y1 - y0, z1 - z0), c, col, s, tx, ty);
+        {
+            bool brick = s == Surface.FacadeBrick;
+            GameObject go = Prims.Box(name, p, new Vector3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f), new Vector3(x1 - x0, y1 - y0, z1 - z0), c, col, brick ? Surface.Plain : s, tx, ty);
+            if (brick)
+            {
+                Renderer r = go.GetComponent<Renderer>();
+                r.sharedMaterial = BrickMaterial();
+                float w = Mathf.Max(x1 - x0, z1 - z0), h = y1 - y0;
+                var mpb = new MaterialPropertyBlock();
+                mpb.SetVector("_MainTex_ST", new Vector4(Mathf.Max(0.25f, w / 1.72f), Mathf.Max(0.25f, h / 1.04f), 0f, 0f));
+                r.SetPropertyBlock(mpb);
+            }
+            return go;
+        }
+
+        static Material s_brick;
+        /// <summary>Plain red-brown brick in running bond, drawn here: 8 bricks by 16 courses (1.72 m by 1.04 m of wall), with mortar, per-brick tone and wear.</summary>
+        static Material BrickMaterial()
+        {
+            if (s_brick != null) return s_brick;
+            const int n = 256, bw = 32, bh = 16;
+            var tex = new Texture2D(n, n, TextureFormat.RGB24, true) { name = "Gym Brick", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    int row = y / bh, off = (row % 2) * (bw / 2);
+                    int bx = ((x + off) % n) / bw;
+                    int lx = (x + off) % bw, ly = y % bh;
+                    bool mortar = lx < 2 || ly < 2;
+                    float tone = TexNoise.Hash(bx, row, 11);
+                    float grain = TexNoise.Hash(x, y, 5);
+                    Color brick = Color.Lerp(new Color(0.55f, 0.27f, 0.20f), new Color(0.70f, 0.38f, 0.28f), tone);
+                    brick *= 0.88f + 0.18f * grain;
+                    if (TexNoise.Hash(bx, row, 29) > 0.93f) brick = Color.Lerp(brick, new Color(0.34f, 0.17f, 0.14f), 0.7f);   // an overburnt one
+                    Color mort = new Color(0.62f, 0.60f, 0.56f) * (0.85f + 0.2f * grain);
+                    px[y * n + x] = mortar ? mort : brick;
+                }
+            tex.SetPixels(px);
+            tex.Apply(true);
+            s_brick = new Material(Prims.Mat(Color.white, Surface.Concrete)) { name = "Gym Brick" };
+            s_brick.mainTexture = tex;
+            s_brick.color = Color.white;
+            return s_brick;
+        }
 
         static Material Emissive(Color c, float k)
         {

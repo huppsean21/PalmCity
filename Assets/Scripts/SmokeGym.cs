@@ -215,7 +215,7 @@ namespace PalmCity
                     Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 9f, 2.2f, 4.5f)), gymT.TransformPoint(new Vector3(hx, 1.8f, 0f)), 55f, 1280, 720);
                     SaveBodyShot(t, "gym_outside.png");
                     Object.Destroy(t);
-                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 12f, 1.7f, 0f)), gymT.TransformPoint(new Vector3(hx, 2.4f, 0f)), 50f, 1280, 720);
+                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 6.2f, 1.8f, 0f)), gymT.TransformPoint(new Vector3(hx, 2.2f, 0f)), 62f, 1280, 720);
                     SaveBodyShot(t, "gym_front.png");
                     Object.Destroy(t);
                     t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 8f, 3.2f, -3.5f)), gymT.TransformPoint(new Vector3(-1.5f, 0.6f, -10.5f)), 62f, 1280, 720);
@@ -224,7 +224,14 @@ namespace PalmCity
                     t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 3.2f, 1.7f, 3.3f)), gymT.TransformPoint(new Vector3(0f, 1.5f, 3.3f)), 62f, 1280, 720);
                     SaveBodyShot(t, "gym_window.png");
                     Object.Destroy(t);
-                    t = RenderView(cam, gymT.TransformPoint(new Vector3(hx + 11f, 6.5f, -9f)), gymT.TransformPoint(new Vector3(-0.5f, 1.8f, -2f)), 58f, 1280, 720);
+                    // from above, at the first spot where the camera is not inside a tree
+                    Vector3 air = gymT.TransformPoint(new Vector3(hx + 7f, 6.5f, -10f));
+                    foreach (Vector3 cand in new[] { new Vector3(hx + 7f, 6.5f, -10f), new Vector3(hx + 9f, 7.5f, 3f), new Vector3(hx + 5f, 8f, 10f), new Vector3(-hx - 6f, 7f, -9f) })
+                    {
+                        Vector3 w = gymT.TransformPoint(cand);
+                        if (Physics.OverlapSphere(w, 1.4f, ~0, QueryTriggerInteraction.Ignore).Length == 0 && !Physics.Linecast(w, gymT.TransformPoint(new Vector3(hx + 1.5f, 3.2f, 0f)))) { air = w; break; }
+                    }
+                    t = RenderView(cam, air, gymT.TransformPoint(new Vector3(-0.5f, 1.8f, -2f)), 58f, 1280, 720);
                     SaveBodyShot(t, "gym_aerial.png");
                     Object.Destroy(t);
 
