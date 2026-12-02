@@ -433,6 +433,10 @@ namespace PalmCity
         public float ReachPose => m_reachW;
         /// <summary>How far the reaching palm is from its target (metres), -1 when not reaching.</summary>
         public float ReachError => m_reachW > 0.01f ? Vector3.Distance(m_reachRight ? PalmR : PalmL, m_reachAt) : -1f;
+        /// <summary>World-space handle (or other) the reaching hand should land on.</summary>
+        public Vector3 ReachWorld => m_reachAt;
+        /// <summary>True when the right hand is the one reaching.</summary>
+        public bool ReachUsesRight => m_reachRight;
 
         /// <summary>Solves the reaching arm onto its target. Public so ArmSwing (later in the LateUpdate order) can re-apply it last.</summary>
         public void ApplyReachNow() => ApplyReach();
@@ -744,6 +748,7 @@ namespace PalmCity
                     body.Prepare(b);
 
                 anim.gameObject.AddComponent<AimIK>().Body = body.transform;
+                if (anim.gameObject.GetComponent<ReachIK>() == null) anim.gameObject.AddComponent<ReachIK>();
                 body.m_gunMount = new GameObject("Gun Mount").transform;
                 body.m_gunMount.SetParent(body.m_handR != null ? body.m_handR : root.transform, false);
             }
@@ -1057,6 +1062,44 @@ namespace PalmCity
             if (m_body == null) return;
             if (m_body.ReachPose > 0.001f) m_body.ApplyReachNow();
             if (m_body.StepInPose > 0.001f) m_body.ApplyStepInNow();
+        }
+    }
+
+    /// <summary>
+    /// Lands a hand on a world target during the Animator's own IK pass (base layer, which already has IK Pass on).
+    /// LateUpdate bone.rotation (two-bone / CCD) left the palm 0.42 m short on this humanoid, weight 1 — the feet and
+    /// the aim pose already use OnAnimatorIK, so the handle reach does too.
+    /// </summary>
+    [RequireComponent(typeof(Animator))]
+    public class ReachIK : MonoBehaviour
+    {
+        Animator m_anim;
+        void Awake() { m_anim = GetComponent<Animator>(); }
+
+        CharacterAnimator Body()
+        {
+            if (m_anim == null) return null;
+            CharacterAnimator[] found = m_anim.GetComponentsInParent<CharacterAnimator>(true);
+            for (int i = 0; i < found.Length; i++)
+                if (found[i] != null && found[i].Anim == m_anim) return found[i];
+            return found.Length > 0 ? found[0] : null;
+        }
+
+        void OnAnimatorIK(int layer)
+        {
+            if (layer != 0 || m_anim == null || !m_anim.isHuman) return;
+            CharacterAnimator body = Body();
+            if (body == null || body.ReachPose <= 0.001f) return;
+            AvatarIKGoal goal = body.ReachUsesRight ? AvatarIKGoal.RightHand : AvatarIKGoal.LeftHand;
+            AvatarIKHint hint = body.ReachUsesRight ? AvatarIKHint.RightElbow : AvatarIKHint.LeftElbow;
+            float w = body.ReachPose;
+            m_anim.SetIKPositionWeight(goal, w);
+            m_anim.SetIKRotationWeight(goal, w * 0.4f);
+            m_anim.SetIKPosition(goal, body.ReachWorld);
+            Transform root = body.transform;
+            float side = body.ReachUsesRight ? 1f : -1f;
+            m_anim.SetIKHintPositionWeight(hint, w);
+            m_anim.SetIKHintPosition(hint, body.ReachWorld + root.right * (0.35f * side) - root.forward * 0.15f - root.up * 0.2f);
         }
     }
 

@@ -173,7 +173,7 @@ namespace PalmCity
             public string label;
             public bool entered, aligned, handOk, sitAtDoor, closed, shuffled;
             public int violations;
-            public float openDist = -1f, openFace = -1f, openHand = -1f, sitDist = -1f, maxSpeed, closedAfter = -1f, maxInside = -99f, doorAtCross = -1f, reachW = -1f, reachErr = -1f;
+            public float openDist = -1f, openFace = -1f, openHand = -1f, sitDist = -1f, maxSpeed, closedAfter = -1f, maxInside = -99f, doorAtCross = -1f, reachW = -1f, reachErr = -1f, armLen = -1f, shToHandle = -1f;
             public bool opened;
             public string doorInfo;
         }
@@ -226,6 +226,15 @@ namespace PalmCity
                     tr.openHand = Vector3.Distance(player.Body.PalmR, car.HandlePosition(side));
                     tr.reachW = player.Body.ReachPose;
                     tr.reachErr = player.Body.ReachError;
+                    Animator an = player.Body.Anim;
+                    Transform sh = an != null ? an.GetBoneTransform(HumanBodyBones.RightUpperArm) : null;
+                    Transform el = an != null ? an.GetBoneTransform(HumanBodyBones.RightLowerArm) : null;
+                    Transform ha = an != null ? an.GetBoneTransform(HumanBodyBones.RightHand) : null;
+                    if (sh != null && el != null && ha != null)
+                    {
+                        tr.armLen = Vector3.Distance(sh.position, el.position) + Vector3.Distance(el.position, ha.position);
+                        tr.shToHandle = Vector3.Distance(sh.position, car.HandlePosition(side));
+                    }
                     if (still != null && !shot1)
                     {
                         shot1 = true;
@@ -296,7 +305,7 @@ namespace PalmCity
                 var tr = new EnterTrace();
                 yield return StartCoroutine(EnterTraceRun(game, player, label, yaw, new Vector2(sx, sz), side, tr, still));
                 cases.Add(tr);
-                Debug.Log($"SMOKE INFO: carenter {label}: entered={tr.entered} violations={tr.violations} maxInside={tr.maxInside:F2} doorAtCross={tr.doorAtCross:F0} open: dist {tr.openDist:F2} face {tr.openFace:F0} hand {tr.openHand:F2} reachW {tr.reachW:F2} reachErr {tr.reachErr:F2}; sit at {tr.sitDist:F2} m; closed={tr.closed} after {tr.closedAfter:F2} s; max speed {tr.maxSpeed:F1}");
+                Debug.Log($"SMOKE INFO: carenter {label}: entered={tr.entered} violations={tr.violations} maxInside={tr.maxInside:F2} doorAtCross={tr.doorAtCross:F0} open: dist {tr.openDist:F2} face {tr.openFace:F0} hand {tr.openHand:F2} reachW {tr.reachW:F2} reachErr {tr.reachErr:F2} arm {tr.armLen:F2} sh {tr.shToHandle:F2}; sit at {tr.sitDist:F2} m; closed={tr.closed} after {tr.closedAfter:F2} s; max speed {tr.maxSpeed:F1}");
             }
             string Join(System.Func<EnterTrace, string> f) { var sb = new StringBuilder(); foreach (var c in cases) sb.Append($"[{c.label}: {f(c)}] "); return sb.ToString(); }
             bool all(System.Func<EnterTrace, bool> f) { foreach (var c in cases) if (!f(c)) return false; return cases.Count == 6; }
