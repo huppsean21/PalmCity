@@ -159,6 +159,9 @@ namespace PalmCity
 
             // ---- the stats screen: I opens and closes it; it shows the six stats; picture ----
             {
+                Debug.Log($"SMOKE INFO: stats screen block starts: timeScale={Time.timeScale} paused={game.Paused} frame={Time.frameCount}");
+                if (game.Paused) game.SetPaused(false);
+                Time.timeScale = 1f;
                 var rows = life.StatRows();
                 var names = new List<string>();
                 foreach (var r in rows) names.Add(r.name);
@@ -169,10 +172,12 @@ namespace PalmCity
                 GameInput.overrideStats = false;
                 yield return null;
                 bool opened = life.StatsOpen;
+                Debug.Log($"SMOKE INFO: stats screen opened={opened} timeScale={Time.timeScale}");
                 life.SetBody(62f, 18f, 55f, 48f, 35f, false);
-                yield return new WaitForSeconds(0.2f);
+                yield return new WaitForSecondsRealtime(0.2f);
                 yield return new WaitForEndOfFrame();
                 Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+                Debug.Log("SMOKE INFO: stats screen picture taken");
                 SaveBodyShot(shot, "stats_screen.png");
                 Object.Destroy(shot);
                 GameInput.overrideStats = true;
