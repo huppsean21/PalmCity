@@ -943,7 +943,7 @@ namespace PalmCity
                 // turf: not one even green. Block-by-block brightness over a lawn view varies by 7% or more.
                 Vector3 spawnLawn = game.City != null ? game.City.PlayerSpawn : Vector3.zero;
                 Vector3 lawnEye = new Vector3(spawnLawn.x + 14f, 9f, spawnLawn.z - 14f), lawnAt = new Vector3(spawnLawn.x + 14f, 0f, spawnLawn.z + 4f);
-                Color[] lawn = RenderPixels(lawnEye, lawnAt, 320, 180);
+                Color[] lawn = RenderPixels(lawnEye, lawnAt, 320, 180, true);
                 Snapshot("world_look_14h_lawn", lawnEye, lawnAt);
                 // chromatic, not luma: the even plasticky lawn in playtest2 already had ~29% luma CV from blade shadows, so an 8% luma bar would pass it.
                 // locked bar: std of block-mean (green-red) >= 0.05 (that still measured 0.031).
@@ -960,7 +960,7 @@ namespace PalmCity
                 {
                     // info only (which layer does the lawn probe really see?): the same view with the instanced blades switched off shows the bare ground texture alone
                     GrassRenderer.Instance.enabled = false;
-                    Color[] bare = RenderPixels(lawnEye, lawnAt, 320, 180);
+                    Color[] bare = RenderPixels(lawnEye, lawnAt, 320, 180, true);
                     GrassRenderer.Instance.enabled = true;
                     float bareChroma = MacroChroma(bare, 320, 180, c => c.g > c.r * 1.05f && c.g > c.b * 1.15f, c => c.g - c.r, out int bareBlocks);
                     float dl = 0f; for (int i = 0; i < bare.Length; i++) dl += Mathf.Abs((bare[i].r * 0.299f + bare[i].g * 0.587f + bare[i].b * 0.114f) - (lawn[i].r * 0.299f + lawn[i].g * 0.587f + lawn[i].b * 0.114f)); dl /= bare.Length;
@@ -1203,10 +1203,11 @@ namespace PalmCity
         }
 
         /// <summary>One rendered view (post effects included) as pixels, bottom row first.</summary>
-        Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H)
+        Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H, bool blades = false)
         {
             Camera cam = Camera.main;
             if (cam == null) return new Color[W * H];
+            if (blades && GrassRenderer.Instance != null) GrassRenderer.Instance.DrawFor(from, cam);   // the blades are queued in LateUpdate, which a mid-frame cam.Render() never sees
             Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
             var rt = new RenderTexture(W, H, 24);
             var tex = new Texture2D(W, H, TextureFormat.RGB24, false);

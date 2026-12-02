@@ -1182,6 +1182,7 @@ namespace PalmCity
                 float oldFog = RenderSettings.fogDensity;
                 RenderSettings.fogDensity = oldFog * Weather.AltitudeFog(from.y) / Weather.AltitudeFog(oldPos.y);
                 cam.ResetAspect();
+                if (GrassRenderer.Instance != null) GrassRenderer.Instance.DrawFor(from, cam);   // blades are queued in LateUpdate; a mid-frame Render() would show bare ground
                 cam.Render();
                 RenderSettings.fogDensity = oldFog;
                 RenderTexture.active = rt;
