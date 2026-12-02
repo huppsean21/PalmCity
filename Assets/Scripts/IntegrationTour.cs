@@ -116,6 +116,21 @@ namespace PalmCity
             return Car.Spawn(cls, at, facing, paint);
         }
 
+        /// <summary>A visible top-up between scenes (a first-aid pickup or a meal in play), so an earlier scene's injuries cannot end a later one.</summary>
+        void TopUp(PlayerController player, string why)
+        {
+            if (player.health < player.maxHealth - 0.5f) TourEvent("NOTE", $"health top-up {player.health:F0} -> {player.maxHealth:F0} before {why}");
+            player.health = player.maxHealth;
+        }
+
+        /// <summary>A police scene is only a test while the player is wanted: say so, and put the stars back so the later scenes still mean something.</summary>
+        void RequireWanted(Game game, string scene, int stars)
+        {
+            if (game.Me.Stars > 0) return;
+            TourEvent("GLITCH", $"the wanted level was already gone before '{scene}'");
+            game.Me.SetStars(stars);
+        }
+
         void Scene(string name)
         {
             m_scene = name;
@@ -275,6 +290,11 @@ namespace PalmCity
             if (heat != null) { heat.DismissAll(); heat.spawning = false; }
             game.Clock.SetHour(16f);
             if (Weather.Instance != null) Weather.Instance.Set(WeatherKind.Clear, true);
+            // The smoke harness freezes the crowd and the traffic (Game.cs: People.frozen, Roads.frozen, fixed small targets), so every earlier tour
+            // met an empty city: no pedestrian for the melee scene, no traffic on the chase. The tour is a play session: both run at the ordinary density.
+            if (game.People != null) { game.People.target = -1; game.People.frozen = false; }
+            if (game.Roads != null) { game.Roads.target = -1; game.Roads.frozen = false; game.Roads.minSpawnDistance = 110f; }
+            TourEvent("NOTE", "crowd and traffic unfrozen at the ordinary density (the smoke harness freezes them)");
 
             // ===== 1. on foot: walk, sprint, jump, aim, melee, cover =====
             Scene("on foot: walk");
@@ -415,6 +435,7 @@ namespace PalmCity
             PadSet();
             yield return Hold(2f, player, game);
 
+            TopUp(player, "bail out at speed");
             Scene("vehicles: bail out at speed");
             if (player.CurrentCar != null)
             {
@@ -429,6 +450,7 @@ namespace PalmCity
             }
             else TourEvent("GLITCH", "not in a car for the bail-out scene");
 
+            TopUp(player, "the motorbike crash");
             Scene("vehicles: ride and crash a motorbike");
             Car bike = Car.Spawn(VehicleClass.DirtBike, OnShelf(795f, -300f, 0.8f), Quaternion.LookRotation(Vector3.forward), 2);
             var crashWall = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -449,6 +471,7 @@ namespace PalmCity
             yield return Hold(3f, player, game);
 
             // ===== 4. pedestrians: gunfire panic, near miss, contact, barrier, retaliation =====
+            TopUp(player, "the pedestrian scenes");
             Scene("pedestrians: gunfire panic");
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             game.Arms.Give(Weapons.Kind.Pistol, 30);
@@ -515,17 +538,21 @@ namespace PalmCity
 
             // ===== 5. police: wanted level, pursuit, ramming, losing them, arrest through a wall (must fail), arrest, death =====
             Scene("police: wanted level rises");
+            TopUp(player, "the police scenes");
             if (heat != null) heat.spawning = true;
-            game.Me.AddHeat("Tour: assault", 1, 1f);
-            yield return Hold(2f, player, game);
-            game.Me.AddHeat("Tour: car theft", 2, 1f);
-            // the chase happens on the downtown streets (traffic, people, buildings), not on the empty beach
+            // the chase happens on the downtown streets (traffic, people, buildings), not on the empty beach. The player gets there FIRST and is
+            // wanted afterwards: the search circle is centred where the wanted level starts, and teleporting out of it after AddHeat made the
+            // police lose him within 6 s ("You lost the police"), so the ram, line-of-sight, wall and stand-still scenes all ran with no stars
             Car escape = SpawnOnCityRoad(VehicleClass.Muscle, 0, 5, out Vector3 escapeAt, out Quaternion escapeFace);
             player.Teleport(escapeAt + escapeFace * Vector3.left * 3f, escapeFace);
             yield return Hold(0.4f, player, game);
             player.EnterCar(escape);
+            game.Me.AddHeat("Tour: assault", 1, 1f);
+            yield return Hold(2f, player, game);
+            game.Me.AddHeat("Tour: car theft", 2, 1f);
             Scene("police: pursuit");
             yield return DriveCity(escape, player, game, 18f, 20f, 0);
+            RequireWanted(game, "stop and let them ram", 3);
             Scene("police: stop and let them ram");
             PadSet(default, default, 1f, 0f, GamepadButton.South);
             yield return Hold(8f, player, game);
@@ -535,6 +562,7 @@ namespace PalmCity
             block.transform.position = player.transform.position + new Vector3(-12f, 6f, 0f);
             block.transform.localScale = new Vector3(10f, 12f, 30f);
             yield return Hold(6f, player, game);
+            RequireWanted(game, "arrest attempt through a wall", 3);
             Scene("police: arrest attempt through a wall (must fail)");
             if (player.CurrentCar != null) { yield return Tap(GamepadButton.North); yield return Hold(2f, player, game); }
             int busts0 = game.Me.TimesBusted;
@@ -551,6 +579,8 @@ namespace PalmCity
             else TourEvent("NOTE", "no arrest through the wall");
             Destroy(wall);
             if (wallCop != null && wallCop.Car != null && wallCop.Car.Body != null) { wallCop.Car.Body.isKinematic = false; wallCop.Car.ai = true; }
+            Destroy(block);   // in the open: the line-of-sight building stays behind
+            RequireWanted(game, "stand still in the open", 2);
             Scene("police: stand still in the open: held, then booked");
             m_expectRespawn++;
             int respawns0 = game.Respawns;
@@ -616,6 +646,7 @@ namespace PalmCity
             if (player.CurrentCar != null) player.ExitCar();
 
             // ===== 8. normal play: free roam through the city =====
+            TopUp(player, "free roam");
             Scene("free roam: city streets");
             if (player.CurrentCar != null) player.ExitCar();
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);

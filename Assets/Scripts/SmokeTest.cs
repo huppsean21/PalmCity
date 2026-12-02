@@ -143,6 +143,12 @@ namespace PalmCity
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
                 if (Only.Contains("video") && WorldVideo.ConsumeRequest())
                     yield return StartCoroutine(WorldVideo.Record(game, player));
+                if (Only.Contains("tour"))   // the integration tour, unrecorded, last (it ends in a save reload and leaves the player downtown)
+                {
+                    yield return StartCoroutine(IntegrationTour(game, player, false));
+                    Check("INT-T1 the integration tour runs end to end with no glitch: melee target found, car for the bail-out, no unexpected Wasted, wanted level kept through the police scenes, stand-still arrest",
+                        m_glitches == 0, $"glitches={m_glitches}");
+                }
                 Debug.Log($"SMOKE INFO: targeted pass took {Time.realtimeSinceStartup - tOnly:F0} s of play time");
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun} (targeted: {string.Join(",", Only)})");
                 GameInput.overrideEnabled = false;
