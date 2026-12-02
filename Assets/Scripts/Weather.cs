@@ -21,8 +21,8 @@ namespace PalmCity
         /// <summary>How quickly the sky moves toward the new weather (per second).</summary>
         public float changeRate = 0.06f;
         /// <summary>Normal smog haze density (exponential squared fog).</summary>
-        // exp2 fog: 63% of the way to haze at 1/density metres. 0.0021 puts the far avenue and downtown towers into a warm smog from ~250 m (San Andreas style), 0.001 left them crisp to 600 m
-        public float baseFog = 0.0021f;
+        // exp2 fog: 63% of the way to haze at 1/density metres. 0.0028 puts the far avenue and downtown towers into a thick warm-brown smog from ~200 m (San Andreas style: half hazed at ~300 m, 80% at 600 m); 0.0021 was too mild in ticket 213, 0.001 left them crisp to 600 m
+        public float baseFog = 0.0028f;
 
         /// <summary>Haze thins with height: the ground-level murk stays, but from a plane or a rooftop the far city
         /// and the mountains stay readable instead of washing out (fog density is scaled by this).</summary>
@@ -247,7 +247,7 @@ namespace PalmCity
                     sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.55f * RainAmount - 0.42f * StormAmount) * (1f - 0.16f * duskW * (1f - night)));
                 }
                 sky.SetFloat("_Flash", Flash);
-                sky.SetFloat("_HazeAmount", 0.35f + 0.5f * FogAmount + 0.25f * Haze);
+                sky.SetFloat("_HazeAmount", 0.55f + 0.4f * FogAmount + 0.25f * Haze);   // the low sky meets the thicker brown distance haze
                 sky.SetColor("_HorizonHaze", RenderSettings.fogColor);
             }
 
