@@ -426,8 +426,10 @@ if (parts.Length >= 12
 
             // one terminal outcome per life, through the player's state machine (INT-A4, INT-C3, INT-C5); the body
             // then lies as a ragdoll with the camera on it, San Andreas style, before the respawn (TRV-07)
-            if (Player != null && Player.health <= 0f && !Player.Wasted && PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "health"))
+            if (Player != null && Player.health <= 0f && !Player.Wasted)
             {
+                // still go limp if this life already recorded a terminal (the ragdoll must not be skipped)
+                PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "health");
                 Player.Die();
                 Hud.Toast("Wasted");
                 m_wastedAt = Time.time;
