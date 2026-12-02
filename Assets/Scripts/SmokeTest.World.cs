@@ -776,7 +776,7 @@ namespace PalmCity
                         frame /= with.Length; sky /= 320 * 30;
                         if (n > 0) { lp /= n; lb /= n; mad /= n; }
                         if (roadN > 0) road /= roadN;
-                        string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : "dark")}";
+                        string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : s == 1 ? "dark" : "country")}";
                         Snapshot("world_night_player_" + tag, nEye, nAt);
                         if (hr == 13f && !rain) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
                         float ratio = (Mathf.Max(lp, lb) + 0.05f) / (Mathf.Min(lp, lb) + 0.05f);

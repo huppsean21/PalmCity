@@ -91,7 +91,11 @@ namespace PalmCity
             Camera cam = Camera.main;
             if (cam != null)
                 WetProbe.transform.position = cam.transform.position + Vector3.up * 0.5f;
-            WetProbe.intensity = Mathf.Lerp(0.6f, 1.0f, Wetness);   // 1.25 turned open wet ground into a white mirror of the sky at 17:00
+            // the probe sees the same rain sky as the player: when the sky is dimmed for rain, so is what the ground mirrors
+            DayNight dn = DayNight.Instance;
+            float dayness = 1f - (dn != null ? dn.Night01 : 0f);
+            float skyDim = Mathf.Lerp(1f, Mathf.Clamp01(1f - 0.42f * RainAmount - 0.25f * StormAmount), dayness);
+            WetProbe.intensity = Mathf.Lerp(0.6f, 1.0f, Wetness) * skyDim;   // 1.25 turned open wet ground into a white mirror of the sky at 17:00
             if (Time.unscaledTime >= m_nextProbe)
             {
                 m_nextProbe = Time.unscaledTime + 0.2f;
@@ -232,11 +236,15 @@ namespace PalmCity
                 sky.SetColor("_HorizonHaze", RenderSettings.fogColor);
             }
 
+            // by day under rain the wet ground mirrors a dim overcast sky, not a bright one: a little less gloss (less
+            // Fresnel sheen at grazing angles) and a little darker, so open pale ground does not wash out to white at dusk
+            float dayWet = Mathf.Max(RainAmount, StormAmount) * (1f - night);
+            float wetGloss = Mathf.Lerp(0.9f, 0.78f, dayWet), wetDark = Mathf.Lerp(0.70f, 0.62f, dayWet);
             foreach (var (mat, smooth, color) in Prims.WetMaterials)
             {
                 if (mat == null) continue;
-                mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, 0.9f, Wetness));
-                mat.color = color * Mathf.Lerp(1f, 0.70f, Wetness);   // wet surfaces darken, but not to black
+                mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
+                mat.color = color * Mathf.Lerp(1f, wetDark, Wetness);   // wet surfaces darken, but not to black
             }
 
             UpdateWetReflections();
@@ -278,7 +286,7 @@ namespace PalmCity
                 lift = Color.Lerp(lift, new Color(0.008f, 0.02f, 0.05f), night);   // moonlit blue shadows, not black
                 fx.moodGain = gain;
                 fx.moodLift = lift;
-                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.95f, wet) * Mathf.Lerp(1f, 0.88f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
+                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.95f - 0.04f * (1f - night), wet) * Mathf.Lerp(1f, 0.88f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
                 fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 1.08f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;
