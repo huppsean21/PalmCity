@@ -787,7 +787,9 @@ namespace PalmCity
             {
                 m_lastDamage = Time.time;
                 LastCrashImpact = impact;
-                float dmg = hitCar ? Mathf.Min(280f, (severity - 6f) * 8f) : Mathf.Min(220f, (severity - 14f) * 6f);
+                // car-on-car: the first stretch as before (a 50 km/h ram is a bad dent), then twice as steep above that, so
+                // a 90 km/h head-on (severity ~19) costs about a third of the car and an 11 m/s bump costs little
+                float dmg = hitCar ? Mathf.Min(450f, (severity - 6f) * 8f + Mathf.Max(0f, severity - 12f) * 40f) : Mathf.Min(220f, (severity - 14f) * 6f);
                 Damage(dmg);
                 if (collision.contactCount > 0 && Deform != null)
                     Deform.DentAt(collision.GetContact(0).point, severity);

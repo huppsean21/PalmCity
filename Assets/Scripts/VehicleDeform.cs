@@ -87,6 +87,24 @@ namespace PalmCity
             // all distances are in world metres: model parts are often scaled (0.01 for centimetre FBX,
             // or up), and doing this in mesh space flung whole parts metres away
             float radius = Mathf.Clamp(0.35f + strength * 0.015f, 0.35f, 1.8f);
+            // a contact point can lie in the air beside the visible body (the collider is a box round it): pull it onto
+            // the nearest part of the shape, so every real hit leaves a dent
+            {
+                float best = float.MaxValue; Vector3 nearest = worldPoint;
+                for (int m = 0; m < m_meshes.Count; m++)
+                {
+                    MeshSnap sn = m_meshes[m];
+                    if (sn.filter == null || IsWheelPart(sn.filter.transform)) continue;
+                    Matrix4x4 tw = sn.filter.transform.localToWorldMatrix;
+                    for (int i = 0; i < sn.work.Length; i += 3)
+                    {
+                        Vector3 w = tw.MultiplyPoint3x4(sn.work[i]);
+                        float d2 = (w - worldPoint).sqrMagnitude;
+                        if (d2 < best) { best = d2; nearest = w; }
+                    }
+                }
+                if (best > radius * radius * 0.25f && best < 2.5f * 2.5f) worldPoint = nearest;
+            }
             float push = Mathf.Clamp(strength * 0.0045f, 0.02f, 0.28f);
             float added = 0f;
             Vector3 centre = m_car != null ? m_car.transform.position : transform.position;

@@ -154,19 +154,22 @@ namespace PalmCity
             wb.isKinematic = true;
             Physics.SyncTransforms();
             // on top of the floor (not inside it), settled on its wheels, 14 m short of the wall
-            Car rammer = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(0f, 0.6f, -14f), Quaternion.LookRotation(Vector3.forward), 0);
+            Car rammer = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(0f, 0.6f, -4f), Quaternion.LookRotation(Vector3.forward), 0);
             rammer.CoastUntil = Time.time + 30f;
+            var rlog = rammer.gameObject.AddComponent<SmokeCollisionLog>();
+            float vBefore = 0f;
             for (float t = 0f; t < 1f && !rammer.WheelsOnGround; t += Time.fixedDeltaTime)
                 yield return new WaitForFixedUpdate();
             for (int i = 0; i < 10; i++)
                 yield return new WaitForFixedUpdate();
             // a wall needs more than 14 m/s closing speed to count as a crash
-            rammer.Body.linearVelocity = Vector3.forward * 24f + Vector3.right * 2f;
+            rammer.Body.linearVelocity = Vector3.forward * 26f + Vector3.right * 2f;
             float waited = 0f;
             while (rammer.LastCrashImpact <= 0f && waited < 2f)
             {
                 yield return new WaitForFixedUpdate();
                 waited += Time.fixedDeltaTime;
+                if (rammer.LastCrashImpact <= 0f) vBefore = rammer.Body.linearVelocity.magnitude;
             }
             bool didHit = rammer.LastCrashImpact > 0f;
             rammer.Body.angularVelocity = new Vector3(0f, 4f, 0f);
@@ -174,7 +177,8 @@ namespace PalmCity
             float yaw = rammer.Body.angularVelocity.y;
             Check("steering does not overwrite yaw on the tick after a crash",
                 didHit && Mathf.Abs(yaw) > 3.5f, "hit=" + rammer.LastCrashImpact.ToString("F1") + " yaw=" + yaw.ToString("F2") + " wait=" + waited.ToString("F2")
-                + " y=" + (rammer.transform.position.y - deck.y).ToString("F2"));
+                + " y=" + (rammer.transform.position.y - deck.y).ToString("F2") + " z=" + (rammer.transform.position.z - deck.z).ToString("F1")
+                + " speedBeforeHit=" + vBefore.ToString("F1") + " knocks=" + rlog.Summary);
             Object.Destroy(floor);
             Object.Destroy(rammer.gameObject);
             Object.Destroy(wall);

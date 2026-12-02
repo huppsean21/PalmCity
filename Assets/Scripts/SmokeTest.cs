@@ -1308,19 +1308,25 @@ namespace PalmCity
             // this measures the cars themselves, so the road is cleared of other cars first
             // (getting past traffic has its own check below)
             var cleared = new System.Collections.Generic.List<GameObject>();
-            var onRoad = new System.Collections.Generic.List<Component>(Car.All);
-            onRoad.AddRange(game.Roads.Cars);
-            foreach (Component other in onRoad)
+            // (called every frame: a traffic car that drove into the lane mid-run was the "hit Landstrider" failure)
+            System.Action clearRoad = () =>
             {
-                if (other == null || !other.gameObject.activeSelf || (game.Player != null && other == game.Player.CurrentCar))
-                    continue;
-                Vector3 at = other.transform.position;
-                if (Mathf.Abs(at.z - start.z) < 9f && at.x > start.x - 6f && at.x < far.x + 6f)
+                var onRoad = new System.Collections.Generic.List<Component>(Car.All);
+                onRoad.AddRange(game.Roads.Cars);
+                foreach (Component other in onRoad)
                 {
-                    other.gameObject.SetActive(false);
-                    cleared.Add(other.gameObject);
+                    if (other == null || !other.gameObject.activeSelf || (game.Player != null && other == game.Player.CurrentCar))
+                        continue;
+                    if (other.GetComponentInParent<PoliceCar>() != null) continue;
+                    Vector3 at = other.transform.position;
+                    if (Mathf.Abs(at.z - start.z) < 11f && at.x > start.x - 6f && at.x < far.x + 6f)
+                    {
+                        other.gameObject.SetActive(false);
+                        cleared.Add(other.gameObject);
+                    }
                 }
-            }
+            };
+            clearRoad();
 
             foreach (string model in PoliceCar.ModelNames)
             {
@@ -1333,6 +1339,7 @@ namespace PalmCity
                 float top = 0f;
                 for (float t = 0f; t < 4f && cop != null; t += Time.deltaTime)
                 {
+                    clearRoad();
                     top = Mathf.Max(top, cop.Car.Speed);
                     yield return null;
                 }

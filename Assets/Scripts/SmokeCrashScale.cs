@@ -152,12 +152,12 @@ namespace PalmCity
                 yield return new WaitForSeconds(0.3f);
                 var peds = new List<Pedestrian>();
                 Pedestrians people = game.People;
+                // the private floor is far from the city, where nobody walks: borrow five bodies from the pool
                 if (people != null)
-                    foreach (Pedestrian p in people.All)
+                    for (int i = 0; i < 5; i++)
                     {
-                        if (p == null || !p.gameObject.activeInHierarchy || p.Dead) continue;
-                        peds.Add(p);
-                        if (peds.Count == 5) break;
+                        Pedestrian p = people.Borrow();
+                        if (p != null) peds.Add(p);
                     }
                 for (int i = 0; i < peds.Count; i++)
                 {
@@ -194,6 +194,7 @@ namespace PalmCity
                     $"peds={peds.Count} hit={car.PeopleHit - hit0} down={down} hp {hp0:F0}->{car.health:F0} ({frac:P0}) exploded={car.Exploded} parts={moved}");
                 if (player.CurrentCar != null) player.ExitCar();
                 yield return new WaitForSeconds(0.4f);
+                foreach (Pedestrian p in peds) if (p != null) people.Return(p);
                 Tidy(car);
             }
 
