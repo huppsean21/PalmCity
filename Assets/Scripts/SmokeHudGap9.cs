@@ -399,12 +399,23 @@ namespace PalmCity
             bool titleChanged = false, weaponChanged = false, moneyChanged = false, bannerSeen = false, listSeen = false, drove = false;
             var titles = new List<string>();
             float nextFrame = Time.unscaledTime;
-            const float fps = 15f;
+            const float fps = 30f;
+            // Lock-step capture: the editor renders a 720p frame in 70-150 ms, so a real-time recorder got 6 frames a second and the
+            // clip came out 2.4x too short and jerky (ticket 175: 277 frames, 18.5 s). Time.captureFramerate makes every frame exactly
+            // 1/30 s of game time, every frame is saved, and the clip plays at true speed however slow the editor renders.
+            bool locked = cam != null;
+            int tick = 0;
+            System.Func<float> Now = () => locked ? tick / fps : Time.unscaledTime;
 
             System.Action<bool> snap = cheats =>
             {
-                if (cam == null || Time.unscaledTime < nextFrame || frames >= 1200) return;
-                nextFrame = Time.unscaledTime + 1f / fps;
+                if (locked) tick++;
+                if (cam == null || frames >= 2400) return;
+                if (!locked)
+                {
+                    if (Time.unscaledTime < nextFrame) return;
+                    nextFrame = Time.unscaledTime + 1f / fps;
+                }
                 Transform ct = cam.transform;
                 var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 1280, 720);
                 CompositeHud(tex, cheats);
@@ -428,20 +439,21 @@ namespace PalmCity
 
             try
             {
+                if (locked) Time.captureFramerate = (int)fps;
                 GameInput.overrideEnabled = true;
                 GameInput.overrideSprint = false;
                 GameInput.overrideMove = new Vector2(0f, 0.7f);
 
                 // walk ~10 s on the street, switch to the pistol, then a cash pickup
-                float walkUntil = Time.unscaledTime + 10f;
-                while (Time.unscaledTime < walkUntil)
+                float walkUntil = Now() + 10f;
+                while (Now() < walkUntil)
                 {
-                    if (!weaponChanged && Time.unscaledTime > walkUntil - 7.5f)
+                    if (!weaponChanged && Now() > walkUntil - 7.5f)
                     {
                         arms.Select(Weapons.Kind.Pistol);
                         weaponChanged = true;
                     }
-                    if (game.Me.Money == money0 && Time.unscaledTime > walkUntil - 5f)
+                    if (game.Me.Money == money0 && Now() > walkUntil - 5f)
                         game.Me.Earn(15000);
                     snap(false);
                     yield return null;
@@ -455,15 +467,15 @@ namespace PalmCity
                 if (car != null)
                 {
                     player.EnterCar(car);
-                    float wait = Time.unscaledTime + 3f;
-                    while (player.Busy && Time.unscaledTime < wait) { snap(false); yield return null; }
+                    float wait = Now() + 3f;
+                    while (player.Busy && Now() < wait) { snap(false); yield return null; }
                 }
                 GameInput.overrideMove = new Vector2(0f, 1f);
                 bool crossed = false;
-                float driveUntil = Time.unscaledTime + 14f;
-                while (Time.unscaledTime < driveUntil)
+                float driveUntil = Now() + 14f;
+                while (Now() < driveUntil)
                 {
-                    if (!crossed && Time.unscaledTime > driveUntil - 6f)
+                    if (!crossed && Now() > driveUntil - 6f)
                     {
                         player.Teleport(destP, Quaternion.Euler(0f, player.lookYaw, 0f));
                         if (player.CurrentCar != null)
@@ -475,29 +487,30 @@ namespace PalmCity
                 }
 
                 if (player.CurrentCar != null) player.ExitCar();
-                float w2 = Time.unscaledTime + 3f;
-                while (player.Busy && Time.unscaledTime < w2) { snap(false); yield return null; }
+                float w2 = Now() + 3f;
+                while (player.Busy && Now() < w2) { snap(false); yield return null; }
                 GameInput.overrideMove = new Vector2(0f, 0.35f);
 
                 foreach (char ch in "HESOYAM")
                 {
                     CheatCodes.TypeForTest(ch.ToString());
-                    float typ = Time.unscaledTime + 0.18f;
-                    while (Time.unscaledTime < typ) { snap(false); yield return null; }
+                    float typ = Now() + 0.18f;
+                    while (Now() < typ) { snap(false); yield return null; }
                 }
                 // hold the banner on screen
-                float ban = Time.unscaledTime + 2.6f;
-                while (Time.unscaledTime < ban) { snap(false); yield return null; }
+                float ban = Now() + 2.6f;
+                while (Now() < ban) { snap(false); yield return null; }
 
                 hud.OpenCheats(true);
-                float listUntil = Time.unscaledTime + 6f;
-                while (Time.unscaledTime < listUntil) { snap(true); yield return null; }
+                float listUntil = Now() + 6f;
+                while (Now() < listUntil) { snap(true); yield return null; }
                 hud.OpenCheats(false);
-                float endAt = Time.unscaledTime + 3f;
-                while (Time.unscaledTime < endAt) { snap(false); yield return null; }
+                float endAt = Now() + 3f;
+                while (Now() < endAt) { snap(false); yield return null; }
             }
             finally
             {
+                Time.captureFramerate = 0;
                 GameInput.overrideEnabled = prevOverride;
                 GameInput.overrideMove = prevMove;
                 GameInput.overrideSprint = prevSprint;
@@ -513,7 +526,7 @@ namespace PalmCity
             string titleLog = titles.Count == 0 ? "none" : string.Join(" -> ", titles);
             Debug.Log($"SMOKE INFO: hud playthrough frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weaponChanged={weaponChanged} banner={bannerSeen} list={listSeen} drove={drove} dest={destD}");
             Check("HUD playthrough clip is 30-60 s with a district title change, a weapon switch, a money change, a typed cheat and the list opened",
-                frames >= 15 * 30 && frames <= 15 * 70 && (titleChanged || titles.Count >= 2) && weaponChanged && moneyChanged && bannerSeen && listSeen && drove,
+                frames >= (int)(fps * 30f) && frames <= (int)(fps * 60f) && (titleChanged || titles.Count >= 2) && weaponChanged && moneyChanged && bannerSeen && listSeen && drove,
                 $"frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weapon={weaponChanged} banner={bannerSeen} list={listSeen} drove={drove}");
         }
 
