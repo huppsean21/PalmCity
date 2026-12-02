@@ -170,13 +170,37 @@ namespace PalmCity
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
             var go = new GameObject("Umbrella");
             go.transform.SetParent(cart, false);
-            // shopfronts are scaled to the face width; keep the canopy at real metres so it does not stretch past 2.4 m
-            Vector3 ls = cart.lossyScale;
-            if (Mathf.Abs(ls.x) > 1e-3f && Mathf.Abs(ls.y) > 1e-3f && Mathf.Abs(ls.z) > 1e-3f)
-                go.transform.localScale = new Vector3(1f / ls.x, 1f / ls.y, 1f / ls.z);
+            // shopfronts are scaled to the face width (non-uniformly, and sometimes after the pavement is dressed), so a local scale cannot
+            // keep the canopy at real metres (4 of 38 still came out 2.4 m across): once the hierarchy is final the canopy bakes its
+            // real-metre mesh into the cart's space, so its world shape is exact
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<CanopyBake>();
             go.AddComponent<MeshRenderer>().sharedMaterials = new[] { Prims.Mat(a, Surface.Awning), Prims.Mat(b, Surface.Awning) };
             Props++;
+        }
+
+        /// <summary>Re-expresses a real-metre mesh (built around the cart's origin) in the cart's possibly squashed space, once the
+        /// scaled shopfront hierarchy is final, so a canopy keeps its true size and shape.</summary>
+        sealed class CanopyBake : MonoBehaviour
+        {
+            void Start()
+            {
+                Transform cart = transform.parent;
+                var mf = GetComponent<MeshFilter>();
+                if (cart != null && mf != null && mf.sharedMesh != null)
+                {
+                    Mesh src = mf.sharedMesh, baked = Instantiate(src);
+                    baked.name = src.name + " Baked";
+                    Vector3[] v = src.vertices;
+                    for (int i = 0; i < v.Length; i++)
+                        v[i] = cart.InverseTransformPoint(cart.position + cart.rotation * v[i]);
+                    baked.vertices = v;
+                    baked.RecalculateNormals(); baked.RecalculateBounds();
+                    mf.sharedMesh = baked;
+                    transform.localPosition = Vector3.zero; transform.localRotation = Quaternion.identity; transform.localScale = Vector3.one;
+                }
+                Destroy(this);
+            }
         }
 
         static void Bikes(Transform r, float x, System.Random rng)

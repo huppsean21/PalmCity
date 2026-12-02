@@ -1048,6 +1048,7 @@ namespace PalmCity
             {
                 var first = System.Linq.Enumerable.First(canopies);
                 Vector3 c = first.Key.position;
+                if (game.Clock != null) { game.Clock.SetHour(13f); yield return null; yield return null; }   // the last scene left it midnight: the canopy shot is by day
                 Snapshot("world_food_cart", c + new Vector3(-3.5f, 2.4f, -3.5f), c + Vector3.up * 1.6f);
             }
             yield return null;
@@ -1100,7 +1101,7 @@ namespace PalmCity
             Snapshot("world_beach_water", new Vector3(812f, 2.5f, 30f), new Vector3(870f, -2f, -10f));
             Vector3 sw = beach.ASwimmer();
             if (!float.IsNaN(sw.x))
-                Snapshot("world_beach_swimmer", sw + new Vector3(-6f, 1.6f, 3f), sw + Vector3.up * 0.6f);
+                Snapshot("world_beach_swimmer", sw + new Vector3(-4.5f, 1.4f, 2.2f), sw + Vector3.up * 0.55f);
             Pedestrian.AllFullDetail = false;
             beach.Clear();
             beach.frozen = true;

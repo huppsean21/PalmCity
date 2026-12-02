@@ -210,7 +210,10 @@ namespace PalmCity
         }
 
         /// <summary>Swimmers tread water chest deep: the feet this far under the surface, so head and shoulders show.</summary>
-        public const float SwimDepth = 1.05f;
+        /// <summary>How far under the surface a treading swimmer's root sits: the same float height the player gets in SwimIdle
+        /// (Swimmer.FloatDepth less its body lift). The clip is upright with the root near the hips, so the head and shoulders break the surface;
+        /// the old 1.05 m was for a standing idle and put the whole body half a metre under water (ticket 111).</summary>
+        public const float SwimDepth = 0.20f;
 
         /// <summary>Body height for a role at a spot: standing on the sand or sea floor, lying on a towel, or at the surface.</summary>
         public static float HeightFor(Role role, Vector3 at)
@@ -317,7 +320,12 @@ namespace PalmCity
                 }
                 float surface = Sea.SurfaceHeight(b.body.transform.position);
                 float above = box.max.y - surface, wide = Mathf.Max(box.size.x, box.size.z);
-                string w = !any ? "no renderers" : above < 0.35f ? $"only {above:F2} m above the water" : wide > 1.3f ? $"{wide:F2} m wide on the surface" : null;
+                // treading water: the head bone clear of the surface by the same band the player's SwimIdle uses (0.02 to 0.6 m), the whole
+                // figure at least 0.15 m clear, and no wider than 1.3 m (a T-pose or a prone slab is wider)
+                Animator an = b.body.GetComponentInChildren<Animator>();
+                Transform head = an != null && an.isHuman ? an.GetBoneTransform(HumanBodyBones.Head) : null;
+                float headUp = head != null ? head.position.y - surface : above - 0.12f;
+                string w = !any ? "no renderers" : headUp < 0.05f || headUp > 0.65f ? $"head {headUp:F2} m off the water (want 0.05 to 0.65)" : above < 0.15f ? $"only {above:F2} m above the water" : wide > 1.3f ? $"{wide:F2} m wide on the surface" : null;
                 if (w != null)
                 {
                     bad++;
