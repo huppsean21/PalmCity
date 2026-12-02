@@ -47,30 +47,30 @@ namespace PalmCity
                 ("driver, from the far side", new Vector2(3.2f, 0.2f), Car.DriverSide, 160f),
                 ("passenger, beside the door", new Vector2(3.0f, 0.2f), Car.PassengerSide, -125f),
             };
-            var all = new[] { new List<RtResult>(), new List<RtResult>() };
-            for (int pass = 0; pass < 2; pass++)
+            var all = new[] { new List<RtResult>(), new List<RtResult>(), new List<RtResult>() };
+            for (int pass = 0; pass < 3; pass++)
             {
                 for (int n = 0; n < plan.Length; n++)
                 {
                     var (label, startLocal, side, camOff) = plan[n];
                     var res = new RtResult { label = label };
-                    yield return StartCoroutine(RtEntry(game, player, res, startLocal, side, camOff, pass == 1 ? "rt" + (n + 1) : null));
+                    yield return StartCoroutine(RtEntry(game, player, res, startLocal, side, camOff, pass == 2, pass == 1 ? "rt" + (n + 1) : pass == 2 ? "rc" + (n + 1) : null));
                     all[pass].Add(res);
-                    Debug.Log($"SMOKE INFO: rt {(pass == 0 ? "A (no capture)" : "B (recording)")} [{label}] entered={res.entered}: {RtStats(res.dts)}");
+                    Debug.Log($"SMOKE INFO: rt {(pass == 0 ? "A (no capture)" : pass == 1 ? "B (recording)" : "C (lock-step 50 Hz companion)")} [{label}] entered={res.entered}: {(pass == 2 ? "frame times not meaningful (locked step)" : RtStats(res.dts))}");
                 }
                 var pooled = new List<float>();
                 foreach (RtResult r in all[pass]) pooled.AddRange(r.dts);
-                Debug.Log($"SMOKE INFO: rt {(pass == 0 ? "A (no capture)" : "B (recording)")} ALL FOUR: {RtStats(pooled)}; captureFramerate={Time.captureFramerate}");
+                if (pass < 2) Debug.Log($"SMOKE INFO: rt {(pass == 0 ? "A (no capture)" : "B (recording)")} ALL FOUR: {RtStats(pooled)}; captureFramerate={Time.captureFramerate}");
             }
             bool seated = true; int frames = 0;
             var sb = new StringBuilder();
-            for (int pass = 0; pass < 2; pass++)
-                foreach (RtResult r in all[pass]) { seated &= r.entered; frames += r.dts.Count; sb.Append($"[{(pass == 0 ? "A" : "B")} {r.label}: entered={r.entered}, {r.dts.Count} frames] "); }
+            for (int pass = 0; pass < 3; pass++)
+                foreach (RtResult r in all[pass]) { seated &= r.entered; frames += r.dts.Count; sb.Append($"[{(pass == 0 ? "A" : pass == 1 ? "B" : "C")} {r.label}: entered={r.entered}, {r.dts.Count} frames] "); }
             Check("CarEnterRT: three driver entries (beside, behind, far side) and a passenger entry, played in real time with no capture rate, all end seated in the car",
                 seated && frames > 200 && Time.captureFramerate == 0, sb.ToString());
         }
 
-        IEnumerator RtEntry(Game game, PlayerController player, RtResult res, Vector2 startLocal, int side, float camOff, string clip)
+        IEnumerator RtEntry(Game game, PlayerController player, RtResult res, Vector2 startLocal, int side, float camOff, bool lockstep, string clip)
         {
             ToTrack(game, player); ReelBack(game);
             player.RestoreBreath();
@@ -87,34 +87,34 @@ namespace PalmCity
                 game.Rig.yaw = camYaw; player.lookYaw = camYaw;
             }
             yield return new WaitForSeconds(0.6f);
-            if (clip != null) RtStart(clip);
+            if (clip != null) RtStart(clip, lockstep);
             yield return new WaitForSeconds(0.25f);
             player.BeginEnter(car, side);
-            float t0 = Time.realtimeSinceStartup;
+            float t0 = Time.time;   // game time: equals real time here, and still counts right when the companion pass locks the step
             float seatedShut = 0f;
-            while (Time.realtimeSinceStartup - t0 < 10f && (player.Busy || Time.realtimeSinceStartup - t0 < 0.3f))
+            while (Time.time - t0 < 10f && (player.Busy || Time.time - t0 < 0.3f))
             {
                 if (game.Rig != null) { game.Rig.yaw = camYaw; player.lookYaw = camYaw; }
                 bool shut = player.Body != null && player.Body.Seated > 0.8f && car.DoorAngleOf(side) < 2f && player.CurrentCar == null;
-                seatedShut = shut ? seatedShut + Time.unscaledDeltaTime : 0f;
+                seatedShut = shut ? seatedShut + Time.deltaTime : 0f;
                 if (seatedShut >= 0.2f) break;
                 yield return null;
                 res.dts.Add(Time.unscaledDeltaTime);
             }
             if (clip != null) RtStop(clip);
-            float tw = Time.realtimeSinceStartup;
-            while (player.CurrentCar != car && Time.realtimeSinceStartup - tw < 4f) yield return null;
+            float tw = Time.time;
+            while (player.CurrentCar != car && Time.time - tw < 4f) yield return null;
             res.entered = player.CurrentCar == car;
             yield return StartCoroutine(LeaveCar(player));
             if (car != null) Destroy(car.gameObject);
             ReelBack(game);
         }
 
-        void RtStart(string name)
+        void RtStart(string name, bool lockstep)
         {
             if (m_reelRec == null) m_reelRec = gameObject.AddComponent<SmokeRecorder>();
-            m_reelRec.width = 768; m_reelRec.height = 432; m_reelRec.fps = 30;
-            m_reelRec.realTime = true;
+            m_reelRec.width = 768; m_reelRec.height = 432; m_reelRec.fps = 50;
+            m_reelRec.realTime = !lockstep;   // companion clip: game time locked to 50 Hz, the cadence pass A measured (JPEG frames)
             m_reelRec.folder = "video_" + name;
             m_reelRec.Begin();
         }
