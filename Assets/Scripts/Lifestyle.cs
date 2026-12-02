@@ -408,6 +408,7 @@ namespace PalmCity
             GymRoom(gym, steel, black);
             Grit.StoreSign(gym, "Gym", new Vector3(GymHalfX + 0.3f, 3.3f, 0f), 5.2f, Vector3.right);
             GymFacade.Build(gym);   // the city's storefront sign style
+            GymFacade.ParkCars(gym);   // three nineties cars in the gym's car park
 
             // exercise bike: frame, saddle, cranks that turn, bars
             Transform bike = new GameObject("Exercise Bike").transform;

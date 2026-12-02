@@ -23,27 +23,51 @@ namespace PalmCity
         /// <summary>A box from its extents (local x, y, z ranges). Brick gets the gym's own generated brick, tiled to the face.</summary>
         static GameObject B(string name, Transform p, float x0, float x1, float y0, float y1, float z0, float z1, Color c, Surface s = Surface.Plain, bool col = false, float tx = 1f, float ty = 1f)
         {
-            bool brick = s == Surface.FacadeBrick;
-            GameObject go = Prims.Box(name, p, new Vector3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f), new Vector3(x1 - x0, y1 - y0, z1 - z0), c, col, brick ? Surface.Plain : s, tx, ty);
-            if (brick)
+            if (s == Surface.FacadeBrick)
             {
-                Renderer r = go.GetComponent<Renderer>();
-                r.sharedMaterial = BrickMaterial();
-                float w = Mathf.Max(x1 - x0, z1 - z0), h = y1 - y0;
-                var mpb = new MaterialPropertyBlock();
-                mpb.SetVector("_MainTex_ST", new Vector4(Mathf.Max(0.25f, w / 1.72f), Mathf.Max(0.25f, h / 1.04f), 0f, 0f));
-                r.SetPropertyBlock(mpb);
+                // the dirt that rain splashes up a wall: the bottom metre and a bit of every brick face is grimy
+                const float splitY = 1.4f;
+                if (y1 <= splitY + 0.05f) return BrickPiece(name, p, x0, x1, y0, y1, z0, z1, c, col, true);
+                if (y0 < splitY - 0.2f)
+                {
+                    BrickPiece(name, p, x0, x1, y0, splitY, z0, z1, c, col, true);
+                    return BrickPiece(name, p, x0, x1, splitY, y1, z0, z1, c, col, false);
+                }
+                return BrickPiece(name, p, x0, x1, y0, y1, z0, z1, c, col, false);
             }
+            return Prims.Box(name, p, new Vector3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f), new Vector3(x1 - x0, y1 - y0, z1 - z0), c, col, s, tx, ty);
+        }
+
+        /// <summary>One brick-faced box: each piece starts its brick at a different place in the pattern, so no two walls repeat.</summary>
+        static GameObject BrickPiece(string name, Transform p, float x0, float x1, float y0, float y1, float z0, float z1, Color c, bool col, bool grime)
+        {
+            GameObject go = Prims.Box(name, p, new Vector3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f), new Vector3(x1 - x0, y1 - y0, z1 - z0), c, col, Surface.Plain, 1f, 1f);
+            Renderer r = go.GetComponent<Renderer>();
+            r.sharedMaterial = BrickMaterial(grime);
+            float w = Mathf.Max(x1 - x0, z1 - z0), h = y1 - y0;
+            int ix = Mathf.RoundToInt(x0 * 37f + z0 * 53f), iy = Mathf.RoundToInt(y0 * 29f);
+            float offU = TexNoise.Hash(ix, iy, 61);
+            // courses line up between neighbours: the vertical offset moves in whole courses; the grime band always starts at the ground
+            float offV = grime ? 0f : Mathf.Floor(TexNoise.Hash(ix, iy, 67) * 32f) / 32f;
+            var mpb = new MaterialPropertyBlock();
+            mpb.SetVector("_MainTex_ST", new Vector4(Mathf.Max(0.25f, w / BrickTileW), Mathf.Max(0.12f, h / BrickTileH), offU, offV));
+            r.SetPropertyBlock(mpb);
             return go;
         }
 
-        static Material s_brick;
-        /// <summary>Plain red-brown brick in running bond, drawn here: 8 bricks by 16 courses (1.72 m by 1.04 m of wall), with mortar, per-brick tone and wear.</summary>
-        static Material BrickMaterial()
+        const float BrickTileW = 3.44f, BrickTileH = 2.08f;   // a tile of the brick texture: 16 bricks across, 32 courses up
+
+        static Material s_brick, s_brickGrime;
+        /// <summary>
+        /// Red-brown brick in running bond, drawn here: 16 bricks by 32 courses (3.44 m by 2.08 m of wall) with mortar, a
+        /// lit top edge and a shaded bottom edge on every brick, per-brick tone, burnt and pale ones, soot patches, and
+        /// efflorescence streaks. The grime version darkens towards the ground: rain-splashed dirt, a damp band and moss.
+        /// </summary>
+        static Material BrickMaterial(bool grime)
         {
-            if (s_brick != null) return s_brick;
-            const int n = 256, bw = 32, bh = 16;
-            var tex = new Texture2D(n, n, TextureFormat.RGB24, true) { name = "Gym Brick", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            if (grime ? s_brickGrime != null : s_brick != null) return grime ? s_brickGrime : s_brick;
+            const int n = 512, bw = 32, bh = 16;
+            var tex = new Texture2D(n, n, TextureFormat.RGB24, true) { name = grime ? "Gym Brick Grime" : "Gym Brick", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, anisoLevel = 4 };
             var px = new Color[n * n];
             for (int y = 0; y < n; y++)
                 for (int x = 0; x < n; x++)
@@ -54,18 +78,45 @@ namespace PalmCity
                     bool mortar = lx < 2 || ly < 2;
                     float tone = TexNoise.Hash(bx, row, 11);
                     float grain = TexNoise.Hash(x, y, 5);
-                    Color brick = Color.Lerp(new Color(0.55f, 0.27f, 0.20f), new Color(0.70f, 0.38f, 0.28f), tone);
-                    brick *= 0.88f + 0.18f * grain;
-                    if (TexNoise.Hash(bx, row, 29) > 0.93f) brick = Color.Lerp(brick, new Color(0.34f, 0.17f, 0.14f), 0.7f);   // an overburnt one
-                    Color mort = new Color(0.62f, 0.60f, 0.56f) * (0.85f + 0.2f * grain);
-                    px[y * n + x] = mortar ? mort : brick;
+                    Color brick = Color.Lerp(new Color(0.50f, 0.24f, 0.18f), new Color(0.72f, 0.40f, 0.29f), tone);
+                    float second = TexNoise.Hash(bx, row, 29);
+                    if (second > 0.94f) brick = Color.Lerp(brick, new Color(0.30f, 0.15f, 0.13f), 0.75f);          // overburnt
+                    else if (second < 0.05f) brick = Color.Lerp(brick, new Color(0.78f, 0.55f, 0.42f), 0.6f);      // underfired, pale
+                    brick *= 0.86f + 0.2f * grain;
+                    // each brick is slightly proud: light on its top edge, dark on its lower edge
+                    if (!mortar && ly >= bh - 3) brick *= 1.10f;
+                    else if (!mortar && ly <= 3) brick *= 0.84f;
+                    if (!mortar && (lx == 2 || lx >= bw - 2)) brick *= 0.93f;
+                    Color mort = new Color(0.60f, 0.58f, 0.54f) * (0.82f + 0.22f * TexNoise.Hash(x / 2, y / 2, 17));
+                    Color col = mortar ? mort : brick;
+                    // soot and weathering over the whole wall: broad soft patches, and pale salt streaks under some bricks
+                    float blotch = Mathf.Clamp01(TexNoise.Hash(x / 24, y / 24, 3) * 1.6f - 0.55f);
+                    col = Color.Lerp(col, col * 0.62f, blotch * 0.55f);
+                    if (TexNoise.Hash(x / 3, bx, 41) > 0.985f && ly < bh / 2) col = Color.Lerp(col, new Color(0.82f, 0.80f, 0.76f), 0.35f);
+                    if (grime)
+                    {
+                        // y runs up from the ground over the first metre (a metre is half the texture height here)
+                        float up = y / (n * 0.5f);   // 0 at the ground, 1 at one metre
+                        float rise = Mathf.Clamp01(1f - up);
+                        float splash = rise * rise;                                   // thickest at the ground, fading quickly
+                        float edge = TexNoise.Hash(x / 6, 0, 53);                     // ragged top edge of the splash
+                        splash = Mathf.Clamp01(splash * (0.6f + 0.9f * edge) + (up < 0.18f ? 0.35f : 0f));
+                        Color dirt = new Color(0.20f, 0.17f, 0.14f);
+                        col = Color.Lerp(col, dirt, splash * 0.78f);
+                        // a damp green-black band right at the foot, with moss in the mortar
+                        if (up < 0.1f && TexNoise.Hash(x / 5, y / 5, 71) > 0.55f) col = Color.Lerp(col, new Color(0.15f, 0.23f, 0.12f), 0.6f * (1f - up * 10f));
+                        // vertical runs of water stain over the lower brick
+                        if (TexNoise.Hash(x / 4, 0, 83) > 0.8f) col *= 1f - 0.22f * rise;
+                    }
+                    px[y * n + x] = col;
                 }
             tex.SetPixels(px);
             tex.Apply(true);
-            s_brick = new Material(Prims.Mat(Color.white, Surface.Concrete)) { name = "Gym Brick" };
-            s_brick.mainTexture = tex;
-            s_brick.color = Color.white;
-            return s_brick;
+            Material m = new Material(Prims.Mat(Color.white, Surface.Concrete)) { name = grime ? "Gym Brick Grime" : "Gym Brick" };
+            m.mainTexture = tex;
+            m.color = Color.white;
+            if (grime) s_brickGrime = m; else s_brick = m;
+            return m;
         }
 
         static Material Emissive(Color c, float k)
@@ -166,11 +217,22 @@ namespace PalmCity
             B("Entrance Surround", ex, xe, xe + c + 0.1f, Lifestyle.GymDoorHeight, Lifestyle.GymDoorHeight + 0.1f, -1.12f, 1.12f, Cap, Surface.Concrete);
 
             // ---------- canopy over the door, with downlights ----------
-            B("Canopy", ex, xe + c, xe + c + 1.6f, 2.62f, 2.70f, -2.1f, 2.1f, Steel, Surface.Paint);
-            B("Canopy Fascia", ex, xe + c + 1.6f, xe + c + 1.68f, 2.55f, 2.78f, -2.1f, 2.1f, Red, Surface.Paint);
+            Material steelMat = GymProps.Metal("Gym Steel", new Color(0.17f, 0.18f, 0.20f), 0.7f, 0.5f);
+            Material redMat = GymProps.Metal("Gym Canopy Red", Red, 0.15f, 0.7f);
+            Material galv = GymProps.Metal("Gym Galvanised", new Color(0.70f, 0.72f, 0.74f), 0.85f, 0.55f);
+            Material yellowMat = GymProps.Metal("Gym Bollard Yellow", new Color(0.93f, 0.74f, 0.08f), 0.2f, 0.65f);
+            Material blackMat = GymProps.Metal("Gym Rubber Black", new Color(0.05f, 0.05f, 0.05f), 0f, 0.3f);
+            GymProps.Part("Canopy", ex, GymProps.BevelBox(new Vector3(1.6f, 0.08f, 4.2f), 0.025f), steelMat, new Vector3(xe + c + 0.8f, 2.66f, 0f), Quaternion.identity);
+            GymProps.Part("Canopy Fascia", ex, GymProps.BevelBox(new Vector3(0.08f, 0.23f, 4.2f), 0.025f), redMat, new Vector3(xe + c + 1.64f, 2.665f, 0f), Quaternion.identity);
             foreach (float s in new[] { -1f, 1f })
             {
-                Prims.Make(PrimitiveType.Cylinder, "Canopy Post", ex, new Vector3(xe + c + 1.5f, 1.3f, s * 1.95f), new Vector3(0.07f, 1.31f, 0.07f), Steel, false);
+                // a turned steel post on a bolted base plate, with a collar and a bracket under the canopy
+                Vector3 postAt = new Vector3(xe + c + 1.5f, 0.05f, s * 1.95f);
+                GymProps.Part("Canopy Post Plate", ex, GymProps.BevelBox(new Vector3(0.28f, 0.03f, 0.28f), 0.008f), steelMat, new Vector3(postAt.x, 0.065f, postAt.z), Quaternion.identity);
+                for (int bx = -1; bx <= 1; bx += 2) for (int bz = -1; bz <= 1; bz += 2)
+                    GymProps.Part("Canopy Post Bolt", ex, GymProps.Lathe("gym bolt", new[] { (0f, 0f), (0.016f, 0f), (0.016f, 0.014f), (0.01f, 0.02f), (0f, 0.02f) }, 6), galv, new Vector3(postAt.x + bx * 0.1f, 0.08f, postAt.z + bz * 0.1f), Quaternion.identity);
+                GymProps.Part("Canopy Post", ex, GymProps.Lathe("gym canopy post", new[] { (0.0f, 0f), (0.085f, 0f), (0.085f, 0.03f), (0.06f, 0.07f), (0.05f, 0.12f), (0.05f, 0.18f), (0.058f, 0.19f), (0.058f, 0.215f), (0.05f, 0.225f), (0.05f, 2.45f), (0.058f, 2.46f), (0.058f, 2.5f), (0.0f, 2.5f) }, 20), steelMat, new Vector3(postAt.x, 0.08f, postAt.z), Quaternion.identity);
+                GymProps.Part("Canopy Post Bracket", ex, GymProps.BevelBox(new Vector3(0.16f, 0.12f, 0.16f), 0.025f), steelMat, new Vector3(postAt.x, 2.57f, postAt.z), Quaternion.identity);
                 GameObject tie = B("Canopy Tie", ex, xe + c, xe + c + 1.5f, 2.62f, 2.66f, s * 1.95f - 0.02f, s * 1.95f + 0.02f, Steel, Surface.Paint);
                 GameObject lamp = Prims.Make(PrimitiveType.Cylinder, "Canopy Downlight", ex, new Vector3(xe + c + 0.8f, 2.61f, s * 0.7f), new Vector3(0.26f, 0.015f, 0.26f), Color.white, false);
                 lamp.GetComponent<Renderer>().sharedMaterial = Emissive(new Color(1f, 0.86f, 0.62f), 2.2f);
@@ -218,51 +280,189 @@ namespace PalmCity
             B("Forecourt Kerb", ex, xe + 3.6f, xe + 3.76f, 0f, 0.12f, -6.6f, 6.6f, Cap, Surface.Concrete, false, 8f, 0.2f);
             foreach (float z in new[] { -3.2f, 3.2f })
             {
-                Prims.Make(PrimitiveType.Cylinder, "Bollard", ex, new Vector3(xe + 2.7f, 0.45f, z), new Vector3(0.16f, 0.45f, 0.16f), new Color(0.9f, 0.76f, 0.1f), true, Surface.Paint);
-                B("Bollard Band", ex, xe + 2.7f - 0.085f, xe + 2.7f + 0.085f, 0.62f, 0.7f, z - 0.085f, z + 0.085f, Color.black, Surface.Paint);
+                // a steel bollard: flared foot, a dome top, and two black bands
+                GameObject bol = GymProps.Part("Bollard", ex, GymProps.Lathe("gym bollard", new[] { (0.0f, 0f), (0.12f, 0f), (0.12f, 0.02f), (0.095f, 0.05f), (0.078f, 0.1f), (0.075f, 0.15f), (0.075f, 0.9f), (0.07f, 0.95f), (0.055f, 0.99f), (0.03f, 1.015f), (0.0f, 1.02f) }, 24),
+                    yellowMat, new Vector3(xe + 2.7f, 0.05f, z), Quaternion.identity);
+                var cc = bol.AddComponent<CapsuleCollider>(); cc.radius = 0.09f; cc.height = 1.0f; cc.center = new Vector3(0f, 0.5f, 0f);
+                foreach (float by in new[] { 0.66f, 0.78f })
+                    GymProps.Part("Bollard Band", bol.transform, GymProps.Lathe("gym bollard band", new[] { (0.0f, 0f), (0.081f, 0f), (0.081f, 0.07f), (0.0f, 0.07f) }, 24), blackMat, new Vector3(0f, by, 0f), Quaternion.identity);
             }
+            // a bike rack: four inverted-U galvanised loops, bent from tube, each bolted to the paving
+            var loop = new System.Collections.Generic.List<Vector3>();
+            float rackW = 0.34f, rackH = 0.78f, rackR = 0.17f;
+            loop.Add(new Vector3(0f, 0f, -rackW)); loop.Add(new Vector3(0f, rackH - rackR - 0.2f, -rackW)); loop.Add(new Vector3(0f, rackH - rackR, -rackW));
+            for (int i = 1; i <= 8; i++) { float a = i / 8f * Mathf.PI * 0.5f; loop.Add(new Vector3(0f, rackH - rackR + Mathf.Sin(a) * rackR, -rackW + rackR - Mathf.Cos(a) * rackR)); }
+            for (int i = 1; i <= 8; i++) { float a = i / 8f * Mathf.PI * 0.5f; loop.Add(new Vector3(0f, rackH - rackR + Mathf.Cos(a) * rackR, rackW - rackR + Mathf.Sin(a) * rackR)); }
+            loop.Add(new Vector3(0f, rackH - rackR - 0.2f, rackW)); loop.Add(new Vector3(0f, 0f, rackW));
+            Mesh rackMesh = GymProps.Tube("gym bike loop", loop.ToArray(), 0.025f, 12);
             for (int i = 0; i < 4; i++)
-                Prims.Make(PrimitiveType.Cylinder, "Bike Rack Loop", ex, new Vector3(xe + 1.4f, 0.4f, -5.2f + i * 0.5f), new Vector3(0.05f, 0.4f, 0.05f), new Color(0.7f, 0.72f, 0.74f), false, Surface.Paint);
-            B("Bike Rack Rail", ex, xe + 1.4f - 0.03f, xe + 1.4f + 0.03f, 0.78f, 0.82f, -5.25f, -3.75f, new Color(0.7f, 0.72f, 0.74f), Surface.Paint);
+            {
+                GymProps.Part("Bike Rack Loop", ex, rackMesh, galv, new Vector3(xe + 1.4f, 0.05f, -5.4f + i * 0.78f), Quaternion.identity);
+                for (int sd = -1; sd <= 1; sd += 2)
+                    GymProps.Part("Bike Rack Foot", ex, GymProps.BevelBox(new Vector3(0.1f, 0.012f, 0.1f), 0.004f), steelMat, new Vector3(xe + 1.4f, 0.056f, -5.4f + i * 0.78f + sd * rackW), Quaternion.identity);
+            }
             GameObject bin = Prims.Make(PrimitiveType.Cylinder, "Litter Bin", ex, new Vector3(xe + 0.9f, 0.45f, 5.6f), new Vector3(0.45f, 0.45f, 0.45f), new Color(0.14f, 0.36f, 0.22f), true, Surface.Paint);
             B("Litter Bin Lid", ex, xe + 0.9f - 0.24f, xe + 0.9f + 0.24f, 0.9f, 0.95f, 5.6f - 0.24f, 5.6f + 0.24f, Steel, Surface.Paint);
 
-            // ---------- the car park to the south: asphalt, painted bays, wheel stops, a sign and a lamp post ----------
+            // ---------- the car park to the south: its own tarmac lot, kerbed all round, with painted bays, parked cars, a sign and a lamp ----------
             float lz0 = -hz - 2.6f, lz1 = lz0 - 7.2f;   // from the gym's south side outward
-            B("Car Park", ex, -hx - 1.0f, hx + 1.0f, 0f, 0.04f, lz1, lz0, new Color(0.17f, 0.17f, 0.18f), Surface.Asphalt, false, 3f, 3f);
-            B("Car Park Kerb", ex, -hx - 1.0f, hx + 1.0f, 0f, 0.1f, lz0, lz0 + 0.14f, Cap, Surface.Concrete, false, 6f, 0.2f);
-            B("Car Park Entry", ex, hx - 2.0f, hx + 1.0f, 0f, 0.04f, lz0, -hz - 0.4f, new Color(0.17f, 0.17f, 0.18f), Surface.Asphalt, false, 1f, 1f);
+            float lx0 = -hx - 1.4f, lx1 = hx + 1.4f;     // the lot's west and east edges
+            float bayW = 2.6f, bx0 = -2f * bayW;          // four bays, 2.6 m each, centred on the gym
+            const float lotTop = 0.06f;
+            Color tar = new Color(0.62f, 0.62f, 0.64f);   // the tar texture is dark already; this tints it
+            Material kerbMat = GymProps.Concrete("Gym Kerb", new Color(0.72f, 0.71f, 0.69f));
+            Material stopMat = GymProps.Concrete("Gym Wheel Stop", new Color(0.64f, 0.63f, 0.60f));
+            LotPiece("Car Park", ex, lx0, lx1, lz1 - 0.3f, lz0, tar);
+            LotPiece("Car Park Entry", ex, hx - 1.8f, lx1, lz0 - 0.01f, -hz - 0.4f, tar);
+            // a concrete walk between the gym's south wall and the lot, and a kerb right round the tarmac (the entry is left open)
+            B("Car Park Walk", ex, lx0, hx - 1.8f, 0f, 0.05f, lz0, -hz - 0.1f, new Color(0.74f, 0.73f, 0.71f), Surface.Concrete, true, (hx - 1.8f - lx0) / 2.2f, 1.1f);
+            float kb = 0.18f, kh = 0.15f;
+            GymProps.Part("Car Park Kerb", ex, GymProps.BevelBox(new Vector3(hx - 1.8f - lx0, kh, kb), 0.03f), kerbMat, new Vector3((lx0 + hx - 1.8f) * 0.5f, kh * 0.5f, lz0 + kb * 0.5f), Quaternion.identity);
+            GymProps.Part("Car Park Kerb West", ex, GymProps.BevelBox(new Vector3(kb, kh, lz0 - lz1 + 0.3f + kb), 0.03f), kerbMat, new Vector3(lx0 - kb * 0.5f, kh * 0.5f, (lz0 + lz1 - 0.3f) * 0.5f), Quaternion.identity);
+            float eastLen = (-hz - 0.4f) - (lz1 - 0.3f - kb);
+            GymProps.Part("Car Park Kerb East", ex, GymProps.BevelBox(new Vector3(kb, kh, eastLen), 0.03f), kerbMat, new Vector3(lx1 + kb * 0.5f, kh * 0.5f, (lz1 - 0.3f - kb + (-hz - 0.4f)) * 0.5f), Quaternion.identity);
+            GymProps.Part("Car Park Kerb South", ex, GymProps.BevelBox(new Vector3(lx1 - lx0 + 2f * kb, kh, kb), 0.03f), kerbMat, new Vector3((lx0 + lx1) * 0.5f, kh * 0.5f, lz1 - 0.3f - kb * 0.5f), Quaternion.identity);
+            // tar-sealed repairs and a drain, so the surface is not one flat grey
+            B("Tar Seam", ex, lx0 + 0.3f, lx1 - 0.3f, lotTop, lotTop + 0.004f, lz0 - 3.35f, lz0 - 3.31f, new Color(0.05f, 0.05f, 0.055f), Surface.Plain);
+            B("Tar Seam", ex, -1.6f, -1.56f, lotTop, lotTop + 0.004f, lz1 + 0.8f, lz0 - 0.6f, new Color(0.05f, 0.05f, 0.055f), Surface.Plain);
+            B("Drain Grate", ex, 2.2f, 2.8f, lotTop, lotTop + 0.012f, lz0 - 3.7f, lz0 - 3.2f, new Color(0.10f, 0.10f, 0.11f), Surface.Paint);
+            for (int i = 0; i < 5; i++)
+                B("Drain Slot", ex, 2.28f + i * 0.11f, 2.34f + i * 0.11f, lotTop + 0.012f, lotTop + 0.016f, lz0 - 3.65f, lz0 - 3.25f, new Color(0.01f, 0.01f, 0.01f), Surface.Plain);
+            // painted bays: a line between each, a back line, a stop line at the aisle
             for (int i = 0; i <= 4; i++)
             {
-                float x = -hx + 0.4f + i * 2.2f;
-                B("Bay Line", ex, x - 0.05f, x + 0.05f, 0.045f, 0.055f, lz1 + 0.5f, lz0 - 0.6f, Paint, Surface.Paint);
+                float x = bx0 + i * bayW;
+                B("Bay Line", ex, x - 0.05f, x + 0.05f, lotTop, lotTop + 0.006f, lz1 + 0.5f, lz0 - 0.6f, Paint, Surface.Paint);
             }
-            B("Bay Line Back", ex, -hx + 0.35f, -hx + 0.45f + 4 * 2.2f, 0.045f, 0.055f, lz1 + 0.5f, lz1 + 0.6f, Paint, Surface.Paint);
+            B("Bay Line Back", ex, bx0 - 0.05f, bx0 + 4 * bayW + 0.05f, lotTop, lotTop + 0.006f, lz1 + 0.5f, lz1 + 0.6f, Paint, Surface.Paint);
             for (int i = 0; i < 4; i++)
             {
-                float x = -hx + 0.4f + i * 2.2f + 1.1f;
-                B("Wheel Stop", ex, x - 0.55f, x + 0.55f, 0.04f, 0.15f, lz1 + 0.7f, lz1 + 0.95f, new Color(0.56f, 0.55f, 0.53f), Surface.Concrete, true);
+                float x = bx0 + i * bayW + bayW * 0.5f;
+                B("Wheel Stop", ex, x - 0.6f, x + 0.6f, lotTop, lotTop + 0.1f, lz1 + 0.7f, lz1 + 0.95f, new Color(0.56f, 0.55f, 0.53f), Surface.Concrete, true);
                 Bays++;
             }
-            B("Disabled Bay Mark", ex, -hx + 1.1f, -hx + 1.7f, 0.046f, 0.056f, lz1 + 1.6f, lz1 + 2.2f, new Color(0.15f, 0.35f, 0.8f), Surface.Paint);
+            // the disabled bay by the entrance: a blue ground panel and a white wheelchair-style mark
+            float dx = bx0 + 3 * bayW + bayW * 0.5f;
+            B("Disabled Bay Mark", ex, dx - 0.55f, dx + 0.55f, lotTop, lotTop + 0.008f, lz1 + 2.6f, lz1 + 3.8f, new Color(0.10f, 0.30f, 0.75f), Surface.Paint);
+            B("Disabled Bay Mark Symbol", ex, dx - 0.12f, dx + 0.12f, lotTop + 0.008f, lotTop + 0.012f, lz1 + 2.9f, lz1 + 3.5f, Color.white, Surface.Paint);
+            B("Disabled Bay Mark Symbol", ex, dx - 0.12f, dx + 0.40f, lotTop + 0.008f, lotTop + 0.012f, lz1 + 3.0f, lz1 + 3.14f, Color.white, Surface.Paint);
             // a pole sign: GYM PARKING (the lettering is the name sign's own picture style, plain panel here)
-            Prims.Make(PrimitiveType.Cylinder, "Car Park Sign Post", ex, new Vector3(hx + 0.6f, 1.2f, lz0 - 0.4f), new Vector3(0.06f, 1.2f, 0.06f), Steel, false);
-            GameObject ps = B("Car Park Sign", ex, hx + 0.6f - 0.35f, hx + 0.6f + 0.35f, 2.0f, 2.7f, lz0 - 0.46f, lz0 - 0.4f, new Color(0.12f, 0.30f, 0.65f), Surface.Paint);
-            B("Car Park Sign P", ex, hx + 0.6f - 0.09f, hx + 0.6f + 0.09f, 2.12f, 2.58f, lz0 - 0.47f, lz0 - 0.455f, Color.white, Surface.Paint);
-            B("Car Park Sign P", ex, hx + 0.6f - 0.09f, hx + 0.6f + 0.2f, 2.38f, 2.58f, lz0 - 0.47f, lz0 - 0.455f, Color.white, Surface.Paint);
-            // lamp post
-            Prims.Make(PrimitiveType.Cylinder, "Car Park Lamp Post", ex, new Vector3(-hx - 0.6f, 2.6f, lz1 + 0.4f), new Vector3(0.12f, 2.6f, 0.12f), Steel, true, Surface.Paint);
-            B("Car Park Lamp Arm", ex, -hx - 0.6f, -hx + 0.4f, 5.15f, 5.2f, lz1 + 0.35f, lz1 + 0.45f, Steel, Surface.Paint);
-            GameObject lh = B("Car Park Lamp", ex, -hx + 0.2f, -hx + 0.6f, 5.08f, 5.15f, lz1 + 0.3f, lz1 + 0.5f, Color.white, Surface.Plain);
+            float spx = hx + 0.6f, spz = lz0 - 0.4f;
+            GymProps.Part("Car Park Sign Post", ex, GymProps.Lathe("gym sign post", new[] { (0.0f, 0f), (0.07f, 0f), (0.07f, 0.04f), (0.035f, 0.07f), (0.03f, 2.6f), (0.036f, 2.64f), (0.0f, 2.66f) }, 14), steelMat, new Vector3(spx, 0f, spz), Quaternion.identity);
+            GymProps.Part("Car Park Sign", ex, GymProps.BevelBox(new Vector3(0.7f, 0.7f, 0.04f), 0.012f), GymProps.Metal("Gym Sign Blue", new Color(0.12f, 0.30f, 0.65f), 0.2f, 0.6f), new Vector3(spx, 2.35f, spz - 0.06f), Quaternion.identity);
+            B("Car Park Sign P", ex, spx - 0.09f, spx + 0.09f, 2.12f, 2.58f, spz - 0.09f, spz - 0.085f, Color.white, Surface.Paint);
+            B("Car Park Sign P", ex, spx - 0.09f, spx + 0.2f, 2.38f, 2.58f, spz - 0.09f, spz - 0.085f, Color.white, Surface.Paint);
+            // lamp post: a tapered steel pole on a flared base, with a bent arm and a shaded lamp
+            float lpx = lx0 + 0.45f, lpz = lz1 + 0.6f;
+            GameObject lpost = GymProps.Part("Car Park Lamp Post", ex, GymProps.Lathe("gym lamp post", new[] { (0.0f, 0f), (0.17f, 0f), (0.17f, 0.12f), (0.10f, 0.25f), (0.07f, 0.4f), (0.055f, 5.1f), (0.07f, 5.15f), (0.0f, 5.15f) }, 18), steelMat, new Vector3(lpx, 0f, lpz), Quaternion.identity);
+            var pcol = lpost.AddComponent<CapsuleCollider>(); pcol.radius = 0.09f; pcol.height = 5.1f; pcol.center = new Vector3(0f, 2.55f, 0f);
+            GymProps.Part("Car Park Lamp Arm", ex, GymProps.BevelBox(new Vector3(1.1f, 0.07f, 0.08f), 0.02f), steelMat, new Vector3(lpx + 0.5f, 5.12f, lpz), Quaternion.identity);
+            GymProps.Part("Car Park Lamp Hood", ex, GymProps.BevelBox(new Vector3(0.5f, 0.07f, 0.28f), 0.025f), steelMat, new Vector3(lpx + 1.0f, 5.16f, lpz), Quaternion.identity);
+            GameObject lh = B("Car Park Lamp", ex, lpx + 0.78f, lpx + 1.22f, 5.1f, 5.12f, lpz - 0.12f, lpz + 0.12f, Color.white, Surface.Plain);
             lh.GetComponent<Renderer>().sharedMaterial = Emissive(new Color(1f, 0.85f, 0.55f), 2.4f);
             lights.AddEmissive(lh.GetComponent<Renderer>(), new Color(1f, 0.85f, 0.55f));
-            Light pl = AddLight(ex, new Vector3(-hx + 0.4f, 5.0f, lz1 + 0.4f), LightType.Spot, 12f, 2.4f, new Color(1f, 0.85f, 0.55f), 110f);
+            Light pl = AddLight(ex, new Vector3(lpx + 1.0f, 5.0f, lpz), LightType.Spot, 12f, 2.4f, new Color(1f, 0.85f, 0.55f), 110f);
             pl.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             lights.Register(pl);
-            // a dumpster at the back of the lot
-            B("Dumpster", ex, hx - 1.4f, hx - 0.1f, 0f, 1.1f, lz1 + 0.5f, lz1 + 1.9f, new Color(0.12f, 0.30f, 0.20f), Surface.Paint, true);
-            B("Dumpster Lid", ex, hx - 1.45f, hx - 0.05f, 1.1f, 1.16f, lz1 + 0.45f, lz1 + 1.95f, Steel, Surface.Paint);
+            // a dumpster beside the last bay at the back of the lot: a bevelled steel body with a hinged lid
+            float dux = lx1 - 0.75f, duz = lz1 + 1.4f;
+            Material dumpMat = GymProps.Metal("Gym Dumpster Green", new Color(0.10f, 0.28f, 0.18f), 0.3f, 0.45f);
+            GameObject dump = GymProps.Part("Dumpster", ex, GymProps.BevelBox(new Vector3(0.95f, 1.1f, 1.6f), 0.04f), dumpMat, new Vector3(dux, 0.12f + 0.55f, duz), Quaternion.identity);
+            dump.AddComponent<BoxCollider>();
+            GymProps.Part("Dumpster Lid", ex, GymProps.BevelBox(new Vector3(1.0f, 0.06f, 1.66f), 0.02f), steelMat, new Vector3(dux, 1.25f, duz), Quaternion.Euler(0f, 0f, 4f));
+            foreach (float wz in new[] { -0.6f, 0.6f }) foreach (float wx in new[] { -0.36f, 0.36f })
+                GymProps.Part("Dumpster Wheel", ex, GymProps.Lathe("gym dumpster wheel", new[] { (0.0f, -0.045f), (0.06f, -0.045f), (0.06f, 0.045f), (0.0f, 0.045f) }, 10), blackMat, new Vector3(dux + wx, 0.075f, duz + wz), Quaternion.Euler(0f, 0f, 90f));
             lights.Done();
+        }
+
+        /// <summary>A slab of the lot's own tar, tiled (4 m a tile) so no two metres match; the top sits just above the lawn.</summary>
+        static GameObject LotPiece(string name, Transform p, float x0, float x1, float z0, float z1, Color tint)
+        {
+            GameObject go = Prims.Box(name, p, new Vector3((x0 + x1) * 0.5f, 0.03f, (z0 + z1) * 0.5f), new Vector3(x1 - x0, 0.06f, z1 - z0), tint, true, Surface.Plain, 1f, 1f);
+            Renderer r = go.GetComponent<Renderer>();
+            r.sharedMaterial = LotMaterial();
+            var mpb = new MaterialPropertyBlock();
+            mpb.SetVector("_MainTex_ST", new Vector4((x1 - x0) / 4f, (z1 - z0) / 4f, TexNoise.Hash(Mathf.RoundToInt(x0 * 10f), Mathf.RoundToInt(z0 * 10f), 91), TexNoise.Hash(Mathf.RoundToInt(z0 * 10f), Mathf.RoundToInt(x0 * 10f), 97)));
+            r.SetPropertyBlock(mpb);
+            return go;
+        }
+
+        static Material s_lot;
+        /// <summary>Worn car-park tar, 4 m by 4 m a tile: coarse stone chips, lighter oxidised patches, dark repair patches, hairline cracks and oil drips.</summary>
+        static Material LotMaterial()
+        {
+            if (s_lot != null) return s_lot;
+            const int n = 512;
+            var tex = new Texture2D(n, n, TextureFormat.RGB24, true) { name = "Gym Car Park Tar", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, anisoLevel = 4 };
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float chip = TexNoise.Hash(x, y, 7);
+                    float coarse = TexNoise.Hash(x / 2, y / 2, 13);
+                    float v = 0.26f + 0.10f * chip + 0.06f * coarse;
+                    if (chip > 0.965f) v += 0.12f;                         // pale stone chips
+                    float patch = TexNoise.Hash(x / 64, y / 64, 19);
+                    v *= patch > 0.72f ? 1.25f : patch < 0.2f ? 0.70f : 1f;  // sun-bleached tar, fresh dark patch
+                    float soft = TexNoise.Hash(x / 20, y / 20, 23);
+                    v *= 0.88f + 0.22f * soft;
+                    px[y * n + x] = new Color(v, v, v * 1.04f);
+                }
+            // hairline cracks wander across the tile (wrapping, so they carry on over the edge)
+            for (int c = 0; c < 6; c++)
+            {
+                float cx = TexNoise.Hash(c, 1, 31) * n, cy = TexNoise.Hash(c, 2, 31) * n, ang = TexNoise.Hash(c, 3, 31) * 6.28f;
+                for (int step = 0; step < 220; step++)
+                {
+                    ang += (TexNoise.Hash(c, step, 37) - 0.5f) * 0.5f;
+                    cx += Mathf.Cos(ang) * 1.6f; cy += Mathf.Sin(ang) * 1.6f;
+                    int ix = ((int)cx % n + n) % n, iy = ((int)cy % n + n) % n;
+                    px[iy * n + ix] *= 0.35f;
+                    if (step % 3 == 0) px[iy * n + (ix + 1) % n] *= 0.6f;
+                }
+            }
+            // oil drips: soft dark blobs with a faint sheen ring
+            for (int o = 0; o < 9; o++)
+            {
+                float ox = TexNoise.Hash(o, 5, 41) * n, oy = TexNoise.Hash(o, 6, 41) * n, rad = 10f + TexNoise.Hash(o, 7, 41) * 18f;
+                for (int y = -(int)rad - 4; y <= (int)rad + 4; y++)
+                    for (int x = -(int)rad - 4; x <= (int)rad + 4; x++)
+                    {
+                        float d = Mathf.Sqrt(x * x + y * y) / rad;
+                        if (d > 1.15f) continue;
+                        int ix = ((int)ox + x + n) % n, iy = ((int)oy + y + n) % n;
+                        float k = d < 1f ? (1f - d * d) * 0.55f : 0f;
+                        px[iy * n + ix] = Color.Lerp(px[iy * n + ix], new Color(0.07f, 0.07f, 0.08f), k);
+                    }
+            }
+            tex.SetPixels(px);
+            tex.Apply(true);
+            s_lot = new Material(Prims.Mat(Color.white, Surface.Asphalt)) { name = "Gym Car Park Tar" };
+            s_lot.mainTexture = tex;
+            s_lot.color = Color.white;
+            return s_lot;
+        }
+
+        public static int CarsParked;
+        /// <summary>Parks three cars from the nineties in the car park's first bays: a compact, a pickup and a saloon, nose to the wheel stops.</summary>
+        public static void ParkCars(Transform gym)
+        {
+            CarsParked = 0;
+            float hx = Lifestyle.GymHalfX, hz = Lifestyle.GymHalfZ;
+            float lz0 = -hz - 2.6f, lz1 = lz0 - 7.2f, bayW = 2.6f, bx0 = -2f * bayW;
+            // (bay, class, model, paint index, half length, a little slew so no two sit square)
+            var plan = new (int bay, VehicleClass cls, string model, int paint, float half, float yaw)[]
+            {
+                (0, VehicleClass.Compact, "Pipsqueak", 7, 1.9f, 1.5f),
+                (1, VehicleClass.Pickup, "Bisonte", 11, 2.7f, -1f),
+                (2, VehicleClass.Sedan, "Mariner", 1, 2.35f, 2f),
+            };
+            foreach (var c in plan)
+            {
+                Vector3 local = new Vector3(bx0 + c.bay * bayW + bayW * 0.5f, 0.06f, lz1 + 1.1f + c.half);
+                Car car = Car.Spawn(c.cls, gym.TransformPoint(local), gym.rotation * Quaternion.Euler(0f, 180f + c.yaw, 0f), c.paint, c.model);
+                if (car != null) { car.name = "Gym Car Park " + car.name; CarsParked++; }
+            }
         }
 
         /// <summary>The ground the gym's forecourt and car park cover, as world-space rectangles (no grass through them).</summary>
@@ -272,7 +472,7 @@ namespace PalmCity
             return new[]
             {
                 new Rect(gymWorld.x - hx - 0.6f, gymWorld.z - hz - 0.6f, hx * 2f + 0.6f + 4.2f, hz * 2f + 1.2f),
-                new Rect(gymWorld.x - hx - 1.2f, gymWorld.z - hz - 9.9f, hx * 2f + 2.4f, 9.9f - 0.3f),
+                new Rect(gymWorld.x - hx - 2.0f, gymWorld.z - hz - 10.6f, hx * 2f + 4.0f, 10.6f - 0.3f),   // the car park, its walk and kerbs
             };
         }
     }
