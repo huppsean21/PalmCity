@@ -194,6 +194,28 @@ namespace PalmCity
         const float GrabLeanCap = 20f;
         const float HeadGlassMin = 0.15f;
 
+        static string ClipName(Animator an, bool next)
+        {
+            if (an == null) return "-";
+            int n = next ? an.GetNextAnimatorClipInfoCount(0) : an.GetCurrentAnimatorClipInfoCount(0);
+            if (n <= 0) return "-";
+            AnimatorClipInfo[] info = next ? an.GetNextAnimatorClipInfo(0) : an.GetCurrentAnimatorClipInfo(0);
+            return info.Length > 0 && info[0].clip != null ? info[0].clip.name : "-";
+        }
+
+        static string AnimStateOf(Animator an)
+        {
+            if (an == null) return "-";
+            AnimatorStateInfo st = an.GetCurrentAnimatorStateInfo(0);
+            string s = $"{ClipName(an, false)} t={st.normalizedTime:F2} seated={(an.GetBool(CharacterKit.SeatedId) ? 1 : 0)}";
+            if (an.IsInTransition(0))
+            {
+                AnimatorTransitionInfo tr = an.GetAnimatorTransitionInfo(0);
+                s += $" ->{ClipName(an, true)} trans={tr.duration:F2}";
+            }
+            return s;
+        }
+
         static void SampleBoneRates(Animator an, Quaternion[] prev, ref bool hasPrev, ref float maxRate, ref string maxAt, float dt)
         {
             if (an == null) return;
@@ -250,6 +272,11 @@ namespace PalmCity
             var prevBone = new Quaternion[PoseBones.Length];
             bool hasPrevBone = false;
             int skipPose = 0;   // Snapshot hitch can merge several poses into one sample; skip the frame after a still
+            Quaternion prevArm = Quaternion.identity;
+            bool hasPrevArm = false;
+            float prevReach = -1f;
+            string prevState = "";
+            int armLogs = 0;
             float t0 = Time.time;
             while (Time.time - t0 < 9f && (player.Busy || Time.time - t0 < 0.2f))
             {
@@ -275,6 +302,27 @@ namespace PalmCity
                     SampleBoneRates(player.Body != null ? player.Body.Anim : null, prevBone, ref hasPrevBone, ref tr.maxBoneRate, ref tr.maxBoneAt, dt);
                 }
                 lastPos = pos;
+                // per-frame RightUpperArm local rate, IK weight and animator state (find the after9 ~70 deg snap)
+                Animator anLog = player.Body != null ? player.Body.Anim : null;
+                Transform arm = anLog != null ? anLog.GetBoneTransform(HumanBodyBones.RightUpperArm) : null;
+                float reachNow = player.Body != null ? player.Body.ReachPose : 0f;
+                float reachTgt = player.Body != null ? player.Body.ReachTarget : 0f;
+                string stateNow = AnimStateOf(anLog);
+                if (arm != null && hasPrevArm && skipPose == 0)
+                {
+                    float armDeg = Quaternion.Angle(prevArm, arm.localRotation);
+                    float armRate = armDeg / dt;
+                    float dReach = prevReach >= 0f ? reachNow - prevReach : 0f;
+                    bool stateCh = prevState != "" && prevState != stateNow;
+                    if (armLogs < 24 && (armRate >= 200f || Mathf.Abs(dReach) >= 0.2f || (stateCh && reachNow + reachTgt + (player.Body != null ? player.Body.Seated : 0f) > 0.01f)))
+                    {
+                        armLogs++;
+                        Debug.Log($"SMOKE INFO: armSnap [{label}] t={Time.time - t0:F2} dt={dt:F3} arm={armDeg:F1} deg {armRate:F0} deg/s reachW={reachNow:F2}->{reachTgt:F2} dW={dReach:F2} duck={player.Body.DuckPose:F2} seated={player.Body.Seated:F2} step={player.Body.StepInPose:F2} skip={skipPose} state={stateNow}");
+                    }
+                }
+                if (arm != null) { prevArm = arm.localRotation; hasPrevArm = true; }
+                prevReach = reachNow;
+                prevState = stateNow;
                 float door = car.DoorAngleOf(side);
                 float depth = CarFootDepth(car, pos);
                 Vector3 local = car.transform.InverseTransformPoint(pos);

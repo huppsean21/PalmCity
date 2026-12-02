@@ -490,6 +490,8 @@ namespace PalmCity
         public void ClearReach() { m_reachTarget = 0f; }
         /// <summary>How far the arm is reaching right now, 0..1.</summary>
         public float ReachPose => m_reachW;
+        /// <summary>The reach blend target, 0..1 (tests: a snap is target and pose jumping together).</summary>
+        public float ReachTarget => m_reachTarget;
         /// <summary>How far the reaching palm is from its target (metres), -1 when not reaching.</summary>
         public float ReachError => m_reachW > 0.01f ? Vector3.Distance(m_reachRight ? PalmR : PalmL, m_reachAt) : -1f;
         /// <summary>World-space handle (or other) the reaching hand should land on.</summary>
