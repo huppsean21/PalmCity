@@ -5,9 +5,9 @@ Shader "PalmCity/Grass"
     Properties
     {
         _BaseColor ("Root colour", Color) = (0.06, 0.17, 0.04, 1)
-        _TipColor ("Tip colour", Color) = (0.30, 0.47, 0.16, 1)
+        _TipColor ("Tip colour", Color) = (0.34, 0.45, 0.15, 1)
         _DryColor ("Dry patch colour", Color) = (0.52, 0.47, 0.26, 1)
-        _LushColor ("Lush patch tip colour", Color) = (0.06, 0.44, 0.05, 1)
+        _LushColor ("Lush patch tip colour", Color) = (0.03, 0.56, 0.04, 1)
         _SoilColor ("Worn earth patch colour", Color) = (0.36, 0.27, 0.15, 1)
         _BleachColor ("Sun-bleached yellow-green patch tip colour", Color) = (0.42, 0.52, 0.17, 1)
         _Wind ("Wind strength", Float) = 0.22
@@ -95,7 +95,7 @@ Shader "PalmCity/Grass"
             float soilW = smoothstep(0.60, 0.74, IN.soil);
             tip = lerp(tip, _SoilColor.rgb * (0.85 + 0.3 * IN.tint), soilW * 0.75);
             // the dense root layer is most of what a lawn view sees, so the patches colour it too (a constant dark-green root hid every patch in tickets 219-221)
-            fixed3 baseC = lerp(_BaseColor.rgb, fixed3(0.02, 0.15, 0.02), lushW);
+            fixed3 baseC = lerp(_BaseColor.rgb, fixed3(0.015, 0.20, 0.02), lushW);
             baseC = lerp(baseC, fixed3(0.20, 0.25, 0.07), bleachW);
             baseC = lerp(baseC, _SoilColor.rgb * 0.55, soilW * 0.6);
             fixed3 c = lerp(baseC, tip, saturate(0.3 + 0.7 * IN.bladeHeight));
