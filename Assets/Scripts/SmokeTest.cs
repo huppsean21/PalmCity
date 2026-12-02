@@ -1657,14 +1657,27 @@ namespace PalmCity
             // INT-C1 (ChatGPT review, Dec 1): the contact logic is tested on a deterministic pedestrian fixture (a body borrowed
             // from the pool), so it never depends on the crowd; the ordinary population is checked separately and a density
             // defect still shows as its own failure instead of hiding behind, or blocking, the contact checks.
-            for (float wait = 0f; wait < 6f && people.All.Count < 1; wait += Time.deltaTime)
-                yield return null;
-            Pedestrian ped = null;
-            int active = 0;
+            // Root cause of "active=0" (Dec 1): Game.cs freezes the crowd in every smoke run (People.frozen = true, target 22: "tests keep the
+            // streets empty until they ask for people"), so the targeted run never had an ordinary population and the check was failing the
+            // harness, not the game. Here the test asks for people: it puts the player downtown, lets the real spawner run at the ordinary
+            // density (target -1: Density.Total near the player) and checks it fills the streets; then it freezes and empties the crowd again.
+            bool wasFrozen = people.frozen;
+            int oldTarget = people.target;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            people.target = -1;
+            people.frozen = false;
+            float spawnWait = 0f;
+            while (spawnWait < 25f && people.All.Count < 3) { spawnWait += Time.deltaTime; yield return null; }
+            int active = 0, targetNow = people.TargetNow;
             foreach (Pedestrian p in people.All)
-                if (p != null && p.gameObject.activeInHierarchy) { active++; if (ped == null) ped = p; }
-            Check("INT-C1b ordinary population: pedestrians spawn on their own (at least one active person within 6 s)",
-                active >= 1, $"active={active} listed={people.All.Count}");
+                if (p != null && p.gameObject.activeInHierarchy) active++;
+            Check("INT-C1b ordinary population: with the crowd running at the ordinary density the streets fill (at least 3 active people downtown within 25 s)",
+                active >= 3, $"active={active} listed={people.All.Count} target={targetNow} after {spawnWait:F1} s (smoke default: frozen={wasFrozen} target={oldTarget})");
+            people.frozen = wasFrozen;
+            people.target = oldTarget;
+            people.Clear();
+            yield return null;
+            Pedestrian ped = null;
             bool fixture = false;
             if (ped == null)
             {
