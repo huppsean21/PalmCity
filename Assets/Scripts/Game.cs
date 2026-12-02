@@ -623,6 +623,76 @@ if (parts.Length >= 12
         /// <summary>Development close-ups: a fixed camera distance and aim height (0 = normal camera).</summary>
         public float fixedDistance, fixedHeight;
 
+        // ---------- the camera's pull-in (keeping it out of walls) ----------
+        /// <summary>Smoke test only: the old pull-in (snap to every hit, no hysteresis) and old sprint lens, for a "before" clip.</summary>
+        public static bool LegacyForTest;
+        /// <summary>The camera's distance from its target this frame, after the pull-in (tests).</summary>
+        public float CurrentDistance { get; private set; } = 6f;
+        float m_pulled = -1f, m_lastSnap = -10f, m_runSpeed;
+        static readonly RaycastHit[] s_camHits = new RaycastHit[24];
+        /// <summary>Colliders thinner than this (lamp posts, palm trunks, sign poles, hydrants) never pull the camera in.</summary>
+        public const float ThinObstacle = 0.35f;
+        /// <summary>Seconds the view must stay clear before the camera eases back out, and how fast it then goes (m/s).</summary>
+        public const float EaseOutDelay = 0.4f, EaseOutSpeed = 2.5f;
+
+        float LegacyPull(Vector3 target, Vector3 back)
+        {
+            float distance = m_distance;
+            if (Physics.SphereCast(target, 0.3f, back, out RaycastHit hit, m_distance, ~0, QueryTriggerInteraction.Ignore)
+                && hit.rigidbody == null)
+                distance = Mathf.Max(1.2f, hit.distance);
+            return distance;
+        }
+
+        /// <summary>True if this hit is something the camera should stay in front of: solid, still, and wider than a pole.</summary>
+        bool Blocks(RaycastHit h, Car car)
+        {
+            Collider c = h.collider;
+            if (c == null || c.isTrigger) return false;
+            if (h.rigidbody != null || c.attachedRigidbody != null) return false;   // cars, people, props: they move on
+            if (c is CharacterController) return false;                               // the player and anyone else walking
+            int layer = c.gameObject.layer;
+            if (layer == 2 || layer == 4) return false;                               // Ignore Raycast, Water
+            if (player != null && c.transform.IsChildOf(player.transform)) return false;
+            if (car != null && c.transform.IsChildOf(car.transform)) return false;
+            if (c.GetComponentInParent<ParticleSystem>() != null) return false;
+            Vector3 e = c.bounds.extents;
+            // thin uprights (narrow in both horizontal directions) are let through, as GTA does
+            if (Mathf.Max(e.x, e.z) < ThinObstacle)
+                return false;
+            return true;
+        }
+
+        float PullIn(Vector3 target, Vector3 back, Car car)
+        {
+            float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
+            float limit = m_distance;
+            int n = Physics.SphereCastNonAlloc(target, 0.3f, back, s_camHits, m_distance, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                RaycastHit h = s_camHits[i];
+                if (h.distance <= 0f || !Blocks(h, car)) continue;   // distance 0: started inside it
+                limit = Mathf.Min(limit, Mathf.Max(1.2f, h.distance));
+            }
+            // bushes and tree crowns have no collider: stay out of them, so leaves never fill the screen
+            limit = Mathf.Min(limit, Mathf.Max(1.2f, Foliage.CameraClearance(target, back, m_distance)));
+            if (m_pulled < 0f) m_pulled = limit;
+            if (limit < m_pulled - 0.01f)
+            {
+                // something solid in the way: in at once, so the lens never goes through a wall
+                m_pulled = limit;
+                m_lastSnap = now;
+            }
+            else if (now - m_lastSnap > EaseOutDelay)
+            {
+                // clear for a moment: ease back out, gently (hysteresis, so a flickering hit cannot pump it)
+                m_pulled = Mathf.MoveTowards(m_pulled, limit, EaseOutSpeed * dt);
+            }
+            else if (limit < m_pulled)
+                m_pulled = limit;
+            return Mathf.Min(m_pulled, m_distance);
+        }
+
         void Awake()
         {
             m_camera = gameObject.AddComponent<Camera>();
@@ -683,19 +753,23 @@ if (parts.Length >= 12
             Vector3 back = rotation * Vector3.back;
 
             // keep the camera out of walls
-            float distance = m_distance;
-            if (Physics.SphereCast(target, 0.3f, back, out RaycastHit hit, m_distance, ~0, QueryTriggerInteraction.Ignore)
-                && hit.rigidbody == null)
-                distance = Mathf.Max(1.2f, hit.distance);
+            float distance = LegacyForTest ? LegacyPull(target, back) : PullIn(target, back, car);
+            CurrentDistance = distance;
 
             // field of view and shake: sprint and fall (on foot, out of the water)
             float wantFov = BaseFov, wantShake = 0f;
             Swimmer sw = car == null ? player.GetComponent<Swimmer>() : null;
+            // the sprint widening follows a smoothed ground speed above a jog, not the sprint flag: tapping
+            // B (or Shift) flips that flag several times a second, which pumped the lens in and out
+            float dtSpeed = Time.unscaledDeltaTime;
+            m_runSpeed = Mathf.Lerp(m_runSpeed, car == null ? player.GroundSpeed : 0f, 1f - Mathf.Exp(-2f * dtSpeed));
             if (car == null && (sw == null || !sw.Swimming))
             {
-                if (player.Sprinting)
+                if (LegacyForTest ? player.Sprinting : m_runSpeed > player.walkSpeed + 0.1f)
                 {
-                    float run = Mathf.Clamp01(player.GroundSpeed / Mathf.Max(1f, player.sprintSpeed));
+                    float run = LegacyForTest ? Mathf.Clamp01(player.GroundSpeed / Mathf.Max(1f, player.sprintSpeed))
+                        : Mathf.Clamp01(m_runSpeed / Mathf.Max(1f, player.sprintSpeed))
+                          * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(player.walkSpeed + 0.1f, player.walkSpeed + 0.9f, m_runSpeed));   // eases in just above a walk, so the edge cannot pump
                     wantFov = Mathf.Lerp(BaseFov, SprintFov, run);
                     wantShake = 0.22f * run;
                 }

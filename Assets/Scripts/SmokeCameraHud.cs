@@ -1,0 +1,411 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+#endif
+
+namespace PalmCity
+{
+    /// <summary>
+    /// Playtest fixes: the camera no longer zooms in and out on its own (thin posts, people and triggers ignored, a
+    /// pull-in with hysteresis, a smoothed sprint lens, LT aim with hysteresis), and the HUD keeps every message inside
+    /// the safe area and clear of the money and clock, with the cheat list in its own scrolling panel.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        struct CamTrace
+        {
+            public int distReversals, fovReversals, snaps;
+            public float maxFovRate;
+            public string Text => $"distReversals={distReversals} fovReversals={fovReversals} snaps={snaps} maxFovRate={maxFovRate:F0}deg/s";
+        }
+
+        /// <summary>Counts direction changes (with a minimum swing) in a series: zooming in and out again.</summary>
+        static int Reversals(List<float> v, float swing)
+        {
+            if (v.Count < 3) return 0;
+            int count = 0, dir = 0;
+            float ext = v[0];
+            for (int i = 1; i < v.Count; i++)
+            {
+                float x = v[i];
+                if (dir == 0)
+                {
+                    if (x - ext >= swing) { dir = 1; ext = x; }
+                    else if (ext - x >= swing) { dir = -1; ext = x; }
+                }
+                else if (dir > 0)
+                {
+                    if (x > ext) ext = x;
+                    else if (ext - x >= swing) { count++; dir = -1; ext = x; }
+                }
+                else
+                {
+                    if (x < ext) ext = x;
+                    else if (x - ext >= swing) { count++; dir = 1; ext = x; }
+                }
+            }
+            return count;
+        }
+
+        static bool RectInside(Rect inner, Rect outer) =>
+            inner.xMin >= outer.xMin - 0.5f && inner.yMin >= outer.yMin - 0.5f && inner.xMax <= outer.xMax + 0.5f && inner.yMax <= outer.yMax + 0.5f;
+
+        static string RectJson(string name, Rect r, string text = null)
+        {
+            string t = text == null ? "null" : "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+            return $"{{\"name\":\"{name}\",\"x\":{r.x:F1},\"y\":{r.y:F1},\"w\":{r.width:F1},\"h\":{r.height:F1},\"text\":{t}}}";
+        }
+
+        IEnumerator CameraHudChecks(Game game, PlayerController player)
+        {
+            Hud hud = game.Hud;
+
+            // ---- 1. HUD layout on 16:9, 16:10 and ultrawide, with and without a notch-style safe area ----
+            var sizes = new (float w, float h, Rect safe)[]
+            {
+                (1280, 720, new Rect(0, 0, 1280, 720)), (1920, 1080, new Rect(0, 0, 1920, 1080)),
+                (1440, 900, new Rect(0, 0, 1440, 900)), (1680, 1050, new Rect(0, 0, 1680, 1050)),
+                (2560, 1080, new Rect(0, 0, 2560, 1080)), (3440, 1440, new Rect(0, 0, 3440, 1440)),
+                (5120, 1440, new Rect(0, 0, 5120, 1440)), (1512, 982, new Rect(0, 0, 1512, 950)),
+                (2560, 1080, new Rect(120, 0, 2320, 1080)),
+            };
+            string longText = CheatCodes.ListText;
+            var layoutFails = new List<string>();
+            int oldOverlaps = 0;
+            foreach (var sz in sizes)
+            {
+                Rect probeSafe = Hud.ComputeLayout(sz.w, sz.h, sz.safe, new[] { 1 }, CheatCodes.Count).toasts[0];
+                // about 11 px a character at the 20 pt bold message font
+                int longLines = Mathf.CeilToInt(longText.Length * 11f / Mathf.Max(1f, probeSafe.width));
+                Hud.Layout L = Hud.ComputeLayout(sz.w, sz.h, sz.safe, new[] { 1, longLines, 1, 2 }, CheatCodes.Count);
+                var named = new List<(string, Rect)> { ("money", L.money), ("clock", L.clock), ("speed", L.speed), ("banner", L.banner), ("cheats", L.cheatPanel) };
+                for (int i = 0; i < L.toasts.Length; i++) named.Add(("toast" + i, L.toasts[i]));
+                foreach (var (n, r) in named)
+                    if (!RectInside(r, L.safe)) layoutFails.Add($"{sz.w}x{sz.h} {n} outside safe area");
+                foreach (var (n, r) in named)
+                {
+                    if (n == "money" || n == "clock" || n == "speed") continue;
+                    if (r.Overlaps(L.money) || r.Overlaps(L.clock) || r.Overlaps(L.speed)) layoutFails.Add($"{sz.w}x{sz.h} {n} overlaps the money/clock/speed");
+                }
+                if (L.cheatPanel.height < Hud.CheatRowHeight * 5f) layoutFails.Add($"{sz.w}x{sz.h} cheat list too short ({L.cheatPanel.height:F0})");
+                // the old layout, for comparison: a full-width message row across the money
+                Rect oldToast = new Rect(0, 24, sz.w, 28), oldMoney = new Rect(sz.w - 420, 20, 400, 44);
+                if (oldToast.Overlaps(oldMoney)) oldOverlaps++;
+            }
+            Check("HUD text stays inside the safe area and off the money and clock (16:9, 16:10, ultrawide, notch)", layoutFails.Count == 0,
+                string.Join(" | ", layoutFails));
+            Check("the old HUD layout fails the same check (messages ran across the money)", oldOverlaps == sizes.Length, "old overlaps=" + oldOverlaps);
+
+            // ---- 2. the cheat list opens as a panel; a cheat shows a short centred "Cheat activated" that fades ----
+            game.SetPaused(true);
+            yield return null;
+            int toastsBefore = 0; foreach (string t in hud.ToastTexts) toastsBefore++;
+            hud.ActivateMenu(game, 2);
+            yield return null;
+            bool listToast = false; foreach (string t in hud.ToastTexts) if (t.Contains("HESOYAM")) listToast = true;
+            bool opened = hud.CheatsOpen;
+            hud.ActivateMenu(game, 2);
+            bool closed = !hud.CheatsOpen;
+            game.SetPaused(false);
+            yield return null;
+            Check("pause menu Cheat codes opens a list panel (no screen-wide message) and closes again", opened && closed && !listToast,
+                $"opened={opened} closed={closed} listToast={listToast}");
+            bool applied = CheatCodes.Apply("AFZLLQLL");
+            string banner = hud.ActiveBanner;
+            bool cheatToast = false; foreach (string t in hud.ToastTexts) if (t.StartsWith("Cheat activated")) cheatToast = true;
+            float start = Time.unscaledTime;
+            while (hud.ActiveBanner != null && Time.unscaledTime - start < 4f) yield return null;
+            float lasted = Time.unscaledTime - start;
+            Check("a cheat shows a short centred \"Cheat activated\" that fades in about 2 s", applied && banner == "Cheat activated" && !cheatToast && lasted > 1.6f && lasted < 2.4f,
+                $"banner='{banner}' toast={cheatToast} lasted={lasted:F2}s");
+
+            // layout pictures (rendered from these rects by Tools on the Mac): before and after, at 1280x720
+            Camera cam = Camera.main;
+            if (cam != null)
+            {
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                yield return new WaitForSeconds(0.5f);
+                Texture2D bg = RenderView(cam, cam.transform.position, cam.transform.position + cam.transform.forward * 10f, cam.fieldOfView, 1280, 720);
+                SaveShot(bg, "hud_layout_bg_1280x720.png");
+                Object.Destroy(bg);
+                var sb = new StringBuilder();
+                sb.Append("{\"w\":1280,\"h\":720,\"money\":\"$").Append(game.Me.Money.ToString("D8")).Append("\",\"clock\":\"").Append(game.Clock.ClockText).Append("\",");
+                sb.Append("\"before\":[").Append(RectJson("money", new Rect(860, 20, 400, 44))).Append(",").Append(RectJson("clock", new Rect(860, 70, 400, 30)))
+                  .Append(",").Append(RectJson("toast", new Rect(0, 24, 1280, 28), longText)).Append("],");
+                Hud.Layout L = Hud.ComputeLayout(1280, 720, new Rect(0, 0, 1280, 720), new int[0], CheatCodes.Count);
+                sb.Append("\"after\":[").Append(RectJson("money", L.money)).Append(",").Append(RectJson("clock", L.clock)).Append(",")
+                  .Append(RectJson("cheats", L.cheatPanel)).Append(",").Append(RectJson("banner", L.banner, "Cheat activated")).Append("],\"cheats\":[");
+                var entries = CheatCodes.Entries;
+                for (int i = 0; i < entries.Count; i++)
+                    sb.Append(i > 0 ? "," : "").Append("[\"").Append(entries[i].code).Append("\",\"").Append(entries[i].description).Append("\"]");
+                sb.Append("]}");
+                try { File.WriteAllText(Path.Combine(ShotFolder, "hud_layout.json"), sb.ToString()); } catch (System.Exception) { }
+            }
+
+            // ---- 3. the camera over a minute of walking, sprinting, aiming and driving: no zooming in and out ----
+#if ENABLE_INPUT_SYSTEM
+            InputSettings settings = InputSystem.settings;
+            var oldBackground = settings.backgroundBehavior;
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            Gamepad pad = InputSystem.AddDevice<Gamepad>("SmokeCameraPad");
+            pad.MakeCurrent();
+            GameInput.forcedPad = pad;
+            GameInput.overrideEnabled = false;
+
+            Vector3 origin = new Vector3(-2600f, 260f, 7800f);
+            var props = new List<GameObject>();
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "Smoke Camera Floor";
+            floor.transform.position = origin + new Vector3(0f, -0.5f, 150f);
+            floor.transform.localScale = new Vector3(120f, 1f, 420f);
+            floor.GetComponent<Renderer>().sharedMaterial = Prims.Mat(new Color(0.32f, 0.33f, 0.3f));
+            props.Add(floor);
+            // the street furniture the camera used to snap to: lamp posts and palm trunks beside the path,
+            // people (character controllers) and trigger volumes
+            for (int i = 0; i < 40; i++)
+            {
+                var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                pole.name = "Smoke Lamp Post";
+                pole.transform.position = origin + new Vector3(i % 2 == 0 ? 0.9f : 1.3f, 2f, 4f + i * 4f);
+                pole.transform.localScale = new Vector3(i % 3 == 0 ? 0.45f : 0.28f, 2f, i % 3 == 0 ? 0.45f : 0.28f);
+                props.Add(pole);
+                if (i % 5 == 2)
+                {
+                    var person = new GameObject("Smoke Bystander");
+                    person.transform.position = origin + new Vector3(1.1f, 1f, 6f + i * 4f);
+                    var cc = person.AddComponent<CharacterController>();
+                    cc.height = 1.8f; cc.radius = 0.3f;
+                    props.Add(person);
+                }
+                if (i % 7 == 3)
+                {
+                    var trig = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    trig.name = "Smoke Trigger";
+                    trig.transform.position = origin + new Vector3(1.5f, 2f, 5f + i * 4f);
+                    trig.transform.localScale = new Vector3(3f, 4f, 3f);
+                    trig.GetComponent<Collider>().isTrigger = true;
+                    trig.GetComponent<Renderer>().enabled = false;
+                    props.Add(trig);
+                }
+            }
+            // a roadside row of posts and palms for the drive
+            for (int i = 0; i < 60; i++)
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var p = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    p.name = "Smoke Road Post";
+                    p.transform.position = origin + new Vector3(-30f + side * 3.4f, 2f, 10f + i * 5f);
+                    p.transform.localScale = new Vector3(0.3f, 2f, 0.3f);
+                    props.Add(p);
+                }
+            Physics.SyncTransforms();
+            game.Arms.SetAmmo(new[] { 0, 200, 0, 0 });
+
+            var traces = new CamTrace[2];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                CameraRig.LegacyForTest = pass == 0;
+                string dir = Path.Combine(ShotFolder, "video", pass == 0 ? "cam_before" : "cam_after");
+                try { Directory.CreateDirectory(dir); foreach (string f in Directory.GetFiles(dir, "frame_*.jpg")) File.Delete(f); } catch (System.Exception) { }
+                int frame = 0;
+                float nextFrame = 0f;
+                var dist = new List<float>();
+                var fov = new List<float>();
+                float maxRate = 0f, lastFov = -1f;
+                int snaps = 0;
+                float lastDist = -1f;
+                game.Me.ClearWanted();
+                game.Heat.DismissAll();
+                player.Teleport(origin + new Vector3(0f, 0.1f, 0f), Quaternion.identity);
+                game.Rig.yaw = -15f;
+                game.Rig.pitch = 12f;
+                yield return new WaitForSeconds(1f);
+
+                System.Action sample = () =>
+                {
+                    float d = game.Rig.CurrentDistance, f = game.Rig.Fov, dt = Mathf.Max(1e-4f, Time.unscaledDeltaTime);
+                    if (lastDist >= 0f && lastDist - d > 0.5f) snaps++;
+                    if (lastFov >= 0f) maxRate = Mathf.Max(maxRate, Mathf.Abs(f - lastFov) / dt);
+                    lastDist = d; lastFov = f;
+                    dist.Add(d); fov.Add(f);
+                    if (cam != null && Time.time >= nextFrame && frame < 900)
+                    {
+                        nextFrame = Time.time + 1f / 15f;
+                        Transform ct = cam.transform;
+                        var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 960, 540);
+                        try { File.WriteAllBytes(Path.Combine(dir, "frame_" + frame.ToString("D4") + ".jpg"), tex.EncodeToJPG(80)); } catch (System.Exception) { }
+                        Object.Destroy(tex);
+                        frame++;
+                    }
+                };
+                Vector2 north = new Vector2(Mathf.Sin(15f * Mathf.Deg2Rad), Mathf.Cos(15f * Mathf.Deg2Rad));
+                var rng = new System.Random(7);
+
+                // walk (8 s), sprint by tapping B (8 s), walk aiming with LT resting about half way (7 s)
+                for (float t = 0f; t < 8f; t += Time.deltaTime) { CamPad(pad, ls: north * 0.55f); yield return null; sample(); }
+                for (float t = 0f; t < 8f; t += Time.deltaTime)
+                {
+                    var s = new GamepadState { leftStick = north };
+                    if ((int)(t / 0.22f) % 2 == 0) s = s.WithButton(GamepadButton.East);
+                    InputSystem.QueueStateEvent(pad, s);
+                    yield return null; sample();
+                }
+                game.Arms.Select(Weapons.Kind.Pistol);
+                for (float t = 0f; t < 7f; t += Time.deltaTime)
+                {
+                    float lt = 0.5f + ((float)rng.NextDouble() - 0.5f) * 0.14f + (t < 0.5f ? 0.1f : 0f);
+                    CamPad(pad, lt: lt, ls: north * 0.45f);
+                    yield return null; sample();
+                }
+                CamPad(pad);
+                game.Arms.Select(Weapons.Kind.Unarmed);
+                for (float t = 0f; t < 1.5f; t += Time.deltaTime) { yield return null; sample(); }
+
+                // drive past the roadside posts with a gentle weave (25 s)
+                Car car = Car.Spawn(VehicleClass.Sedan, origin + new Vector3(-30f, 0.4f, 4f), Quaternion.identity, 0);
+                car.Locked = false;
+                yield return new WaitForSeconds(0.4f);
+                player.Teleport(car.ExitPosition, Quaternion.identity);
+                yield return null;
+                player.EnterCar(car);
+                for (float t = 0f; t < 25f; t += Time.deltaTime)
+                {
+                    float steer = Mathf.Sin(t * 1.1f) * 0.35f;
+                    float rt = car.Speed < 14f ? 0.8f : 0.1f;
+                    // keep it between the posts
+                    float off = car.transform.position.x - (origin.x - 30f);
+                    steer = Mathf.Clamp(steer - off * 0.5f, -1f, 1f);
+                    CamPad(pad, rt: rt, ls: new Vector2(steer, 0f));
+                    yield return null; sample();
+                }
+                CamPad(pad);
+                if (player.CurrentCar != null) player.ExitCar();
+                yield return new WaitForSeconds(0.5f);
+                Tidy(car);
+
+                traces[pass] = new CamTrace
+                {
+                    distReversals = Reversals(dist, 0.3f),
+                    fovReversals = Reversals(fov, 1.5f),
+                    snaps = snaps,
+                    maxFovRate = maxRate,
+                };
+                Debug.Log($"SMOKE INFO: camera {(pass == 0 ? "before" : "after")} {traces[pass].Text} frames={frame} samples={dist.Count}");
+            }
+            CameraRig.LegacyForTest = false;
+            CamTrace after = traces[1], before = traces[0];
+            Check("the camera holds steady over a minute of walking, sprinting (tapped B), aiming (LT half way) and driving past posts",
+                after.distReversals <= 4 && after.fovReversals <= 4 && after.snaps <= 2, after.Text);
+            Check("the old camera fails the same measure (it zoomed in and out)",
+                before.distReversals > 4 || before.fovReversals > 4 || before.snaps > 2, before.Text);
+
+            // a real wall still pulls the camera in (it must never see through walls)
+            {
+                player.Teleport(origin + new Vector3(20f, 0.1f, 0f), Quaternion.identity);
+                game.Rig.yaw = 0f;
+                yield return new WaitForSeconds(0.5f);
+                var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                wall.transform.position = player.transform.position + new Vector3(0f, 2f, -3f);
+                wall.transform.localScale = new Vector3(8f, 4f, 0.4f);
+                props.Add(wall);
+                Physics.SyncTransforms();
+                yield return null;
+                yield return null;
+                float d = game.Rig.CurrentDistance;
+                Check("a wall behind you still pulls the camera in front of it", d < 3.1f, "distance=" + d.ToString("F2"));
+            }
+
+            // bushes have no collider: the camera must still never sit inside one with leaves filling the screen
+            {
+                var bushRoot = new GameObject("Smoke Bush Wall");
+                bushRoot.transform.position = origin + new Vector3(40f, 0f, 0f);
+                props.Add(bushRoot);
+                var brng = new System.Random(11);
+                Vector3[] spots = { new Vector3(0f, 0f, -6f), new Vector3(-1f, 0f, -5.2f), new Vector3(1f, 0f, -6.8f),
+                                    new Vector3(0f, 0f, -4.5f), new Vector3(-1.6f, 0f, -6.5f), new Vector3(1.6f, 0f, -5.5f) };
+                foreach (Vector3 sp in spots) Foliage.CreateBush(bushRoot.transform, sp, brng);
+                var leaves = new List<Renderer>(bushRoot.GetComponentsInChildren<Renderer>());
+                player.Teleport(bushRoot.transform.position + new Vector3(0f, 0.1f, 0f), Quaternion.identity);
+                game.Rig.yaw = 0f;
+                game.Rig.pitch = -8f;   // low, so the lens sits at bush height
+                yield return new WaitForSeconds(0.5f);
+                System.Func<float> leafShare = () =>
+                {
+                    Transform ct = Camera.main.transform;
+                    Vector3 eye = ct.position, at = ct.position + ct.forward * 10f;
+                    Color[] with = RenderPixels(eye, at, 320, 180);
+                    foreach (Renderer r in leaves) r.enabled = false;
+                    Color[] without = RenderPixels(eye, at, 320, 180);
+                    foreach (Renderer r in leaves) r.enabled = true;
+                    int ch = 0;
+                    for (int i = 0; i < with.Length; i++)
+                    {
+                        Color a = with[i], b = without[i];
+                        if ((Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f > 0.05f) ch++;
+                    }
+                    return ch / (float)with.Length;
+                };
+                CameraRig.LegacyForTest = true;
+                yield return new WaitForSeconds(1.5f);
+                float oldShare = leafShare();
+                bool oldInside = Foliage.InCrown(Camera.main.transform.position, 0.1f);
+                if (cam != null)
+                {
+                    Transform ct = cam.transform;
+                    var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 1600, 900);
+                    SaveShot(tex, "foliage_before.png");
+                    Object.Destroy(tex);
+                }
+                CameraRig.LegacyForTest = false;
+                yield return new WaitForSeconds(2.5f);
+                float newShare = leafShare();
+                bool newInside = Foliage.InCrown(Camera.main.transform.position, 0.1f);
+                float bd = game.Rig.CurrentDistance;
+                if (cam != null)
+                {
+                    Transform ct = cam.transform;
+                    var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 1600, 900);
+                    SaveShot(tex, "foliage_after.png");
+                    Object.Destroy(tex);
+                }
+                Debug.Log($"SMOKE INFO: camera in bushes before: leaves {oldShare:P0} of the screen, inside={oldInside}; after: {newShare:P0}, inside={newInside}, distance {bd:F2}");
+                Check("the bush wall reproduces the bug: the old camera sits inside a crown or leaves cover over 40% of the screen",
+                    oldInside || oldShare > 0.40f, $"old camera inside={oldInside} leaves={oldShare:P0}");
+                Check("the camera never sits inside a bush: leaves cover at most 40% of the screen and the lens is outside every crown",
+                    Foliage.CrownCount > 0 && newShare <= 0.40f && !newInside,
+                    $"leaves {newShare:P0} inside={newInside} distance={bd:F2} (old camera: {oldShare:P0}, inside={oldInside})");
+            }
+
+            foreach (GameObject g in props) if (g != null) Destroy(g);
+            GameInput.forcedPad = null;
+            InputSystem.RemoveDevice(pad);
+            settings.backgroundBehavior = oldBackground;
+            GameInput.overrideEnabled = true;
+            game.Arms.SetAmmo(null);
+#endif
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+#if ENABLE_INPUT_SYSTEM
+        /// <summary>Writes triggers and sticks into any pad layout.</summary>
+        static void CamPad(Gamepad pad, float lt = 0f, float rt = 0f, Vector2 ls = default, Vector2 rs = default)
+        {
+            using (StateEvent.From(pad, out InputEventPtr ev))
+            {
+                pad.leftTrigger.WriteValueIntoEvent(lt, ev);
+                pad.rightTrigger.WriteValueIntoEvent(rt, ev);
+                pad.leftStick.WriteValueIntoEvent(ls, ev);
+                pad.rightStick.WriteValueIntoEvent(rs, ev);
+                pad.buttonEast.WriteValueIntoEvent(0f, ev);
+                InputSystem.QueueEvent(ev);
+            }
+        }
+#endif
+    }
+}
