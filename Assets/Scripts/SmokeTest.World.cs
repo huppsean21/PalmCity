@@ -1053,6 +1053,8 @@ namespace PalmCity
                     GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, new Vector3(-693.5f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.Plain);
                     GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, new Vector3(-640f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick,
                         Mathf.Max(2f, Mathf.Round(9f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(4f / 3.2f)) / Prims.FacadeWindows);
+                    // colliders made this frame report empty bounds and are invisible to raycasts until physics syncs (ticket 213: size 0, nothing seen)
+                    Physics.SyncTransforms();
                     Bounds fb = flatWall.GetComponent<Collider>().bounds;
                     bool cutAcceptsBoth = fb.size.y >= 3.2f && Mathf.Max(fb.size.x, fb.size.z) >= 6f;
                     bool oldCutAccepts = fb.size.y >= 6f && Mathf.Max(fb.size.x, fb.size.z) >= 10f;
