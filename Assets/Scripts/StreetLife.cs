@@ -301,6 +301,12 @@ namespace PalmCity
                 Clutter += 4;
             }
 
+            // litter along both sidewalk lines (block-local, pavement top at curb)
+            StreetGrit.Along(root, new Vector3(-e + 4f, curb, -e + 2.2f), new Vector3(e - 4f, curb, -e + 2.2f), (int)h + 1, 30);
+            StreetGrit.Along(root, new Vector3(-e + 4f, curb, e - 2.2f), new Vector3(e - 4f, curb, e - 2.2f), (int)h + 2, 24);
+            StreetGrit.Along(root, new Vector3(-e + 2.2f, curb, -e + 4f), new Vector3(-e + 2.2f, curb, e - 4f), (int)h + 3, 20);
+            if (dist <= 3 && H01(h, 21) < 0.6f) StreetGrit.BagPile(root, new Vector3(e - 6f, curb, -(e - 2.4f)), (int)h + 4);
+
             // wooden utility poles every 15 m along the north kerb; wires span from pole to pole and across the road to the next block
             Color wood = new Color(0.30f, 0.24f, 0.18f);
             const float poleH = 8.6f;
@@ -312,6 +318,12 @@ namespace PalmCity
                 pole.SetParent(root, false);
                 pole.localPosition = new Vector3(x, curb, z);
                 Prims.Make(PrimitiveType.Cylinder, "Pole", pole, new Vector3(0f, poleH * 0.5f, 0f), new Vector3(0.24f, poleH * 0.5f, 0.24f), wood, false, Surface.Bark, 1f, 3f);
+                if (dist <= 3 && ((int)h + (int)x) % 2 == 0)
+                {
+                    Transform fh = new GameObject("Pole Flyers").transform; fh.SetParent(pole, false);
+                    fh.localRotation = Quaternion.Euler(0f, 180f, 0f);   // the pole's street side is -z here (the crossarms run along z)
+                    StreetGrit.PoleFlyers(fh, 0.12f, (int)h + (int)x * 5);
+                }
                 Prims.Box("Crossarm", pole, new Vector3(0f, poleH - 0.4f, 0f), new Vector3(0.12f, 0.12f, 1.9f), wood, false);
                 Prims.Box("Crossarm", pole, new Vector3(0f, poleH - 1.1f, 0f), new Vector3(0.12f, 0.12f, 1.4f), wood, false);
                 if (((int)h + (int)x) % 3 == 0)

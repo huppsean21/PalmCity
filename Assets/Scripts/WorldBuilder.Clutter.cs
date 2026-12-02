@@ -29,6 +29,10 @@ namespace PalmCity
             StreetLife.SignPost(root, new Vector3(r.xMin + 8f, curb, r.yMin + 1.6f), Color.white, new Color(0.75f, 0.1f, 0.08f), 180f);
             StreetLife.SignPost(root, new Vector3(r.xMax - 8f, curb, r.yMax - 1.6f), new Color(0.05f, 0.05f, 0.05f), Color.white, 0f);
             ClutterPlaced += 7;
+            // lived-in mess: litter along both sidewalk lines, bags beside the bins
+            StreetGrit.Along(root, new Vector3(r.xMin + 4f, curb, zs), new Vector3(r.xMax - 4f, curb, zs), hash * 31 + 7, 34);
+            StreetGrit.Along(root, new Vector3(r.xMin + 4f, curb, zn), new Vector3(r.xMax - 4f, curb, zn), hash * 17 + 3, 26);
+            if ((hash >> 5) % 3 != 0) StreetGrit.BagPile(root, new Vector3(r.xMin + 12f + span * 0.33f, curb, zs + 0.2f), hash + 11);
             if (busStops && (hash >> 14) % 3 == 0)
                 BusStop(root, new Vector3(r.center.x - 10f, curb, r.yMin + 2.6f));
             if (powerLines)
@@ -38,7 +42,14 @@ namespace PalmCity
                 for (float x = r.xMin + 3f; x <= r.xMax - 3f; x += Mathf.Max(18f, (r.width - 6f) / Mathf.Max(1, Mathf.RoundToInt((r.width - 6f) / 30f))))
                 {
                     Vector3 top = new Vector3(x, curb + 8.6f, r.yMax - 0.8f);
-                    Prims.Make(PrimitiveType.Cylinder, "Power Pole", root, new Vector3(x, curb + 4.4f, r.yMax - 0.8f), new Vector3(0.24f, 4.4f, 0.24f), PoleC, true, Surface.Bark);
+                    GameObject pw = Prims.Make(PrimitiveType.Cylinder, "Power Pole", root, new Vector3(x, curb + 4.4f, r.yMax - 0.8f), new Vector3(0.24f, 4.4f, 0.24f), PoleC, true, Surface.Bark);
+                    if ((hash + (int)x) % 3 != 0)
+                    {
+                        // flyers on the pole's street side, in a scale-free holder (the pole is scaled, so they hang off root)
+                        Transform fh = new GameObject("Pole Flyers").transform; fh.SetParent(root, false);
+                        fh.localPosition = new Vector3(x, curb, r.yMax - 0.8f); fh.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                        StreetGrit.PoleFlyers(fh, 0.12f, hash + (int)x * 5);
+                    }
                     Prims.Box("Cross Arm", root, top, new Vector3(0.12f, 0.12f, 1.9f), PoleC, false, Surface.Bark);
                     if (!first)
                         for (int w = -1; w <= 1; w += 2)
