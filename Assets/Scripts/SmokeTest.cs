@@ -3379,6 +3379,8 @@ namespace PalmCity
         }
 
         /// <summary>The player at a slow walk, a run and a sprint, then a pedestrian walking: foot slide and hip twist.</summary>
+        static bool GaitWants(string section) => s_travRequest == null || !s_travRequest.Contains("gait.") || s_travRequest.Contains("gait." + section);
+
         IEnumerator GaitChecks(Game game, PlayerController player)
         {
             FaceYaw(game, player, game.City.PlayerSpawn, 0f);   // camera and look yaw too: the stick is camera-relative (trav7: the car walk left them pointing at a door)
@@ -3498,6 +3500,53 @@ namespace PalmCity
             Check("player steps match ground speed in every 1.6 s window, not just on average (worst window under 10% walk and run, 25% sprint)", windowOk, windowResults.ToString());
             Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift at walk and run)", worstYaw < 10f && sideOk,
                 $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
+
+            // a sprint that starts with the stick well off facing: San Andreas turns into the new heading first
+            if (GaitWants("sprintturn"))
+            {
+                var turnDetail = new System.Text.StringBuilder();
+                bool turnFaceOk = true, turnSlideOk = true;
+                foreach (float offDeg in new[] { 90f, 160f })
+                {
+                    ToTrack(game, player);
+                    player.RestoreBreath();
+                    GameInput.overrideMove = Vector2.zero;
+                    GameInput.overrideSprint = false;
+                    // body faces off the road, stick (look yaw 0) points down the long straight so the sprint after the
+                    // pivot has a clear run, not a shop front a few metres to the side
+                    player.Teleport(player.transform.position, Quaternion.Euler(0f, offDeg, 0f));
+                    player.lookYaw = 0f;
+                    if (game.Rig != null) game.Rig.yaw = 0f;
+                    yield return new WaitForSeconds(0.4f);
+                    Vector3 stickDir = Vector3.forward;
+                    float startedOff = Vector3.Angle(Flat(player.transform.forward), stickDir);
+                    GaitOf(player).Restart();
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    GameInput.overrideSprint = true;
+                    float t0 = Time.time, facedAt = -1f;
+                    while (Time.time - t0 < 3.2f)
+                    {
+                        float ang = Vector3.Angle(Flat(player.transform.forward), stickDir);
+                        if (facedAt < 0f && ang <= 20f) facedAt = Time.time - t0;
+                        yield return null;
+                    }
+                    float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out _, out int nWin, out float winAt, out string perWin);
+                    float slide = GaitOf(player).Measure(out string detail, out _, out _);
+                    bool faced = facedAt >= 0f && facedAt <= 0.6f;
+                    bool slides = slide >= 0f && slide < 0.25f && worstWin >= 0f && worstWin < 0.25f;
+                    turnFaceOk &= faced;
+                    turnSlideOk &= slides;
+                    Debug.Log($"SMOKE INFO: gait sprintturn {offDeg:F0} deg: started {startedOff:F0} deg off, faced the stick at {(facedAt < 0f ? -1f : facedAt):F2} s, slide={slide:F2} window={worstWin:F2}@{winAt:F1}s/{nWin} | {perWin} | {detail}");
+                    turnDetail.Append($"[{offDeg:F0} deg: started {startedOff:F0} off, faced at {(facedAt < 0f ? -1f : facedAt):F2} s, slide={slide:F2}, window={worstWin:F2}] ");
+                    GameInput.overrideMove = Vector2.zero;
+                    GameInput.overrideSprint = false;
+                    yield return new WaitForSeconds(0.3f);
+                }
+                Check("Sprint: starting with the stick 90 or 160 degrees off facing, the body turns to the stick within 0.6 s (within 20 deg) and planted-foot slide stays under 25%",
+                    turnFaceOk && turnSlideOk, turnDetail.ToString());
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.2f);
+            }
 
             // a pedestrian walking a pavement
             Pedestrians people = game.People;

@@ -207,6 +207,10 @@ namespace PalmCity
         // sprinting uses up breath, more so when tapping, that comes back while not sprinting.
         public const float Accel = 16f, Decel = 16f;
         public const float WalkTurn = 720f, JogTurn = 520f, SprintTurn = 320f;
+        /// <summary>How quickly the body pivots when the stick is well off the way it faces. San Andreas turns
+        /// into the new heading first, then the stride builds; the slow sprint-turn rate would skate the planted foot
+        /// (trav7: 2.5 m/s slide starting a sprint 90°+ off facing).</summary>
+        public const float PivotTurn = 840f;
         /// <summary>The share of sprintSpeed (the tapped top speed) that a held sprint reaches: 6.7 of 9.5.</summary>
         public const float HeldSprintShare = CharacterKit.SprintClipSpeed / 9.5f;
 
@@ -591,13 +595,19 @@ namespace PalmCity
             Vector3 forward = transform.forward;
             if (dir.sqrMagnitude > 0.0025f && !locked && !committed)
             {
-                // turn toward the stick; a sharp turn sheds speed first (the weight of the body)
+                // turn toward the stick. A sharp change turns the body into the new heading first (San Andreas):
+                // you don't keep a sprint stride while the planted foot skates sideways.
                 float off = Vector3.Angle(forward, dir);
-                target *= Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(70f, 170f, off));
+                target *= Mathf.Lerp(1f, 0f, Mathf.InverseLerp(40f, 90f, off));
                 float rate = m_groundSpeed < CharacterKit.RunClipSpeed
                     ? Mathf.Lerp(WalkTurn, JogTurn, Mathf.InverseLerp(CharacterKit.WalkClipSpeed, CharacterKit.RunClipSpeed, m_groundSpeed))
                     : Mathf.Lerp(JogTurn, SprintTurn, Mathf.InverseLerp(CharacterKit.RunClipSpeed, sprintSpeed, m_groundSpeed));
+                if (off > 45f)
+                    rate = Mathf.Lerp(rate, PivotTurn, Mathf.InverseLerp(45f, 90f, off));
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), rate * dt);
+                // leftover sprint speed would carry the body sideways through the pivot
+                if (off > 70f)
+                    m_groundSpeed = Mathf.Min(m_groundSpeed, Mathf.Max(target, CharacterKit.WalkClipSpeed * 0.25f));
             }
             else if (locked && Fists.Target != null)
             {
