@@ -905,8 +905,11 @@ namespace PalmCity
             {
                 if (Driver == player)
                 {
+                    // a non-explosive wreck throws the driver out badly hurt, but it is not a blast:
+                    // crash damage already floors at 1 hp ("belted in: well short of deadly in one hit"),
+                    // and a raw -= 60 on top of that made a police ram an instant Wasted (INT-D4 / tour INT-T1)
                     player.ExitCar();
-                    player.health -= 60f;
+                    player.health = Mathf.Max(1f, player.health - 60f);
                 }
                 else if (player.CurrentCar == null && Vector3.Distance(player.transform.position, transform.position) < 7f)
                 {
