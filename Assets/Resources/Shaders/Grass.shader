@@ -7,8 +7,9 @@ Shader "PalmCity/Grass"
         _BaseColor ("Root colour", Color) = (0.06, 0.17, 0.04, 1)
         _TipColor ("Tip colour", Color) = (0.30, 0.47, 0.16, 1)
         _DryColor ("Dry patch colour", Color) = (0.52, 0.47, 0.26, 1)
-        _LushColor ("Lush patch tip colour", Color) = (0.15, 0.42, 0.08, 1)
+        _LushColor ("Lush patch tip colour", Color) = (0.10, 0.40, 0.06, 1)
         _SoilColor ("Worn earth patch colour", Color) = (0.36, 0.27, 0.15, 1)
+        _BleachColor ("Sun-bleached yellow-green patch tip colour", Color) = (0.47, 0.52, 0.20, 1)
         _Wind ("Wind strength", Float) = 0.22
     }
     SubShader
@@ -26,6 +27,7 @@ Shader "PalmCity/Grass"
         fixed4 _DryColor;
         fixed4 _LushColor;
         fixed4 _SoilColor;
+        fixed4 _BleachColor;
         float _Wind;
 
         struct Input
@@ -35,6 +37,7 @@ Shader "PalmCity/Grass"
             float dry;
             float lush;
             float soil;
+            float mid;
         };
 
         float vnoise (float2 q)
@@ -75,14 +78,19 @@ Shader "PalmCity/Grass"
             float d = frac(sin(dot(i0 + float2(1, 1), float2(127.1, 311.7))) * 43758.5453);
             o.dry = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
             // two more scales of the same ground-space noise: lush deep-green and yellow-olive patches a few metres across, and bare earth patches
-            o.lush = vnoise(worldPos.xz * 0.14 + 17.3) * 0.65 + vnoise(worldPos.xz * 0.41 + 3.1) * 0.35;
+            o.lush = vnoise(worldPos.xz * 0.30 + 17.3) * 0.6 + vnoise(worldPos.xz * 0.85 + 3.1) * 0.4;   // patches 1.2-3.5 m: a lawn view crosses dozens (at 7 m the whole probe view sat in one patch, std 0.012)
+            o.mid = vnoise(worldPos.xz * 0.19 + 31.4) * 0.6 + vnoise(worldPos.xz * 0.57 + 7.7) * 0.4;
             o.soil = vnoise(worldPos.xz * 0.085 + 53.7) * 0.7 + vnoise(worldPos.xz * 0.30 + 9.9) * 0.3;
         }
 
         void surf (Input IN, inout SurfaceOutput o)
         {
-            fixed3 tip = lerp(_TipColor.rgb, _LushColor.rgb, smoothstep(0.38, 0.62, IN.lush));
-            tip = lerp(tip, _DryColor.rgb, smoothstep(0.45, 0.85, IN.dry) * (0.6 + 0.4 * IN.tint));
+            // a lawn is patchy: deep lush green, ordinary green and sun-bleached yellow-green in patches 4-12 m across (ticket 219 lawn: one even green, std 0.012)
+            float lushW = smoothstep(0.40, 0.58, IN.lush);
+            float bleachW = smoothstep(0.44, 0.62, IN.mid) * (1.0 - lushW);
+            fixed3 tip = lerp(_TipColor.rgb, _LushColor.rgb, lushW);
+            tip = lerp(tip, _BleachColor.rgb, bleachW);
+            tip = lerp(tip, _DryColor.rgb, smoothstep(0.62, 0.90, IN.dry) * (0.6 + 0.4 * IN.tint));
             tip = lerp(tip, _TipColor.rgb * fixed3(0.8, 1.05, 0.8), smoothstep(0.3, 0.05, IN.dry) * 0.5);
             float soilW = smoothstep(0.60, 0.74, IN.soil);
             tip = lerp(tip, _SoilColor.rgb * (0.85 + 0.3 * IN.tint), soilW * 0.75);

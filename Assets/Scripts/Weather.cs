@@ -242,9 +242,11 @@ namespace PalmCity
                 }
                 if (sky.HasProperty("_Exposure"))
                 {
-                    // the photo sky's exposure is set once when it is built, so scale from that, never compound
+                    // the photo sky's exposure is set once when it is built, so scale from that, never compound.
+                    // A storm is rain 1 AND storm 1, and the two used to ADD (1 - 0.55 - 0.42 = 0.03): the whole storm sky rendered 0-15 of 255, the black hole in the
+                    // storm still. They overlap now: rain alone 0.45 at full, a storm 0.58.
                     if (m_skyExposure < 0f || m_sky != sky) { m_sky = sky; m_skyExposure = sky.GetFloat("_Exposure"); }
-                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.55f * RainAmount - 0.42f * StormAmount) * (1f - 0.16f * duskW * (1f - night)));
+                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.55f * Mathf.Max(RainAmount, 0.76f * StormAmount)) * (1f - 0.16f * duskW * (1f - night)));
                 }
                 sky.SetFloat("_Flash", Flash);
                 sky.SetFloat("_HazeAmount", 0.55f + 0.4f * FogAmount + 0.25f * Haze);   // the low sky meets the thicker brown distance haze
