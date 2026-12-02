@@ -1054,17 +1054,20 @@ namespace PalmCity
                     // the fixed spot in the country field was never seen in tickets 213 and 219 (a ray from 11 m out hit something else first, or the
                     // ground there is not at y=0), so each wall goes on open ground found by a search: flat ground, 36 x 10 x 36 m of free air around it
                     Vector3 spotA = FindOpenGround(game.City != null ? game.City.PlayerSpawn : Vector3.zero, Vector3.zero, out string spotWhyA);
-                    Vector3 spotB = spotA; string spotWhyB = "same spot, one after the other (ticket 221: two spots 70 m apart lit the flat wall differently from the brick one, flat std 0.097)";
-                    GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, spotA + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.Plain);
-                    GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, spotB + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick,
-                        Mathf.Max(2f, Mathf.Round(9f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(4f / 3.2f)) / Prims.FacadeWindows);
+                    // the 9 x 4 x 9 m house is what the size cut is proven on; the material probe then looks at a 26 x 16 x 6 m wall of the same two materials, which fills the
+                    // 60 degree view from 11 m (a 9 m house fills a quarter of it, and the beach sand around it was counted as brick-coloured blocks: flat std 0.096 at ticket 223)
+                    Vector3 spotB = spotA; string spotWhyB = "same ground, one wall at a time";
+                    GameObject house = Prims.Box("Control 9x4x9 house", ctrlRoot, spotA + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick);
+                    GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, spotA + new Vector3(0f, 8.1f, 0f), new Vector3(26f, 16f, 6f), brickC, true, Surface.Plain);
+                    GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, spotB + new Vector3(0f, 8.1f, 0f), new Vector3(26f, 16f, 6f), brickC, true, Surface.FacadeBrick,
+                        Mathf.Max(2f, Mathf.Round(26f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(16f / 3.2f)) / Prims.FacadeWindows);
                     // colliders made this frame report empty bounds and are invisible to raycasts until physics syncs (ticket 213: size 0, nothing seen)
-                    Physics.SyncTransforms();
-                    Bounds fb = flatWall.GetComponent<Collider>().bounds;
+                    flatWall.SetActive(false); realWall.SetActive(false); Physics.SyncTransforms();
+                    Bounds fb = house.GetComponent<Collider>().bounds;
                     bool cutAcceptsBoth = fb.size.y >= 3.2f && Mathf.Max(fb.size.x, fb.size.z) >= 6f;
                     bool oldCutAccepts = fb.size.y >= 6f && Mathf.Max(fb.size.x, fb.size.z) >= 10f;
-                    // one wall at a time on the same ground: same light, same shadows, same camera
-                    realWall.SetActive(false); Physics.SyncTransforms();
+                    house.SetActive(false);
+                    flatWall.SetActive(true); Physics.SyncTransforms();
                     bool flatSeen = BrickFaceProbe(flatWall.GetComponent<Collider>(), out float flatStd, out int flatBlocks, out string flatLog, out bool _, out Vector3 _, out Vector3 _, 3f);
                     flatWall.SetActive(false); realWall.SetActive(true); Physics.SyncTransforms();
                     bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _, 3f);

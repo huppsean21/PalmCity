@@ -265,15 +265,17 @@ namespace PalmCity
                 float lum = color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
                 // a near-black road tile (lum ~0.04) must not be darkened further by day: wet asphalt keeps its albedo and gains a sheen, and the 17:00 rain road was
                 // rendering ~0.13 (a San Andreas rain road is a readable medium grey). Only dark materials get the lift; pale ones still take wetDark and paleCap.
-                float darkW = 1f - Mathf.SmoothStep(0.08f, 0.20f, lum);
-                float wetF = Mathf.Lerp(wetDark, 1.25f, darkW * dayWet);
+                // ticket 222 VISGROUND: the road is the 'Road' slab, a 0.52 tint over a dark photo, so lum alone never identified it; asphalt, road and crosswalk surfaces are
+                // named here. By day they keep their dry albedo in the rain (the wet look comes from gloss and the mirror pass, not from a black tile).
+                bool roadLike = lum < 0.08f || (Prims.SurfaceOf(mat, out Surface wsf) && (wsf == Surface.Road || wsf == Surface.Asphalt || wsf == Surface.Crosswalk));
+                float wetF = roadLike ? Mathf.Lerp(wetDark, 1.0f, dayWet) : wetDark;
                 float target = Mathf.Min(lum * wetF, paleCap);
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
                 // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
                 float scale = Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
                 // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
                 float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
-                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(0.72f, 0.55f, pale), dayWet);
+                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(roadLike ? 0.45f : 0.72f, 0.55f, pale), dayWet);   // rain roads are glossy but not mirrors: the mirror pass and the probe carry the reflections
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
                 mat.color = color * scale;
             }
