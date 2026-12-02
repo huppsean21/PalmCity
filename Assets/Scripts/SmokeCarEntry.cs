@@ -108,6 +108,58 @@ namespace PalmCity
             Check("CarSolid: walking and sprinting into a parked car from the rear, front, side and corners never ends inside its footprint (the body stays 0.2 m or more outside it)",
                 runs == 10 && inside == 0, $"runs={runs}, inside={inside}, worst depth {worst:F2} m: {detail}");
             Check("CarSolid: every one of those runs really reached the car (it was met, not missed)", runs == 10 && notReached == 0, $"notReached={notReached}");
+
+            // the street's own kerb cars (static solid boxes, nose to tail along the kerbs): run into the side of a few from the road side
+            GameObject holderGo = GameObject.Find("Kerb Cars");
+            int kerbRuns = 0, kerbInside = 0, kerbNoBox = 0, kerbTried = 0;
+            var kd = new StringBuilder();
+            if (holderGo != null)
+            {
+                Vector3 around = game.City.PlayerSpawn;
+                var list = new List<Transform>();
+                foreach (Transform c in holderGo.transform) list.Add(c);
+                list.Sort((x, y) => (x.position - around).sqrMagnitude.CompareTo((y.position - around).sqrMagnitude));
+                foreach (Transform kc in list)
+                {
+                    if (kerbRuns >= 4 || kerbTried >= 40) break;
+                    kerbTried++;
+                    BoxCollider bc = kc.GetComponent<BoxCollider>();
+                    if (bc == null || !bc.enabled || bc.isTrigger) { kerbNoBox++; continue; }
+                    for (int sgn = -1; sgn <= 1 && kerbRuns < 4; sgn += 2)
+                    {
+                        Vector3 dir = kc.right * sgn;
+                        Vector3 st = Occupant.Grounded(kc.position + dir * (bc.size.x * 0.5f + 5.5f));
+                        if (Physics.CheckCapsule(st + Vector3.up * 0.5f, st + Vector3.up * 1.5f, 0.4f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                        if (!Physics.Raycast(st + Vector3.up * 1f, -dir, out RaycastHit hit, 9f, ~0, QueryTriggerInteraction.Ignore) || hit.collider != bc) continue;
+                        player.Teleport(st, Quaternion.LookRotation(-dir));
+                        float yawTo = Quaternion.LookRotation(-dir).eulerAngles.y;
+                        player.lookYaw = yawTo;
+                        if (game.Rig != null) game.Rig.yaw = yawTo;
+                        player.RestoreBreath();
+                        yield return new WaitForSeconds(0.3f);
+                        float deepest = -99f, nearest = 99f, tk = Time.time;
+                        while (Time.time - tk < 2.6f)
+                        {
+                            GameInput.overrideMove = new Vector2(0f, 1f);
+                            GameInput.overrideSprint = true;
+                            player.lookYaw = yawTo;
+                            if (game.Rig != null) game.Rig.yaw = yawTo;
+                            yield return null;
+                            Vector3 l = kc.InverseTransformPoint(player.transform.position);
+                            float d = Mathf.Min(bc.size.x * 0.5f - Mathf.Abs(l.x), bc.size.z * 0.5f - Mathf.Abs(l.z));
+                            deepest = Mathf.Max(deepest, d);
+                            nearest = Mathf.Min(nearest, -d);
+                        }
+                        TravReset();
+                        kerbRuns++;
+                        bool inKerb = deepest > -0.2f;
+                        if (inKerb) kerbInside++;
+                        kd.Append($"[{kc.name} {kc.position.x:F0},{kc.position.z:F0}: deepest {deepest:F2} m{(inKerb ? " INSIDE" : "")}, nearest {nearest:F2} m] ");
+                    }
+                }
+            }
+            Check("CarSolid: sprinting into the side of the street's own kerb cars from the road side never ends inside them (4 runs, each one reached the car)",
+                holderGo != null && kerbRuns == 4 && kerbInside == 0, $"kerbCarsFound={(holderGo != null ? holderGo.transform.childCount : 0)}, runs={kerbRuns}, inside={kerbInside}, withoutBox={kerbNoBox}: {kd}");
             ToTrack(game, player);
             yield return new WaitForSeconds(0.3f);
         }
