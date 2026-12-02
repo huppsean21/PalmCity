@@ -165,6 +165,13 @@ namespace PalmCity
             Check("INT-B3 an overturned police car: the officer climbs out within 6 s (or the car is back on its wheels)" + tag,
                 seatedFirst && resolved && (o == null || o.Seated || (oy > -0.5f && oy < 2.5f)),
                 $"seated first={seatedFirst} resolved={resolved} t={t:F1} upright={(cop != null && cop.Car != null ? cop.Car.transform.up.y : 0f):F2} officerOut={(o != null && !o.Seated)} officerY={oy:F2} overturns={(cop != null ? cop.Overturns : 0)}");
+            // INT-B3b (ticket 107): a tumble can knock the officer out of the seat (Car.Scram used to start a 10 s flee)
+            // before the 1.2 s "going nowhere" climb-out ran, so Overturns stayed 0 and Busy stayed true. This check
+            // requires the overturn to be counted and the officer to be on their feet, free to act.
+            bool free = o != null && !o.Seated && !o.Busy && o.Out && oy > -0.5f && oy < 2.5f;
+            Check("INT-B3b an officer knocked out of the seat by a tumble still counts as an overturn climb-out, and is on their feet and free to act within 6 s" + tag,
+                seatedFirst && (cop != null && cop.Overturns >= 1) && free,
+                $"overturns={(cop != null ? cop.Overturns : 0)} seated={(o != null && o.Seated)} busy={(o != null && o.Busy)} onFoot={(o != null && o.Out)} officerY={oy:F2} t={t:F1}");
             game.Me.ClearWanted();
             heat.DismissAll();
             if (floor != null) Object.Destroy(floor);

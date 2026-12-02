@@ -543,6 +543,14 @@ namespace PalmCity
             if (chasing)
                 m_lamp.color = Mathf.Repeat(Time.time * 3f, 1f) < 0.5f ? new Color(1f, 0.1f, 0.1f) : new Color(0.15f, 0.3f, 1f);
 
+            // if a tumble or crash already knocked the officer out of the seat (or left them mid-flee), this is
+            // still an overturn climb-out: count it, stop a flee so they are free to act, then the car waits (INT-B3)
+            bool overturned = Car != null && Car.transform.up.y < 0.35f;
+            if (overturned && Officer != null && (!Officer.Seated || Officer.Busy) && Overturns == 0)
+                Overturns++;
+            if (overturned && Officer != null && Officer.Busy && !Officer.OnFootChase)
+                Officer.FinishExit();
+
             // the officer is out of the car (chasing on foot, or dragged out): the car waits
             if (Officer != null && !Officer.Seated)
             {

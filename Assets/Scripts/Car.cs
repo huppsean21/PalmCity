@@ -758,7 +758,10 @@ namespace PalmCity
                     CrashFx.Sparks(collision.GetContact(0).point, collision.GetContact(0).normal, impact);
                 if (impact > 16f)
                     BreakLights();
-                if (NpcDriver != null && impact > 11f && Game.Instance != null)
+                // civilians bail and run; a police officer stays put so the overturn climb-out (INT-B3) can get them
+                // onto the suspect's trail. Scram starts a 10 s flee that keeps Busy true and leaves the seat, so
+                // Wanted never counted an Overturn and the officer was still fleeing when the test looked.
+                if (NpcDriver != null && impact > 11f && Game.Instance != null && NpcDriver.role != Occupant.Role.Cop)
                     NpcDriver.Scram(Game.Instance.Player);
             }
             // GTA V: a hard crash hurts the player at the wheel too (belted in: well short of deadly in one hit)

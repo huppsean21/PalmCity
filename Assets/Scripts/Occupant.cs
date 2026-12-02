@@ -451,6 +451,23 @@ namespace PalmCity
 
         // ---- getting in and out ----
 
+        /// <summary>
+        /// Stops a flee or other long exit and leaves them standing, free to act. An officer knocked out of an
+        /// overturned car (INT-B3) must not stay Busy fleeing for 10 s.
+        /// </summary>
+        public void FinishExit()
+        {
+            if (m_routine != null) { StopCoroutine(m_routine); m_routine = null; }
+            if (phase == Phase.Seated || phase == Phase.Climbing)
+            {
+                LeaveSeat();
+                Body.SetSeated(0f);
+                SnapToGround();
+            }
+            if (phase != Phase.Down && !Dead)
+                phase = Phase.OnFoot;
+        }
+
         /// <summary>Climbs out through their door and stands beside the car.</summary>
         public void GetOut(System.Action then = null) { Run(GetOutRoutine(then)); }
 
