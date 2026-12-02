@@ -1,5 +1,6 @@
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace PalmCity
 {
@@ -14,6 +15,10 @@ namespace PalmCity
         public int width = 960, height = 540, fps = 30;
         /// <summary>Folder under DevLog the frames go to (a reel can record several clips, one folder each).</summary>
         public string folder = "video";
+        /// <summary>True: do NOT lock game time (no Time.captureFramerate). Every rendered frame is read back asynchronously as raw RGBA
+        /// (f00000.rgba...) with its real timestamp in times.txt (frame index, seconds since Begin, game frame ms), so the clip plays
+        /// at the speed the machine really ran and a hitch is visible. Overhead: one extra render of the camera per frame.</summary>
+        public bool realTime;
         public int Frames { get; private set; }
         public bool Recording { get; private set; }
         /// <summary>Milliseconds the last capture (render, read-back, JPEG) took: recording overhead, not game cost.</summary>
@@ -22,6 +27,8 @@ namespace PalmCity
         string m_dir;
         RenderTexture m_rt;
         Texture2D m_tex;
+        double m_t0;
+        readonly System.Text.StringBuilder m_times = new System.Text.StringBuilder();
 
         public void Begin()
         {
@@ -31,7 +38,13 @@ namespace PalmCity
             if (m_rt != null) m_rt.Release();
             m_rt = new RenderTexture(width, height, 24) { antiAliasing = 2 };
             m_tex = new Texture2D(width, height, TextureFormat.RGB24, false);
-            Time.captureFramerate = fps;
+            if (realTime)
+            {
+                foreach (string f in Directory.GetFiles(m_dir, "f*.rgba")) File.Delete(f);
+                m_times.Clear();
+                m_t0 = Time.realtimeSinceStartupAsDouble;
+            }
+            else Time.captureFramerate = fps;
             Frames = 0;
             Recording = true;
         }
@@ -39,7 +52,12 @@ namespace PalmCity
         public void End()
         {
             Recording = false;
-            Time.captureFramerate = 0;
+            if (realTime)
+            {
+                AsyncGPUReadback.WaitAllRequests();
+                File.WriteAllText(Path.Combine(m_dir, "times.txt"), $"# {width}x{height} rgba; frame, real seconds since start, game frame ms\n" + m_times);
+            }
+            else Time.captureFramerate = 0;
         }
 
         void LateUpdate()
@@ -52,6 +70,19 @@ namespace PalmCity
             cam.targetTexture = m_rt;
             cam.Render();
             cam.targetTexture = was;
+            if (realTime)
+            {
+                int idx = Frames++;
+                m_times.Append(idx).Append(' ').Append((Time.realtimeSinceStartupAsDouble - m_t0).ToString("F4")).Append(' ').Append((Time.unscaledDeltaTime * 1000f).ToString("F2")).Append('\n');
+                string path = Path.Combine(m_dir, $"f{idx:D5}.rgba");
+                AsyncGPUReadback.Request(m_rt, 0, TextureFormat.RGBA32, req =>
+                {
+                    if (req.hasError) { Debug.Log($"SMOKE INFO: rt readback error frame {idx}"); return; }
+                    File.WriteAllBytes(path, req.GetData<byte>().ToArray());
+                });
+                LastCaptureMs = (float)m_watch.Elapsed.TotalMilliseconds;
+                return;
+            }
             RenderTexture.active = m_rt;
             m_tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
             m_tex.Apply();

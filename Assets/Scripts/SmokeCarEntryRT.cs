@@ -1,0 +1,129 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// "carentry.realtime": getting into a car recorded as a player would see it. No Time.captureFramerate, real timestamps:
+    /// every frame is the game's own frame at the machine's own speed, so a hitch shows in the clip and in the numbers.
+    /// Run it as an exclusive ticket (PC_EXCLUSIVE=1) so no other Unity or test steals the machine. Four entries (three driver
+    /// entries: beside the door, from behind, from the far side; one passenger entry) are played twice: pass A with nothing
+    /// recording (the game's own frame times), pass B with the real-time recorder on (the clip; its capture overhead shows in
+    /// the numbers). Frame times are Time.unscaledDeltaTime per frame; p50/p95/p99/max are nearest-rank percentiles.
+    /// Info only apart from "all four entries end seated": the smoothness judgement is by eye against San Andreas.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        sealed class RtResult
+        {
+            public string label; public bool entered; public readonly List<float> dts = new List<float>();
+        }
+
+        static float Pct(List<float> sorted, float p)
+        {
+            if (sorted.Count == 0) return 0f;
+            int idx = Mathf.Clamp(Mathf.CeilToInt(p * sorted.Count) - 1, 0, sorted.Count - 1);
+            return sorted[idx];
+        }
+
+        static string RtStats(List<float> dts)
+        {
+            if (dts.Count == 0) return "no frames";
+            var s = new List<float>(dts); s.Sort();
+            float sum = 0f; foreach (float d in dts) sum += d;
+            return $"n={dts.Count} {sum:F2}s mean {dts.Count / Mathf.Max(sum, 1e-3f):F1} fps, frame ms p50 {Pct(s, 0.50f) * 1000f:F1} p95 {Pct(s, 0.95f) * 1000f:F1} p99 {Pct(s, 0.99f) * 1000f:F1} max {s[s.Count - 1] * 1000f:F1}";
+        }
+
+        IEnumerator CarEntryRealtime(Game game, PlayerController player)
+        {
+            Time.captureFramerate = 0;
+            float hl = 2.2f;
+            var plan = new[]
+            {
+                ("driver, beside the door", new Vector2(-3.2f, 0.2f), Car.DriverSide, 125f),
+                ("driver, from behind the car", new Vector2(0.3f, -(hl + 2.2f)), Car.DriverSide, 125f),
+                ("driver, from the far side", new Vector2(3.2f, 0.2f), Car.DriverSide, 160f),
+                ("passenger, beside the door", new Vector2(3.0f, 0.2f), Car.PassengerSide, -125f),
+            };
+            var all = new[] { new List<RtResult>(), new List<RtResult>() };
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int n = 0; n < plan.Length; n++)
+                {
+                    var (label, startLocal, side, camOff) = plan[n];
+                    var res = new RtResult { label = label };
+                    yield return StartCoroutine(RtEntry(game, player, res, startLocal, side, camOff, pass == 1 ? "rt" + (n + 1) : null));
+                    all[pass].Add(res);
+                    Debug.Log($"SMOKE INFO: rt {(pass == 0 ? "A (no capture)" : "B (recording)")} [{label}] entered={res.entered}: {RtStats(res.dts)}");
+                }
+                var pooled = new List<float>();
+                foreach (RtResult r in all[pass]) pooled.AddRange(r.dts);
+                Debug.Log($"SMOKE INFO: rt {(pass == 0 ? "A (no capture)" : "B (recording)")} ALL FOUR: {RtStats(pooled)}; captureFramerate={Time.captureFramerate}");
+            }
+            bool seated = true; int frames = 0;
+            var sb = new StringBuilder();
+            for (int pass = 0; pass < 2; pass++)
+                foreach (RtResult r in all[pass]) { seated &= r.entered; frames += r.dts.Count; sb.Append($"[{(pass == 0 ? "A" : "B")} {r.label}: entered={r.entered}, {r.dts.Count} frames] "); }
+            Check("CarEnterRT: three driver entries (beside, behind, far side) and a passenger entry, played in real time with no capture rate, all end seated in the car",
+                seated && frames > 200 && Time.captureFramerate == 0, sb.ToString());
+        }
+
+        IEnumerator RtEntry(Game game, PlayerController player, RtResult res, Vector2 startLocal, int side, float camOff, string clip)
+        {
+            ToTrack(game, player); ReelBack(game);
+            player.RestoreBreath();
+            yield return new WaitForSeconds(0.5f);
+            Vector3 p0 = player.transform.position;
+            Car car = CarEntrySpawn(p0 + new Vector3(0f, 0f, 14f), 20f);
+            yield return new WaitForSeconds(0.7f);
+            Vector3 start = Occupant.Grounded(car.transform.TransformPoint(new Vector3(startLocal.x, 0f, startLocal.y)) + Vector3.up * 0.5f);
+            player.Teleport(start, Quaternion.Euler(0f, 200f, 0f));
+            float camYaw = car.transform.eulerAngles.y + camOff;
+            if (game.Rig != null)
+            {
+                game.Rig.fixedDistance = 4.6f; game.Rig.fixedHeight = 1.5f; game.Rig.pitch = 10f;
+                game.Rig.yaw = camYaw; player.lookYaw = camYaw;
+            }
+            yield return new WaitForSeconds(0.6f);
+            if (clip != null) RtStart(clip);
+            yield return new WaitForSeconds(0.25f);
+            player.BeginEnter(car, side);
+            float t0 = Time.realtimeSinceStartup;
+            float seatedShut = 0f;
+            while (Time.realtimeSinceStartup - t0 < 10f && (player.Busy || Time.realtimeSinceStartup - t0 < 0.3f))
+            {
+                if (game.Rig != null) { game.Rig.yaw = camYaw; player.lookYaw = camYaw; }
+                bool shut = player.Body != null && player.Body.Seated > 0.8f && car.DoorAngleOf(side) < 2f && player.CurrentCar == null;
+                seatedShut = shut ? seatedShut + Time.unscaledDeltaTime : 0f;
+                if (seatedShut >= 0.2f) break;
+                yield return null;
+                res.dts.Add(Time.unscaledDeltaTime);
+            }
+            if (clip != null) RtStop(clip);
+            float tw = Time.realtimeSinceStartup;
+            while (player.CurrentCar != car && Time.realtimeSinceStartup - tw < 4f) yield return null;
+            res.entered = player.CurrentCar == car;
+            yield return StartCoroutine(LeaveCar(player));
+            if (car != null) Destroy(car.gameObject);
+            ReelBack(game);
+        }
+
+        void RtStart(string name)
+        {
+            if (m_reelRec == null) m_reelRec = gameObject.AddComponent<SmokeRecorder>();
+            m_reelRec.width = 768; m_reelRec.height = 432; m_reelRec.fps = 30;
+            m_reelRec.realTime = true;
+            m_reelRec.folder = "video_" + name;
+            m_reelRec.Begin();
+        }
+
+        void RtStop(string name)
+        {
+            m_reelRec.End();
+            m_reelRec.realTime = false;
+            Debug.Log($"SMOKE INFO: rt clip {name} frames={m_reelRec.Frames} folder=DevLog/video_{name} (raw RGBA frames + times.txt)");
+        }
+    }
+}
