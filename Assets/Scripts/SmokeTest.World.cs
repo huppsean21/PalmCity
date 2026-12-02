@@ -717,27 +717,39 @@ namespace PalmCity
                 if (Weather.Instance != null) Weather.Instance.Set(WeatherKind.Clear, true);
                 Vector3 Ground(Vector3 p) => Physics.Raycast(new Vector3(p.x, 300f, p.z), Vector3.down, out RaycastHit gh, 400f, ~0, QueryTriggerInteraction.Ignore) ? gh.point : new Vector3(p.x, 0f, p.z);
                 float NearestLamp(Vector3 p) { float b = 1e9f; foreach (Vector3 q in StreetLights.Bulbs) b = Mathf.Min(b, Vector2.Distance(new Vector2(p.x, p.z), new Vector2(q.x, q.z))); return b; }
-                // lit: the lamp nearest the main street; dark: the first open ground at least 60 m from every lamp
+                bool HitSurface(Vector3 p, out Surface sf, out Vector3 at)
+                {
+                    sf = Surface.Plain; at = p;
+                    if (!Physics.Raycast(new Vector3(p.x, 300f, p.z), Vector3.down, out RaycastHit h, 400f, ~0, QueryTriggerInteraction.Ignore)) return false;
+                    at = h.point;
+                    Renderer rnd = h.collider.GetComponent<Renderer>() ?? h.collider.GetComponentInParent<Renderer>();
+                    return rnd != null && Prims.SurfaceOf(rnd.sharedMaterial, out sf);
+                }
+                bool IsAsphalt(Surface sf) => sf == Surface.Asphalt || sf == Surface.Road;
+                // lit: the lamp nearest the main street
+                // dark: an unlit ASPHALT or ROAD surface at least 60 m from every lamp (so "dark road" means a road, not a pale lot)
+                // pale: the first open ground 60 m from lamps, kept as a 17:00 rain case because wet cream plazas are a real glare
                 Vector3 litBulb = StreetLights.Bulbs[0];
                 foreach (Vector3 q in StreetLights.Bulbs) if ((q - new Vector3(37f, 6f, -200f)).sqrMagnitude < (litBulb - new Vector3(37f, 6f, -200f)).sqrMagnitude) litBulb = q;
                 Vector3 litSpot = Ground(litBulb + Vector3.forward * 5f);   // inside the lamp's pool but not under the bulb itself (that spot is a blown-out white patch)
-                Vector3 darkSpot = Vector3.zero; bool foundDark = false;
-                for (float r = 60f; r < 1200f && !foundDark; r += 40f)
-                    for (int a = 0; a < 24 && !foundDark; a++)
+                Vector3 darkSpot = Vector3.zero, paleSpot = Vector3.zero; bool foundDark = false, foundPale = false;
+                for (float r = 60f; r < 2000f && !(foundDark && foundPale); r += 30f)
+                    for (int a = 0; a < 24 && !(foundDark && foundPale); a++)
                     {
                         Vector3 c = litSpot + Quaternion.Euler(0f, a * 15f, 0f) * Vector3.forward * r;
-                        Vector3 g = Ground(c);
+                        if (!HitSurface(c, out Surface sf, out Vector3 g)) continue;
                         if (g.y < -0.5f || g.y > 25f || NearestLamp(g) < 60f) continue;
                         if (Physics.CheckSphere(g + Vector3.up * 1.2f, 0.9f, ~0, QueryTriggerInteraction.Ignore)) continue;
-                        darkSpot = g; foundDark = true;
+                        if (!foundDark && IsAsphalt(sf)) { darkSpot = g; foundDark = true; }
+                        if (!foundPale && !IsAsphalt(sf)) { paleSpot = g; foundPale = true; }
                     }
                 Renderer[] myMeshes = player.GetComponentsInChildren<Renderer>();
                 float noonFrame = -1f;
                 // the playtest's worst frame (luma 0.089): an unlit country field at midnight, far from any lamp
                 Vector3 countrySpot = DistrictSpot(District.Countryside);
                 bool foundCountry = Physics.Raycast(new Vector3(countrySpot.x, 300f, countrySpot.z), Vector3.down, 400f, ~0, QueryTriggerInteraction.Ignore) && NearestLamp(countrySpot) >= 60f;
-                string[] spotNames = { "lit street", "dark road", "unlit country field" };
-                Vector3[] spots = { litSpot, darkSpot, countrySpot };
+                string[] spotNames = { "lit street", "dark road", "unlit country field", "open pale ground" };
+                Vector3[] spots = { litSpot, darkSpot, countrySpot, paleSpot };
                 // scenarios: clear noon (the reference), clear midnight and 03:00, then rain at midnight and rain at midday
                 // (Michael: rain looked "incredibly too dark"; San Andreas rain is moody but you always see your character)
                 float[] hours = { 13f, 0f, 3f, 0f, 13f, 17f };
@@ -745,12 +757,14 @@ namespace PalmCity
                 for (int sc = 0; sc < hours.Length; sc++)
                 {
                     float hr = hours[sc]; bool rain = rainy[sc];
-                    for (int s = 0; s < 3; s++)
+                    for (int s = 0; s < 4; s++)
                     {
                         if (s == 2 && !foundCountry) { Check("night visibility: found an unlit country spot", false, $"no ground or a lamp within 60 m at {countrySpot}"); continue; }
-                        if (s == 1 && !foundDark) { Check("night visibility: found a dark spot away from the lamps", false, "no open ground 60 m from a lamp"); continue; }
+                        if (s == 1 && !foundDark) { Check("night visibility: found an unlit asphalt road away from the lamps", false, "no asphalt or road surface 60 m from a lamp"); continue; }
+                        if (s == 3 && !foundPale) { Check("night visibility: found open pale ground away from the lamps", false, "no non-asphalt open ground 60 m from a lamp"); continue; }
                         if (hr == 13f && s != 0) continue;
                         if (hr == 17f && s == 2) continue;
+                        if (hr != 17f && s == 3) continue;   // pale cream lots are a 17:00 rain case (ticket 118 glare)
                         if (Weather.Instance != null) Weather.Instance.Set(rain ? WeatherKind.Rain : WeatherKind.Clear, true);
                         game.Clock.SetHour(hr); DynamicGI.UpdateEnvironment();
                         Vector3 spot = spots[s];
@@ -776,7 +790,7 @@ namespace PalmCity
                         frame /= with.Length; sky /= 320 * 30;
                         if (n > 0) { lp /= n; lb /= n; mad /= n; }
                         if (roadN > 0) road /= roadN;
-                        string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : s == 1 ? "dark" : "country")}";
+                        string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : s == 1 ? "dark" : s == 2 ? "country" : "pale")}";
                         Snapshot("world_night_player_" + tag, nEye, nAt);
                         if (hr == 13f && !rain) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
                         float ratio = (Mathf.Max(lp, lb) + 0.05f) / (Mathf.Min(lp, lb) + 0.05f);
