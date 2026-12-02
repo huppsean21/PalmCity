@@ -1,0 +1,316 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// "carentry": a parked car is solid to a runner on foot (walk, jog or sprint into it from the rear, the front, the side and
+    /// the corners and the body never ends inside its footprint), and getting in looks like San Andreas: go round to the driver's
+    /// door (never through the car), line up, put a hand on the handle, open the door, step in through the opening, sit down in the
+    /// seat (not in mid-air outside), close the door. Sections: carentry.solid, carentry.enter, carentry.reel (the two clips).
+    /// Ask for them with "only=carentry" (or alone: only=carentry.enter); with trav.* in the same request they follow the trav checks.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        /// <summary>How far a point is inside a car's footprint (metres, positive = inside, negative = outside), in the car's own frame.</summary>
+        static float CarFootDepth(Car car, Vector3 world)
+        {
+            Vector3 l = car.transform.InverseTransformPoint(world);
+            Vector3 s = car.Size;
+            return Mathf.Min(s.x * 0.5f - Mathf.Abs(l.x), s.z * 0.5f - Mathf.Abs(l.z));
+        }
+
+        Car CarEntrySpawn(Vector3 at, float yaw)
+        {
+            Car car = Car.Spawn(CarType.Sedan, at, Quaternion.Euler(0f, yaw, 0f), 0);
+            return car;
+        }
+
+        IEnumerator CarEntryChecks(Game game, PlayerController player, bool solid, bool enter, bool reel)
+        {
+            game.Heat.DismissAll();
+            game.Me.ClearWanted();
+            game.Arms.SetAmmo(null);
+            bool wasCalm = game.Heat.calm;
+            game.Heat.calm = true;
+            if (solid) yield return StartCoroutine(CarSolidChecks(game, player));
+            if (enter) yield return StartCoroutine(CarEnterSequenceChecks(game, player));
+            if (reel) yield return StartCoroutine(CarEntryReel(game, player));
+            TravReset();
+            GameInput.overrideEnterExitDown = false;
+            ReelBack(game);
+            game.Heat.calm = wasCalm;
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // on foot, a parked car is solid
+        // ---------------------------------------------------------------------------------------------------------------
+        IEnumerator CarSolidChecks(Game game, PlayerController player)
+        {
+            ToTrack(game, player);
+            player.RestoreBreath();
+            yield return new WaitForSeconds(0.6f);
+            Vector3 p0 = player.transform.position;
+            Vector3 carAt = p0 + new Vector3(0f, 0f, 14f);
+            var detail = new StringBuilder();
+            int runs = 0, inside = 0, notReached = 0;
+            float worst = -99f;
+            // car yaw 0 = the runner meets the rear, 180 the front, 90 the side; 135 and a lateral offset make it a diagonal / a corner
+            foreach (var (label, yaw, offX) in new[]
+            {
+                ("rear", 0f, 0f), ("front", 180f, 0f), ("side", 90f, 0f), ("rear corner", 0f, 1.0f), ("front quarter", 135f, 0.6f),
+            })
+            {
+                foreach (var (mode, stick, sprint, runUp, seconds) in new[] { ("walk", 0.4f, false, 3.0f, 4.0f), ("sprint", 1f, true, 8.0f, 3.0f) })
+                {
+                    Car car = CarEntrySpawn(carAt, yaw);
+                    yield return new WaitForSeconds(0.6f);
+                    Vector3 start = new Vector3(carAt.x + offX, p0.y, carAt.z - runUp - 2.2f);
+                    start = Occupant.Grounded(start);
+                    player.Teleport(start, Quaternion.identity);
+                    player.lookYaw = 0f;
+                    if (game.Rig != null) game.Rig.yaw = 0f;
+                    player.RestoreBreath();
+                    yield return new WaitForSeconds(0.3f);
+                    float maxDepth = -99f, minDist = 99f, tRun = Time.time;
+                    Vector3 last = player.transform.position;
+                    while (Time.time - tRun < seconds)
+                    {
+                        GameInput.overrideMove = new Vector2(0f, stick > 0.5f ? 1f : stick);
+                        GameInput.overrideSprint = sprint;
+                        player.lookYaw = 0f;
+                        if (game.Rig != null) game.Rig.yaw = 0f;
+                        yield return null;
+                        float d = CarFootDepth(car, player.transform.position);
+                        maxDepth = Mathf.Max(maxDepth, d);
+                        minDist = Mathf.Min(minDist, -d);
+                        last = player.transform.position;
+                    }
+                    TravReset();
+                    if (mode == "sprint" && (label == "front" || label == "side"))
+                    {
+                        Vector3 pp = player.transform.position;
+                        Snapshot("carrun_" + label, pp + new Vector3(-3.2f, 1.6f, -2.2f), pp + Vector3.up * 0.9f + Vector3.forward * 0.8f);
+                    }
+                    runs++;
+                    bool isIn = maxDepth > -0.2f;
+                    bool reached = minDist < 0.8f;
+                    if (isIn) inside++;
+                    if (!reached) notReached++;
+                    worst = Mathf.Max(worst, maxDepth);
+                    detail.Append($"[{label} {mode}: deepest {maxDepth:F2} m{(isIn ? " INSIDE" : "")}, nearest {minDist:F2} m{(reached ? "" : " NOT REACHED")}] ");
+                    if (car != null) Destroy(car.gameObject);
+                    yield return new WaitForSeconds(0.2f);
+                }
+            }
+            Check("CarSolid: walking and sprinting into a parked car from the rear, front, side and corners never ends inside its footprint (the body stays 0.2 m or more outside it)",
+                runs == 10 && inside == 0, $"runs={runs}, inside={inside}, worst depth {worst:F2} m: {detail}");
+            Check("CarSolid: every one of those runs really reached the car (it was met, not missed)", runs == 10 && notReached == 0, $"notReached={notReached}");
+            ToTrack(game, player);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // getting in
+        // ---------------------------------------------------------------------------------------------------------------
+        sealed class EnterTrace
+        {
+            public string label;
+            public bool entered, aligned, handOk, sitAtDoor, closed, shuffled;
+            public int violations;
+            public float openDist = -1f, openFace = -1f, openHand = -1f, sitDist = -1f, maxSpeed, closedAfter = -1f, maxInside = -99f, doorAtCross = -1f;
+            public bool opened;
+        }
+
+        IEnumerator EnterTraceRun(Game game, PlayerController player, string label, float yaw, Vector2 startLocal, int side, EnterTrace tr, string still)
+        {
+            tr.label = label;
+            ToTrack(game, player);
+            yield return new WaitForSeconds(0.3f);
+            Vector3 p0 = player.transform.position;
+            Vector3 carAt = p0 + new Vector3(0f, 0f, 14f);
+            Car car = CarEntrySpawn(carAt, yaw);
+            yield return new WaitForSeconds(0.7f);
+            Vector3 size = car.Size;
+            float hw = size.x * 0.5f, hl = size.z * 0.5f;
+            Vector3 start = Occupant.Grounded(car.transform.TransformPoint(new Vector3(startLocal.x, 0f, startLocal.y)) + Vector3.up * 0.5f);
+            player.Teleport(start, Quaternion.Euler(0f, 200f, 0f));
+            yield return new WaitForSeconds(0.3f);
+            int opens0 = side == Car.DriverSide ? car.DoorOpenCount : car.PassengerDoorOpenCount;
+            int sounds0 = car.DoorSounds;
+            Vector3 standW = car.ExitPositionOf(side);
+            float seatZ = car.transform.InverseTransformPoint(car.SeatPositionOf(side)).z;
+            Vector3 seatW = car.SeatPositionOf(side);
+            bool sitSeen = false, shot1 = false, shot2 = false;
+            Vector3 lastPos = player.transform.position;
+            float t0 = Time.time;
+            player.BeginEnter(car, side);
+            yield return null;
+            while (Time.time - t0 < 9f && (player.Busy || Time.time - t0 < 0.2f))
+            {
+                Vector3 pos = player.transform.position;
+                float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+                tr.maxSpeed = Mathf.Max(tr.maxSpeed, (pos - lastPos).magnitude / dt);
+                lastPos = pos;
+                float door = car.DoorAngleOf(side);
+                float depth = CarFootDepth(car, pos);
+                Vector3 local = car.transform.InverseTransformPoint(pos);
+                bool atSeat = Vector2.Distance(new Vector2(pos.x, pos.z), new Vector2(seatW.x, seatW.z)) < 0.25f;
+                if (!tr.opened && door > 1f)
+                {
+                    tr.opened = true;
+                    tr.openDist = Vector2.Distance(new Vector2(pos.x, pos.z), new Vector2(standW.x, standW.z));
+                    Vector3 want = car.transform.right * (side == Car.DriverSide ? 1f : -1f);
+                    Vector3 fwd = player.transform.forward; fwd.y = 0f; want.y = 0f;
+                    tr.openFace = Vector3.Angle(fwd, want);
+                    tr.openHand = Vector3.Distance(player.Body.PalmR, car.HandlePosition(side));
+                    if (still != null && !shot1)
+                    {
+                        shot1 = true;
+                        Vector3 cam = car.transform.TransformPoint(new Vector3(side == Car.DriverSide ? -4.6f : 4.6f, 1.7f, 2.6f));
+                        Snapshot(still + "_handle", cam, pos + Vector3.up * 1.1f);
+                    }
+                }
+                if (!atSeat && !tr.closed)
+                {
+                    tr.maxInside = Mathf.Max(tr.maxInside, depth);
+                    if (depth > 0.1f)
+                    {
+                        // inside the footprint before the seat: only through the open door, at the seat's length
+                        bool throughDoor = door >= Car.DoorOpenAngle * 0.75f && Mathf.Abs(local.z - car.transform.InverseTransformPoint(seatW).z) < 0.9f;
+                        if (!throughDoor) tr.violations++;
+                        if (tr.doorAtCross < 0f) tr.doorAtCross = door;
+                    }
+                }
+                if (!sitSeen && player.Body.Seated > 0.05f)
+                {
+                    sitSeen = true;
+                    tr.sitDist = Mathf.Max(0f, -depth);
+                    if (still != null && !shot2)
+                    {
+                        shot2 = true;
+                        Vector3 cam = car.transform.TransformPoint(new Vector3(side == Car.DriverSide ? -4.6f : 4.6f, 1.7f, 2.6f));
+                        Snapshot(still + "_sit", cam, pos + Vector3.up * 0.9f);
+                    }
+                }
+                yield return null;
+            }
+            tr.entered = player.CurrentCar == car;
+            tr.shuffled = player.Shuffled;
+            tr.sitAtDoor = sitSeen && tr.sitDist <= 0.3f;
+            tr.aligned = tr.opened && tr.openDist <= 0.35f && tr.openFace <= 25f;
+            tr.handOk = tr.opened && tr.openHand <= 0.4f;
+            float tc = Time.time;
+            while (Time.time - tc < 0.8f && car.DoorAngleOf(side) >= 2f) yield return null;
+            tr.closedAfter = Time.time - tc;
+            int opens1 = side == Car.DriverSide ? car.DoorOpenCount : car.PassengerDoorOpenCount;
+            string ls = car.LastDoorSound ?? "";
+            tr.closed = car.DoorAngleOf(side) < 2f && opens1 == opens0 + 1 && car.DoorSounds >= sounds0 + 2 && (ls.Contains("DoorClose") || ls.Contains("DoorSlam"));
+            if (still != null)
+            {
+                Vector3 cam = car.transform.TransformPoint(new Vector3(side == Car.DriverSide ? -4.6f : 4.6f, 1.7f, 2.6f));
+                Snapshot(still + "_seated", cam, car.transform.position + Vector3.up * 1.0f);
+            }
+            yield return StartCoroutine(LeaveCar(player));
+            if (car != null) Destroy(car.gameObject);
+            yield return new WaitForSeconds(0.2f);
+        }
+
+        IEnumerator CarEnterSequenceChecks(Game game, PlayerController player)
+        {
+            float hl = 2.2f;
+            var cases = new List<EnterTrace>();
+            foreach (var (label, yaw, sx, sz, side, still) in new[]
+            {
+                ("driver door, from beside it", 20f, -3.2f, 0.2f, Car.DriverSide, "carenter_side"),
+                ("from behind the car", 20f, 0.3f, -(hl + 2.2f), Car.DriverSide, "carenter_rear"),
+                ("from in front of the car", 20f, -0.3f, hl + 2.2f, Car.DriverSide, (string)null),
+                ("from the far side", 20f, 3.2f, 0.2f, Car.DriverSide, (string)null),
+                ("front right corner, the line to the door crosses the bonnet", 20f, 2.4f, hl + 1.2f, Car.DriverSide, "carenter_diag"),
+                ("passenger door", 20f, 3.0f, 0.2f, Car.PassengerSide, (string)null),
+            })
+            {
+                var tr = new EnterTrace();
+                yield return StartCoroutine(EnterTraceRun(game, player, label, yaw, new Vector2(sx, sz), side, tr, still));
+                cases.Add(tr);
+                Debug.Log($"SMOKE INFO: carenter {label}: entered={tr.entered} violations={tr.violations} maxInside={tr.maxInside:F2} doorAtCross={tr.doorAtCross:F0} open: dist {tr.openDist:F2} face {tr.openFace:F0} hand {tr.openHand:F2}; sit at {tr.sitDist:F2} m; closed={tr.closed} after {tr.closedAfter:F2} s; max speed {tr.maxSpeed:F1}");
+            }
+            string Join(System.Func<EnterTrace, string> f) { var sb = new StringBuilder(); foreach (var c in cases) sb.Append($"[{c.label}: {f(c)}] "); return sb.ToString(); }
+            bool all(System.Func<EnterTrace, bool> f) { foreach (var c in cases) if (!f(c)) return false; return cases.Count == 6; }
+            Check("CarEnter: from the rear, front, near side, far side, a corner and the passenger door the player ends up seated in the car",
+                all(c => c.entered), Join(c => $"entered={c.entered}"));
+            Check("CarEnter: the body never goes through the car shell: inside the footprint only through the open door (75% open or more) at the seat's length",
+                all(c => c.violations == 0), Join(c => $"{c.violations} frames inside the shell, deepest before the seat {c.maxInside:F2} m, door {c.doorAtCross:F0} deg at the crossing"));
+            Check("CarEnter: the player stands at the door (within 0.35 m of the stand spot, facing the door within 25 deg) when it starts to open",
+                all(c => c.aligned), Join(c => $"{c.openDist:F2} m, {c.openFace:F0} deg"));
+            Check("CarEnter: a hand is on the door handle (palm within 0.4 m) when the door starts to open",
+                all(c => c.handOk), Join(c => $"{c.openHand:F2} m"));
+            Check("CarEnter: the sit-down starts at the door (within 0.3 m of the car's side), not in mid-air outside it",
+                all(c => c.sitAtDoor), Join(c => $"{c.sitDist:F2} m from the shell"));
+            Check("CarEnter: the door opens once and is shut again (under 2 deg, close sound) within 0.8 s of sitting down",
+                all(c => c.closed), Join(c => $"closed={c.closed} after {c.closedAfter:F2} s"));
+            Check("CarEnter: no teleporting: the body never moves faster than 9 m/s while getting in",
+                all(c => c.maxSpeed < 9f), Join(c => $"{c.maxSpeed:F1} m/s"));
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // the two clips
+        // ---------------------------------------------------------------------------------------------------------------
+        IEnumerator CarEntryReel(Game game, PlayerController player)
+        {
+            // clip 1: a player at the car's front corner gets in (the old path went through the bonnet)
+            ToTrack(game, player); ReelBack(game);
+            player.RestoreBreath();
+            yield return new WaitForSeconds(0.5f);
+            Vector3 p0 = player.transform.position;
+            Vector3 carAt = p0 + new Vector3(0f, 0f, 14f);
+            Car car = CarEntrySpawn(carAt, 20f);
+            yield return new WaitForSeconds(0.7f);
+            Vector3 start = Occupant.Grounded(car.transform.TransformPoint(new Vector3(2.4f, 0f, car.Size.z * 0.5f + 1.2f)) + Vector3.up * 0.5f);
+            player.Teleport(start, Quaternion.Euler(0f, 200f, 0f));
+            if (game.Rig != null) { game.Rig.fixedDistance = 4.6f; game.Rig.fixedHeight = 1.5f; game.Rig.pitch = 10f; }
+            ReelStart("carenter");
+            yield return new WaitForSeconds(0.5f);
+            player.BeginEnter(car, Car.DriverSide);
+            float t0 = Time.time;
+            while (Time.time - t0 < 9f && (player.Busy || Time.time - t0 < 0.3f))
+            {
+                if (game.Rig != null) { game.Rig.yaw = car.transform.eulerAngles.y + 125f; player.lookYaw = game.Rig.yaw; }
+                yield return null;
+            }
+            yield return new WaitForSeconds(1.2f);
+            ReelStop("carenter");
+            Debug.Log($"SMOKE INFO: reel carenter seated={player.CurrentCar == car}");
+            yield return StartCoroutine(LeaveCar(player));
+            if (car != null) Destroy(car.gameObject);
+            ReelBack(game);
+
+            // clip 2: a sprint into a parked car's front
+            ToTrack(game, player); ReelBack(game);
+            player.RestoreBreath();
+            yield return new WaitForSeconds(0.8f);
+            p0 = player.transform.position;
+            car = CarEntrySpawn(p0 + new Vector3(0f, 0f, 16f), 180f);
+            yield return new WaitForSeconds(0.7f);
+            ReelStart("carbump");
+            yield return new WaitForSeconds(0.5f);
+            float tb = Time.time;
+            while (Time.time - tb < 3.6f)
+            {
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = true;
+                player.lookYaw = 0f;
+                if (game.Rig != null) game.Rig.yaw = 0f;
+                yield return null;
+            }
+            TravReset();
+            yield return new WaitForSeconds(1.0f);
+            ReelStop("carbump");
+            Debug.Log($"SMOKE INFO: reel carbump depth {CarFootDepth(car, player.transform.position):F2} m");
+            if (car != null) Destroy(car.gameObject);
+            ReelBack(game);
+        }
+    }
+}

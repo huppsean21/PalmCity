@@ -131,6 +131,8 @@ namespace PalmCity
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
                 if (Sec("graphics")) yield return StartCoroutine(GraphicsChecks(game, player));
+                if (Sec("carentry.solid") || Sec("carentry.enter") || Sec("carentry.reel"))
+                    yield return StartCoroutine(CarEntryChecks(game, player, Sec("carentry.solid"), Sec("carentry.enter"), Sec("carentry.reel")));
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
@@ -174,6 +176,9 @@ namespace PalmCity
             if (OnlyTrav)
             {
                 yield return StartCoroutine(TravelChecks(game, player));
+                // trav + carentry in one request (only=trav.walkcar,trav.skirt,carentry): the car-entry checks after the trav ones
+                if (Only != null && (Sec("carentry.solid") || Sec("carentry.enter") || Sec("carentry.reel")))
+                    yield return StartCoroutine(CarEntryChecks(game, player, Sec("carentry.solid"), Sec("carentry.enter"), Sec("carentry.reel")));
                 if (OnlyPedHit) yield return StartCoroutine(CarHitPedestrianChecks(game, player));
                 // trav + gait: also the stride and arm-swing checks the new poses could disturb
                 if (OnlyGait) { yield return StartCoroutine(GaitChecks(game, player)); yield return StartCoroutine(ArmChecks(game, player)); }
