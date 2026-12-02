@@ -209,13 +209,16 @@ namespace PalmCity
             return best;
         }
 
+        /// <summary>Swimmers tread water chest deep: the feet this far under the surface, so head and shoulders show.</summary>
+        public const float SwimDepth = 1.05f;
+
         /// <summary>Body height for a role at a spot: standing on the sand or sea floor, lying on a towel, or at the surface.</summary>
         public static float HeightFor(Role role, Vector3 at)
         {
             switch (role)
             {
                 case Role.Sunbathe: return Sea.GroundAt(at) + 0.16f;
-                case Role.Swim: return Sea.SurfaceHeight(at) - 0.12f;
+                case Role.Swim: return Sea.SurfaceHeight(at) - SwimDepth;
                 default: return Sea.GroundAt(at);
             }
         }
@@ -228,11 +231,11 @@ namespace PalmCity
             b.body.transform.rotation = Rotation(b.role, Random.Range(0f, 360f));
         }
 
-        /// <summary>Sunbathers lie on their backs along the towel; swimmers lie face down in the water.</summary>
+        /// <summary>Sunbathers lie on their backs along the towel; swimmers tread water upright, leaning into the stroke (a body lying along the surface read as a thin dark slab from the shore).</summary>
         static Quaternion Rotation(Role role, float yaw)
         {
             if (role == Role.Sunbathe) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(-90f, 0f, 0f);
-            if (role == Role.Swim) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(80f, 0f, 0f);
+            if (role == Role.Swim) return Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(12f, 0f, 0f);
             return Quaternion.Euler(0f, yaw, 0f);
         }
 
@@ -329,8 +332,8 @@ namespace PalmCity
                 switch (b.role)
                 {
                     case Role.Swim:
-                        if (p.y < surface - 0.45f) w = "under water";
-                        else if (p.y > surface + 0.1f) w = "floating above the water";
+                        if (p.y < surface - SwimDepth - 0.35f) w = "under water";
+                        else if (p.y > surface - SwimDepth + 0.35f) w = "floating above the water";
                         break;
                     case Role.Wade:
                         if (Mathf.Abs(p.y - ground) > 0.2f) w = "not on the sea floor";
