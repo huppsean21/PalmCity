@@ -451,7 +451,11 @@ namespace PalmCity
             if (SlideIgnore(top.collider)) return false;
             if (top.normal.y < 0.35f) return false;
             rise = top.point.y - feet.y;
-            return rise > 0.02f && rise <= maxStep + 0.02f;
+            if (rise <= 0.02f || rise > maxStep + 0.02f) return false;
+            // a car, a low wall, or any body that stands taller than a step: the landing probe can
+            // hit a bumper or lip inside stepOffset even though the object itself is not a kerb
+            if (hit.collider.bounds.max.y - feet.y > maxStep + 0.02f) return false;
+            return true;
         }
 
         /// <summary>When the controller failed to climb a step-able ledge, lift onto it and take the forward step.
@@ -707,11 +711,11 @@ namespace PalmCity
             float headOn = 1f;
             Vector3 wantFlat = heading; wantFlat.y = 0f;
             Vector3 movedH = transform.position - before; movedH.y = 0f;
-            float wantStep = Mathf.Max(m_groundSpeed, 0.2f) * dt;
             Vector3 slid = Vector3.zero;
-            // if a kerb stopped the capsule (Unity often won't climb a lip shorter than the radius), step up
-            if (wantFlat.sqrMagnitude > 0.01f && wantStep > 0.001f && movedH.magnitude < wantStep * 0.4f
-                && TryStepUp(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt))
+            // if a kerb stopped a moving stride (Unity often won't climb a lip shorter than the radius), step up.
+            // not while standing still, and not onto anything taller than a step (a 0.5 m ledge, a car).
+            if (m_groundSpeed > 0.5f && wantFlat.sqrMagnitude > 0.01f && movedH.magnitude < m_groundSpeed * dt * 0.4f
+                && TryStepUp(wantFlat, m_groundSpeed, dt))
                 headOn = 0f;
             else
                 slid = SlideAlong(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt, out headOn);

@@ -3551,6 +3551,62 @@ namespace PalmCity
                 yield return new WaitForSeconds(0.3f);
             }
 
+            // a step-up must not pop onto a low wall or a car, or snap up while standing still
+            if (GaitWants("steplimit"))
+            {
+                ToTrack(game, player);
+                player.RestoreBreath();
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                yield return new WaitForSeconds(0.4f);
+                Vector3 p0 = player.transform.position;
+                Vector3 fwd = Flat(player.transform.forward); if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward; fwd.Normalize();
+                GameObject lip = TravWall(p0 + fwd * 0.7f, p0.y, 0.12f, 4f, 0.25f);
+                yield return null;
+                float stillY = p0.y, stillFwd = 0f;
+                for (float t = 0f; t < 1.0f; t += Time.deltaTime)
+                {
+                    GameInput.overrideMove = Vector2.zero;
+                    stillY = Mathf.Max(stillY, player.transform.position.y);
+                    stillFwd = Mathf.Max(stillFwd, Vector3.Dot(player.transform.position - p0, fwd));
+                    yield return null;
+                }
+                Object.Destroy(lip);
+                float stillRise = stillY - p0.y;
+                bool stood = stillRise < 0.08f && stillFwd < 0.35f;
+                Debug.Log($"SMOKE INFO: gait steplimit standing by a 0.12 m kerb: y rose {stillRise:F2} m, forward {stillFwd:F2} m");
+
+                ToTrack(game, player);
+                player.RestoreBreath();
+                yield return new WaitForSeconds(0.3f);
+                p0 = player.transform.position;
+                fwd = Flat(player.transform.forward); if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward; fwd.Normalize();
+                const float ledgeH = 0.5f, ledgeAt = 4f;
+                GameObject ledge = TravWall(p0 + fwd * ledgeAt, p0.y, ledgeH, 6f, 0.4f);
+                yield return null;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = true;
+                float yMax = p0.y, farthest = 0f;
+                for (float t = 0f; t < 2.2f; t += Time.deltaTime)
+                {
+                    yMax = Mathf.Max(yMax, player.transform.position.y);
+                    farthest = Mathf.Max(farthest, Vector3.Dot(player.transform.position - p0, fwd));
+                    yield return null;
+                }
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                float ledgeRise = yMax - p0.y;
+                bool blocked = ledgeRise < ledgeH * 0.6f && farthest < ledgeAt + 0.35f;
+                Debug.Log($"SMOKE INFO: gait steplimit 0.5 m ledge: y rose {ledgeRise:F2} m (ledge {ledgeH:F2}), farthest {farthest:F2} m of {ledgeAt:F1}");
+                Object.Destroy(ledge);
+                Check("Walk: a 0.5 m ledge still blocks, and a kerb is not climbed while standing still",
+                    stood && blocked,
+                    $"standing: y rose {stillRise:F2} m, forward {stillFwd:F2} m; 0.5 m ledge: y rose {ledgeRise:F2} m, farthest {farthest:F2} m");
+                TravReset();
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.3f);
+            }
+
             // a sprint that starts with the stick well off facing: San Andreas turns into the new heading in an arc
             if (GaitWants("sprintturn"))
             {
