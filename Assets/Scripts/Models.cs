@@ -250,6 +250,15 @@ namespace PalmCity
             return Vector3.Distance(c.position, target);
         }
 
+        /// <summary>Turns the hand so the palm (the point past the wrist) lies along fingers, after the arm IK.</summary>
+        public static void AimPalm(Transform hand, Transform fore, Vector3 fingers)
+        {
+            if (hand == null || fore == null || fingers.sqrMagnitude < 1e-8f) return;
+            Vector3 now = hand.position - fore.position;
+            if (now.sqrMagnitude < 1e-8f) return;
+            hand.rotation = Quaternion.FromToRotation(now.normalized, fingers.normalized) * hand.rotation;
+        }
+
         /// <summary>
         /// Seats the rider: hips on the seat, feet on the pedals or pegs, hands on the grips. Runs every LateUpdate,
         /// after the vehicle has moved and the Animator has posed the body; call it directly before drawing a picture outside the normal frame.
@@ -903,9 +912,9 @@ namespace PalmCity
             HugShoulderDiff = myShoulderY - herShoulderY;
             HugFootSlide = m_hugFeetSet && footL != null && footR != null ? Mathf.Max(Vector3.Distance(footL.position, m_hugFootL), Vector3.Distance(footR.position, m_hugFootR)) : 0f;
 
-            // lean in a little from the chest
+            // lean in from the chest so the hug meets, not an arm's-length hold
             Transform chest = Bone(HumanBodyBones.Chest) ?? m_spine;
-            if (chest != null) chest.rotation = Quaternion.AngleAxis(10f * m_hug, side) * chest.rotation;
+            if (chest != null) chest.rotation = Quaternion.AngleAxis(16f * m_hug, side) * chest.rotation;
 
             // palms flat on her back over the shoulder blades (about four fifths of the way from her hips to her shoulders), just behind her spine; elbows low and out (under her arms)
             float h = Mathf.Lerp(pHips.position.y, herShoulderY, HugBackHeight);
@@ -913,10 +922,15 @@ namespace PalmCity
             Vector3 back = spine + herBack * 0.11f;
             Vector3 tL = back - side * 0.09f + up * 0.03f, tR = back + side * 0.09f - up * 0.03f;
             tL = Vector3.Lerp(PalmL, tL, m_hug); tR = Vector3.Lerp(PalmR, tR, m_hug);
-            for (int pass = 0; pass < 2; pass++)
+            // fingers point up and inward along her back (a hanging wrist left the drawn hands at her waist)
+            Vector3 fingersL = (side * 0.55f + up * 0.8f + herBack * 0.1f).normalized;
+            Vector3 fingersR = (-side * 0.55f + up * 0.8f + herBack * 0.1f).normalized;
+            for (int pass = 0; pass < 4; pass++)
             {
                 TwoBone(m_upperL, m_lowerL, m_handL, tL - (PalmL - m_handL.position), m_upperL.position + fwd * 0.15f - up * 0.4f - side * 0.3f);
                 TwoBone(m_upperR, m_lowerR, m_handR, tR - (PalmR - m_handR.position), m_upperR.position + fwd * 0.15f - up * 0.4f + side * 0.3f);
+                AimPalm(m_handL, m_lowerL, fingersL);
+                AimPalm(m_handR, m_lowerR, fingersR);
             }
             // a slight head turn: cheek by her cheek, not nose to nose (his head turns to his right, hers to her left, the same way in the world)
             Transform head = Bone(HumanBodyBones.Head);

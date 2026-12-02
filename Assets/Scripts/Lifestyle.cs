@@ -1150,8 +1150,10 @@ namespace PalmCity
                 // the bench press moves like a real lift (rep 0 = bar on the chest, 1 = arms locked out): a firm press up
                 // (0.65 s), a short hold at lockout, then a slower controlled lowering back to the chest (about 1 s), easing in
                 // and out at both ends (a plain sine started and stopped with a jolt and went up and down at the same speed)
+                // smootherstep: zero first and second derivative at the ends, so the bar leaves the chest without a jolt
+                float Smooth5(float t) { t = Mathf.Clamp01(t); return t * t * t * (t * (t * 6f - 15f) + 10f); }
                 rep = Active.kind == Kind.Bench
-                    ? (k < 0.36f ? Mathf.SmoothStep(0f, 1f, k / 0.36f) : k < 0.46f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (k - 0.46f) / 0.54f))
+                    ? (k < 0.36f ? Smooth5(k / 0.36f) : k < 0.46f ? 1f : 1f - Smooth5((k - 0.46f) / 0.54f))
                     : Mathf.Sin(k * Mathf.PI);
                 if (m_repTime >= dur)
                 {
@@ -1253,7 +1255,7 @@ namespace PalmCity
             float hisReach = Arm(me) * 0.9f, herReach = Arm(her) * 0.9f;
             float needHis = Mathf.Sqrt(Mathf.Max(0f, hisReach * hisReach - hisVert * hisVert - 0.01f)) - 0.11f;
             float needHer = Mathf.Sqrt(Mathf.Max(0f, herReach * herReach - herVert * herVert - 0.01f)) - 0.09f;
-            return Mathf.Clamp(Mathf.Min(needHis, needHer), 0.26f, 0.42f);
+            return Mathf.Clamp(Mathf.Min(needHis, needHer), 0.18f, 0.42f);
         }
 
         /// <summary>Face to face, his arms round her back, hers round his shoulders; two kisses; then they part.</summary>

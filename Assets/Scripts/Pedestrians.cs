@@ -731,12 +731,21 @@ namespace PalmCity
             Transform[] ab = { ua, la, ha, ub, lb, hb };
             var was = new Quaternion[6];
             for (int i = 0; i < 6; i++) was[i] = ab[i].rotation;
-            float eL = CharacterAnimator.TwoBone(ua, la, ha, tL, ua.position - right * 0.35f + transform.forward * 0.1f);
-            float eR = CharacterAnimator.TwoBone(ub, lb, hb, tR, ub.position + right * 0.35f + transform.forward * 0.1f);
+            Vector3 PalmOf(Transform hand, Transform fore) => hand.position + (hand.position - fore.position).normalized * CharacterAnimator.PalmDrop;
+            Vector3 fingersL = (right * 0.5f + Vector3.up * 0.7f + hisBack * 0.1f).normalized;
+            Vector3 fingersR = (-right * 0.5f + Vector3.up * 0.7f + hisBack * 0.1f).normalized;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                CharacterAnimator.TwoBone(ua, la, ha, tL - (PalmOf(ha, la) - ha.position), ua.position - right * 0.35f + transform.forward * 0.1f);
+                CharacterAnimator.TwoBone(ub, lb, hb, tR - (PalmOf(hb, lb) - hb.position), ub.position + right * 0.35f + transform.forward * 0.1f);
+                CharacterAnimator.AimPalm(ha, la, fingersL);
+                CharacterAnimator.AimPalm(hb, lb, fingersR);
+            }
+            float eL = Vector3.Distance(PalmOf(ha, la), tL), eR = Vector3.Distance(PalmOf(hb, lb), tR);
             if (m_embraceBlend < 0.999f)
             {
                 for (int i = 0; i < 6; i++) ab[i].rotation = Quaternion.Slerp(was[i], ab[i].rotation, m_embraceBlend);
-                eL = Vector3.Distance(ha.position, tL); eR = Vector3.Distance(hb.position, tR);
+                eL = Vector3.Distance(PalmOf(ha, la), tL); eR = Vector3.Distance(PalmOf(hb, lb), tR);
             }
             // a slight head turn to her left (his goes to his right): cheek by cheek
             Transform head = m_anim.GetBoneTransform(HumanBodyBones.Head);
