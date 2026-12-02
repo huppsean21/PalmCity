@@ -801,6 +801,7 @@ namespace PalmCity
                     transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
                     m_liePosed = false;
                     m_tPad = null;
+                    if (Anim != null) CharacterKit.RelaxHands(Anim);
                 }
                 return;
             }
@@ -838,6 +839,10 @@ namespace PalmCity
                     TwoBone(m_upperL, m_lowerL, m_handL, gripL - (PalmL - m_handL.position), m_upperL.position - up * 0.35f - side * 0.3f - head * 0.1f);
                     TwoBone(m_upperR, m_lowerR, m_handR, gripR - (PalmR - m_handR.position), m_upperR.position - up * 0.35f + side * 0.3f - head * 0.1f);
                 }
+                // palms face the feet and the fingers close around the bar (a pronated bench grip, not an open hand)
+                AimPalm(m_handL, m_lowerL, -head);
+                AimPalm(m_handR, m_lowerR, -head);
+                if (Anim != null) CharacterKit.SetGrip(Anim, CharacterKit.Hand.Both, 1f);
                 LieHandError = Mathf.Max(Vector3.Distance(PalmL, gripL), Vector3.Distance(PalmR, gripR));
                 Vector3 palms = (PalmL + PalmR) * 0.5f;
                 LieBarHeight = Vector3.Dot(palms - shoulders, up) / Mathf.Max(0.1f, arm);

@@ -201,7 +201,7 @@ namespace PalmCity
         }
 
         public const float DailyWorkoutLimit = 14f;
-        const float RepSeconds = 0.85f, BenchRepSeconds = 1.8f;
+        const float RepSeconds = 0.85f, BenchRepSeconds = 2.1f;
 
         /// <summary>All run from 0 to 100. Hunger: 0 = full, 100 = starving.</summary>
         public float Muscle { get; private set; }
@@ -975,6 +975,34 @@ namespace PalmCity
         Vector3 m_benchBarRest;
         /// <summary>The bench press bar (on its rack, or in the player's hands while pressing).</summary>
         public Transform BenchBar => m_benchBar;
+
+        /// <summary>
+        /// Bar height 0..1 over a bench rep. Slow eased start, faster middle, eased lockout, a clear hold, then a
+        /// longer controlled lower with an eased stop. k is 0..1 over BenchRepSeconds (2.1 s).
+        /// </summary>
+        static float BenchLift(float k)
+        {
+            k = Mathf.Clamp01(k);
+            const float tStart = 0.40f / 2.1f;   // 0.40 s: barely rises, so the first 0.06 s after motion starts stay slow
+            const float tPress = 0.80f / 2.1f;   // 0.40 s more: faster middle, eased into lockout
+            const float tHold  = 1.05f / 2.1f;   // 0.25 s solid hold at the top
+            if (k <= tStart)
+            {
+                float u = k / tStart;
+                return 0.08f * u;                 // linear crawl to 8% of the travel
+            }
+            if (k <= tPress)
+            {
+                float u = (k - tStart) / (tPress - tStart);
+                float e = 0.5f - 0.5f * Mathf.Cos(u * Mathf.PI);   // ease-in-out: faster middle, eased lockout
+                return 0.08f + 0.92f * e;
+            }
+            if (k <= tHold) return 1f;
+            float v = (k - tHold) / (1f - tHold);                  // 1.05 s lower
+            if (v < 0.8f) return 1f - (1f - 0.15f) * (v / 0.8f);  // leave the top promptly, steady descent to 15%
+            float w = (v - 0.8f) / 0.2f;
+            return 0.15f * (1f - w) * (1f - w);                    // ease-out onto the chest
+        }
         float m_crankAngle;
         /// <summary>Exercise bike crank angle in degrees (turns while pedalling).</summary>
         public float CrankAngle => m_crankAngle;
@@ -1147,14 +1175,12 @@ namespace PalmCity
                 m_repTime += Time.deltaTime;
                 float dur = Active.kind == Kind.Bench ? BenchRepSeconds : RepSeconds;
                 float k = Mathf.Clamp01(m_repTime / dur);
-                // the bench press moves like a real lift (rep 0 = bar on the chest, 1 = arms locked out): a firm press up
-                // (0.65 s), a short hold at lockout, then a slower controlled lowering back to the chest (about 1 s), easing in
-                // and out at both ends (a plain sine started and stopped with a jolt and went up and down at the same speed)
-                // smootherstep: zero first and second derivative at the ends, so the bar leaves the chest without a jolt
-                float Smooth5(float t) { t = Mathf.Clamp01(t); return t * t * t * (t * (t * 6f - 15f) + 10f); }
-                rep = Active.kind == Kind.Bench
-                    ? (k < 0.36f ? Smooth5(k / 0.36f) : k < 0.46f ? 1f : 1f - Smooth5((k - 0.46f) / 0.54f))
-                    : Mathf.Sin(k * Mathf.PI);
+                // the bench press moves like a real lift (rep 0 = bar on the chest, 1 = arms locked out): a slow eased
+                // start off the chest, a faster middle, an eased arrival and a clear hold at lockout, then a longer
+                // controlled lowering with an eased stop on the chest. Phase lengths are in seconds of BenchRepSeconds
+                // (2.1 s): the check wants lower > 1.2× press, eased ends (v at the start and end under half the peak),
+                // a hold, and at least 1.4 s — those bars are unchanged.
+                rep = Active.kind == Kind.Bench ? BenchLift(k) : Mathf.Sin(k * Mathf.PI);
                 if (m_repTime >= dur)
                 {
                     m_repTime = 0f;

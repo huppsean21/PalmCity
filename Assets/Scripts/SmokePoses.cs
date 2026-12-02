@@ -53,13 +53,21 @@ namespace PalmCity
             }
             {
                 life.Rep();
-                yield return new WaitForSeconds(0.62f);
+                // take the lockout stills during the hold, not mid-press: wait until the arms are clearly at length
+                float until = Time.time + 2.0f;
+                while (Time.time < until && player.Body.LieBarHeight < 0.85f) yield return null;
+                yield return new WaitForSeconds(0.12f);
                 Texture2D t = RenderView(cam, gymT.TransformPoint(new Vector3(0.6f, 1.7f, -0.6f)), gymT.TransformPoint(new Vector3(-1.9f, 0.7f, -2.3f)), 50f, 1280, 720);
                 SaveBodyShot(t, "bench_press.png");
                 Object.Destroy(t);
                 t = RenderView(cam, gymT.TransformPoint(new Vector3(-0.2f, 1.2f, -2.3f)), gymT.TransformPoint(new Vector3(-1.9f, 0.7f, -2.3f)), 55f, 1280, 720);
                 SaveBodyShot(t, "bench_press_side.png");
                 Object.Destroy(t);
+                // bar fixed before any result: both hands visibly closed on the bar (a relaxed curl is ~25 deg, a full grip >110)
+                float curlL = CharacterKit.FingerCurl(player.Body.Anim, true), curlR = CharacterKit.FingerCurl(player.Body.Anim, false);
+                Check("both hands are closed on the bar during the press",
+                    curlL >= 80f && curlR >= 80f && player.Body.LieHandError < 0.05f,
+                    $"curl L={curlL:F0} R={curlR:F0} hands miss={player.Body.LieHandError:F3} bar height={player.Body.LieBarHeight:F2}");
             }
             {
                 // the bar moves like a lift, measured off the bar itself over one rep: a firm press, a hold at lockout, a
