@@ -5,9 +5,9 @@ Shader "PalmCity/Grass"
     Properties
     {
         _BaseColor ("Root colour", Color) = (0.07, 0.16, 0.05, 1)
-        _TipColor ("Tip colour", Color) = (0.34, 0.42, 0.16, 1)
+        _TipColor ("Tip colour", Color) = (0.38, 0.415, 0.15, 1)
         _DryColor ("Dry patch colour", Color) = (0.62, 0.53, 0.31, 1)
-        _LushColor ("Lush patch tip colour", Color) = (0.05, 0.46, 0.06, 1)
+        _LushColor ("Lush patch tip colour", Color) = (0.03, 0.52, 0.05, 1)
         _SoilColor ("Worn earth patch colour", Color) = (0.36, 0.27, 0.15, 1)
         _BleachColor ("Sun-bleached yellow-green patch tip colour", Color) = (0.44, 0.50, 0.19, 1)
         _Wind ("Wind strength", Float) = 0.22
