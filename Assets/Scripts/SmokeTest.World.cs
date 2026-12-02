@@ -952,6 +952,16 @@ namespace PalmCity
                         Debug.Log($"SMOKE INFO: lawn ground under view: collider {lh.collider.name} renderer {(lr != null ? lr.name : "none")} material {(lm != null ? lm.name : "none")} detail {(lm != null && lm.HasProperty("_DetailAlbedoMap") && lm.GetTexture("_DetailAlbedoMap") != null ? lm.GetTexture("_DetailAlbedoMap").name + " scale " + lm.GetTextureScale("_DetailAlbedoMap") : "none")}");
                     }
                 }
+                if (GrassRenderer.Instance != null)
+                {
+                    // info only (which layer does the lawn probe really see?): the same view with the instanced blades switched off shows the bare ground texture alone
+                    GrassRenderer.Instance.enabled = false;
+                    Color[] bare = RenderPixels(lawnEye, lawnAt, 320, 180);
+                    GrassRenderer.Instance.enabled = true;
+                    float bareChroma = MacroChroma(bare, 320, 180, c => c.g > c.r * 1.05f && c.g > c.b * 1.15f, c => c.g - c.r, out int bareBlocks);
+                    float dl = 0f; for (int i = 0; i < bare.Length; i++) dl += Mathf.Abs((bare[i].r * 0.299f + bare[i].g * 0.587f + bare[i].b * 0.114f) - (lawn[i].r * 0.299f + lawn[i].g * 0.587f + lawn[i].b * 0.114f)); dl /= bare.Length;
+                    Debug.Log($"SMOKE INFO: lawn probe layers: with blades (g-r) std={lawnChroma:F3} over {lawnBlocks} blocks; blades off std={bareChroma:F3} over {bareBlocks} blocks; mean luma change when blades are removed={dl:F3}");
+                }
                 Check("turf is broken up: patches of lush, dry and worn grass, not one even green (block green-minus-red spreads 0.05 or more over at least 8 lawn blocks)",
                     lawnBlocks >= 8 && lawnChroma >= 0.05f, $"lawn (g-r) std={lawnChroma:F3} (min 0.05) over {lawnBlocks} lawn blocks");
 
