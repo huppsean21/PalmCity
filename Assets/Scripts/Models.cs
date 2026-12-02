@@ -538,7 +538,7 @@ namespace PalmCity
             m_hasIkLast = false;
         }
         public bool CapPoseRate => m_capPoseRate;
-        /// <summary>Call from OnAnimatorIK (the smoke samples after the IK pass and before LateUpdate).</summary>
+        /// <summary>Ease pose bones at PoseRateCap. Call last in CharacterPoseLate so it is the pose on screen.</summary>
         public void CapPoseRatesFromIk()
         {
             if (!m_capPoseRate || Anim == null) return;
@@ -1260,6 +1260,8 @@ namespace PalmCity
             if (m_body.DuckPose > 0.001f) m_body.ApplyDuckNow();
             if (m_body.ReachPose > 0.001f) m_body.ApplyReachNow();
             if (m_body.StepInPose > 0.001f) m_body.ApplyStepInNow();
+            // last: ticket 232, an OnAnimatorIK cap was wiped before the pose-pop check sampled
+            if (m_body.CapPoseRate) m_body.CapPoseRatesFromIk();
         }
     }
 
@@ -1296,7 +1298,6 @@ namespace PalmCity
             m_anim.SetIKPositionWeight(goal, 0f);
             m_anim.SetIKRotationWeight(goal, 0f);
             m_anim.SetIKHintPositionWeight(hint, 0f);
-            if (body.CapPoseRate) body.CapPoseRatesFromIk();
         }
     }
 

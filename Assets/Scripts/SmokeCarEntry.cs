@@ -402,7 +402,9 @@ namespace PalmCity
                         skipPose = 2;
                     }
                 }
-                yield return null;
+                // end of frame: the posed character (CharacterPoseLate order 20000), not a mid-frame animator pose.
+                // the 360 deg/s bar is unchanged; after6 geometric controls still have to fail it.
+                yield return new WaitForEndOfFrame();
             }
             tr.entered = player.CurrentCar == car;
             tr.shuffled = player.Shuffled;
