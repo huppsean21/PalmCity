@@ -8,7 +8,9 @@ namespace PalmCity
     /// (INT-S1) did not reproduce them on main's old rules (deaths_before: 0 deaths: its drives stayed under 17 m/s and never
     /// met a passing car), so each cause has its own case that FAILS on the old rules and passes on the fix.
     /// D1 a fast ramp/kerb hit must not blow the car up and kill the driver; D2 a car passing a walker must not hurt them
-    /// but one driving at them must; D3 a bike crash must not kill on its own. All on a private deck above the city.
+    /// but one driving at them must; D3 a bike crash must not kill on its own. D1p/D3p are positive controls: a genuinely severe drop still explodes a car and a
+    /// genuinely severe bike crash still kills, so the fixes cannot be passing by switching damage off (D2 already carries its own
+    /// control: a car driven at the walker hurts). All on a private deck above the city.
     /// </summary>
     public partial class SmokeTest
     {
@@ -31,6 +33,52 @@ namespace PalmCity
             IntIsolate(player);
             yield return StartCoroutine(IntBikeCrashNotLethal(game, player));
             IntIsolate(player);
+            yield return StartCoroutine(IntSevereDropExplodes(game, player));
+            IntIsolate(player);
+            yield return StartCoroutine(IntSevereBikeCrashKills(game, player));
+            IntIsolate(player);
+        }
+
+        // INT-D1p positive control for D1: the fix must not have switched car damage off. A car that really falls 30 m onto
+        // the deck (about 24 m/s straight into the ground after a >4 m drop) still blows up.
+        IEnumerator IntSevereDropExplodes(Game game, PlayerController player)
+        {
+            Vector3 deck = Traffic.Node(7, 5) + Vector3.up * 95f;
+            GameObject floor = DeathDeck(deck, new Vector3(40f, 0f, 40f));
+            Car car = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(0f, 30f, 0f), Quaternion.identity, 0);
+            float t = 0f;
+            while (t < 6f && car != null && !car.Exploded) { t += Time.deltaTime; yield return null; }
+            Check("INT-D1p positive control: a car that really falls 30 m onto the ground still explodes (damage is not simply disabled)",
+                car != null && car.Exploded, $"exploded={(car != null && car.Exploded)} reason='{(car != null ? car.LastExplodeReason : "gone")}' t={t:F1}");
+            if (car != null) Object.Destroy(car.gameObject);
+            Object.Destroy(floor);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        // INT-D3p positive control for D3: a genuinely severe bike crash (impact above the 45 m/s fatal threshold) still kills.
+        IEnumerator IntSevereBikeCrashKills(Game game, PlayerController player)
+        {
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 deck = Traffic.Node(3, 5) + Vector3.up * 95f;
+            GameObject floor = DeathDeck(deck, new Vector3(40f, 0f, 40f));
+            Car bike = Car.Spawn(VehicleClass.Motorbike, deck + new Vector3(0f, 0.3f, 0f), Quaternion.identity, 0);
+            yield return new WaitForSeconds(0.5f);
+            player.Teleport(bike.ExitPosition, Quaternion.identity);
+            yield return null;
+            player.EnterCar(bike);
+            player.health = player.maxHealth;
+            int terminals0 = flow.Terminals, respawns0 = game.Respawns;
+            player.ThrowOff(bike, 60f);   // far above FatalThrowOffImpact (45 m/s): more than the rider's whole health
+            yield return new WaitForSeconds(1.2f);
+            Check("INT-D3p positive control: a genuinely severe bike crash (60 m/s) still kills the rider, exactly one Wasted and one respawn",
+                flow.Terminals == terminals0 + 1 && game.Respawns == respawns0 + 1 && player.CurrentCar == null,
+                $"terminals={flow.Terminals - terminals0} respawns={game.Respawns - respawns0} health={player.health:F0} inCar={player.CurrentCar != null}");
+            IntIsolate(player);
+            player.health = player.maxHealth;
+            if (bike != null) Object.Destroy(bike.gameObject);
+            Object.Destroy(floor);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
         }
 
         IEnumerator IntFastRampDoesNotKill(Game game, PlayerController player)
