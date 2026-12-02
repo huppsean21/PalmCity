@@ -1063,8 +1063,8 @@ namespace PalmCity
                     Bounds fb = flatWall.GetComponent<Collider>().bounds;
                     bool cutAcceptsBoth = fb.size.y >= 3.2f && Mathf.Max(fb.size.x, fb.size.z) >= 6f;
                     bool oldCutAccepts = fb.size.y >= 6f && Mathf.Max(fb.size.x, fb.size.z) >= 10f;
-                    bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _);
-                    bool flatSeen = BrickFaceProbe(flatWall.GetComponent<Collider>(), out float flatStd, out int flatBlocks, out string flatLog, out bool _, out Vector3 _, out Vector3 _);
+                    bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _, 3f);
+                    bool flatSeen = BrickFaceProbe(flatWall.GetComponent<Collider>(), out float flatStd, out int flatBlocks, out string flatLog, out bool _, out Vector3 _, out Vector3 _, 3f);
                     Object.Destroy(ctrlRoot.gameObject);
                     Check("brick probe controls: the new size cut accepts a 9 x 4 x 9 m house (the old cut did not), the real brick material passes the unchanged 0.04 bar, and the same colour flat and untextured still fails it",
                         cutAcceptsBoth && !oldCutAccepts && realSeen && realBlocks >= 8 && realStd >= 0.04f && flatSeen && (flatBlocks < 8 || flatStd < 0.04f),
@@ -1422,7 +1422,7 @@ namespace PalmCity
             return start;
         }
 
-        bool BrickFaceProbe(Collider col, out float std, out int blocks, out string log, out bool seen, out Vector3 camPos, out Vector3 facePos)
+        bool BrickFaceProbe(Collider col, out float std, out int blocks, out string log, out bool seen, out Vector3 camPos, out Vector3 facePos, float minHalfAcross = 5f)
         {
             std = 0f; blocks = 0; log = ""; seen = false; camPos = Vector3.zero; facePos = Vector3.zero;
             Bounds bb = col.bounds;
@@ -1430,7 +1430,7 @@ namespace PalmCity
             foreach (Vector3 dir in dirs)
             {
                 float along = Mathf.Abs(dir.x) > 0.5f ? bb.extents.x : bb.extents.z, across = Mathf.Abs(dir.x) > 0.5f ? bb.extents.z : bb.extents.x;
-                if (across < 5f) continue;
+                if (across < minHalfAcross) continue;   // half-width of the face: real walls need 5 (10 m wide); the control houses are 9 m wide (half 4.5), which this skipped in tickets 213/219/220/221: every side was dropped before any ray
                 Vector3 face = new Vector3(bb.center.x, Mathf.Min(bb.min.y + 5f, bb.center.y), bb.center.z) + dir * along;
                 Vector3 wcam = face + dir * 11f;
                 bool rayHit = Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore);

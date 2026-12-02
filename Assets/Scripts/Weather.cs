@@ -246,7 +246,7 @@ namespace PalmCity
                     // A storm is rain 1 AND storm 1, and the two used to ADD (1 - 0.55 - 0.42 = 0.03): the whole storm sky rendered 0-15 of 255, the black hole in the
                     // storm still. They overlap now: rain alone 0.45 at full, a storm 0.58.
                     if (m_skyExposure < 0f || m_sky != sky) { m_sky = sky; m_skyExposure = sky.GetFloat("_Exposure"); }
-                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.55f * Mathf.Max(RainAmount, 0.76f * StormAmount)) * (1f - 0.16f * duskW * (1f - night)));
+                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.45f * Mathf.Max(RainAmount, 0.76f * StormAmount)) * (1f - 0.16f * duskW * (1f - night)));
                 }
                 sky.SetFloat("_Flash", Flash);
                 sky.SetFloat("_HazeAmount", 0.55f + 0.4f * FogAmount + 0.25f * Haze);   // the low sky meets the thicker brown distance haze
@@ -264,10 +264,12 @@ namespace PalmCity
                 if (mat == null) continue;
                 float lum = color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
                 float target = Mathf.Min(lum * wetDark, paleCap);
-                float scale = Mathf.Lerp(1f, target / Mathf.Max(0.05f, lum), Wetness);
+                // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
+                // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
+                float scale = Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
                 // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
                 float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
-                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(0.78f, 0.55f, pale), dayWet);
+                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(0.72f, 0.55f, pale), dayWet);
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
                 mat.color = color * scale;
             }
