@@ -881,6 +881,7 @@ namespace PalmCity
                         if (roadN > 0) road /= roadN;
                         string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : s == 1 ? "dark" : s == 2 ? "country" : "pale")}";
                         Snapshot("world_night_player_" + tag, nEye, nAt);
+                        if (rain && hr == 17f && (s == 0 || s == 1)) VisibleGroundDump(tag, spot, nEye, nAt);   // measurement only: which renderers really draw the road?
                         if (rain && hr == 17f && (s == 1 || s == 3)) PlazaDump(tag, spot, nEye, nAt);   // measurement only (ticket: why the 17:00 rain pale lot stays white)
                         if (hr == 13f && !rain) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
                         float ratio = (Mathf.Max(lp, lb) + 0.05f) / (Mathf.Min(lp, lb) + 0.05f);
@@ -1236,6 +1237,46 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Measurement only (no check): the 17:00 rain road ablations hit a ground collider with no renderer, so they never changed the picture. This finds the
+        /// renderers whose bounds hold the ground point in front of the camera (the surfaces really drawn there), logs material, shader, wet-list membership and colour,
+        /// then re-renders with their colour x0.4 and x1.6 and their smoothness 0 to show which one carries the road brightness. Everything is restored.</summary>
+        void VisibleGroundDump(string tag, Vector3 spot, Vector3 eye, Vector3 at)
+        {
+            float Lm(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+            Vector3 fwd = (at - eye).normalized;
+            var pts = new List<Vector3>();
+            for (float dd = 3f; dd <= 12f; dd += 3f) { Vector3 q = eye + new Vector3(fwd.x, 0f, fwd.z).normalized * dd; pts.Add(new Vector3(q.x, 0.02f, q.z)); }
+            var rends = new List<Renderer>();
+            foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || r is ParticleSystemRenderer || r.GetComponentInParent<PlayerController>() != null) continue;
+                Bounds b = r.bounds; if (b.size.y > 1.5f) continue;   // only thin, flat things: roads, pavements, ground
+                foreach (Vector3 q in pts) if (b.Contains(q) || (Mathf.Abs(q.x - b.center.x) < b.extents.x && Mathf.Abs(q.z - b.center.z) < b.extents.z && Mathf.Abs(q.y - b.max.y) < 0.3f)) { rends.Add(r); break; }
+            }
+            Debug.Log($"SMOKE INFO: VISGROUND {tag}: {rends.Count} thin renderers cover the ground ahead of the camera");
+            var seen = new HashSet<Material>();
+            int shown = 0;
+            foreach (Renderer r in rends)
+            {
+                Material m = r.sharedMaterial; if (m == null || !seen.Add(m) || shown++ >= 10) continue;
+                int wet = -1; for (int k = 0; k < Prims.WetMaterials.Count; k++) if (Prims.WetMaterials[k].mat == m) { wet = k; break; }
+                Debug.Log($"SMOKE INFO: VISGROUND {tag}: {r.name} (parent {(r.transform.parent != null ? r.transform.parent.name : "-")}) material={m.name} shader={m.shader.name} inWetList={wet >= 0} color lum={(m.HasProperty("_Color") ? Lm(m.color) : -1f):F3} gloss={(m.HasProperty("_Glossiness") ? m.GetFloat("_Glossiness") : -1f):F2} queue={m.renderQueue} bounds={r.bounds.size.x:F0}x{r.bounds.size.y:F2}x{r.bounds.size.z:F0}");
+            }
+            float Ground(Color[] px) { float g = 0f; for (int i = 0; i < 320 * 45; i++) g += Lm(px[i]); return g / (320 * 45); }
+            float baseG = Ground(RenderPixels(eye, at, 320, 180));
+            var mats = new List<Material>(seen);
+            var colors = new List<Color>(); var glosses = new List<float>();
+            foreach (Material m in mats) { colors.Add(m.HasProperty("_Color") ? m.color : Color.white); glosses.Add(m.HasProperty("_Glossiness") ? m.GetFloat("_Glossiness") : 0f); }
+            for (int i = 0; i < mats.Count; i++) if (mats[i].HasProperty("_Color")) mats[i].color = colors[i] * 0.4f;
+            float dark = Ground(RenderPixels(eye, at, 320, 180));
+            for (int i = 0; i < mats.Count; i++) if (mats[i].HasProperty("_Color")) mats[i].color = new Color(Mathf.Min(1f, colors[i].r * 1.6f), Mathf.Min(1f, colors[i].g * 1.6f), Mathf.Min(1f, colors[i].b * 1.6f), colors[i].a);
+            float bright = Ground(RenderPixels(eye, at, 320, 180));
+            for (int i = 0; i < mats.Count; i++) { if (mats[i].HasProperty("_Color")) mats[i].color = colors[i]; if (mats[i].HasProperty("_Glossiness")) mats[i].SetFloat("_Glossiness", 0f); }
+            float flat = Ground(RenderPixels(eye, at, 320, 180));
+            for (int i = 0; i < mats.Count; i++) if (mats[i].HasProperty("_Glossiness")) mats[i].SetFloat("_Glossiness", glosses[i]);
+            Debug.Log($"SMOKE INFO: VISGROUND {tag}: ground(bottom 45 rows) baseline={baseG:F3} albedo x0.4={dark:F3} albedo x1.6={bright:F3} gloss 0={flat:F3} (materials ablated={mats.Count})");
+        }
+
         /// <summary>Measurement only: what is the surface under the 17:00 rain shot and where does its brightness come from?
         /// Logs the hit surface (material, shader, wet-list membership, albedo before/after the wet pass, gloss) and the
         /// lighting/post state, then re-renders the same 320x180 view with one factor switched off at a time and logs the mean
@@ -1369,9 +1410,9 @@ namespace PalmCity
                     for (int iz = -ring; iz <= ring; iz++)
                     {
                         if (Mathf.Max(Mathf.Abs(ix), Mathf.Abs(iz)) != ring) continue;
-                        Vector3 q = new Vector3(start.x + ix * 30f, 500f, start.z + iz * 30f);
+                        Vector3 q = new Vector3(start.x + ix * 30f, start.y + 6f, start.z + iz * 30f);   // from just above street level: a ray from 500 m lands on tower roofs (219: 'open ground' at y=211)
                         if (avoid != Vector3.zero && (new Vector2(q.x - avoid.x, q.z - avoid.z)).magnitude < 50f) continue;
-                        if (!Physics.Raycast(q, Vector3.down, out RaycastHit gh, 600f, ~0, QueryTriggerInteraction.Ignore) || gh.normal.y < 0.97f) continue;
+                        if (!Physics.Raycast(q, Vector3.down, out RaycastHit gh, 20f, ~0, QueryTriggerInteraction.Ignore) || gh.normal.y < 0.97f || Mathf.Abs(gh.point.y - start.y) > 2f) continue;
                         Vector3 g = gh.point;
                         if (Physics.CheckBox(g + new Vector3(0f, 6.5f, 0f), new Vector3(18f, 5f, 18f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
                         why = $"open ground at {g.x:F0},{g.y:F1},{g.z:F0} (ring {ring}, ground {gh.collider.name})";
@@ -1392,7 +1433,12 @@ namespace PalmCity
                 if (across < 5f) continue;
                 Vector3 face = new Vector3(bb.center.x, Mathf.Min(bb.min.y + 5f, bb.center.y), bb.center.z) + dir * along;
                 Vector3 wcam = face + dir * 11f;
-                if (!Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore) || wh.collider != col) continue;
+                bool rayHit = Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore);
+                if (!rayHit || wh.collider != col)
+                {
+                    log += $" [{dir}: ray from {wcam.x:F0},{wcam.y:F1},{wcam.z:F0} {(rayHit ? "first hit " + wh.collider.name + " at " + wh.distance.ToString("F1") + " m" : "hit nothing")}]";
+                    continue;
+                }
                 Color[] wall = RenderPixels(wcam, face, 320, 180);
                 std = MacroChroma(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, c => c.r - c.b, out blocks);
                 int inCls = 0; foreach (Color px in wall) if (px.r > px.g && px.r > px.b * 1.15f && px.r - px.b < 0.5f) inCls++;
