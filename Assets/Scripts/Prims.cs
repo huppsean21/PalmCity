@@ -723,11 +723,49 @@ namespace PalmCity
             }
 
             mat.enableInstancing = true;
-            if (surface == Surface.Asphalt || surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Concrete)
+            if (IsWetSurface(surface))
                 WetMaterials.Add((mat, smooth, mat.color));
             s_materials[(color, surface)] = mat;
             s_surfaceOf[mat] = surface;
             return mat;
+        }
+
+        /// <summary>Ground that darkens and turns shiny in the rain (asphalt, road, crosswalk, concrete, sand).</summary>
+        public static bool IsWetSurface(Surface surface) =>
+            surface == Surface.Asphalt || surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Concrete || surface == Surface.Sand;
+
+        /// <summary>
+        /// A runtime copy of a generated material (macro ground, dressed beach, hills). The copy is
+        /// registered so SurfaceOf and the rain wet-list still apply; an unregistered copy used to stay
+        /// dry and pale in the rain because Weather only walks WetMaterials.
+        /// </summary>
+        public static Material CopyOf(Material source, string name)
+        {
+            var m = new Material(source) { name = name };
+            if (source != null) m.enableInstancing = source.enableInstancing;
+            RegisterCopy(m, source);
+            return m;
+        }
+
+        /// <summary>Puts a runtime material copy on the same surface as <paramref name="source"/>, and on the wet list when that surface gets wet.</summary>
+        public static void RegisterCopy(Material copy, Material source)
+        {
+            if (copy == null) return;
+            if (source != null && s_surfaceOf.TryGetValue(source, out Surface surface))
+                RegisterCopy(copy, surface);
+        }
+
+        public static void RegisterCopy(Material copy, Surface surface)
+        {
+            if (copy == null) return;
+            s_surfaceOf[copy] = surface;
+            if (!IsWetSurface(surface)) return;
+            for (int i = 0; i < WetMaterials.Count; i++)
+                if (WetMaterials[i].mat == copy) return;
+            float smooth = 0.3f;
+            if (copy.HasProperty("_Glossiness")) smooth = copy.GetFloat("_Glossiness");
+            else if (copy.HasProperty("_Smoothness")) smooth = copy.GetFloat("_Smoothness");
+            WetMaterials.Add((copy, smooth, copy.color));
         }
 
         public static GameObject Make(PrimitiveType type, string name, Transform parent, Vector3 localPos,

@@ -236,15 +236,23 @@ namespace PalmCity
                 sky.SetColor("_HorizonHaze", RenderSettings.fogColor);
             }
 
-            // by day under rain the wet ground mirrors a dim overcast sky, not a bright one: a little less gloss (less
-            // Fresnel sheen at grazing angles) and a little darker, so open pale ground does not wash out to white at dusk
+            // ticket 118: 17:00 rain on the open pale lot was still a white mirror (frame 0.827, contrast 0.059). A flat 0.62
+            // multiply leaves a 0.85 cream plaza near-white. Cap wet albedo by day so pale ground becomes wet-dark (~0.32)
+            // while already-dark asphalt (the 17:00 lit street that already looks right) only takes the usual wetDark multiply.
             float dayWet = Mathf.Max(RainAmount, StormAmount) * (1f - night);
-            float wetGloss = Mathf.Lerp(0.9f, 0.78f, dayWet), wetDark = Mathf.Lerp(0.70f, 0.62f, dayWet);
+            float wetDark = Mathf.Lerp(0.70f, 0.62f, dayWet);
+            float paleCap = Mathf.Lerp(1f, 0.32f, dayWet);
             foreach (var (mat, smooth, color) in Prims.WetMaterials)
             {
                 if (mat == null) continue;
+                float lum = color.r * 0.2126f + color.g * 0.7152f + color.b * 0.0722f;
+                float target = Mathf.Min(lum * wetDark, paleCap);
+                float scale = Mathf.Lerp(1f, target / Mathf.Max(0.05f, lum), Wetness);
+                // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
+                float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
+                float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(0.78f, 0.55f, pale), dayWet);
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
-                mat.color = color * Mathf.Lerp(1f, wetDark, Wetness);   // wet surfaces darken, but not to black
+                mat.color = color * scale;
             }
 
             UpdateWetReflections();
