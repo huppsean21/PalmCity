@@ -21,6 +21,11 @@ namespace PalmCity
         /// and are reused somewhere else; only a car that turns into a normal car is gone for good.</summary>
         public int Created { get; private set; }
         public int Pooled => m_pool.Count;
+        /// <summary>The cars this spawner built that are waiting in the pool (tests also add cars of their own, which it never counted).</summary>
+        public int PooledSpawned { get { int n = 0; foreach (TrafficCar c in m_pool) if (c != null && c.Spawned) n++; return n; } }
+        /// <summary>Of the cars now driving, those the spawner built (not ones a test put on the road).</summary>
+        public int ActiveSpawned { get { int n = 0; foreach (TrafficCar c in Cars) if (c != null && c.Spawned) n++; return n; } }
+        public int ConvertedSpawned { get; private set; }
         public int Recycled { get; private set; }
         readonly List<TrafficCar> m_pool = new List<TrafficCar>();
         readonly List<Vector3> m_centres = new List<Vector3>();
@@ -169,12 +174,15 @@ namespace PalmCity
                 if (car != null)
                 {
                     car.Reuse(g, pos, dir, ni, nj);
+                    // a car a test put on the road and the spawner has now taken in: from here it is the spawner's, and counted
+                    if (!car.Spawned) Created++;
                 }
                 else
                 {
                     car = TrafficCar.Create(this, g, spec, Vehicles.PickPaint(spec), pos, dir, ni, nj);
                     Created++;
                 }
+                car.Spawned = true;
                 Cars.Add(car);
                 return;
             }
@@ -199,6 +207,7 @@ namespace PalmCity
         {
             Cars.Remove(car);
             Converted++;
+            if (car != null && car.Spawned) ConvertedSpawned++;
             m_nextSpawn = Time.time + 6f;
         }
     }
@@ -206,6 +215,8 @@ namespace PalmCity
     public class TrafficCar : MonoBehaviour
     {
         public CarType type;
+        /// <summary>True for a car the traffic spawner built or reused, false for one a test put on the road itself.</summary>
+        public bool Spawned { get; set; }
         public VehicleSpec Spec { get; private set; }
         public string ModelName { get; private set; }
         public int paintIndex;
