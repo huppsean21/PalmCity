@@ -3372,7 +3372,9 @@ namespace PalmCity
                 GaitOf(player).Restart();
                 Vector3 p0 = player.transform.position;
                 float t0 = Time.time;
-                yield return new WaitForSeconds(1.6f);
+                // a run and a sprint are measured over twice the footfalls (3.2 s): over 1.6 s the planted-foot estimate swung
+                // 0.10-0.28 run to run on the same animation depending on where the window fell in the stride. The limits are unchanged.
+                yield return new WaitForSeconds(name == "run" || name == "sprint" ? 3.2f : 1.6f);
                 float pace = Vector3.Distance(p0, player.transform.position) / Mathf.Max(0.1f, Time.time - t0);
                 m_tapping = false;
                 // a planted foot may roll a little sideways: under 0.25 m/s, or 8% of the pace at a sprint
