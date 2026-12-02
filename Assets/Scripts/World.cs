@@ -339,10 +339,10 @@ namespace PalmCity
                     light.transform.SetParent(root, false);
                     light.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
                     light.type = LightType.Spot;
-                    light.spotAngle = 140f;
-                    light.innerSpotAngle = 70f;
-                    light.range = 28f;
-                    light.intensity = 1.8f;   // a real pool of light on the pavement under every nearby lamp, not a blown-out white patch (3.6 was)
+                    light.spotAngle = 150f;
+                    light.innerSpotAngle = 25f;   // a smooth falloff from the centre, not a bright disc with an edge
+                    light.range = 30f;
+                    light.intensity = 1.4f;   // a real pool of light on the pavement under every nearby lamp, not a blown-out white patch (3.6 was)
                     light.color = LampColor;
                     light.shadows = i < 2 ? LightShadows.Soft : LightShadows.None;   // only the two nearest cast shadows
                     light.enabled = false;

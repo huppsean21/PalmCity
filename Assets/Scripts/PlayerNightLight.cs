@@ -68,7 +68,7 @@ namespace PalmCity
                 float dx = q.x - chest.x, dz = q.z - chest.z, d2 = dx * dx + dz * dz;
                 if (d2 < nearLamp) nearLamp = d2;
             }
-            float lampEase = Mathf.Lerp(0.35f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 14f, Mathf.Sqrt(nearLamp))));
+            float lampEase = Mathf.Lerp(0.45f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 14f, Mathf.Sqrt(nearLamp))));
             m_fill.intensity = fillIntensity * m_level * lampEase;
             m_rim.intensity = rimIntensity * m_level * lampEase;
         }

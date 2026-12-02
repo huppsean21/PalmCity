@@ -286,6 +286,10 @@ namespace PalmCity
                 Color gain = new Color(1.03f, 1.0f, 0.95f);
                 // strong amber: noon is already a little warm from the LUT (r/b ~ 1.16), and a downtown street at
                 // sunset is mostly in shadow, so a mild gain never beats noon by the 0.25 the check requires
+                // afternoon amber (14:00 street was r/b 1.25, San Andreas afternoons are honey): builds from 11:00, full 14:00-16:30, hands over to dusk
+                float hrNow = clock != null ? clock.hour : 12f;
+                float afternoon = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(11f, 14f, hrNow)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(16.5f, 18.5f, hrNow)));
+                gain = Color.Lerp(gain, new Color(1.16f, 0.98f, 0.82f), afternoon);
                 gain = Color.Lerp(gain, new Color(1.48f, 0.92f, 0.48f), dusk);
                 gain = Color.Lerp(gain, new Color(0.72f, 0.84f, 1.10f), night);
                 gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));

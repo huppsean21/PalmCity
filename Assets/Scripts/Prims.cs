@@ -717,7 +717,9 @@ namespace PalmCity
             if ((surface == Surface.Grass || surface == Surface.FacadeBrick) && mat.HasProperty("_DetailAlbedoMap"))
             {
                 mat.SetTexture("_DetailAlbedoMap", MacroMottleMap(surface == Surface.Grass));
-                mat.SetTextureScale("_DetailAlbedoMap", surface == Surface.Grass ? new Vector2(3f, 3f) : new Vector2(2f, 2f));
+                // grass: one tile of the mottle every 24 m (a UV unit is ~6 m), so the patches are metres across and a lawn view crosses several of them.
+                // At 3 the tile repeated every 2 m: the patches were smaller than a screen block and averaged out to one even green (std 0.031).
+                mat.SetTextureScale("_DetailAlbedoMap", surface == Surface.Grass ? new Vector2(0.25f, 0.25f) : new Vector2(2f, 2f));
                 mat.EnableKeyword("_DETAIL_MULX2");
                 MacroMottleMaterials++;
             }
