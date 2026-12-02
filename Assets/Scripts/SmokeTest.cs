@@ -85,8 +85,18 @@ namespace PalmCity
             return name == "world.flare" && Only.Contains("world.light");
         }
 
-        int m_pass, m_fail;
+        int m_pass, m_fail, m_notRun;
         float m_startYaw;
+
+        /// <summary>
+        /// A check that could not be performed (missing production content, hardware that is not there). Counted separately: it is
+        /// never a PASS and it is not a functional FAIL, and the parsed results list it as NOT RUN (ChatGPT review, Dec 1).
+        /// </summary>
+        void NotRun(string name, string detail = "")
+        {
+            m_notRun++;
+            Debug.Log($"SMOKE NOT RUN: {name} {detail} [t={Time.realtimeSinceStartup:F1}s]");
+        }
 
         void Check(string name, bool ok, string detail = "")
         {
@@ -111,7 +121,7 @@ namespace PalmCity
             if (OnlyDensity)
             {
                 yield return StartCoroutine(DensityChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -120,13 +130,21 @@ namespace PalmCity
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
                 if (Sec("graphics")) yield return StartCoroutine(GraphicsChecks(game, player));
+                if (Only.Contains("int"))   // INT cases alone (only=int); INT-C1 (vehicle strikes pedestrian) is the contact checks, run after the others
+                {
+                    yield return StartCoroutine(IntegrationChecks(game, player));
+                    yield return StartCoroutine(CarHitPedestrianChecks(game, player));
+                }
+                if (Only.Contains("soak")) yield return StartCoroutine(SoakChecks(game, player));
+                if (Only.Contains("radio")) yield return StartCoroutine(RadioChecks(game, player));   // radio functional (synthetic fixtures) + content availability
+                if (Only.Contains("deaths")) yield return StartCoroutine(DeathCauseChecks(game, player));   // INT-D1..D3 alone   // INT-S1 10-minute soak alone
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
                 if (Only.Contains("video") && WorldVideo.ConsumeRequest())
                     yield return StartCoroutine(WorldVideo.Record(game, player));
                 Debug.Log($"SMOKE INFO: targeted pass took {Time.realtimeSinceStartup - tOnly:F0} s of play time");
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} (targeted: {string.Join(",", Only)})");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun} (targeted: {string.Join(",", Only)})");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -134,14 +152,14 @@ namespace PalmCity
             if (OnlyTour || OnlyPerf)
             {
                 yield return StartCoroutine(IntegrationTour(game, player, OnlyTour));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyVideo)
             {
                 yield return StartCoroutine(VideoReel(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -149,21 +167,21 @@ namespace PalmCity
             {
                 yield return StartCoroutine(CoverChecks(game, player));
                 yield return StartCoroutine(PlayerStateChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyPedHit)
             {
                 yield return StartCoroutine(CarHitPedestrianChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyMotion)
             {
                 yield return StartCoroutine(MotionStrips(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -176,14 +194,14 @@ namespace PalmCity
                 yield return StartCoroutine(SprintPicture(game, player));
                 yield return StartCoroutine(SlopeChecks(game, player));
                 yield return StartCoroutine(SwimChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
             if (OnlyGait)
             {
                 yield return StartCoroutine(GaitChecks(game, player));
-                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
                 GameInput.overrideEnabled = false;
                 yield break;
             }
@@ -824,6 +842,8 @@ namespace PalmCity
                 yield return StartCoroutine(AuditChecks(game, player));
             if (SmokeWant(only, "integration"))
                 yield return StartCoroutine(IntegrationChecks(game, player));
+            if (SmokeWant(only, "soak"))
+                yield return StartCoroutine(SoakChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
@@ -845,7 +865,7 @@ namespace PalmCity
             if (WorldVideo.ConsumeRequest())
                 yield return StartCoroutine(WorldVideo.Record(game, player));
 
-            Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+            Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail} notrun={m_notRun}");
             GameInput.overrideEnabled = false;
         }
 
@@ -1634,16 +1654,26 @@ namespace PalmCity
                 yield break;
             }
 
+            // INT-C1 (ChatGPT review, Dec 1): the contact logic is tested on a deterministic pedestrian fixture (a body borrowed
+            // from the pool), so it never depends on the crowd; the ordinary population is checked separately and a density
+            // defect still shows as its own failure instead of hiding behind, or blocking, the contact checks.
             for (float wait = 0f; wait < 6f && people.All.Count < 1; wait += Time.deltaTime)
                 yield return null;
             Pedestrian ped = null;
+            int active = 0;
             foreach (Pedestrian p in people.All)
-                if (p != null && p.gameObject.activeInHierarchy) { ped = p; break; }
+                if (p != null && p.gameObject.activeInHierarchy) { active++; if (ped == null) ped = p; }
+            Check("INT-C1b ordinary population: pedestrians spawn on their own (at least one active person within 6 s)",
+                active >= 1, $"active={active} listed={people.All.Count}");
+            bool fixture = false;
             if (ped == null)
             {
-                Check("a car hitting a pedestrian is tested (a pedestrian is available)", false);
-                yield break;
+                ped = people.Borrow();
+                fixture = ped != null;
             }
+            Check("INT-C1a deterministic pedestrian fixture is available for the contact checks" + (fixture ? " (borrowed from the pool)" : ""),
+                ped != null, fixture ? "population empty, used a pooled body" : (ped != null ? "used a live crowd pedestrian" : "Borrow returned none"));
+            if (ped == null) yield break;
 
             ToTrack(game, player);
             yield return null;
@@ -1728,6 +1758,7 @@ namespace PalmCity
                 ped.health = 100f;
                 ped.HoldPace = held;
             }
+            if (fixture && ped != null) people.Return(ped);
             game.Me.ClearWanted();
             if (game.Me.Stars != starsBefore) game.Me.ClearWanted();
             yield return null;

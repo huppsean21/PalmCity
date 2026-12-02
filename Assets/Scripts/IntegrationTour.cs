@@ -59,6 +59,63 @@ namespace PalmCity
             if (kind == "GLITCH") m_glitches++;
         }
 
+
+        /// <summary>
+        /// Drives the player's car round a block loop on the downtown road grid through the virtual gamepad (left stick
+        /// steers, RT accelerates, LT brakes/reverses), so the pursuit, night and free-roam scenes show city streets with
+        /// traffic and people instead of an empty beach, and never end in the sea. Starts on the leg that begins at ring
+        /// node <paramref name="start"/>. Backs off and swings round when it is stuck.
+        /// </summary>
+        static readonly int[] CityRing = { 2, 2, 2, 6, 6, 6, 6, 2 };
+        IEnumerator DriveCity(Car car, PlayerController player, Game game, float seconds, float cruise, int start = 0)
+        {
+            int wp = ((start % 4) + 1) % 4;   // heading for the node after the start of the leg
+            if (start < 0)
+            {
+                // carrying on: the nearest ring node the car is facing
+                float best = float.MaxValue; wp = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    Vector3 d = Traffic.Node(CityRing[k * 2], CityRing[k * 2 + 1]) - car.transform.position; d.y = 0f;
+                    if (Vector3.Dot(car.transform.forward, d) > 0f && d.magnitude < best) { best = d.magnitude; wp = k; }
+                }
+            }
+            float t0 = Time.time, stuck = 0f;
+            while (Time.time - t0 < seconds && car != null && player.CurrentCar == car && !car.Wrecked)
+            {
+                Vector3 target = Traffic.Node(CityRing[wp * 2], CityRing[wp * 2 + 1]);
+                Vector3 to = target - car.transform.position; to.y = 0f;
+                if (to.magnitude < 16f) { wp = (wp + 1) % 4; continue; }
+                float ang = Vector3.SignedAngle(car.transform.forward, to, Vector3.up);
+                float want = Mathf.Abs(ang) > 25f || to.magnitude < 35f ? 8f : cruise;
+                float speed = car.Speed;
+                float rt = speed < want ? 1f : 0f;
+                float lt = speed > want + 3f ? 0.6f : 0f;
+                stuck = Mathf.Abs(speed) < 1.5f ? stuck + 0.1f : 0f;
+                if (stuck > 3f)
+                {
+                    PadSet(new Vector2(-Mathf.Sign(ang), 0f), default, 1f, 0f);   // back off, wheel turned
+                    yield return Hold(1.6f, player, game);
+                    stuck = 0f;
+                    continue;
+                }
+                PadSet(new Vector2(Mathf.Clamp(ang / 30f, -1f, 1f), 0f), default, lt, rt * 0.9f);
+                yield return Hold(0.1f, player, game);
+            }
+        }
+
+        /// <summary>Puts a car on a downtown road, on the leg that starts at ring node <paramref name="leg"/>, facing along it.</summary>
+        static Car SpawnOnCityRoad(VehicleClass cls, int leg, int paint, out Vector3 at, out Quaternion facing)
+        {
+            Vector3 a = Traffic.Node(CityRing[(leg % 4) * 2], CityRing[(leg % 4) * 2 + 1]);
+            Vector3 b = Traffic.Node(CityRing[((leg + 1) % 4) * 2], CityRing[((leg + 1) % 4) * 2 + 1]);
+            Vector3 dir = (b - a).normalized;
+            Vector3 side = Vector3.Cross(Vector3.up, dir);
+            at = a + dir * 14f + side * 3.5f + Vector3.up * 0.3f;
+            facing = Quaternion.LookRotation(dir);
+            return Car.Spawn(cls, at, facing, paint);
+        }
+
         void Scene(string name)
         {
             m_scene = name;
@@ -172,10 +229,10 @@ namespace PalmCity
         {
             while (true)
             {
-                yield return new WaitForEndOfFrame();
+                // (WaitForEndOfFrame never resumes in a batchmode editor; once per frame after Update is enough here)
+                yield return null;
                 if (perf) PerfFrame();
-                else if (m_rec != null && m_rec.Recording)
-                    m_frameLog.AppendLine($"{m_rec.Frames},{Time.time - m_tourT0:F3},{m_scene},{Time.unscaledDeltaTime * 1000f:F2},{m_rec.LastCaptureMs:F2}");
+                // (the recorded tour logs each frame from the recorder itself: SmokeRecorder.OnFrame, set where it starts)
             }
         }
 
@@ -208,6 +265,7 @@ namespace PalmCity
                 m_rec = gameObject.AddComponent<SmokeRecorder>();
                 m_rec.width = 1920; m_rec.height = 1080; m_rec.fps = 30;
                 m_frameLog.AppendLine("frame,t,scene,frame_ms,capture_ms");
+                m_rec.OnFrame = (i, capMs) => m_frameLog.AppendLine($"{i},{Time.time - m_tourT0:F3},{m_scene},{Time.unscaledDeltaTime * 1000f:F2},{capMs:F2}");
                 m_rec.Begin();
                 m_tourRecording = true;
             }
@@ -461,15 +519,13 @@ namespace PalmCity
             game.Me.AddHeat("Tour: assault", 1, 1f);
             yield return Hold(2f, player, game);
             game.Me.AddHeat("Tour: car theft", 2, 1f);
-            Car escape = Car.Spawn(VehicleClass.Muscle, OnShelf(792f, -500f, 1.0f), Quaternion.LookRotation(Vector3.forward), 5);
+            // the chase happens on the downtown streets (traffic, people, buildings), not on the empty beach
+            Car escape = SpawnOnCityRoad(VehicleClass.Muscle, 0, 5, out Vector3 escapeAt, out Quaternion escapeFace);
+            player.Teleport(escapeAt + escapeFace * Vector3.left * 3f, escapeFace);
+            yield return Hold(0.4f, player, game);
             player.EnterCar(escape);
             Scene("police: pursuit");
-            PadSet(default, default, 0f, 1f);
-            yield return Hold(10f, player, game);
-            PadSet(new Vector2(0.4f, 0f), default, 0f, 0.7f);
-            yield return Hold(4f, player, game);
-            PadSet(new Vector2(-0.4f, 0f), default, 0f, 0.7f);
-            yield return Hold(4f, player, game);
+            yield return DriveCity(escape, player, game, 18f, 20f, 0);
             Scene("police: stop and let them ram");
             PadSet(default, default, 1f, 0f, GamepadButton.South);
             yield return Hold(8f, player, game);
@@ -546,10 +602,12 @@ namespace PalmCity
             Scene("night and rain");
             game.Clock.SetHour(22f);
             if (Weather.Instance != null) Weather.Instance.Set(WeatherKind.Rain, true);
-            Car night = Car.Spawn(VehicleClass.Sedan, OnShelf(792f, -100f, 1.0f), Quaternion.LookRotation(Vector3.forward), 1);
+            if (player.CurrentCar != null) player.ExitCar();
+            Car night = SpawnOnCityRoad(VehicleClass.Sedan, 2, 1, out Vector3 nightAt, out Quaternion nightFace);
+            player.Teleport(nightAt + nightFace * Vector3.left * 3f, nightFace);
+            yield return Hold(0.4f, player, game);
             player.EnterCar(night);
-            PadSet(default, default, 0f, 0.7f);
-            yield return Hold(10f, player, game);
+            yield return DriveCity(night, player, game, 12f, 14f, 2);   // downtown at night in the rain
             PadSet();
             Scene("dawn, clear");
             game.Clock.SetHour(6.5f);
@@ -557,18 +615,25 @@ namespace PalmCity
             yield return Hold(6f, player, game);
             if (player.CurrentCar != null) player.ExitCar();
 
-            // ===== 8. normal play: free roam on foot and driving through the city =====
+            // ===== 8. normal play: free roam through the city =====
             Scene("free roam: city streets");
+            if (player.CurrentCar != null) player.ExitCar();
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             game.Clock.SetHour(17f);
-            Car roam = Car.Spawn(VehicleClass.Taxi, game.City.PlayerSpawn + new Vector3(4f, 0.3f, 0f), Quaternion.identity, 0);
-            yield return Hold(1f, player, game);
-            player.EnterCar(roam);
+            // first a minute on foot on the pavements, then a taxi round the downtown block loop until 9.5 minutes in
             for (int i = 0; i < 12; i++)
             {
-                PadSet(new Vector2(Mathf.Sin(i * 1.3f) * 0.5f, 0f), default, 0f, 0.6f);
+                PadSet(new Vector2(Mathf.Sin(i * 1.1f) * 0.5f, 1f), default, 0f, 0f);
                 yield return Hold(5f, player, game);
             }
+            PadSet();
+            Car roam = SpawnOnCityRoad(VehicleClass.Taxi, 1, 0, out Vector3 roamAt, out Quaternion roamFace);
+            player.Teleport(roamAt + roamFace * Vector3.left * 3f, roamFace);
+            yield return Hold(0.4f, player, game);
+            player.EnterCar(roam);
+            // the review spec asks for an 8-12 minute uncut run: drive on until 9.5 minutes in
+            for (int lap = 0; Time.time - m_tourT0 < 570f && lap < 40; lap++)
+                yield return DriveCity(roam, player, game, Mathf.Min(60f, 570f - (Time.time - m_tourT0)), 17f, lap == 0 ? 1 : -1);
             PadSet(default, default, 1f, 0f);
             yield return Hold(3f, player, game);
             PadSet();

@@ -41,6 +41,26 @@ namespace PalmCity
                 IntIsolate(player);
                 yield return StartCoroutine(IntOneTerminal(game, player, heat, tag));
                 IntIsolate(player);
+                yield return StartCoroutine(IntBikeCrash(game, player, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntPoliceCarDestroyed(game, player, heat, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntRamming(game, player, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntRampPursuit(game, player, heat, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntPoliceOverturn(game, player, heat, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntDriveBy(game, player, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntDieDuringCarjack(game, player, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntTerminalClearsWanted(game, player, heat, PlayerMode.Wasted, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntTerminalClearsWanted(game, player, heat, PlayerMode.Busted, tag));
+                IntIsolate(player);
+                yield return StartCoroutine(IntStandStillArrest(game, player, heat, tag));
+                IntIsolate(player);
             }
             Check("INT-Z no unauthorized player state transitions during the integration cases", flow.Unauthorized == unauthorized0,
                 $"unauthorized={flow.Unauthorized - unauthorized0} last={flow.LastUnauthorized}");
@@ -240,9 +260,9 @@ namespace PalmCity
         IEnumerator IntPoliceShore(Game game, PlayerController player, Wanted heat, string tag)
         {
             if (heat == null) { Check("INT-B4 police system present" + tag, false); yield break; }
-            player.Teleport(new Vector3(885f, Sea.Level - 0.5f, 120f), Quaternion.identity);
+            player.Teleport(new Vector3(872f, Sea.Level - 0.5f, 120f), Quaternion.identity);   // within 55 m of the cop with a clear line: it drives straight at the swimmer
             game.Me.SetStars(2);
-            PoliceCar cop = PoliceCar.Create(OnShelf(770f, 120f, 1.0f), Quaternion.LookRotation(Vector3.right), game.Me);
+            PoliceCar cop = PoliceCar.Create(OnShelf(822f, 120f, 1.0f), Quaternion.LookRotation(Vector3.right), game.Me);
             heat.Cops.Add(cop);
             bool calm = heat.calm;
             heat.calm = true;   // no shooting: this case is about driving
@@ -261,7 +281,7 @@ namespace PalmCity
             heat.calm = calm;
             bool swimming = player.Swim != null && player.Swim.Swimming;
             Check("INT-B4 police chase to the water's edge and stop; they do not drive into the sea after a swimmer" + tag,
-                swimming && maxX > 780f && !flooded && deepest < 1.2f,
+                swimming && maxX > 828f && stopped && !flooded && deepest < 1.2f,
                 $"swimming={swimming} reached x={maxX:F0} deepest={deepest:F2} flooded={flooded} atShore={stopped}");
             game.Me.ClearWanted();
             heat.DismissAll();
@@ -311,6 +331,133 @@ namespace PalmCity
             game.Me.ClearWanted();
             heat.DismissAll();
             if (car != null) Object.Destroy(car.gameObject);
+            player.health = player.maxHealth;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        // INT-A3: crash a motorcycle: a hard impact throws the rider, the seat clears, the rider is on foot and can get back on
+        IEnumerator IntBikeCrash(Game game, PlayerController player, string tag)
+        {
+            PlayerFlow flow = PlayerFlow.Of(player);
+            ToTrack(game, player);
+            yield return null;
+            Vector3 start = player.transform.position + Vector3.forward * 2f;
+            Car bike = Car.Spawn(VehicleClass.Motorbike, start, Quaternion.identity, 0);
+            GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "Smoke INT-A3 Wall";
+            wall.transform.position = start + Vector3.forward * 45f + Vector3.up * 1.5f;
+            wall.transform.localScale = new Vector3(14f, 3f, 1f);
+            yield return new WaitForSeconds(0.6f);
+            player.Teleport(bike.ExitPosition, Quaternion.identity);
+            yield return null;
+            player.EnterCar(bike);
+            player.health = player.maxHealth;
+            int terminals0 = flow.Terminals, respawns0 = game.Respawns;
+            float thrown0 = player.ThrownAt, top = 0f, t = 0f;
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            while (t < 8f && player.ThrownAt == thrown0) { t += Time.deltaTime; top = Mathf.Max(top, bike.Speed); yield return null; }
+            GameInput.overrideMove = Vector2.zero;
+            bool thrown = player.ThrownAt != thrown0;
+            yield return new WaitForSeconds(1.5f);
+            bool onFoot = player.CurrentCar == null && bike.Driver == null && !player.Busy && flow.Mode == PlayerMode.OnFoot && player.health > 0f;
+            player.EnterCar(bike);
+            yield return new WaitForSeconds(0.3f);
+            bool remounted = player.CurrentCar == bike && bike.Driver == player;
+            Check("INT-A3 a motorcycle crash throws the rider: seat clear, on foot, hurt not killed, can remount" + tag,
+                thrown && onFoot && remounted && flow.Terminals == terminals0 && game.Respawns == respawns0,
+                $"thrown={thrown} top={top:F1} m/s t={t:F1} onFoot={onFoot} health={player.health:F0} remounted={remounted} mode={flow.Mode} respawns={game.Respawns - respawns0}");
+            player.ExitCar();
+            Object.Destroy(wall);
+            Object.Destroy(bike.gameObject);
+            TrafficBack(game);
+            player.health = player.maxHealth;
+            yield return null;
+        }
+
+        // INT-B7: a police car is destroyed: it leaves the pursuit (seat and unit released) and the chase carries on with another unit
+        IEnumerator IntPoliceCarDestroyed(Game game, PlayerController player, Wanted heat, string tag)
+        {
+            if (heat == null) { Check("INT-B7 police system present" + tag, false); yield break; }
+            player.Teleport(Traffic.Node(4, 4) + new Vector3(3.5f, 0.15f, 9f), Quaternion.identity);
+            game.Me.SetStars(2);
+            PoliceCar dead = PoliceCar.Create(Traffic.Node(4, 4) + new Vector3(-30f, 0.1f, 0f), Quaternion.LookRotation(Vector3.right), game.Me);
+            heat.Cops.Add(dead);
+            bool calm = heat.calm, spawning = heat.spawning;
+            heat.calm = true;          // nobody is booked or shot during this case
+            heat.spawning = true;      // the response sends a replacement
+            yield return new WaitForSeconds(0.5f);
+            Car wreck = dead.Car;
+            Occupant officer = dead.Officer;
+            var before = new System.Collections.Generic.HashSet<PoliceCar>(heat.Cops);   // the replacement must be a new unit
+            wreck.Explode();
+            float t = 0f;
+            bool replaced = false;
+            while (t < 10f && !replaced)
+            {
+                t += Time.deltaTime;
+                foreach (PoliceCar c in heat.Cops)
+                    if (c != null && !before.Contains(c) && c.Car != null && !c.Car.Wrecked && c.Target == game.Me) { replaced = true; break; }
+                yield return null;
+            }
+            bool released = !heat.Cops.Contains(dead) && (officer == null || !officer.Seated || officer.transform.parent != wreck.transform);
+            Check("INT-B7 a destroyed police car leaves the pursuit (unit and seat released) and another unit carries on" + tag,
+                released && replaced && game.Me.Stars > 0,
+                $"released={released} officerSeated={(officer != null && officer.Seated)} replaced={replaced} t={t:F1} cops={heat.Cops.Count} stars={game.Me.Stars}");
+            heat.calm = calm;
+            heat.spawning = spawning;
+            game.Me.ClearWanted();
+            heat.DismissAll();
+            if (wreck != null) Object.Destroy(wreck.gameObject);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        // INT-W1 / INT-W2 (Sean's playtest, Dec 1): as in San Andreas, Wasted and Busted both clear the wanted level;
+        // after the respawn the chase is over and the police stand down (no unit after the player, none sent)
+        IEnumerator IntTerminalClearsWanted(Game game, PlayerController player, Wanted heat, PlayerMode kind, string tag)
+        {
+            string id = kind == PlayerMode.Wasted ? "INT-W1 dying" : "INT-W2 getting busted";
+            if (heat == null) { Check(id + ": police system present" + tag, false); yield break; }
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 at = Traffic.Node(5, 4) + new Vector3(3.5f, 0.15f, 9f);
+            player.Teleport(at, Quaternion.identity);
+            game.Me.Earn(1000);
+            game.Me.SetStars(3);
+            bool spawning = heat.spawning, calm = heat.calm;
+            heat.spawning = true;   // a real response: units keep being sent while the player is wanted
+            heat.calm = true;       // nobody books or shoots the player before the case does
+            heat.Cops.Add(PoliceCar.Create(at + new Vector3(-40f, 0f, -9f), Quaternion.LookRotation(Vector3.right), game.Me));
+            yield return new WaitForSeconds(2f);
+            int chasingBefore = 0;
+            foreach (PoliceCar c in heat.Cops) if (c != null && c.Target == game.Me) chasingBefore++;
+            int starsBefore = game.Me.Stars, respawns0 = game.Respawns, terminals0 = flow.Terminals;
+            if (kind == PlayerMode.Wasted)
+                player.Hurt(player.health + player.armour + 1f, false);
+            else
+            {
+                game.Me.BeginArrest();
+                heat.Bust(game.Me);
+            }
+            yield return new WaitForSeconds(1.0f);
+            int starsAfter = game.Me.Stars;
+            // police stand down: for the next 4 s nothing chases the player and no unit is sent after them
+            int after = 0, maxAfter = 0;
+            for (float t = 0f; t < 4f; t += Time.deltaTime)
+            {
+                after = 0;
+                foreach (PoliceCar c in heat.Cops) if (c != null && c.Target == game.Me && (c.Chasing || game.Me.Stars > 0)) after++;
+                maxAfter = Mathf.Max(maxAfter, after);
+                yield return null;
+            }
+            Check(id + " at 3 stars clears the wanted level; after the respawn the chase is over and the police stand down" + tag,
+                starsBefore >= 3 && chasingBefore >= 1 && game.Respawns == respawns0 + 1 && flow.Terminals == terminals0 + 1
+                && starsAfter == 0 && game.Me.Stars == 0 && maxAfter == 0,
+                $"stars {starsBefore} -> {starsAfter} (4 s later {game.Me.Stars}), units after the player before={chasingBefore} after(max)={maxAfter}, respawns={game.Respawns - respawns0} terminals={flow.Terminals - terminals0} last={flow.LastTerminal}");
+            heat.spawning = spawning;
+            heat.calm = calm;
+            game.Me.ClearWanted();
+            heat.DismissAll();
             player.health = player.maxHealth;
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return new WaitForSeconds(0.3f);

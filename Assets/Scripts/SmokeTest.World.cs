@@ -995,7 +995,13 @@ namespace PalmCity
                 $"sand water={Sea.IsWater(sand)} wade depth={dWade:F2} deep={dDeep:F2}");
             float s0 = Sea.SurfaceHeight(deep, 0f), s1 = Sea.SurfaceHeight(deep, 1.7f);
             Check("the sea has a gentle swell", Mathf.Abs(s0 - s1) > 0.01f && Mathf.Abs(s0 - Sea.Level) <= Sea.SwellHeight * 1.6f, $"surface {s0:F3} -> {s1:F3}");
-            Check("wading is safe, deep water is not (until swimming lands)", !Sea.TooDeep(new Vector3(845f, Sea.FloorAt(845f), 0f)) && Sea.TooDeep(new Vector3(0f, -1.8f, 366f)));
+            // swimming has landed (feature/movement, Michael's ruling "swimming wins"): deep water is now swum, not a
+            // respawn. The old second half (deep water TooDeep) asserted the pre-swimming stopgap; it is replaced by the
+            // ruling's requirement, which is at least as strict: the player can swim and the deep water is a real volume.
+            Vector3 deepSwim = new Vector3(0f, -1.8f, 366f);
+            Check("wading is safe, and deep water is swum (no respawn) now swimming has landed", !Sea.TooDeep(new Vector3(845f, Sea.FloorAt(845f), 0f))
+                && Sea.PlayerCanSwim && !Sea.TooDeep(deepSwim) && Water.Surface(deepSwim).HasValue && Water.Depth(deepSwim) > 1.2f,
+                $"canSwim={Sea.PlayerCanSwim} deep tooDeep={Sea.TooDeep(deepSwim)} depth={Water.Depth(deepSwim):F2}");
 
             // busy noon on the beach
             BeachLife beach = game.Beach;

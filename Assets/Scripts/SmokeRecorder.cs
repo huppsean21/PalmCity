@@ -16,6 +16,8 @@ namespace PalmCity
         public bool Recording { get; private set; }
         /// <summary>Milliseconds the last capture (render, read-back, JPEG) took: recording overhead, not game cost.</summary>
         public float LastCaptureMs { get; private set; }
+        /// <summary>Called after each captured frame with its index (the f#####.jpg number) and what the capture cost in ms.</summary>
+        public System.Action<int, float> OnFrame;
         readonly System.Diagnostics.Stopwatch m_watch = new System.Diagnostics.Stopwatch();
         string m_dir;
         RenderTexture m_rt;
@@ -54,8 +56,9 @@ namespace PalmCity
             m_tex.Apply();
             RenderTexture.active = null;
             File.WriteAllBytes(Path.Combine(m_dir, $"f{Frames:D5}.jpg"), m_tex.EncodeToJPG(88));
-            Frames++;
             LastCaptureMs = (float)m_watch.Elapsed.TotalMilliseconds;
+            OnFrame?.Invoke(Frames, LastCaptureMs);
+            Frames++;
         }
     }
 }

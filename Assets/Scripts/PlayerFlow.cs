@@ -49,6 +49,22 @@ namespace PalmCity
         public int Transitions { get; private set; }
         /// <summary>Recent transitions, oldest first ("OnFoot>InVehicle" ...), for tests and the failure log.</summary>
         public readonly List<string> History = new List<string>();
+        /// <summary>Every death this session: its cause in plain words and the damage behind it.</summary>
+        public readonly List<string> Deaths = new List<string>();
+        public string LastDeathCause { get; private set; } = "";
+        /// <summary>Deaths with nothing known behind them (no damage recorded, or an unknown source).</summary>
+        public int UnexplainedDeaths { get; private set; }
+
+        /// <summary>Logs why this life ended (Game calls it right after a Wasted terminal).</summary>
+        public void RecordDeath(string cause, string detail)
+        {
+            LastDeathCause = cause;
+            if (cause == "unexplained") UnexplainedDeaths++;
+            string line = $"life {Life} t={Time.time:F1}: {cause} | {detail} | modes {string.Join(" ", History)}";
+            Deaths.Add(line);
+            if (Deaths.Count > 32) Deaths.RemoveAt(0);
+            Debug.Log("PLAYER DEATH: " + line);
+        }
 
         PlayerController m_player;
         PlayerState m_state;
@@ -89,7 +105,25 @@ namespace PalmCity
             Terminals++;
             LastTerminal = kind + ":" + reason;
             Set(kind);
+            ClearWantedOnTerminal(kind);
             return true;
+        }
+
+        /// <summary>
+        /// San Andreas: Wasted and Busted both end the wanted level, and the units after this player stand down.
+        /// Done once per terminal event (its own event ID, so a repeated call is a no-op) and only where this player's
+        /// state is authoritative (the host/server in multiplayer).
+        /// </summary>
+        void ClearWantedOnTerminal(PlayerMode kind)
+        {
+            if (m_state == null) m_state = GetComponent<PlayerState>();
+            if (m_state == null || !m_state.HasAuthority)
+                return;
+            if (!GameEvents.TryProcess("clearwanted:" + m_id + ":" + Life))
+                return;
+            m_state.ClearWanted();
+            if (Wanted.Instance != null) Wanted.Instance.Dismiss(m_state);
+            Debug.Log($"PLAYERFLOW: {kind} cleared the wanted level of player {m_id} (life {Life})");
         }
 
         /// <summary>Called by Game.Respawn once the player is back on their feet: a new life begins.</summary>

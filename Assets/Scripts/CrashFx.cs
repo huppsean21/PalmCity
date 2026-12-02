@@ -11,6 +11,8 @@ namespace PalmCity
             go.transform.position = point + normal * 0.05f;
             go.transform.rotation = Quaternion.LookRotation(normal);
             var ps = go.AddComponent<ParticleSystem>();
+            // a new system starts playing at once; stop it before changing its duration
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main;
             main.duration = 0.15f;
             main.loop = false;
@@ -29,6 +31,7 @@ namespace PalmCity
             sh.angle = 35f;
             var col = go.GetComponent<ParticleSystemRenderer>();
             col.material = Unlit(new Color(1f, 0.8f, 0.3f));
+            ps.Play();
             Object.Destroy(go, 1.2f);
         }
 

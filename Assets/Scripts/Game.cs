@@ -417,8 +417,11 @@ if (parts.Length >= 12
             if (Player != null && (Water.Surface(Player.transform.position).HasValue
                     ? Player.transform.position.y < Water.Bed(Player.transform.position) - 1f : Player.transform.position.y < Mathf.Min(-1.6f, Water.Bed(Player.transform.position) - 1f)))
             {
+                Vector3 fp = Player.transform.position;
                 if (PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "fell off the world"))
                 {
+                    PlayerFlow.Of(Player).RecordDeath("out of bounds (kill-Y)",
+                        $"fell off the world at ({fp.x:F0},{fp.y:F1},{fp.z:F0}) bed {Water.Bed(fp):F1} water {(Water.Surface(fp).HasValue ? "yes" : "no")}; recent damage: {DamageLog.Explain()}");
                     Sfx.Play("Water/SplashBig", 0.8f);
                     Respawn("Fell off the world");
                 }
@@ -426,7 +429,12 @@ if (parts.Length >= 12
 
             // one terminal outcome per life, through the player's state machine (INT-A4, INT-C3, INT-C5)
             if (Player != null && Player.health <= 0f && PlayerFlow.Of(Player).TryTerminal(PlayerMode.Wasted, "health"))
+            {
+                string detail = DamageLog.Explain();
+                if (Player.CurrentCar != null && Player.CurrentCar.Exploded) detail += "; car: " + Player.CurrentCar.LastExplodeReason;
+                PlayerFlow.Of(Player).RecordDeath(DamageLog.MainCause(), detail);
                 Respawn("Wasted");
+            }
         }
 
         public void SetPaused(bool paused)

@@ -134,8 +134,13 @@ namespace PalmCity
                 if (music >= 0) radio.SetIndex(music, false);
                 yield return null;
                 string title = radio.NowPlaying != null ? radio.NowPlaying.title : "";
-                Check("radio API reports the current track for the wheel", radio.NowPlaying != null && !string.IsNullOrEmpty(title),
-                    "track=" + title);
+                // production content absent (the music files are not committed): NOT RUN, not FAIL; the functional version of this
+                // check runs on synthetic fixtures in RadioChecks (RADIO-F9)
+                if (music >= 0 && radio.Stations[music].songs.Count == 0)
+                    NotRun("radio API reports the current track for the wheel (production content)", "the selected station has no production tracks; see RADIO-F9");
+                else
+                    Check("radio API reports the current track for the wheel", radio.NowPlaying != null && !string.IsNullOrEmpty(title),
+                        "track=" + title);
             }
             else Check("radio API reports the current track for the wheel", false, "no radio");
 
@@ -499,6 +504,17 @@ namespace PalmCity
             Check("DMG-03 a 50 km/h ram damages the parked car",
                 (parked.Deform != null && parked.Deform.Dent > 0f) || parked.health < parkedHp - 0.5f || parked.LastCrashImpact > 4f,
                 $"dent={(parked.Deform != null ? parked.Deform.Dent : 0f):F1} hp={parked.health:F0} impact={parked.LastCrashImpact:F1}");
+            // the dent must stay a dent: no panel flung off or collapsed, every part still on the car
+            float worstOff = parked.Deform != null ? parked.Deform.MaxOffset() : 0f;
+            float farPart = 0f;
+            foreach (Renderer r in parked.GetComponentsInChildren<Renderer>())
+            {
+                if (r is ParticleSystemRenderer || !r.enabled) continue;
+                farPart = Mathf.Max(farPart, Vector3.Distance(r.bounds.center, parked.transform.position));
+            }
+            Check("DMG-03 a 50 km/h dent stays on the body (no part flung off or collapsed)",
+                worstOff <= VehicleDeform.MaxCrumple + 0.01f && farPart < 4f,
+                $"maxOffset={worstOff:F2}m farthestPart={farPart:F1}m");
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + parked.transform.position) * 0.5f;
