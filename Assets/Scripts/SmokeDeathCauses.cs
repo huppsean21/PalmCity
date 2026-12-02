@@ -33,10 +33,63 @@ namespace PalmCity
             IntIsolate(player);
             yield return StartCoroutine(IntBikeCrashNotLethal(game, player));
             IntIsolate(player);
+            yield return StartCoroutine(IntJumpOntoRisingSlope(game, player));
+            IntIsolate(player);
             yield return StartCoroutine(IntSevereDropExplodes(game, player));
             IntIsolate(player);
             yield return StartCoroutine(IntSevereBikeCrashKills(game, player));
             IntIsolate(player);
+        }
+
+        /// <summary>Records the first hits on a slope or deck: the closing speed along the contact normal and the vertical speed.</summary>
+        sealed class ContactProbe : MonoBehaviour
+        {
+            public int Hits;
+            public float NormalSpeed, VerticalSpeed;
+            void OnCollisionEnter(Collision c)
+            {
+                if (Hits++ > 0 || c.contactCount == 0) return;
+                NormalSpeed = Mathf.Abs(Vector3.Dot(c.relativeVelocity, c.GetContact(0).normal));
+                VerticalSpeed = Mathf.Abs(c.relativeVelocity.y);
+            }
+        }
+
+        // INT-D1j (tour glitch, Dec 1): the integration tour's ramp jump blew the player's car up ("long drop: landing 23.7 m/s, fell 5.9 m
+        // (closing 27.7 m/s)"), which then left no car for the bail-out scene and the player short of health. A 5 m jump at 30 m/s forward
+        // onto a rising slope is a hard landing, not a 13 m fall: the speed along the slope's normal is above the 16 m/s limit only because
+        // of the 30 m/s forward speed, while the speed straight into the ground (about 10 m/s after a 5 m fall) is not.
+        IEnumerator IntJumpOntoRisingSlope(Game game, PlayerController player)
+        {
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 deck = Traffic.Node(5, 7) + Vector3.up * 95f;
+            GameObject floor = DeathDeck(deck + Vector3.forward * 60f, new Vector3(40f, 0f, 260f));
+            var slope = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            slope.name = "INT-D1j Slope";
+            slope.transform.rotation = Quaternion.Euler(-20f, 0f, 0f);
+            slope.transform.localScale = new Vector3(8f, 0.5f, 8f);
+            slope.transform.position = deck + new Vector3(0f, 1.13f, 29.85f);   // bottom edge at z=26 on the deck, rising 20 degrees for 8 m
+            var probe = slope.AddComponent<ContactProbe>();
+            Physics.SyncTransforms();
+            Car car = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(0f, 6f, 0f), Quaternion.LookRotation(Vector3.forward), 0);
+            yield return null;
+            player.EnterCar(car);
+            player.health = player.maxHealth;
+            int terminals0 = flow.Terminals, respawns0 = game.Respawns;
+            car.Body.linearVelocity = Vector3.forward * 30f;
+            float t = 0f;
+            while (t < 4f && car != null && !car.Exploded) { t += Time.deltaTime; yield return null; }
+            float fell = car != null ? car.PeakHeight - deck.y : 0f;
+            bool premise = probe.Hits > 0 && probe.NormalSpeed > Car.LongDropLanding && probe.VerticalSpeed < Car.LongDropLanding;
+            Check("INT-D1j a ~5 m jump at 30 m/s onto a rising slope is a hard landing, not a 13 m fall: the car does not blow up and the driver lives (tour ramp jump)",
+                premise && car != null && !car.Exploded && player.health > 0f && flow.Terminals == terminals0 && game.Respawns == respawns0,
+                $"slope hit: along normal {probe.NormalSpeed:F1} m/s, straight down {probe.VerticalSpeed:F1} m/s (limit {Car.LongDropLanding:F0}), peak {fell:F1} m above the deck, exploded={(car != null && car.Exploded)} reason='{(car != null ? car.LastExplodeReason : "gone")}' health={player.health:F0} hits={probe.Hits}");
+            IntIsolate(player);
+            player.health = player.maxHealth;
+            if (car != null) Object.Destroy(car.gameObject);
+            Object.Destroy(slope);
+            Object.Destroy(floor);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
         }
 
         // INT-D1p positive control for D1: the fix must not have switched car damage off. A car that really falls 30 m onto
