@@ -396,38 +396,60 @@ namespace PalmCity
                 bool oldCovers = true, newClear = true, comesBack = true;
                 foreach (var kind in kinds)
                 {
-                    // charcoal, on the look ray, close enough that even a 0.06 m sign pole covers 3%+.
-                    // A lerp of 0.35 sits 2 m+ out, where a thin pole is only a few pixels wide (at most
-                    // ~1.6 % for the sign, so the 3 % reproduce could never pass). Keep the shaft on the
-                    // ray (don't snap Y to the ground, which can drop a short pole under the look line).
+                    // Charcoal, on the SAME ray the still uses (the follow camera's forward), close
+                    // enough that even a 0.06 m sign pole covers 3%+. Ticket 136 stills were on the
+                    // open pad but had no test pole: placeOnView aimed at the chest while RenderView
+                    // and postShare used camera.forward, and Mathf.Clamp(dMax, 0.35, span*0.25) is
+                    // undefined when the upper bound is below 0.35 (a close lens). Also use Plain
+                    // not Paint: the visible roadside posts are default/plain, a metallic Paint
+                    // pole may not show in batchmode the same way. 3% / 0.5% thresholds unchanged.
+                    Camera shot = cam != null ? cam : Camera.main;
                     System.Action<GameObject> placeOnView = go =>
                     {
-                        Transform ct = Camera.main.transform;
-                        Camera ccam = ct.GetComponent<Camera>();
-                        Vector3 aim = player.transform.position + Vector3.up * 1.2f;
-                        Vector3 dir = aim - ct.position;
-                        float span = dir.magnitude;
-                        dir /= Mathf.Max(0.01f, span);
-                        float vfov = ccam != null ? ccam.fieldOfView : 65f;
-                        float aspect = ccam != null ? ccam.aspect : 16f / 9f;
+                        if (shot == null) return;
+                        Transform ct = shot.transform;
+                        Vector3 eye = ct.position;
+                        Vector3 fwd = ct.forward;
+                        Vector3 aim = player.transform.position + Vector3.up * 1.6f;
+                        float span = Vector3.Dot(aim - eye, fwd);
+                        float vfov = shot.fieldOfView;
+                        float aspect = Mathf.Max(0.1f, shot.aspect);
                         float hfov = Camera.VerticalToHorizontalFieldOfView(vfov, aspect);
                         // d such that width / (2 d tan(hfov/2)) * ~0.85 height share >= 4 % (margin over 3 %)
                         float dMax = kind.width * 0.85f / (0.04f * 2f * Mathf.Tan(hfov * 0.5f * Mathf.Deg2Rad));
-                        float d = Mathf.Clamp(dMax, 0.35f, Mathf.Min(1.2f, span * 0.25f));
-                        go.transform.position = ct.position + dir * d;
+                        float dMin = Mathf.Max(0.5f, shot.nearClipPlane + 0.3f);
+                        float dHi = Mathf.Max(dMin + 0.05f, Mathf.Min(1.2f, Mathf.Max(0.01f, span) * 0.4f));
+                        float d = Mathf.Clamp(dMax, dMin, dHi);
+                        go.transform.position = eye + fwd * d;
                         Physics.SyncTransforms();
+                    };
+                    System.Action<GameObject, string> logPost = (go, when) =>
+                    {
+                        if (shot == null || go == null) return;
+                        Renderer r = go.GetComponent<Renderer>();
+                        Vector3 eye = shot.transform.position, fwd = shot.transform.forward;
+                        Vector3 pos = go.transform.position;
+                        Vector3 vp = shot.WorldToViewportPoint(pos);
+                        Vector3 toPlayer = player.transform.position + Vector3.up * 1.6f - eye;
+                        float along = Vector3.Dot(pos - eye, fwd);
+                        float off = Vector3.Cross(pos - eye, fwd).magnitude;
+                        string shader = r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null
+                            ? r.sharedMaterial.shader.name : "none";
+                        Debug.Log($"SMOKE INFO: thinpost {kind.name} {when} pos={pos} active={go.activeInHierarchy} renderer={(r != null && r.enabled)} layer={LayerMask.LayerToName(go.layer)} shader={shader} viewport={vp} alongFwd={along:F2} offRay={off:F3} cam={shot.name} near={shot.nearClipPlane:F2} eye={eye} player={player.transform.position}");
                     };
                     GameObject post = Prims.Make(PrimitiveType.Cylinder, "Smoke " + kind.name, null,
                         player.transform.position + Vector3.up * (kind.height * 0.5f),
                         new Vector3(kind.width, kind.height * 0.5f, kind.width),
-                        new Color(0.16f, 0.14f, 0.12f), true, Surface.Paint);
+                        new Color(0.16f, 0.14f, 0.12f), true, Surface.Plain);
                     props.Add(post);
                     Renderer pr = post.GetComponent<Renderer>();
                     placeOnView(post);
+                    logPost(post, "spawn");
                     System.Func<float> postShare = () =>
                     {
-                        Transform c2 = Camera.main.transform;
-                        Vector3 eye = c2.position, look = c2.position + c2.forward * 10f;
+                        Camera c2 = shot != null ? shot : Camera.main;
+                        if (c2 == null) return 0f;
+                        Vector3 eye = c2.transform.position, look = eye + c2.transform.forward * 10f;
                         Color[] seen = RenderPixels(eye, look, 320, 180);
                         bool was = pr.enabled;
                         pr.enabled = false;
@@ -445,11 +467,13 @@ namespace PalmCity
                     yield return new WaitForSeconds(0.6f);
                     placeOnView(post);
                     yield return null;
+                    logPost(post, "before-measure");
                     float oldShare = postShare();
-                    if (cam != null && kind.name == "lamp post")
+                    Debug.Log($"SMOKE INFO: thinpost {kind.name} oldShare={oldShare:P2} renderer={pr.enabled}");
+                    if (shot != null && kind.name == "lamp post")
                     {
-                        Transform c3 = cam.transform;
-                        var tex = RenderView(cam, c3.position, c3.position + c3.forward * 10f, cam.fieldOfView, 1600, 900);
+                        Transform c3 = shot.transform;
+                        var tex = RenderView(shot, c3.position, c3.position + c3.forward * 10f, shot.fieldOfView, 1600, 900);
                         SaveShot(tex, "thinpost_before.png");
                         Object.Destroy(tex);
                     }
@@ -457,12 +481,14 @@ namespace PalmCity
                     yield return new WaitForSeconds(0.6f);
                     placeOnView(post);
                     yield return new WaitForSeconds(0.3f); // one HideThinPosts pass on the new line
+                    logPost(post, "after-hide");
                     float newShare = postShare();
                     int hidden = game.Rig.HiddenPosts;
-                    if (cam != null && kind.name == "lamp post")
+                    Debug.Log($"SMOKE INFO: thinpost {kind.name} newShare={newShare:P2} thisEnabled={pr.enabled} HiddenPosts={hidden}");
+                    if (shot != null && kind.name == "lamp post")
                     {
-                        Transform c3 = cam.transform;
-                        var tex = RenderView(cam, c3.position, c3.position + c3.forward * 10f, cam.fieldOfView, 1600, 900);
+                        Transform c3 = shot.transform;
+                        var tex = RenderView(shot, c3.position, c3.position + c3.forward * 10f, shot.fieldOfView, 1600, 900);
                         SaveShot(tex, "thinpost_after.png");
                         Object.Destroy(tex);
                     }
