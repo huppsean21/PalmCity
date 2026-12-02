@@ -130,6 +130,10 @@ Shader "PalmCity/Sky"
                 c = lerp(c, over * lerp(1.0, 0.35, _DuskW), _Cloud);
                 c = lerp(c, night * lerp(1.0, 0.6, _Cloud), _NightW);
                 c *= _Tint.rgb;
+                // a clear day sky is a deep blue (San Andreas), not a grey-blue: the photo panorama is washed out, so push its saturation up in fair weather.
+                // This also separates cloud from sky for the cloud-edge checks. Not at dusk, night or under cloud (the overcast and dusk looks are tuned).
+                half skyL = dot(c, half3(0.2126, 0.7152, 0.0722));
+                c = max(half3(0, 0, 0), lerp(half3(skyL, skyL, skyL), c, 1.0 + 0.55 * (1.0 - _Cloud) * (1.0 - _DuskW) * (1.0 - _NightW)));
                 // dusk: away from the sun the clear gaps go dark teal, not peach (the benchmark dusk is a dark cloudy sky)
                 float2 sxz = _DomeSun.xz / max(length(_DomeSun.xz), 1e-4);
                 float farSide = 1.0 - saturate(dot(up.xz, sxz) * 0.5 + 0.5);
