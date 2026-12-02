@@ -21,7 +21,7 @@ namespace PalmCity
         public static int MergedInto { get; private set; }
 
         static readonly Color AsphaltC = new Color(0.27f, 0.27f, 0.28f), WalkC = new Color(0.78f, 0.76f, 0.71f), SandC = new Color(0.80f, 0.71f, 0.55f);
-        static readonly Color LawnC = new Color(0.60f, 0.68f, 0.44f), DryC = new Color(0.78f, 0.72f, 0.50f), DirtC = new Color(0.60f, 0.50f, 0.38f), YardC = new Color(0.40f, 0.39f, 0.37f), ScrubC = new Color(0.55f, 0.53f, 0.40f);
+        static readonly Color LawnC = new Color(0.46f, 0.62f, 0.32f), DryC = new Color(0.78f, 0.72f, 0.50f), DirtC = new Color(0.60f, 0.50f, 0.38f), YardC = new Color(0.40f, 0.39f, 0.37f), ScrubC = new Color(0.55f, 0.53f, 0.40f);
         static readonly Color ConcreteC = new Color(0.70f, 0.69f, 0.66f), RailC = new Color(0.74f, 0.74f, 0.72f), ParapetC = new Color(0.62f, 0.60f, 0.56f);
         static readonly Color GlassC = new Color(0.22f, 0.28f, 0.32f), DoorC = new Color(0.30f, 0.20f, 0.14f), MetalC = new Color(0.55f, 0.56f, 0.56f);
         static readonly Color[] Pastels =

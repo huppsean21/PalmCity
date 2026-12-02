@@ -40,7 +40,7 @@ namespace PalmCity
         static readonly Color Sidewalk = new Color(0.80f, 0.78f, 0.73f);
         static readonly Color Sand = new Color(0.90f, 0.82f, 0.66f);
         static readonly Color Water = new Color(0.04f, 0.22f, 0.30f);
-        static readonly Color Grass = new Color(0.74f, 0.78f, 0.56f);
+        static readonly Color Grass = new Color(0.42f, 0.60f, 0.32f);   // the Grass.jpg photo is bleached (mean 0.79,0.81,0.62), so the old 0.74,0.78,0.56 tint gave a flat mustard lawn; this lands near 0.33,0.49,0.20: park green
         static readonly Color Line = new Color(0.90f, 0.74f, 0.20f);
         static readonly Color Trunk = new Color(0.52f, 0.42f, 0.30f);
         static readonly Color Frond = new Color(0.16f, 0.44f, 0.14f);
