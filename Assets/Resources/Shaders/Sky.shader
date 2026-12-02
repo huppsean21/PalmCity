@@ -95,7 +95,7 @@ Shader "PalmCity/Sky"
                 float w = lerp(0.075, 0.30, saturate(dark + (cover - 0.6) * 1.2));
                 half3 litC = lerp(half3(0.90, 0.90, 0.88), half3(0.50, 0.24, 0.14), duskW) * (1.0 - dark * 0.25) * day + half3(0.05, 0.06, 0.10) * nightW;
                 // darker blue-grey undersides in fair weather; a storm sheet is a mid-dark grey, never black (ticket 213: the whole storm sky rendered 0-15 / 255)
-                half3 shadeDay = lerp(half3(0.30, 0.33, 0.40), half3(0.46, 0.48, 0.52), dark);
+                half3 shadeDay = lerp(half3(0.24, 0.27, 0.35), half3(0.46, 0.48, 0.52), dark);   // fair-weather bellies a step darker: more light-and-dark structure (SA cumulus)
                 half3 shadeC = lerp(shadeDay, half3(0.045, 0.040, 0.075), duskW) * (1.0 - dark * 0.25) * day + half3(0.03, 0.035, 0.06) * nightW;
                 half3 rimC = lerp(half3(0.55, 0.52, 0.45), half3(0.85, 0.42, 0.16), duskW) * day;   // a bright silver lining on the sun side
                 half3 col = lerp(shadeC, litC, toward * (1.0 - 0.85 * core)) * (1.0 - lerp(0.46, 0.18, dark) * core) * (0.86 + 0.28 * tex2D(_CloudTex, uv * 2.0).g);
@@ -144,6 +144,14 @@ Shader "PalmCity/Sky"
                 c *= 1.0 - _DomeOn * _DuskW * 0.9 * (farSide * (0.55 + 0.45 * up.y));
                 c *= 1.0 - _DomeOn * 0.30 * _DuskW * up.y;
                 c *= lerp(half3(1, 1, 1), half3(0.50, 0.70, 0.95), _DuskW * farSide * _DomeOn);
+                // dusk gaps between the clouds are a real sunset gradient, not a flat grey-blue: deep indigo overhead, dusty violet, then peach-orange at the horizon, brighter on the sun side (SA dusk)
+                {
+                    float dz = _DuskW * _DomeOn * (1.0 - _NightW) * (1.0 - _Cloud);
+                    half3 grad = lerp(half3(0.80, 0.42, 0.26), half3(0.30, 0.22, 0.32), smoothstep(0.0, 0.20, up.y));
+                    grad = lerp(grad, half3(0.06, 0.11, 0.26), smoothstep(0.16, 0.70, up.y));
+                    grad *= lerp(0.55, 1.0, 1.0 - farSide);
+                    c = lerp(c, grad, dz * 0.65);
+                }
                 // smog: the low sky fades into the haze colour, like San Andreas' brown distance
                 float h = saturate(1.0 - up.y * 3.0);
                 c = lerp(c, _HorizonHaze.rgb, h * h * _HazeAmount);

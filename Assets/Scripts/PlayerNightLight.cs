@@ -10,7 +10,7 @@ namespace PalmCity
     public class PlayerNightLight : MonoBehaviour
     {
         public static PlayerNightLight Instance { get; private set; }
-        public float fillIntensity = 1.55f, rimIntensity = 1.45f;
+        public float fillIntensity = 1.85f, rimIntensity = 1.7f;   // look_walls13: the soft wet-ground reflection lowered the 00:00 rain-field player contrast (0.082 -> 0.073); the character reads a little more in dark rain
         Light m_fill, m_rim;
         PlayerController m_player;
         float m_findAt, m_level;

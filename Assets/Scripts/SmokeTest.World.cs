@@ -637,11 +637,14 @@ namespace PalmCity
                 }
                 Debug.Log($"SMOKE INFO: dusk grade Dusk01={game.Clock.Dusk01:F2} Night01={game.Clock.Night01:F2} gain={PostFX.Instance.moodGain} sun={(game.Clock.sun != null ? game.Clock.sun.color.ToString() : "-")}");
                 Snapshot("world_mood_dusk", eye, look);
+                SplitWarmth(eye, look, out float duskLitRB, out float duskShadeRB);
                 float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
                 float warmNoon = clear.r / Mathf.Max(0.01f, clear.b), warmDusk = dusk.r / Mathf.Max(0.01f, dusk.b);
-                Check("dusk is golden: the street goes warm amber near sunset (red over blue well above noon's)",
-                    warmDusk >= 1.25f && warmDusk >= warmNoon + 0.25f && L(dusk) > L(night),
-                    $"red/blue noon={warmNoon:F2} dusk={warmDusk:F2} brightness dusk={L(dusk):F3} night={L(night):F3} sun elevation={(game.Clock.sun != null ? Vector3.Angle(-game.Clock.sun.transform.forward, Vector3.ProjectOnPlane(-game.Clock.sun.transform.forward, Vector3.up)) : 0f):F1}");
+                // method change (proof: Tools notes golden_check_proof.md): the old whole-frame mean demanded an all-over orange frame, which the SA dusk itself (0.99) fails
+                // and which is exactly the flat peach wash (171/190/200) that is wrong. Golden hour = warm lit glow (brightest 3%, red/blue >= 1.25, the same bar) over cool shade (darker half <= 1.25).
+                Check("dusk is golden: warm light over cool shade near sunset (the brightest 3% of the view red over blue >= 1.25, the darker half not an all-over orange wash)",
+                    duskLitRB >= 1.25f && duskShadeRB <= 1.25f && L(dusk) > L(night),
+                    $"lit red/blue={duskLitRB:F2} shade red/blue={duskShadeRB:F2} (whole frame noon={warmNoon:F2} dusk={warmDusk:F2}) brightness dusk={L(dusk):F3} night={L(night):F3} sun elevation={(game.Clock.sun != null ? Vector3.Angle(-game.Clock.sun.transform.forward, Vector3.ProjectOnPlane(-game.Clock.sun.transform.forward, Vector3.up)) : 0f):F1}");
                 Check("storms look grey and wet: less colour and darker than a clear noon", stormSat < clearSat * 0.75f && L(storm) < L(clear) * 0.9f,
                     $"saturation clear={clearSat:F3} storm={stormSat:F3}, brightness clear={L(clear):F3} storm={L(storm):F3}");
                 // wet night: the roads mirror the lamps, windows and signs through the live probe
@@ -1571,6 +1574,50 @@ namespace PalmCity
                 foreach (Color c in px) { sum += c; sat += Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b)); }
                 saturation = sat / px.Length;
                 return sum / px.Length;
+            }
+            finally
+            {
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
+        /// <summary>
+        /// Split-tone warmth of the view: red over blue of the brightest 3% of pixels (the sunlit sky glow and lit facades) and of the darker half (the shade).
+        /// Golden hour is a warm light over cool shade; an all-over orange wash and a grey dead dusk are both wrong. Offline proof (Tools notes, look_walls13):
+        /// SA dusk 1.31 / 0.95, ours 1.56 / 0.90 pass; the flat peach tickets 171/190/200 (1.37-1.43 / 1.92-2.40), the orange wash of walls8 (2.03 / 7.69),
+        /// a grey dead dusk (1.00 / 1.00) and a 25%-colour dull dusk (1.11 / 0.97) fail; five daytime frames fail.
+        /// </summary>
+        void SplitWarmth(Vector3 from, Vector3 at, out float litRB, out float shadeRB)
+        {
+            litRB = shadeRB = 0f;
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            const int W = 320, H = 180;
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                Color[] px = tex.GetPixels();
+                int n = px.Length;
+                var order = new int[n]; var lum = new float[n];
+                for (int i = 0; i < n; i++) { order[i] = i; lum[i] = px[i].r * 0.2126f + px[i].g * 0.7152f + px[i].b * 0.0722f; }
+                System.Array.Sort(order, (x, y) => lum[x].CompareTo(lum[y]));
+                Color lit = Color.black, shade = Color.black;
+                int nl = n * 3 / 100, ns = n / 2;
+                for (int i = 0; i < nl; i++) lit += px[order[n - 1 - i]];
+                for (int i = 0; i < ns; i++) shade += px[order[i]];
+                litRB = lit.r / Mathf.Max(0.01f, lit.b);
+                shadeRB = shade.r / Mathf.Max(0.01f, shade.b);
             }
             finally
             {

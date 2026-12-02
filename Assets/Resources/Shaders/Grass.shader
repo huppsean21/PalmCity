@@ -7,9 +7,9 @@ Shader "PalmCity/Grass"
         _BaseColor ("Root colour", Color) = (0.07, 0.16, 0.05, 1)
         _TipColor ("Tip colour", Color) = (0.34, 0.42, 0.16, 1)
         _DryColor ("Dry patch colour", Color) = (0.62, 0.53, 0.31, 1)
-        _LushColor ("Lush patch tip colour", Color) = (0.12, 0.36, 0.09, 1)
+        _LushColor ("Lush patch tip colour", Color) = (0.07, 0.34, 0.07, 1)
         _SoilColor ("Worn earth patch colour", Color) = (0.36, 0.27, 0.15, 1)
-        _BleachColor ("Sun-bleached yellow-green patch tip colour", Color) = (0.54, 0.51, 0.25, 1)
+        _BleachColor ("Sun-bleached yellow-green patch tip colour", Color) = (0.44, 0.50, 0.19, 1)
         _Wind ("Wind strength", Float) = 0.22
     }
     SubShader
@@ -38,6 +38,7 @@ Shader "PalmCity/Grass"
             float lush;
             float soil;
             float mid;
+            float clump;
         };
 
         float vnoise (float2 q)
@@ -80,6 +81,7 @@ Shader "PalmCity/Grass"
             // two more scales of the same ground-space noise: lush deep-green and yellow-olive patches a few metres across, and bare earth patches
             o.lush = vnoise(worldPos.xz * 0.30 + 17.3) * 0.6 + vnoise(worldPos.xz * 0.85 + 3.1) * 0.4;   // patches 1.2-3.5 m: a lawn view crosses dozens (at 7 m the whole probe view sat in one patch, std 0.012)
             o.mid = vnoise(worldPos.xz * 0.19 + 31.4) * 0.6 + vnoise(worldPos.xz * 0.57 + 7.7) * 0.4;
+            o.clump = vnoise(worldPos.xz * 2.1 + 71.0) * 0.65 + vnoise(worldPos.xz * 5.3 + 12.0) * 0.35;   // tufts 20-50 cm across: lighter and darker olive-green clumps
             o.soil = vnoise(worldPos.xz * 0.085 + 53.7) * 0.7 + vnoise(worldPos.xz * 0.30 + 9.9) * 0.3;
         }
 
@@ -96,10 +98,14 @@ Shader "PalmCity/Grass"
             tip = lerp(tip, _SoilColor.rgb * (0.85 + 0.3 * IN.tint), soilW * 0.75);
             // the dense root layer is most of what a lawn view sees, so the patches colour it too (a constant dark-green root hid every patch in tickets 219-221)
             fixed3 baseC = lerp(_BaseColor.rgb, fixed3(0.04, 0.16, 0.04), lushW);
-            baseC = lerp(baseC, fixed3(0.28, 0.27, 0.11), bleachW);
+            baseC = lerp(baseC, fixed3(0.24, 0.27, 0.09), bleachW);
             baseC = lerp(baseC, _SoilColor.rgb * 0.55, soilW * 0.6);
             fixed3 c = lerp(baseC, tip, saturate(0.3 + 0.7 * IN.bladeHeight));
             c *= 0.82 + 0.36 * IN.tint;
+            // clumps: value and a little yellow-olive vs blue-green across tufts, so a lawn varies in green value everywhere (SA lawns do), not only in big patches; no stripes
+            float cl = smoothstep(0.25, 0.75, IN.clump);
+            c *= lerp(0.74, 1.26, cl);
+            c *= lerp(fixed3(0.86, 1.0, 1.06), fixed3(1.14, 1.0, 0.86), cl);
             o.Albedo = c;
             o.Emission = c * 0.10 * IN.bladeHeight;   // light coming through the blade
             o.Alpha = 1.0;

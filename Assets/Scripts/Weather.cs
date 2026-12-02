@@ -273,13 +273,13 @@ namespace PalmCity
                 float target = Mathf.Min(lum * wetF, paleCap);
                 // walls8 17:00 rain: the road read brown-black. Wet asphalt in San Andreas is a neutral-to-cool medium grey, so by day a near-black road tile is lifted toward ~0.085
                 // (not past it: pale ground keeps paleCap) and the warm cast of the dry tile is taken out of it.
-                if (roadLike && lum < 0.085f) target = Mathf.Max(target, Mathf.Lerp(lum, 0.085f, dayWet));
+                if (roadLike && lum < 0.11f) target = Mathf.Max(target, Mathf.Lerp(lum, 0.11f, dayWet));
                 // the road slab is a 0.52 tint over a dark photo, so the 0.085 floor never touched it: it still rendered near black beside a medium-grey San Andreas wet road (look_walls12).
                 // Lift its albedo by half by day, never past what the tint can hold.
-                if (roadLike && lum >= 0.085f)
+                if (roadLike && lum >= 0.11f)
                 {
                     float room = 1f / Mathf.Max(color.r, Mathf.Max(color.g, color.b));
-                    target = Mathf.Max(target, lum * Mathf.Min(Mathf.Lerp(1f, 1.5f, dayWet), room));
+                    target = Mathf.Max(target, lum * Mathf.Min(Mathf.Lerp(1f, 1.9f, dayWet), room));
                 }
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
                 // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
