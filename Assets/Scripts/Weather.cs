@@ -224,12 +224,15 @@ namespace PalmCity
             Material sky = RenderSettings.skybox;
             if (sky != null && sky.HasProperty("_Cloud"))
             {
-                sky.SetFloat("_Cloud", Mathf.Max(Cloud, FogAmount));
+                // dusk on a clear day still gets a bank of cloud (the benchmark dusk has a dark cloudy sky, not a clear peach wash);
+                // rain and storm close the sky over to a heavy grey sheet
+                float duskW = clock != null ? clock.Dusk01 : 0f;
+                sky.SetFloat("_Cloud", Mathf.Max(Cloud, FogAmount, duskW * 0.62f * (1f - night)));
                 if (sky.HasProperty("_Exposure"))
                 {
                     // the photo sky's exposure is set once when it is built, so scale from that, never compound
                     if (m_skyExposure < 0f || m_sky != sky) { m_sky = sky; m_skyExposure = sky.GetFloat("_Exposure"); }
-                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.42f * RainAmount - 0.25f * StormAmount));
+                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.55f * RainAmount - 0.42f * StormAmount) * (1f - 0.16f * duskW * (1f - night)));
                 }
                 sky.SetFloat("_Flash", Flash);
                 sky.SetFloat("_HazeAmount", 0.35f + 0.5f * FogAmount + 0.25f * Haze);

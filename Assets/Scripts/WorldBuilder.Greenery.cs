@@ -30,7 +30,7 @@ namespace PalmCity
             {
                 if (g == null || !g.HasBlocks) continue;
                 bool palms = g.district == District.Strip || g.district == District.Hood;
-                float spacing = g.district == District.Strip ? 12f : g.district == District.Hood ? 16f : 20f;
+                float spacing = g.district == District.Strip ? 9f : g.district == District.Hood ? 11f : 14f;
                 for (int bx = 0; bx < g.BlocksX; bx++)
                     for (int bz = 0; bz < g.BlocksZ; bz++)
                     {
@@ -49,9 +49,9 @@ namespace PalmCity
                 {
                     Rect r = g.Bounds;
                     float per = 2f * (r.width + r.height);
-                    for (float s = 0f; s < per; s += 9f)
+                    for (float s = 0f; s < per; s += 6f)
                     {
-                        if (rng.Next(100) < 30) continue;
+                        if (rng.Next(100) < 18) continue;
                         Vector2 edge, outward;
                         if (s < r.width) { edge = new Vector2(r.xMin + s, r.yMin); outward = Vector2.down; }
                         else if (s < r.width + r.height) { edge = new Vector2(r.xMax, r.yMin + s - r.width); outward = Vector2.right; }
@@ -91,11 +91,24 @@ namespace PalmCity
             float step = len / n;
             for (int i = 0; i <= n; i++)
             {
-                if (rng.Next(100) < 20) continue;   // gaps, like real planting (dead trees, driveways)
+                if (rng.Next(100) < 12) continue;   // gaps, like real planting (dead trees, driveways)
                 Vector2 p = Vector2.Lerp(a, b, len > 0f ? i * step / len : 0f);
                 bool palm = palms ? rng.Next(100) < 85 : rng.Next(100) < 15;
                 if (PlantAt(group, new Vector3(p.x, g.curb, p.y), rng, VF(rng, 0.9f, 1.15f), palm, 1.1f))
+                {
                     AvenueTrees++;
+                    // undergrowth around the trunk: the benchmark's avenues have shrubs and grass, not bare trunks on bare paving
+                    if (rng.Next(100) < 70)
+                    {
+                        Vector3 bp = new Vector3(p.x + VF(rng, -1.4f, 1.4f), g.curb, p.y + VF(rng, -1.4f, 1.4f));
+                        if (WorldMap.OnLand(bp) && !WorldMap.OnAnyRoad(bp)) { Foliage.CreateBush(group, group.InverseTransformPoint(bp), rng); BeltShrubs++; }
+                    }
+                    if (rng.Next(100) < 40 && BeltGrass < 800)
+                    {
+                        GrassRenderer.AddArea(new Vector3(p.x, g.curb - 0.05f, p.y), 3.2f, 3.2f, 0.45f, 0.4f);
+                        BeltGrass++;
+                    }
+                }
             }
         }
 
@@ -222,7 +235,7 @@ namespace PalmCity
                 Vector2 side = new Vector2(dir.y, -dir.x);
                 float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
                 float top = (r.kind == WorldMap.Highway ? 0.035f : 0.022f) + 0.006f;
-                int n = Mathf.Max(1, Mathf.RoundToInt(len / (r.kind == WorldMap.Highway ? 40f : 22f)));
+                int n = Mathf.Max(1, Mathf.RoundToInt(len / (r.kind == WorldMap.Highway ? 24f : 12f)));
                 for (int k = 0; k < n; k++)
                 {
                     Vector2 c = r.a + dir * VF(rng, 4f, len - 4f) + side * VF(rng, -(r.width * 0.5f - 1.2f), r.width * 0.5f - 1.2f);
@@ -237,7 +250,7 @@ namespace PalmCity
                     RoadPatches++;
                 }
                 // tar-sealed cracks along a lane joint, in short wandering pieces
-                int seams = Mathf.RoundToInt(len / 45f);
+                int seams = Mathf.RoundToInt(len / 28f);
                 for (int k = 0; k < seams; k++)
                 {
                     float lat = (rng.Next(2) == 0 ? -1f : 1f) * r.width * VF(rng, 0.15f, 0.35f);

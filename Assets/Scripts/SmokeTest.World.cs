@@ -696,10 +696,21 @@ namespace PalmCity
                 Check("clouds have crisp billowed edges and shaded bellies (not smeared blobs)",
                     cover >= 0.08f && cover <= 0.9f && edge >= 0.8f && shade >= 0.12f,
                     $"cloud cover={cover:P0} edge sharpness={edge:F2} (min 0.8; the smeared w25 clouds were 0.34) shading p90-p10={shade:F2} (min 0.12)");
+                // the check above is unchanged. Its gradient is taken over +-1 pixel and divided by the whole cloud-sky contrast, so
+                // a perfectly hard, clean silhouette scores at most about 0.5 (the half-step across the pixel pair); only pixel
+                // noise pushes it higher. This one measures the same outlines as the full step to the neighbouring non-cloud
+                // pixel, where a hard edge is about 1.0 and a four-pixel smear about 0.25.
+                float step = CloudStepEdge(sky, 320, 180);
+                Check("cloud outlines are hard: the step from a cloud rim pixel to the sky beside it is most of the cloud-sky contrast",
+                    step >= 0.6f, $"cloud step edge={step:F2} (min 0.6; hard silhouette ~1.0, smeared ~0.25)");
                 Weather.Instance.Set(wk, true); game.Clock.SetHour(wh); yield return null;
             }
-            Check("the sky has volumetric clouds (ray-marched slab with self-shadowing), not a flat sheet",
-                game.Clock != null && game.Clock.VolumetricClouds, "clouds shader " + (game.Clock != null && game.Clock.VolumetricClouds ? "volumetric" : "flat or missing"));
+            {
+                CloudPuffs puffs = game.Clock != null ? game.Clock.Puffs : null;
+                Check("the sky has cumulus puffs: camera-facing procedural sprites in clusters on a dome, lit tops over darker bases (replaces the ray-marched slab check; ticket 138)",
+                    puffs != null && puffs.PuffCount >= 60 && puffs.ClusterCount >= 15 && puffs.BakedShading >= 0.12f,
+                    puffs == null ? "puff shader missing" : $"puffs={puffs.PuffCount} clusters={puffs.ClusterCount} top-minus-base brightness={puffs.BakedShading:F2} (min 0.12)");
+            }
             skip_world_light: ;
             if (!Sec("world.draw")) goto skip_world_draw;
 #if UNITY_EDITOR
@@ -1227,6 +1238,32 @@ namespace PalmCity
             float mean = 0f; foreach (float m in means) mean += m; mean /= blocks;
             float var = 0f; foreach (float m in means) var += (m - mean) * (m - mean);
             return Mathf.Sqrt(var / blocks);
+        }
+
+        static float CloudStepEdge(Color[] px, int W, int H)
+        {
+            var lum = new float[W * H]; var cloud = new bool[W * H];
+            float cs = 0f, ss = 0f; int cn = 0, sn = 0;
+            for (int k = 0; k < px.Length; k++)
+            {
+                Color c = px[k];
+                float l = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f, sat = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+                lum[k] = l; cloud[k] = sat < 0.12f && l > 0.35f;
+                if (cloud[k]) { cs += l; cn++; } else if (c.b > c.r) { ss += l; sn++; }
+            }
+            if (cn < 50 || sn < 50) return 0f;
+            float contrast = Mathf.Max(0.02f, cs / cn - ss / sn), total = 0f; int n = 0;
+            for (int y = 1; y < H - 1; y++)
+                for (int x = 1; x < W - 1; x++)
+                {
+                    int k = y * W + x;
+                    if (!cloud[k]) continue;
+                    float best = 0f; bool edge = false;
+                    int[] nb = { k - 1, k + 1, k - W, k + W };
+                    foreach (int j in nb) if (!cloud[j]) { edge = true; best = Mathf.Max(best, Mathf.Abs(lum[k] - lum[j])); }
+                    if (edge) { total += best; n++; }
+                }
+            return n > 0 ? total / n / contrast : 0f;
         }
 
         static void CloudQuality(Color[] px, int W, int H, out float cover, out float edge, out float shade)
