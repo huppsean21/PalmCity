@@ -342,12 +342,14 @@ namespace PalmCity
             // go around, not a heading to hold — playtest2 clip1 still ended 96.8 m short of the first car on a
             // shop front after 6fab01d used only the nearer end). Keep that side until the way toward the target
             // is clear, then the stick heading takes over again.
-            float lean = Vector3.Dot(along, want);
+            // where the stick points is what the player wants, not where the body happens to face while it turns
+            Vector3 goalDir = m_stickDir.sqrMagnitude > 0.0025f ? m_stickDir.normalized : want;
+            float lean = Vector3.Dot(along, goalDir);
             if (Time.time < m_slideSideUntil && m_slideCollider == hit.collider) along *= m_slideSide;
             else
             {
                 along *= Mathf.Abs(lean) < 0.35f
-                    ? SkirtSide(hit.collider.bounds, transform.position, along, want)
+                    ? SkirtSide(hit.collider.bounds, transform.position, along, goalDir)
                     : (lean < 0f ? -1f : 1f);
                 m_slideCollider = hit.collider;
             }
@@ -370,12 +372,51 @@ namespace PalmCity
                     return back;
                 }
             }
+            // Head-on into a wall: commit to going round it. Without this the side was re-picked every frame from the way the
+            // stick leans, and once the player was level with the car the stick leaned back and he rocked in front of the shop
+            // window for ever (trav7 reel: entered=False, 22 m short). The skirt holds until the way toward the stick is clear.
+            if (headOn > 0.5f && Vector3.Dot(goalDir, -flatN.normalized) > 0.3f)
+            {
+                if (m_skirtUntil < 0f) { m_skirtStick = goalDir; m_skirtClear = 0f; m_skirtUntil = Time.time + SkirtSeconds; }
+                m_skirtDir = along.normalized;
+            }
             Vector3 step = along * speed * dt;
             m_controller.Move(step);
             return step;
         }
 
         float m_slideSide = 1f, m_slideSideUntil = -1f;
+        const float SkirtSeconds = 10f;
+        Vector3 m_stickDir, m_skirtDir, m_skirtStick;
+        float m_skirtUntil = -1f, m_skirtClear;
+
+        /// <summary>While skirting an obstacle the body steers along it, and the stick takes over again once the way it points is
+        /// clear for a moment (or the stick turns right round, or the skirt has gone on too long).</summary>
+        Vector3 SkirtSteer(Vector3 dir, float dt)
+        {
+            if (m_skirtUntil < 0f) return dir;
+            if (Time.time > m_skirtUntil || dir.sqrMagnitude < 0.0025f || Vector3.Angle(dir, m_skirtStick) > 110f || m_skirtDir.sqrMagnitude < 0.01f)
+            {
+                m_skirtUntil = -1f;
+                return dir;
+            }
+            if (WayClear(dir.normalized, 2.2f)) m_skirtClear += dt; else m_skirtClear = 0f;
+            if (m_skirtClear > 0.12f)
+            {
+                m_skirtUntil = -1f; m_slideSideUntil = -1f;
+                return dir;
+            }
+            return m_skirtDir * dir.magnitude;
+        }
+
+        bool WayClear(Vector3 want, float dist)
+        {
+            if (m_controller == null) return true;
+            Vector3 p = transform.position + m_controller.center;
+            float h = m_controller.height, r = Mathf.Max(0.05f, m_controller.radius * 0.92f);
+            Vector3 bot = p + Vector3.down * (h * 0.5f - r), top = p + Vector3.up * (h * 0.5f - r);
+            return !(Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, dist, ~0, QueryTriggerInteraction.Ignore) && !SlideIgnore(hit.collider));
+        }
         Collider m_slideCollider;
 
         /// <summary>+1 if walking to the +along end of <paramref name="b"/> then on to a point along <paramref name="want"/> is shorter than the other end, else -1.</summary>
@@ -544,6 +585,9 @@ namespace PalmCity
             UpdateTired(stick, ref target, dt);
             if (Time.time < m_bumpUntil) target = Mathf.Min(target, 1.2f);
 
+            m_stickDir = dir;
+            if (locked || committed) m_skirtUntil = -1f;
+            else dir = SkirtSteer(dir, dt);
             Vector3 forward = transform.forward;
             if (dir.sqrMagnitude > 0.0025f && !locked && !committed)
             {

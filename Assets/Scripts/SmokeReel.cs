@@ -335,7 +335,11 @@ namespace PalmCity
                 GameInput.overrideMove = Vector2.zero;
                 yield return new WaitForSeconds(1.6f);
                 ReelStop("skirt");
-                Debug.Log($"SMOKE INFO: reel skirt entered={player.CurrentCar == car} closest finish {(player.transform.position - car.transform.position).magnitude:F1} m");
+                bool skirtIn = player.CurrentCar == car;
+                float skirtLeft = (player.transform.position - car.transform.position).magnitude;
+                Debug.Log($"SMOKE INFO: reel skirt entered={skirtIn} closest finish {skirtLeft:F1} m");
+                Check("Reel: the skirt clip's player rounds the shop front's end and reaches the car (in it, or at its door)", skirtIn || skirtLeft < player.enterCarDistance + 1f,
+                    $"entered={skirtIn}; {skirtLeft:F1} m from the car at the end");
                 yield return StartCoroutine(LeaveCar(player));
                 if (car != null) Destroy(car.gameObject);
                 Destroy(shop); Destroy(window); Destroy(awning);

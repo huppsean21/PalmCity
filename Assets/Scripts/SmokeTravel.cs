@@ -54,6 +54,47 @@ namespace PalmCity
             yield return new WaitForSeconds(0.3f);
         }
 
+        sealed class SkirtResult { public bool entered; public float left, closest, seconds; }
+
+        /// <summary>Walks from a start on the track toward a parked sedan with a shop front (brick wall, window, awning) square across
+        /// the way, the stick held at the car all the time (the camera follows the car, as a player steering round would). Reports
+        /// whether the player rounded the end and got in. Walls: centre offset and width in metres, car straight ahead.</summary>
+        IEnumerator SkirtWalk(Game game, PlayerController player, float wallCx, float width, float carAhead, float limit, SkirtResult res)
+        {
+            ToTrack(game, player);
+            player.RestoreBreath();
+            yield return new WaitForSeconds(0.6f);
+            Vector3 start = player.transform.position;
+            float faceZ = start.z + 8f - 0.225f;
+            GameObject shop = TravWall(start + new Vector3(wallCx, 0f, 8f), start.y, 3.4f, width, 0.45f, true);
+            GameObject window = Prims.Box("Shop Window", null, new Vector3(start.x + wallCx - 0.5f, start.y + 1.5f, faceZ - 0.03f),
+                new Vector3(9f, 1.9f, 0.05f), new Color(0.55f, 0.65f, 0.7f), false, Surface.Storefront, 4f, 1f);
+            GameObject awning = Prims.Box("Shop Awning", null, new Vector3(start.x + wallCx - 0.5f, start.y + 2.75f, faceZ - 0.85f),
+                new Vector3(11f, 0.1f, 1.7f), new Color(0.72f, 0.2f, 0.2f), false, Surface.Awning, 6f, 1f);
+            Vector3 carAt = start + new Vector3(0f, 0f, carAhead); carAt.y = start.y;
+            Car car = Car.Spawn(CarType.Sedan, carAt, Quaternion.identity, 0);
+            yield return null;
+            float t0 = Time.time; res.closest = 99f;
+            while (Time.time - t0 < limit && player.CurrentCar == null)
+            {
+                Vector3 to = car.transform.position - player.transform.position; to.y = 0f;
+                res.closest = Mathf.Min(res.closest, to.magnitude);
+                player.lookYaw = Quaternion.LookRotation(to.sqrMagnitude > 0.01f ? to : Vector3.forward).eulerAngles.y;
+                if (game.Rig != null) game.Rig.yaw = player.lookYaw;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = false;
+                if (to.magnitude < player.enterCarDistance + 0.2f && !player.Busy) GameInput.overrideEnterExitDown = true;
+                yield return null;
+            }
+            res.seconds = Time.time - t0;
+            res.entered = player.CurrentCar == car;
+            res.left = (player.transform.position - car.transform.position).magnitude;
+            yield return StartCoroutine(LeaveCar(player));
+            if (car != null) Destroy(car.gameObject);
+            Destroy(shop); Destroy(window); Destroy(awning);
+            TravReset();
+        }
+
         void TravReset()
         {
             GameInput.overrideMove = Vector2.zero;
@@ -682,6 +723,25 @@ namespace PalmCity
                 yield return new WaitForSeconds(0.3f);
             }
 
+            // ---- N1: San Andreas's walk round a long shop front (wall-hugging was gap #1): a car behind a wall, the wall end is the way ----
+            if (TravWants("skirt"))
+            {
+                var results = new System.Text.StringBuilder();
+                bool allIn = true;
+                foreach (var (label, cx, width, ahead) in new[] { ("18 m front, end 5 m east", -4f, 18f, 28f), ("18 m front, end 5 m west", 4f, 18f, 28f), ("36 m front, both ends 18 m", 0f, 36f, 32f) })
+                {
+                    var res = new SkirtResult();
+                    yield return StartCoroutine(SkirtWalk(game, player, cx, width, ahead, 24f, res));
+                    bool ok = res.entered && res.left < player.enterCarDistance + 1f;
+                    allIn &= ok;
+                    results.Append($"[{label}: entered={res.entered}, closest {res.closest:F1} m, {res.seconds:F1} s] ");
+                    Debug.Log($"SMOKE INFO: skirt {label}: entered={res.entered} closest {res.closest:F1} m left {res.left:F1} m after {res.seconds:F1} s");
+                }
+                Check("Walk: a car behind a long shop front is reached by rounding the wall end and getting in (either side, 18 m or 36 m front)", allIn, results.ToString());
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.3f);
+            }
+
             // ---- N2: a downtown awning or shop canopy does not trap the player ----
             if (TravWants("awning"))
             {
@@ -717,6 +777,9 @@ namespace PalmCity
             }
 
             TravReset();
+            // leave the camera and look yaw as the next checks expect (the gait checks' stick is camera-relative)
+            if (game.Rig != null) game.Rig.yaw = 0f;
+            player.lookYaw = 0f;
             game.Heat.calm = wasCalm;
         }
     }
