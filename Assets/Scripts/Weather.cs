@@ -21,7 +21,8 @@ namespace PalmCity
         /// <summary>How quickly the sky moves toward the new weather (per second).</summary>
         public float changeRate = 0.06f;
         /// <summary>Normal smog haze density (exponential squared fog).</summary>
-        public float baseFog = 0.001f;
+        // exp2 fog: 63% of the way to haze at 1/density metres. 0.0021 puts the far avenue and downtown towers into a warm smog from ~250 m (San Andreas style), 0.001 left them crisp to 600 m
+        public float baseFog = 0.0021f;
 
         /// <summary>Haze thins with height: the ground-level murk stays, but from a plane or a rooftop the far city
         /// and the mountains stay readable instead of washing out (fog density is scaled by this).</summary>
@@ -214,7 +215,8 @@ namespace PalmCity
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
             Camera eye = Camera.main;
-            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze)
+            float goldenHour = clock != null ? clock.Dusk01 : 0f;   // low sun through smog: the distance thickens and glows at dawn and dusk
+            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 4.5f * FogAmount + 0.5f * Haze) * (1f + 0.45f * goldenHour)
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
             float Night01Now = night;
