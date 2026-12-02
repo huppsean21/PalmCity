@@ -1,0 +1,21 @@
+newmtl m0_metal_r30_k99_cdcdde1
+# metal metal=1.00 rough=0.30
+Kd 0.7200 0.7300 0.7600
+Ks 1.000 1.000 1.000
+Ns 140.0
+d 1.000
+
+newmtl m1_rubber_r94_k00_c5d5d61
+# rubber metal=0.00 rough=0.95
+Kd 0.1100 0.1100 0.1200
+Ks 0.000 0.000 0.000
+Ns 10.0
+d 1.000
+
+newmtl m2_accent_r59_k00_ce2786f
+# accent metal=0.00 rough=0.60
+Kd 0.7700 0.1900 0.1600
+Ks 0.000 0.000 0.000
+Ns 80.0
+d 1.000
+

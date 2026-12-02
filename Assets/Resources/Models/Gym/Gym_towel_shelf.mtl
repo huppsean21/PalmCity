@@ -1,0 +1,21 @@
+newmtl m0_carcass_r54_k00_ceeede9
+# carcass metal=0.00 rough=0.55
+Kd 0.8600 0.8500 0.8200
+Ks 0.000 0.000 0.000
+Ns 90.0
+d 1.000
+
+newmtl m1_rubber_r94_k00_c5d5d61
+# rubber metal=0.00 rough=0.95
+Kd 0.1100 0.1100 0.1200
+Ks 0.000 0.000 0.000
+Ns 10.0
+d 1.000
+
+newmtl m2_accent_r59_k00_ce2786f
+# accent metal=0.00 rough=0.60
+Kd 0.7700 0.1900 0.1600
+Ks 0.000 0.000 0.000
+Ns 80.0
+d 1.000
+
