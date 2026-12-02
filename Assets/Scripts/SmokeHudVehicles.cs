@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -391,7 +392,224 @@ namespace PalmCity
             yield return null;
 
             yield return StartCoroutine(CrashCollisionChecks(game, player));
+            yield return StartCoroutine(CrashRestChecks(game, player));
             yield return StartCoroutine(HudShowcase(game, player, radar));
+        }
+
+
+        /// <summary>
+        /// The gap (m) between the road and the lowest point of the worst-floating wheel, over the car's four spinning wheels
+        /// (a wheel sunk into the road counts as its depth). Needs a settled car.
+        /// </summary>
+        static float WorstWheelGap(Car car, out int wheels, out string detail)
+        {
+            wheels = 0;
+            detail = "";
+            if (car == null || car.SpinWheels == null) { detail = "no car"; return 99f; }
+            float worst = 0f;
+            var sb = new System.Text.StringBuilder();
+            foreach (Transform w in car.SpinWheels)
+            {
+                if (w == null) continue;
+                wheels++;
+                float low = w.position.y - 0.34f;
+                bool any = false;
+                Bounds b = default;
+                foreach (Renderer r in w.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r is ParticleSystemRenderer) continue;
+                    if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+                }
+                if (any) low = b.min.y;
+                float ground = float.NegativeInfinity;
+                RaycastHit[] hits = Physics.RaycastAll(w.position + Vector3.up * 1.0f, Vector3.down, 3f, ~0, QueryTriggerInteraction.Ignore);
+                foreach (RaycastHit h in hits)
+                {
+                    if (h.collider.GetComponentInParent<Car>() != null || h.normal.y < 0.35f) continue;
+                    ground = Mathf.Max(ground, h.point.y);
+                }
+                if (float.IsNegativeInfinity(ground)) { worst = Mathf.Max(worst, 9f); sb.Append(w.name).Append("=no ground "); continue; }
+                float gap = low - ground;
+                worst = Mathf.Max(worst, Mathf.Abs(gap));
+                sb.Append(w.name).Append('=').Append((gap * 100f).ToString("F1")).Append("cm ");
+            }
+            detail = sb.ToString().Trim();
+            return worst;
+        }
+
+        /// <summary>True when car a's lowest point is up on car b's roof (or the other way round), i.e. they are stacked.</summary>
+        static bool RestsOnRoof(Car a, Car b, out string why)
+        {
+            why = "";
+            if (a == null || b == null) return false;
+            return OnRoofOf(a, b, out why) || OnRoofOf(b, a, out why);
+        }
+
+        static bool OnRoofOf(Car top, Car under, out string why)
+        {
+            why = "";
+            float low = float.MaxValue;
+            Bounds tb = default, ub = default;
+            bool gotT = false, gotU = false;
+            foreach (Collider c in top.GetComponents<Collider>())
+            {
+                if (c.isTrigger) continue;
+                low = Mathf.Min(low, c.bounds.min.y);
+                if (!gotT) { tb = c.bounds; gotT = true; } else tb.Encapsulate(c.bounds);
+            }
+            var box = under.GetComponent<BoxCollider>();
+            if (box != null) { ub = box.bounds; gotU = true; }
+            if (!gotT || !gotU) return false;
+            float roof = ub.max.y;
+            bool overXz = tb.min.x < ub.max.x - 0.3f && tb.max.x > ub.min.x + 0.3f && tb.min.z < ub.max.z - 0.3f && tb.max.z > ub.min.z + 0.3f;
+            bool onTop = low >= roof - 0.15f;
+            if (overXz && onTop)
+            {
+                why = $"{top.name} lowest point y={low:F2} rests on {under.name} roof y={roof:F2}";
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Highest emission luminance of anything on a car's wheels: rotors, rims, reflectors (0 when none glow).</summary>
+        static float HudWheelGlow(Car car, out string where)
+        {
+            where = "";
+            float max = 0f;
+            var hubs = new List<Vector3>();
+            foreach (Transform w in car.SpinWheels) if (w != null) hubs.Add(w.position);
+            foreach (Renderer r in car.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
+                string n = r.name.ToLowerInvariant();
+                bool atWheel = CarModel.IsBrakeHardware(n) || n.Contains("wheel");
+                for (Transform t = r.transform; t != null && t != car.transform && !atWheel; t = t.parent)
+                    foreach (Transform w in car.SpinWheels) if (t == w) { atWheel = true; break; }
+                if (!atWheel)
+                    foreach (Vector3 hub in hubs)
+                        if (Vector3.Distance(r.bounds.center, hub) < 0.4f && r.bounds.size.magnitude < 1.2f) { atWheel = true; break; }
+                if (!atWheel) continue;
+                foreach (Material m in r.sharedMaterials)
+                {
+                    if (m == null || !m.HasProperty("_EmissionColor") || !m.IsKeywordEnabled("_EMISSION")) continue;
+                    Color e = m.GetColor("_EmissionColor");
+                    float lum = 0.2126f * e.r + 0.7152f * e.g + 0.0722f * e.b;
+                    if (lum > max) { max = lum; where = r.name + ":" + m.name; }
+                }
+            }
+            return max;
+        }
+
+        sealed class RestResult { public bool stacked; public float maxRise; public string detail = ""; }
+
+        /// <summary>
+        /// One crash on the clear road: a 50 km/h ram into a moving car (overlapSpawn false) or a car put down half inside another
+        /// (overlapSpawn true, the depenetration case). Tracks how high either car is thrown and whether they end up stacked.
+        /// </summary>
+        IEnumerator RestScene(Vector3 road, Vector3 ahead, Quaternion face, bool overlapSpawn, RestResult res)
+        {
+            Car a, b;
+            if (overlapSpawn)
+            {
+                b = Car.Spawn(VehicleClass.Sedan, road + ahead * 6f, face, 2);
+                a = Car.Spawn(VehicleClass.Sedan, road + ahead * 3.4f, face, 0);
+            }
+            else
+            {
+                b = Car.Spawn(VehicleClass.Sedan, road + ahead * 24f, face, 2);
+                a = Car.Spawn(VehicleClass.Sedan, road, face, 0);
+            }
+            foreach (Car c in new[] { a, b })
+            {
+                c.Locked = true; c.CoastUntil = Time.time + 20f;
+            }
+            if (!overlapSpawn)
+            {
+                yield return new WaitForSeconds(0.8f);
+                a.Body.linearVelocity = ahead * 13.9f;
+                b.Body.linearVelocity = ahead * 2.5f;
+            }
+            float t = 0f, rise = 0f;
+            float restA = a.transform.position.y, restB = b.transform.position.y;
+            while (t < 3.2f)
+            {
+                yield return new WaitForFixedUpdate();
+                t += Time.fixedDeltaTime;
+                // how far above its lowest point so far either car has been thrown (settling from the 0.4 m drop is not a rise)
+                restA = Mathf.Min(restA, a.transform.position.y); restB = Mathf.Min(restB, b.transform.position.y);
+                rise = Mathf.Max(rise, a.transform.position.y - restA, b.transform.position.y - restB);
+            }
+            yield return new WaitForSeconds(1.2f);
+            res.stacked = RestsOnRoof(a, b, out string why);
+            res.maxRise = rise;
+            res.detail = (overlapSpawn ? "overlap spawn" : "50 km/h ram") + $": rise={rise:F2}m " + (res.stacked ? why : "ends on the road");
+            Object.Destroy(a.gameObject);
+            Object.Destroy(b.gameObject);
+            yield return null;
+        }
+
+        /// <summary>
+        /// Crash aftermath: a car is never thrown onto another car's roof (a flat ram or an overlapping spawn only pushes it along the
+        /// road), and the brake rotors on every model stay dark. Each runs once with the old rules for a "before" and once now.
+        /// </summary>
+        IEnumerator CrashRestChecks(Game game, PlayerController player)
+        {
+            if (game.Roads != null) game.Roads.frozen = true;
+            int gi = CityBuilder.Blocks / 2, gj = CityBuilder.Blocks / 2 + 2;
+            Vector3 n0 = Traffic.Node(gi, gj), n1 = Traffic.Node(gi, gj + 1);
+            Vector3 dir = n1 - n0; dir.y = 0f; dir.Normalize();
+            Quaternion face = Quaternion.LookRotation(dir);
+            Vector3 road = Vector3.Lerp(n0, n1, 0.2f);
+            road.y = 0.4f;
+            var oldRam = new RestResult(); var oldOverlap = new RestResult();
+            var newRam = new RestResult(); var newOverlap = new RestResult();
+            Car.LegacyCrashForTest = true;
+            yield return RestScene(road, dir, face, false, oldRam);
+            yield return RestScene(road, dir, face, true, oldOverlap);
+            Car.LegacyCrashForTest = false;
+            yield return RestScene(road, dir, face, false, newRam);
+            yield return RestScene(road, dir, face, true, newOverlap);
+            bool oldBad = oldRam.stacked || oldOverlap.stacked || oldRam.maxRise > 0.6f || oldOverlap.maxRise > 0.6f;
+            Check("CAR-STACK the old crash rules really threw a car up or onto its neighbour (so the check below would have caught it)",
+                oldBad, oldRam.detail + " | " + oldOverlap.detail);
+            Check("CAR-STACK no car's lowest point rests on another car's roof after a ram or an overlapping spawn, and none is thrown up more than 0.6 m",
+                !newRam.stacked && !newOverlap.stacked && newRam.maxRise <= 0.6f && newOverlap.maxRise <= 0.6f,
+                newRam.detail + " | " + newOverlap.detail);
+
+            // brake rotors: dark metal on every model (the old brake-lamp match made every wheel glow red)
+            var glowing = new List<string>();
+            int models = 0;
+            float x = 0f;
+            Vector3 bay = road + dir * 90f;
+            foreach (VehicleSpec spec in Vehicles.All)
+            {
+                foreach (string model in spec.models)
+                {
+                    Car car = Car.Spawn(spec, bay + Vector3.right * x, Quaternion.identity, 0, model);
+                    x += 8f;
+                    models++;
+                    float g = HudWheelGlow(car, out string where);
+                    if (g > 0.02f) glowing.Add($"{model} {where}={g:F2}");
+                    Tidy(car);
+                }
+            }
+            yield return null;
+            Check("CAR-ROTOR brake rotors and rims never glow on any model (wheel emission ~0)", models > 0 && glowing.Count == 0,
+                $"models={models} " + string.Join(" | ", glowing));
+            CarModel.ReproduceRotorGlowForTest = true;
+            float oldGlow = 0f;
+            foreach (string model in new[] { "Caravel", "Mariner", "Vortex" })
+            {
+                VehicleSpec spec = SpecWithModel(model);
+                if (spec == null) continue;
+                Car car = Car.Spawn(spec, bay + Vector3.right * x, Quaternion.identity, 0, model);
+                x += 8f;
+                oldGlow = Mathf.Max(oldGlow, HudWheelGlow(car, out _));
+                Tidy(car);
+            }
+            CarModel.ReproduceRotorGlowForTest = false;
+            yield return null;
+            Check("CAR-ROTOR the old brake-lamp rule really made the discs glow (so the check above would have caught it)", oldGlow > 0.3f, $"glow={oldGlow:F2}");
         }
 
         static bool CarsInterpenetrate(Car a, Car b, float slop)
@@ -458,13 +676,23 @@ namespace PalmCity
                 parked.Body.linearVelocity = Vector3.zero;
                 parked.Body.angularVelocity = Vector3.zero;
             }
+            // the cars were put down 0.4 m up: let them settle on the road before the "before" shot (they used to be
+            // photographed in mid-air, which read as a car floating off the road) and check all four wheels touch it
+            if (attacker.Body != null) { attacker.Body.linearVelocity = Vector3.zero; attacker.Body.angularVelocity = Vector3.zero; }
+            yield return new WaitForSeconds(0.8f);
+            {
+                float gA = WorstWheelGap(attacker, out int wA, out string dA), gP = WorstWheelGap(parked, out int wP, out string dP);
+                Check("CAR-GND all four wheels of both cars touch the road within 5 cm after settling (parked scene)",
+                    wA >= 4 && wP >= 4 && gA <= 0.05f && gP <= 0.05f,
+                    $"attacker wheels={wA} worst={gA * 100f:F1}cm {dA} | parked wheels={wP} worst={gP * 100f:F1}cm {dP}");
+            }
             Vector3 aVel0 = ahead * ram;
             float parkedHp = parked.health;
             Camera cam = Camera.main;
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + parked.transform.position) * 0.5f;
-                var before = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var before = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(before, "crash_parked_before.png");
                 Object.Destroy(before);
             }
@@ -499,13 +727,31 @@ namespace PalmCity
             Check("DMG-03 a 50 km/h ram damages the parked car",
                 (parked.Deform != null && parked.Deform.Dent > 0f) || parked.health < parkedHp - 0.5f || parked.LastCrashImpact > 4f,
                 $"dent={(parked.Deform != null ? parked.Deform.Dent : 0f):F1} hp={parked.health:F0} impact={parked.LastCrashImpact:F1}");
+            // the dent must stay a dent: no panel flung off or collapsed, every part still on the car
+            float worstOff = parked.Deform != null ? parked.Deform.MaxOffset() : 0f;
+            float farPart = 0f;
+            foreach (Renderer r in parked.GetComponentsInChildren<Renderer>())
+            {
+                if (r is ParticleSystemRenderer || !r.enabled) continue;
+                farPart = Mathf.Max(farPart, Vector3.Distance(r.bounds.center, parked.transform.position));
+            }
+            Check("DMG-03 a 50 km/h dent stays on the body (no part flung off or collapsed)",
+                worstOff <= VehicleDeform.MaxCrumple + 0.01f && farPart < 4f,
+                $"maxOffset={worstOff:F2}m farthestPart={farPart:F1}m");
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + parked.transform.position) * 0.5f;
-                var after = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var after = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(after, "crash_parked_after.png");
                 Object.Destroy(after);
             }
+            {
+                yield return new WaitForSeconds(0.8f);
+                bool onRoof = RestsOnRoof(attacker, parked, out string why1);
+                Check("CAR-STACK after the parked ram no car's lowest point rests on another car's roof", !onRoof, onRoof ? why1 : "both on the road");
+            }
+            // the parked car has done its job: take it out of the way so the moving scene starts on a clear road
+            if (parked != null) { Object.Destroy(parked.gameObject); parked = null; }
 
             Vector3 moveAt = road + ahead * 36f;
             Vector3 atkAt = road + ahead * 18f;
@@ -529,15 +775,26 @@ namespace PalmCity
                 moving.Body.linearVelocity = ahead * 2.5f; // moving, but closing speed ~11 m/s so DMG-03 can fire (threshold 8)
                 moving.Body.angularVelocity = Vector3.zero;
             }
-            Vector3 m0 = moving.Body != null ? moving.Body.linearVelocity : Vector3.forward * 8f;
+            if (attacker.Body != null) { attacker.Body.linearVelocity = Vector3.zero; attacker.Body.angularVelocity = Vector3.zero; }
+            if (moving.Body != null) { moving.Body.linearVelocity = Vector3.zero; moving.Body.angularVelocity = Vector3.zero; }
+            yield return new WaitForSeconds(0.8f);
+            {
+                float gA = WorstWheelGap(attacker, out int wA, out string dA), gM = WorstWheelGap(moving, out int wM, out string dM);
+                Check("CAR-GND all four wheels of both cars touch the road within 5 cm after settling (moving scene)",
+                    wA >= 4 && wM >= 4 && gA <= 0.05f && gM <= 0.05f,
+                    $"attacker wheels={wA} worst={gA * 100f:F1}cm {dA} | moving wheels={wM} worst={gM * 100f:F1}cm {dM}");
+            }
+            Vector3 m0 = ahead * 2.5f;
             float mHp = moving.health;
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + moving.transform.position) * 0.5f;
-                var before = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var before = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(before, "crash_moving_before.png");
                 Object.Destroy(before);
             }
+            if (attacker.Body != null) attacker.Body.linearVelocity = ahead * ram;
+            if (moving.Body != null) moving.Body.linearVelocity = m0;
             t = 0f;
             while (t < 2.3f && moving.LastCrashImpact < 1f && Radar.Horizontal(attacker.transform.position, moving.transform.position) > 4f)
             {
@@ -555,10 +812,15 @@ namespace PalmCity
             Check("DMG-03 a rammed moving car takes damage",
                 moving.health < mHp - 0.5f || (moving.Deform != null && moving.Deform.Dent > 0f) || moving.LastCrashImpact > 4f,
                 $"hp {mHp:F0}->{moving.health:F0} dent={(moving.Deform != null ? moving.Deform.Dent : 0f):F1}");
+            yield return new WaitForSeconds(1.2f); // let the cars come to rest, then judge and photograph the end state
+            {
+                bool onRoof2 = RestsOnRoof(attacker, moving, out string why2);
+                Check("CAR-STACK after the moving ram no car's lowest point rests on another car's roof", !onRoof2, onRoof2 ? why2 : "both on the road");
+            }
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + moving.transform.position) * 0.5f;
-                var after = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var after = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(after, "crash_moving_after.png");
                 Object.Destroy(after);
             }
@@ -575,6 +837,46 @@ namespace PalmCity
             if (moving != null) Object.Destroy(moving.gameObject);
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return null;
+        }
+
+        static List<Renderer> s_leafRenderers;
+
+        /// <summary>
+        /// A shot's camera spot with a clear view: bushes and tree crowns have no collider, so a fixed offset can land
+        /// inside one and fill the picture with leaves. Tries the wanted spot, then swings round the subject and rises,
+        /// and takes the first spot whose lens and line of sight to the subject touch no foliage.
+        /// </summary>
+        static Vector3 ClearEye(Vector3 subject, Vector3 wanted)
+        {
+            if (s_leafRenderers == null || s_leafRenderers.Count == 0 || s_leafRenderers.Exists(r => r == null))
+            {
+                s_leafRenderers = new List<Renderer>();
+                foreach (Renderer r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                    if (r != null && r.name == "Leaves") s_leafRenderers.Add(r);
+            }
+            if (s_leafRenderers.Count == 0) return wanted;
+            Vector3 off = wanted - subject;
+            Vector3 best = wanted; int bestHits = int.MaxValue;
+            float[] turns = { 0f, 45f, -45f, 90f, -90f, 135f, -135f, 180f };
+            float[] lifts = { 1f, 1.7f, 3f };
+            foreach (float lift in lifts)
+                foreach (float turn in turns)
+                {
+                    Vector3 flat = Quaternion.Euler(0f, turn, 0f) * new Vector3(off.x, 0f, off.z);
+                    Vector3 eye = subject + flat + Vector3.up * (off.y * lift);
+                    int hits = 0;
+                    foreach (Renderer r in s_leafRenderers)
+                    {
+                        if (r == null) continue;
+                        Bounds b = r.bounds;
+                        if (b.SqrDistance(eye) < 1.5f * 1.5f) { hits += 100; continue; }
+                        for (int k = 1; k <= 8; k++)
+                            if (b.SqrDistance(Vector3.Lerp(eye, subject, k / 9f)) < 0.5f * 0.5f) { hits++; break; }
+                    }
+                    if (hits < bestHits) { bestHits = hits; best = eye; }
+                    if (hits == 0) return eye;
+                }
+            return best;
         }
 
         static int WriteCrashFrame(string dir, int i, Camera cam, Vector3 eye, Vector3 look)
@@ -642,7 +944,7 @@ namespace PalmCity
             // 1) ram the parked car (~3.5 s)
             // one frame per physics step (0.02 s) is already slow motion; the camera is fixed beside the impact point
             Vector3 hit1 = road + ahead * 11f;
-            Vector3 eye1 = hit1 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f;
+            Vector3 eye1 = ClearEye(hit1, hit1 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f);
             for (int i = 0; i < 70; i++)
             {
                 yield return new WaitForFixedUpdate();
@@ -662,7 +964,7 @@ namespace PalmCity
             PlaceCar(moving, movAt, face, ahead * 2.5f);
             GameInput.overrideMove = new Vector2(0f, 1f);
             Vector3 hit2 = road + ahead * 25f;
-            Vector3 eye2 = hit2 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f;
+            Vector3 eye2 = ClearEye(hit2, hit2 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f);
             for (int i = 0; i < 70; i++)
             {
                 yield return new WaitForFixedUpdate();

@@ -79,6 +79,15 @@ namespace PalmCity
                         continue;
                     if (m.IsKeywordEnabled("_EMISSION") && m.HasProperty("_EmissionColor") && m.GetColor("_EmissionColor").maxColorComponent > 0.01f)
                         return m.name + " glows";
+                    // a headlight pool is an additive patch of light on the road, not paint: its tint is the light's colour.
+                    // It must be switched off in daylight, which is what makes it safe here
+                    if (m.name.StartsWith("Light Pool"))
+                    {
+                        if (m.HasProperty("_Intensity") && m.GetFloat("_Intensity") > 0.05f && Game.Instance != null && Game.Instance.Clock != null
+                            && Game.Instance.Clock.hour > 8f && Game.Instance.Clock.hour < 17f)
+                            return m.name + " lit in daylight";
+                        continue;
+                    }
                     Color c = m.HasProperty("_Color") ? m.color : Color.black;
                     if (c.maxColorComponent > CarModel.MaxAlbedo + 0.05f && m.name != "Car Livery")
                         return $"{m.name} albedo {c.maxColorComponent:F2}";

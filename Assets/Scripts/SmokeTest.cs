@@ -820,6 +820,8 @@ namespace PalmCity
                 yield return StartCoroutine(RadioChecks(game, player));
             if (SmokeWant(only, "hud"))
                 yield return StartCoroutine(HudVehicleChecks(game, player));
+            if (SmokeWant(only, "hud") || SmokeWant(only, "crash"))
+                yield return StartCoroutine(CrashScaleChecks(game, player));
             if (SmokeWant(only, "audit"))
                 yield return StartCoroutine(AuditChecks(game, player));
             if (SmokeWant(only, "integration"))
@@ -1054,11 +1056,11 @@ namespace PalmCity
             yield return new WaitForSeconds(0.5f);
             yield return StartCoroutine(PoseChecks(people, "after being pooled and reused"));
             bool pAccounted = people.All.Count + people.Pooled == people.Created;
-            bool cAccounted = roads.Cars.Count + roads.Pooled + roads.Converted == roads.Created;
+            bool cAccounted = roads.ActiveSpawned + roads.PooledSpawned + roads.ConvertedSpawned == roads.Created;
             Check("the pools do not leak (bodies and cars are reused, every one accounted for)",
                 pAccounted && cAccounted && people.Created <= Mathf.Max(createdP, peak) + 12 && roads.Created <= createdC + 12,
                 $"people built {createdP}->{people.Created} active {people.All.Count} pooled {people.Pooled} reused {people.Recycled - recycledP}; "
-                + $"cars built {createdC}->{roads.Created} active {roads.Cars.Count} pooled {roads.Pooled} converted {roads.Converted} reused {roads.Recycled - recycledC}");
+                + $"cars built {createdC}->{roads.Created} active {roads.ActiveSpawned}/{roads.Cars.Count} pooled {roads.PooledSpawned}/{roads.Pooled} converted {roads.ConvertedSpawned}/{roads.Converted} reused {roads.Recycled - recycledC}");
 
             // police: more cars with every star, roadblocks at four, SWAT at five
             police.spawning = true;
@@ -1306,19 +1308,25 @@ namespace PalmCity
             // this measures the cars themselves, so the road is cleared of other cars first
             // (getting past traffic has its own check below)
             var cleared = new System.Collections.Generic.List<GameObject>();
-            var onRoad = new System.Collections.Generic.List<Component>(Car.All);
-            onRoad.AddRange(game.Roads.Cars);
-            foreach (Component other in onRoad)
+            // (called every frame: a traffic car that drove into the lane mid-run was the "hit Landstrider" failure)
+            System.Action clearRoad = () =>
             {
-                if (other == null || !other.gameObject.activeSelf || (game.Player != null && other == game.Player.CurrentCar))
-                    continue;
-                Vector3 at = other.transform.position;
-                if (Mathf.Abs(at.z - start.z) < 9f && at.x > start.x - 6f && at.x < far.x + 6f)
+                var onRoad = new System.Collections.Generic.List<Component>(Car.All);
+                onRoad.AddRange(game.Roads.Cars);
+                foreach (Component other in onRoad)
                 {
-                    other.gameObject.SetActive(false);
-                    cleared.Add(other.gameObject);
+                    if (other == null || !other.gameObject.activeSelf || (game.Player != null && other == game.Player.CurrentCar))
+                        continue;
+                    if (other.GetComponentInParent<PoliceCar>() != null) continue;
+                    Vector3 at = other.transform.position;
+                    if (Mathf.Abs(at.z - start.z) < 11f && at.x > start.x - 6f && at.x < far.x + 6f)
+                    {
+                        other.gameObject.SetActive(false);
+                        cleared.Add(other.gameObject);
+                    }
                 }
-            }
+            };
+            clearRoad();
 
             foreach (string model in PoliceCar.ModelNames)
             {
@@ -1331,6 +1339,7 @@ namespace PalmCity
                 float top = 0f;
                 for (float t = 0f; t < 4f && cop != null; t += Time.deltaTime)
                 {
+                    clearRoad();
                     top = Mathf.Max(top, cop.Car.Speed);
                     yield return null;
                 }
