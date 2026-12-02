@@ -164,7 +164,7 @@ namespace PalmCity
                 GameInput.overrideEnabled = false;
                 yield break;
             }
-            if (OnlyReel)
+            if (OnlyReel && !OnlyTrav)
             {
                 yield return StartCoroutine(MoveReel(game, player));
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
@@ -177,6 +177,8 @@ namespace PalmCity
                 if (OnlyPedHit) yield return StartCoroutine(CarHitPedestrianChecks(game, player));
                 // trav + gait: also the stride and arm-swing checks the new poses could disturb
                 if (OnlyGait) { yield return StartCoroutine(GaitChecks(game, player)); yield return StartCoroutine(ArmChecks(game, player)); }
+                // trav + mvreel in one request: the checks first, then the clips, in one Unity run
+                if (OnlyReel) yield return StartCoroutine(MoveReel(game, player));
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
                 GameInput.overrideEnabled = false;
                 yield break;

@@ -302,6 +302,46 @@ namespace PalmCity
                 }
             }
 
+            // N1 on screen: walk to a parked car with a real shop front (brick, window, awning) in the way; the player skirts
+            // it along the facade, round the end and gets in. Chase camera from behind, as in the game.
+            if (ReelWants("skirt"))
+            {
+                ToTrack(game, player); ReelBack(game);
+                player.RestoreBreath();
+                yield return new WaitForSeconds(1.0f);
+                Vector3 start = player.transform.position;
+                float faceZ = start.z + 8f - 0.225f;   // the facade face the player walks into
+                GameObject shop = TravWall(start + new Vector3(-4f, 0f, 8f), start.y, 3.4f, 18f, 0.45f, true);
+                GameObject window = Prims.Box("Shop Window", null, new Vector3(start.x - 4.5f, start.y + 1.5f, faceZ - 0.03f),
+                    new Vector3(9f, 1.9f, 0.05f), new Color(0.55f, 0.65f, 0.7f), false, Surface.Storefront, 4f, 1f);
+                GameObject awning = Prims.Box("Shop Awning", null, new Vector3(start.x - 4.5f, start.y + 2.75f, faceZ - 0.85f),
+                    new Vector3(11f, 0.1f, 1.7f), new Color(0.72f, 0.2f, 0.2f), false, Surface.Awning, 6f, 1f);
+                Vector3 carAt = start + new Vector3(0f, 0f, 28f); carAt.y = start.y;
+                Car car = Car.Spawn(CarType.Sedan, carAt, Quaternion.identity, 0);
+                yield return null;
+                ReelStart("skirt");
+                yield return new WaitForSeconds(0.6f);
+                float t0 = Time.time;
+                while (Time.time - t0 < 22f && player.CurrentCar == null)
+                {
+                    Vector3 to = car.transform.position - player.transform.position; to.y = 0f;
+                    player.lookYaw = Quaternion.LookRotation(to.sqrMagnitude > 0.01f ? to : Vector3.forward).eulerAngles.y;
+                    if (game.Rig != null) game.Rig.yaw = player.lookYaw;
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    GameInput.overrideSprint = false;
+                    if (to.magnitude < player.enterCarDistance + 0.2f) GameInput.overrideEnterExitDown = true;
+                    yield return null;
+                }
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(1.6f);
+                ReelStop("skirt");
+                Debug.Log($"SMOKE INFO: reel skirt entered={player.CurrentCar == car} closest finish {(player.transform.position - car.transform.position).magnitude:F1} m");
+                if (player.CurrentCar != null) player.ExitCar();
+                if (car != null) Destroy(car.gameObject);
+                Destroy(shop); Destroy(window); Destroy(awning);
+                TravReset();
+            }
+
             ReelBack(game);
             TravReset();
             game.Heat.calm = wasCalm;
