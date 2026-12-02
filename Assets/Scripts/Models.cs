@@ -478,13 +478,34 @@ namespace PalmCity
         float m_reachW, m_reachTarget;
         bool m_reachRight = true;
         /// <summary>An arm reaches for a point in the world (a door handle): the shoulder, elbow and hand are solved to it (two-bone IK), 0..1 blended over the clip.</summary>
+        Vector3 m_reachFrom;
+        bool m_reachFromSet;
         public void SetReach(Vector3 worldTarget, float amount, bool rightHand = true)
         {
-            if (m_reachW < 0.01f || m_reachRight != rightHand) m_reachRight = rightHand;
+            if (m_reachW < 0.01f || m_reachRight != rightHand)
+            {
+                m_reachRight = rightHand;
+                m_reachFromSet = false;   // recapture the hanging palm as the lerp start
+            }
             m_reachAt = worldTarget;
             m_reachTarget = Mathf.Clamp01(amount);
             // fade over PoseBlendSeconds (~0.25 s). the door must not open until the palm has settled (the 0.2 m check still reads the open frame)
             if (Anim != null && m_reachTarget > 0.01f) Anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        }
+
+        /// <summary>
+        /// IK target that eases from the palm at the start of the reach to the handle.
+        /// Ticket 227: Unity's hand IK jumped the upper arm 42–60 deg in one frame at weight 0.18; a moving target at weight 1 does not.
+        /// </summary>
+        public Vector3 ReachIkWorld(Vector3 currentPalm)
+        {
+            if (!m_reachFromSet)
+            {
+                m_reachFrom = currentPalm;
+                m_reachFromSet = true;
+            }
+            float k = Mathf.SmoothStep(0f, 1f, m_reachW);
+            return Vector3.Lerp(m_reachFrom, m_reachAt, k);
         }
         /// <summary>Lets the reaching arm go back to the clip.</summary>
         public void ClearReach() { m_reachTarget = 0f; }
@@ -526,6 +547,8 @@ namespace PalmCity
                         trunk.rotation = Quaternion.AngleAxis(7f * m_reachW, axis.normalized) * trunk.rotation;
                 }
             }
+            // clip pose first: Unity OnAnimatorIK must not have moved these bones this frame
+            Quaternion upper0 = upper.localRotation, lower0 = lower.localRotation, hand0 = hand.localRotation;
             Vector3 palmOffset = ((m_reachRight ? PalmR : PalmL) - hand.position);
             Vector3 wristAt = m_reachAt - palmOffset;
             float side = m_reachRight ? 1f : -1f;
@@ -540,7 +563,11 @@ namespace PalmCity
                 Point(lower, hand, (wristAt - lower.position).normalized, 1f);
                 TwoBone(upper, lower, hand, wristAt, pole);
             }
-            // arm IK weight is applied in ReachIK (SetIKPositionWeight); this trunk lean already scales with m_reachW
+            // fade the solved pose the same way as the wheel and sit blends (ticket 227: Unity IK weight jumped 42–60 deg at w≈0.18)
+            float k = Mathf.SmoothStep(0f, 1f, m_reachW);
+            upper.localRotation = Quaternion.Slerp(upper0, upper.localRotation, k);
+            lower.localRotation = Quaternion.Slerp(lower0, lower.localRotation, k);
+            hand.localRotation  = Quaternion.Slerp(hand0,  hand.localRotation,  k);
         }
 
         float m_stepIn, m_stepInTarget, m_stepPhase;
@@ -954,6 +981,7 @@ namespace PalmCity
             float moving = Mathf.Clamp01(m_speed / 1.2f);
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
             m_reachW = Mathf.MoveTowards(m_reachW, m_reachTarget, dt * PoseBlendPerSec);
+            if (m_reachW <= 0.001f && m_reachTarget <= 0.001f) m_reachFromSet = false;
             m_stepIn = Mathf.MoveTowards(m_stepIn, m_stepInTarget, dt * PoseBlendPerSec);
             m_duck = Mathf.MoveTowards(m_duck, m_duckTarget, dt * PoseBlendPerSec);
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
@@ -974,7 +1002,8 @@ namespace PalmCity
                 return;
             // limp under physics: the ragdoll owns the bones and the model root, so nothing here may move them
             if (Limp) return;
-            Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.08f, dt);
+            // 0.08 s was short enough that Idle↔Walk popped the upper arm 8–18 deg in a frame (400–889 deg/s)
+            Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.2f, dt);
             // a character controller can lose touch with the ground for a frame or two: only a real fall counts
             m_airTime = m_grounded ? 0f : m_airTime + dt;
             bool airborne = m_airTime > 0.2f && m_seatTarget < 0.5f && m_rideTarget < 0.5f;
@@ -1201,17 +1230,15 @@ namespace PalmCity
         {
             if (layer != 0 || m_anim == null || !m_anim.isHuman) return;
             CharacterAnimator body = Body();
-            if (body == null || body.ReachPose <= 0.001f) return;
+            if (body == null) return;
+            // ApplyReach now slerps the two-bone solve from the clip pose. A partial
+            // SetIKPositionWeight jumped the upper arm 42–60 deg at w≈0.18 (ticket 227),
+            // and any Unity IK here would also move the bones before that slerp.
             AvatarIKGoal goal = body.ReachUsesRight ? AvatarIKGoal.RightHand : AvatarIKGoal.LeftHand;
             AvatarIKHint hint = body.ReachUsesRight ? AvatarIKHint.RightElbow : AvatarIKHint.LeftElbow;
-            float w = body.ReachPose;
-            m_anim.SetIKPositionWeight(goal, w);
-            m_anim.SetIKRotationWeight(goal, w * 0.4f);
-            m_anim.SetIKPosition(goal, body.ReachWorld);
-            Transform root = body.transform;
-            float side = body.ReachUsesRight ? 1f : -1f;
-            m_anim.SetIKHintPositionWeight(hint, w);
-            m_anim.SetIKHintPosition(hint, body.ReachWorld + root.right * (0.35f * side) - root.forward * 0.15f - root.up * 0.2f);
+            m_anim.SetIKPositionWeight(goal, 0f);
+            m_anim.SetIKRotationWeight(goal, 0f);
+            m_anim.SetIKHintPositionWeight(hint, 0f);
         }
     }
 
