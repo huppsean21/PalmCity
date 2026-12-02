@@ -852,6 +852,8 @@ namespace PalmCity
         public float HugElbowBelow { get; private set; }
         public float HugKneeDrop { get; private set; }
         public float HugFootSlide { get; private set; }
+        /// <summary>Last pose: his shoulders' height over hers (metres), for diagnosing a reach.</summary>
+        public float HugShoulderDiff { get; private set; }
         public Vector3 HugPalmL => PalmL;
         public Vector3 HugPalmR => PalmR;
 
@@ -878,11 +880,11 @@ namespace PalmCity
             Vector3 herBack = -m_hugPartner.transform.forward;
             float herShoulderY = (pShL.position.y + pShR.position.y) * 0.5f;
 
-            // a short partner: bend the knees (feet stay planted) until his shoulders are no more than 12 cm over hers, up to 18 cm
+            // a short partner: bend the knees (feet stay planted) until his shoulders are no more than 8 cm over hers, up to 22 cm
             Transform footL = FootL, footR = FootR;
             if (!m_hugFeetSet && footL != null && footR != null) { m_hugFootL = footL.position; m_hugFootR = footR.position; m_hugFeetSet = true; }
             float myShoulderY = (m_upperL.position.y + m_upperR.position.y) * 0.5f;
-            float drop = Mathf.Clamp(myShoulderY - herShoulderY - 0.12f, 0f, 0.18f) * m_hug;
+            float drop = Mathf.Clamp(myShoulderY - herShoulderY - 0.08f, 0f, 0.22f) * m_hug;
             if (drop > 0.001f && m_hugFeetSet)
             {
                 transform.position -= up * drop;
@@ -891,6 +893,7 @@ namespace PalmCity
                 TwoBone(m_thighR, m_kneeR, footR, m_hugFootR, kneeHint + side * 0.1f);
             }
             HugKneeDrop = drop;
+            HugShoulderDiff = myShoulderY - herShoulderY;
             HugFootSlide = m_hugFeetSet && footL != null && footR != null ? Mathf.Max(Vector3.Distance(footL.position, m_hugFootL), Vector3.Distance(footR.position, m_hugFootR)) : 0f;
 
             // lean in a little from the chest

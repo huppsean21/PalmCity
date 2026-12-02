@@ -34,7 +34,11 @@ namespace PalmCity
                 bool faceUp = Vector3.Dot(body.transform.forward, Vector3.up) > 0.9f;
                 float barLow = life.BenchBar.position.y;
                 Vector3 between = (body.PalmL + body.PalmR) * 0.5f;
-                float inPalms = Vector3.Distance(life.BenchBar.position, between);
+                // the bar and the palms read at the end of the frame, after the pose has been applied (a coroutine resumes before it, a frame behind)
+                var late = player.gameObject.AddComponent<BenchLateSampler>(); late.bar = life.BenchBar; late.body = body;
+                yield return null; yield return null;
+                float inPalms = late.dist >= 0f ? late.dist : Vector3.Distance(life.BenchBar.position, between);
+                Object.Destroy(late);
                 Check("lying bench press: flat on the back along the bench, hips on the pad, feet on the floor, the bar in both palms",
                     onBench && player.Frozen && body.Lying > 0.98f && along < 20f && faceUp && body.LieHipError < 0.05f && body.LieFootError < 0.06f
                     && body.LieHandError < 0.05f && inPalms < 0.04f,
@@ -124,6 +128,7 @@ namespace PalmCity
             Check("an unfit player gets turned down", !no && !life.InHug && her.LastLine != null && her.LastLine.Contains("RefuseF"), her.LastLine);
 
             // a fit player gets a yes: the hug
+            float hugGap = 0f, hugSh = 0f;
             IEnumerator HugAndMeasure(string shot, float[] r)
             {
                 life.SetBody(90f, 5f, 90f, 90f, 20f, false);
@@ -137,7 +142,7 @@ namespace PalmCity
                 Vector3 gap = her.transform.position - player.transform.position; gap.y = 0f;
                 r[7] = gap.magnitude;
                 r[8] = Mathf.Abs(her.transform.position.y - player.transform.position.y);
-                r[9] = body.Hugging;
+                r[9] = body.Hugging; hugGap = life.HugGap; hugSh = body.HugShoulderDiff;
                 Vector3 mid = (her.transform.position + player.transform.position) * 0.5f;
                 Vector3 side = Vector3.Cross(Vector3.up, gap.normalized);
                 Texture2D t = RenderView(cam, mid + side * 2.2f + Vector3.up * 1.5f, mid + Vector3.up * 1.2f, 45f, 1280, 720);
@@ -152,7 +157,7 @@ namespace PalmCity
             Check("a fit player gets a yes and a hug on screen: his palms on her back behind her spine, elbows under her arms, her arms round his shoulders",
                 hr[0] > 0f && life.InHug && her.Embracing && hr[9] > 0.9f && hr[1] < 0.06f && hr[2] > 0.02f && hr[3] > 0f && hr[6] < 0.08f && hr[7] < 0.6f && hr[8] < 0.1f
                 && her.LastLine != null && her.LastLine.Contains("AcceptF"),
-                $"yes={hr[0] > 0f} hug={hr[9]:F2} his hands miss={hr[1]:F3} behind spine={hr[2]:F3} elbows below her shoulders={hr[3]:F3} her hands miss={hr[6]:F3} gap={hr[7]:F2} ground diff={hr[8]:F2} line={her.LastLine}");
+                $"yes={hr[0] > 0f} hug={hr[9]:F2} his hands miss={hr[1]:F3} behind spine={hr[2]:F3} elbows below her shoulders={hr[3]:F3} her hands miss={hr[6]:F3} gap={hr[7]:F2} ground diff={hr[8]:F2} line={her.LastLine} [stood {hugGap:F2} m apart, his shoulders {hugSh:F2} m over hers]");
 
             // a passer-by walking straight at the couple steps round them
             {
@@ -186,7 +191,9 @@ namespace PalmCity
             }
             float endBy = Time.time + 5f;
             while (life.InHug && Time.time < endBy) yield return null;
-            Check("the hug ends: both free to move again", !life.InHug && !her.Embracing && !player.Frozen && player.Body.Hugging < 0.05f);
+            endBy = Time.time + 2f;   // letting go blends out over a quarter of a second
+            while (player.Body.Hugging >= 0.05f && Time.time < endBy) yield return null;
+            Check("the hug ends: both free to move again", !life.InHug && !her.Embracing && !player.Frozen && player.Body.Hugging < 0.05f, $"inHug={life.InHug} embracing={her.Embracing} frozen={player.Frozen} hugging={player.Body.Hugging:F2}");
 
             // the same hug with a very short woman (1.50 m): he bends his knees with his feet planted
             {
@@ -199,14 +206,32 @@ namespace PalmCity
                 yield return StartCoroutine(HugAndMeasure("hug_short_partner.png", sr));
                 Check("the hug also works with a very short woman (1.50 m): hands on her back, elbows under her arms, he bends his knees, feet planted",
                     sr[0] > 0f && sr[9] > 0.9f && sr[1] < 0.06f && sr[2] > 0.02f && sr[3] > 0f && sr[4] > 0.02f && sr[5] < 0.03f && sr[6] < 0.1f,
-                    $"his hands miss={sr[1]:F3} behind spine={sr[2]:F3} elbows below={sr[3]:F3} knee drop={sr[4]:F3} feet slid={sr[5]:F3} her hands miss={sr[6]:F3}");
+                    $"his hands miss={sr[1]:F3} behind spine={sr[2]:F3} elbows below={sr[3]:F3} knee drop={sr[4]:F3} feet slid={sr[5]:F3} her hands miss={sr[6]:F3} hug={sr[9]:F2} yes={sr[0]} [stood {hugGap:F2} m apart, his shoulders {hugSh:F2} m over hers]");
                 endBy = Time.time + 5f;
                 while (life.InHug && Time.time < endBy) yield return null;
+                endBy = Time.time + 2f;
+                while (player.Body.Hugging >= 0.05f && Time.time < endBy) yield return null;
                 her.transform.localScale = scale0;
             }
             her.HoldPace = false;
             people.target = oldTarget;
             life.SetBody(0f, 0f, 0f, 0f, 20f, false);
+        }
+    }
+}
+
+namespace PalmCity
+{
+    /// <summary>Test helper: measures how far the bench bar is from the middle of the palms at the very end of the frame, after the pose was applied.</summary>
+    [DefaultExecutionOrder(32000)]
+    public class BenchLateSampler : MonoBehaviour
+    {
+        public Transform bar;
+        public CharacterAnimator body;
+        public float dist = -1f;
+        void LateUpdate()
+        {
+            if (bar != null && body != null) dist = Vector3.Distance(bar.position, (body.PalmL + body.PalmR) * 0.5f);
         }
     }
 }

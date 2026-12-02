@@ -1226,6 +1226,36 @@ namespace PalmCity
             return true;
         }
 
+        /// <summary>How far apart (root to root, metres) the two stand in the last hug.</summary>
+        public float HugGap { get; private set; }
+
+        /// <summary>
+        /// How close to stand so both pairs of arms can reach: his palms to her back, her palms to the back of his neck.
+        /// Worked out from the real arm lengths and shoulder heights of the two bodies (never further than a polite 0.42 m, never closer than 0.26 m).
+        /// </summary>
+        float HugGapFor(Pedestrian p)
+        {
+            Animator me = m_player.Body != null ? m_player.Body.Anim : null, her = p.Anim;
+            if (me == null || her == null || !me.isHuman || !her.isHuman) return 0.36f;
+            float Arm(Animator a)
+            {
+                Transform u = a.GetBoneTransform(HumanBodyBones.LeftUpperArm), l = a.GetBoneTransform(HumanBodyBones.LeftLowerArm), h = a.GetBoneTransform(HumanBodyBones.LeftHand);
+                return u != null && l != null && h != null ? Vector3.Distance(u.position, l.position) + Vector3.Distance(l.position, h.position) + 0.07f : 0.6f;
+            }
+            Transform mL = me.GetBoneTransform(HumanBodyBones.LeftUpperArm), mR = me.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            Transform hL = her.GetBoneTransform(HumanBodyBones.LeftUpperArm), hR = her.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            Transform hHips = her.GetBoneTransform(HumanBodyBones.Hips), myNeck = me.GetBoneTransform(HumanBodyBones.Neck);
+            if (mL == null || mR == null || hL == null || hR == null || hHips == null || myNeck == null) return 0.36f;
+            float myShY = (mL.position.y + mR.position.y) * 0.5f, herShY = (hL.position.y + hR.position.y) * 0.5f;
+            float backY = Mathf.Lerp(hHips.position.y, herShY, 0.62f);
+            float hisVert = Mathf.Abs(myShY - Mathf.Clamp(myShY - herShY - 0.08f, 0f, 0.22f) - backY);
+            float herVert = Mathf.Abs(herShY - (myNeck.position.y - 0.06f));
+            float hisReach = Arm(me) * 0.9f, herReach = Arm(her) * 0.9f;
+            float needHis = Mathf.Sqrt(Mathf.Max(0f, hisReach * hisReach - hisVert * hisVert - 0.01f)) - 0.11f;
+            float needHer = Mathf.Sqrt(Mathf.Max(0f, herReach * herReach - herVert * herVert - 0.01f)) - 0.09f;
+            return Mathf.Clamp(Mathf.Min(needHis, needHer), 0.26f, 0.42f);
+        }
+
         /// <summary>Face to face, his arms round her back, hers round his shoulders; two kisses; then they part.</summary>
         System.Collections.IEnumerator Hug(Pedestrian p, float hold = 1.4f)
         {
@@ -1234,7 +1264,9 @@ namespace PalmCity
             m_player.Frozen = true;
             Vector3 to = p.transform.position - m_player.transform.position; to.y = 0f;
             if (to.sqrMagnitude < 0.01f) to = m_player.transform.forward;
-            Vector3 spot = p.transform.position - to.normalized * 0.42f;
+            float gap = HugGapFor(p);
+            HugGap = gap;
+            Vector3 spot = p.transform.position - to.normalized * gap;
             spot.y = m_player.transform.position.y;
             m_player.Teleport(spot, Quaternion.LookRotation(to.normalized));
             p.transform.rotation = Quaternion.LookRotation(-to.normalized);
