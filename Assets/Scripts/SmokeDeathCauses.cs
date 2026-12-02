@@ -1,0 +1,144 @@
+using System.Collections;
+using UnityEngine;
+
+namespace PalmCity
+{
+    /// <summary>
+    /// INT-D: regression cases for the causes of "I keep randomly dying" (Michael and Sean, Dec 1). The 10-minute soak
+    /// (INT-S1) did not reproduce them on main's old rules (deaths_before: 0 deaths: its drives stayed under 17 m/s and never
+    /// met a passing car), so each cause has its own case that FAILS on the old rules and passes on the fix.
+    /// D1 a fast ramp/kerb hit must not blow the car up and kill the driver; D2 a car passing a walker must not hurt them
+    /// but one driving at them must; D3 a bike crash must not kill on its own. All on a private deck above the city.
+    /// </summary>
+    public partial class SmokeTest
+    {
+        static GameObject DeathDeck(Vector3 centre, Vector3 size)
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "INT-D Deck";
+            floor.transform.position = centre - Vector3.up * 0.25f;
+            floor.transform.localScale = new Vector3(size.x, 0.5f, size.z);
+            Physics.SyncTransforms();
+            return floor;
+        }
+
+        IEnumerator DeathCauseChecks(Game game, PlayerController player)
+        {
+            IntIsolate(player);
+            yield return StartCoroutine(IntFastRampDoesNotKill(game, player));
+            IntIsolate(player);
+            yield return StartCoroutine(IntPassingCarDoesNotHurt(game, player));
+            IntIsolate(player);
+            yield return StartCoroutine(IntBikeCrashNotLethal(game, player));
+            IntIsolate(player);
+        }
+
+        IEnumerator IntFastRampDoesNotKill(Game game, PlayerController player)
+        {
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 deck = Traffic.Node(7, 3) + Vector3.up * 95f;
+            GameObject floor = DeathDeck(deck + Vector3.forward * 60f, new Vector3(40f, 0f, 260f));
+            var ramp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            ramp.name = "INT-D1 Ramp";
+            ramp.transform.rotation = Quaternion.Euler(-30f, 0f, 0f);
+            ramp.transform.localScale = new Vector3(8f, 0.5f, 14f);
+            ramp.transform.position = deck + new Vector3(0f, 2.2f, 70f);
+            Physics.SyncTransforms();
+            Car car = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(0f, 0.4f, 0f), Quaternion.LookRotation(Vector3.forward), 0);
+            yield return new WaitForSeconds(0.3f);
+            player.EnterCar(car);
+            player.health = player.maxHealth;
+            int terminals0 = flow.Terminals, respawns0 = game.Respawns;
+            car.Body.linearVelocity = Vector3.forward * 30f;
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            float t = 0f, top = 0f;
+            while (t < 6f && car != null && !car.Exploded && car.transform.position.z < deck.z + 130f)
+            {
+                t += Time.deltaTime;
+                top = Mathf.Max(top, car.Speed);
+                yield return null;
+            }
+            GameInput.overrideMove = Vector2.zero;
+            yield return new WaitForSeconds(0.5f);
+            Check("INT-D1 a 100+ km/h hit on a ramp or kerb is a crash, not a long drop: the car does not blow up and the driver lives (random deaths)",
+                car != null && !car.Exploded && player.health > 0f && flow.Terminals == terminals0 && game.Respawns == respawns0 && top > 22f,
+                $"top={top:F1} m/s exploded={(car != null && car.Exploded)} reason='{(car != null ? car.LastExplodeReason : "gone")}' health={player.health:F0} terminals={flow.Terminals - terminals0} respawns={game.Respawns - respawns0}");
+            IntIsolate(player);
+            player.health = player.maxHealth;
+            if (car != null) Object.Destroy(car.gameObject);
+            Object.Destroy(ramp);
+            Object.Destroy(floor);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        IEnumerator IntPassingCarDoesNotHurt(Game game, PlayerController player)
+        {
+            Vector3 deck = Traffic.Node(7, 7) + Vector3.up * 95f;
+            GameObject floor = DeathDeck(deck + Vector3.forward * 20f, new Vector3(60f, 0f, 120f));
+            // pass 1: a car passes 2.2 m beside the walker at 12 m/s (a lane next to the pavement)
+            player.Teleport(deck + new Vector3(0f, 0.15f, 20f), Quaternion.identity);
+            yield return new WaitForSeconds(0.4f);
+            player.health = player.maxHealth;
+            Car car = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(2.2f, 0.4f, -15f), Quaternion.LookRotation(Vector3.forward), 1);
+            car.CoastUntil = Time.time + 20f;
+            yield return new WaitForSeconds(0.3f);
+            float lostBeside = 0f;
+            for (float t = 0f; t < 4.5f && car.transform.position.z < deck.z + 45f; t += Time.deltaTime)
+            {
+                if (car.Body != null) car.Body.linearVelocity = new Vector3(0f, car.Body.linearVelocity.y, 12f);
+                yield return null;
+                lostBeside = Mathf.Max(lostBeside, player.maxHealth - player.health);
+            }
+            Object.Destroy(car.gameObject);
+            // pass 2 (control): a car driving straight at the walker does hurt
+            player.Teleport(deck + new Vector3(0f, 0.15f, 20f), Quaternion.identity);
+            yield return new WaitForSeconds(0.4f);
+            player.health = player.maxHealth;
+            Car ram = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(0f, 0.4f, -15f), Quaternion.LookRotation(Vector3.forward), 2);
+            ram.CoastUntil = Time.time + 20f;
+            yield return new WaitForSeconds(0.3f);
+            float lostHit = 0f;
+            for (float t = 0f; t < 4.5f && ram.transform.position.z < deck.z + 45f; t += Time.deltaTime)
+            {
+                if (ram.Body != null) ram.Body.linearVelocity = new Vector3(0f, ram.Body.linearVelocity.y, 12f);
+                yield return null;
+                lostHit = Mathf.Max(lostHit, player.maxHealth - player.health);
+            }
+            Check("INT-D2 a car passing 2 m beside a walker does not hurt them, one driving straight at them does (random deaths)",
+                lostBeside < 0.5f && lostHit > 5f,
+                $"passing car cost {lostBeside:F1} hp; car driven at the walker cost {lostHit:F1} hp");
+            Object.Destroy(ram.gameObject);
+            player.health = player.maxHealth;
+            Object.Destroy(floor);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        IEnumerator IntBikeCrashNotLethal(Game game, PlayerController player)
+        {
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 deck = Traffic.Node(3, 7) + Vector3.up * 95f;
+            GameObject floor = DeathDeck(deck, new Vector3(40f, 0f, 40f));
+            player.Teleport(deck + new Vector3(0f, 0.15f, -4f), Quaternion.identity);
+            Car bike = Car.Spawn(VehicleClass.Motorbike, deck + new Vector3(0f, 0.3f, 0f), Quaternion.identity, 0);
+            yield return new WaitForSeconds(0.5f);
+            player.Teleport(bike.ExitPosition, Quaternion.identity);
+            yield return null;
+            player.EnterCar(bike);
+            player.health = 50f;
+            int terminals0 = flow.Terminals, respawns0 = game.Respawns;
+            player.ThrowOff(bike, 36f);   // would take 60 hp: more than the 50 left
+            yield return new WaitForSeconds(1.2f);
+            Check("INT-D3 a bike crash that would take more health than the rider has leaves them alive on foot, not Wasted (random deaths)",
+                player.health >= 1f && flow.Terminals == terminals0 && game.Respawns == respawns0 && player.CurrentCar == null,
+                $"health={player.health:F1} terminals={flow.Terminals - terminals0} respawns={game.Respawns - respawns0} inCar={player.CurrentCar != null}");
+            IntIsolate(player);
+            player.health = player.maxHealth;
+            if (bike != null) Object.Destroy(bike.gameObject);
+            Object.Destroy(floor);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+    }
+}

@@ -24,6 +24,7 @@ namespace PalmCity
             PlayerState me = game.Me;
             if (me != null) me.ClearWanted();
             IntIsolate(player);
+            yield return StartCoroutine(DeathCauseChecks(game, player));
             PlayerFlow flow = PlayerFlow.Of(player);
             int deaths0 = flow.Deaths.Count, terminals0 = flow.Terminals, unexplained0 = flow.UnexplainedDeaths, dmg0 = DamageLog.Count;
             var damageByCause = new Dictionary<string, float>();
