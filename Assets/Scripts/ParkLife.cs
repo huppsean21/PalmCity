@@ -7,9 +7,11 @@ namespace PalmCity
     /// People on the spawn park's lawn and paths. The street crowd lives on the pavements and spawns out of sight
     /// beyond 30 m, and the spawn park has no pavement inside the camera's first 45 m, so the first view of the
     /// game was an empty lawn. Like San Andreas's parks, the park keeps its own strollers: walkers on the north-south
-    /// path and across the lawn between the trees, the shops and the gym. They come from the same body pool as the
-    /// street crowd (men and women, every build), scale with the crowd setting and the time of day, and are
-    /// there whenever a player is near the park.
+    /// path and across the open lawn between the trees, the shops and the gym, including the lawn by the gym itself.
+    /// The path and the lawn areas follow the gym's real footprint (building, forecourt and car park), so people
+    /// stroll the remaining grass instead of disappearing into the lot or the walls. They come from the same body
+    /// pool as the street crowd (men and women, every build), scale with the crowd setting and the time of day, and
+    /// are there whenever a player is near the park.
     /// </summary>
     public class ParkLife : MonoBehaviour
     {
@@ -25,6 +27,9 @@ namespace PalmCity
         readonly List<Stroller> m_people = new List<Stroller>();
         readonly List<Vector3> m_centres = new List<Vector3>();
         float m_nextSpawn;
+        /// <summary>The gym in this park, and the north-south path's x (just east of its forecourt).</summary>
+        Transform m_gym;
+        float m_pathX;
         /// <summary>Tests: keep the park empty.</summary>
         public bool frozen;
         public int Target { get; private set; }
@@ -46,6 +51,7 @@ namespace PalmCity
             if (pool == null || !pool.Ready || !Density.HostSpawns || Game.Instance == null || Game.Instance.City == null)
                 return;
             m_middle = Game.Instance.City.PlayerSpawn; m_middle.y = 0f;
+            EnsureLayout();
             Density.Centres(m_centres);
             bool near = false;
             float nearest = float.MaxValue;
@@ -99,11 +105,56 @@ namespace PalmCity
             Vector3 d = to - from; d.y = 0f;
             int steps = Mathf.CeilToInt(d.magnitude / 1.5f);
             for (int i = 1; i <= steps; i++)
-                if (!Clear2(from + d * (i / (float)steps))) return false;
+            {
+                Vector3 p = from + d * (i / (float)steps);
+                if (Reserved(p) || !Clear2(p)) return false;
+            }
             return true;
         }
 
-        Vector3 PathPoint(float z, float lane = float.NaN) => m_middle + new Vector3(float.IsNaN(lane) ? Random.Range(-2.1f, 2.1f) : Mathf.Clamp(lane + Random.Range(-0.3f, 0.3f), -2.1f, 2.1f), CityBuilder.CurbHeight, z);
+        /// <summary>
+        /// The gym's #21 footprint, its forecourt and its car park (the same ground GrassFree
+        /// keeps grass off) and the shop strips. Strollers stay off these and walk around them.
+        /// </summary>
+        bool Reserved(Vector3 at)
+        {
+            Vector3 gym = m_gym != null ? m_gym.position : m_middle + new Vector3(-8.5f, 0f, 0f);
+            foreach (Rect r in GymFacade.GrassFree(gym))
+            {
+                var rr = new Rect(r.xMin - 0.3f, r.yMin - 0.3f, r.width + 0.6f, r.height + 0.6f);
+                if (rr.Contains(new Vector2(at.x, at.z))) return true;
+            }
+            for (int i = 0; i < StreetLife.StripArea.GetLength(0); i++)
+            {
+                float x0 = m_middle.x + StreetLife.StripArea[i, 0], x1 = m_middle.x + StreetLife.StripArea[i, 1];
+                float z0 = m_middle.z + StreetLife.StripArea[i, 2], z1 = m_middle.z + StreetLife.StripArea[i, 3];
+                if (at.x >= x0 - 0.4f && at.x <= x1 + 0.4f && at.z >= z0 - 0.4f && at.z <= z1 + 0.4f)
+                    return true;
+            }
+            return false;
+        }
+
+        bool OpenPark(Vector3 at) => !Reserved(at) && Clear2(at);
+
+        /// <summary>
+        /// After #21 the park's middle path sits on the gym's forecourt kerb and bollards.
+        /// The path now runs on the open lawn just east of that, the full length of the park.
+        /// </summary>
+        void EnsureLayout()
+        {
+            if (m_gym == null)
+            {
+                GameObject go = GameObject.Find("Gym");
+                if (go != null) m_gym = go.transform;
+            }
+            Vector3 gym = m_gym != null ? m_gym.position : m_middle + new Vector3(-8.5f, 0f, 0f);
+            float east = float.NegativeInfinity;
+            foreach (Rect r in GymFacade.GrassFree(gym))
+                east = Mathf.Max(east, r.xMax);
+            m_pathX = east + 2.5f;
+        }
+
+        Vector3 PathPoint(float z, float lane = float.NaN) => new Vector3(m_pathX + (float.IsNaN(lane) ? Random.Range(-2.1f, 2.1f) : Mathf.Clamp(lane + Random.Range(-0.3f, 0.3f), -2.1f, 2.1f)), CityBuilder.CurbHeight, m_middle.z + z);
 
         /// <summary>True when another stroller stands, or is bound, within r of this spot: people spread out instead of queuing up.</summary>
         bool Crowded(Vector3 at, Stroller self, float r = 3.5f)
@@ -121,10 +172,10 @@ namespace PalmCity
 
         Vector3 LawnPoint()
         {
-            for (int i = 0; i < 12; i++)
+            for (int i = 0; i < 32; i++)
             {
                 Vector3 p = m_middle + new Vector3(Random.Range(-HalfSize, HalfSize), CityBuilder.CurbHeight, Random.Range(-HalfSize, HalfSize));
-                if (Mathf.Abs(p.x - m_middle.x) > 3.3f && Clear2(p)) return p;
+                if (Mathf.Abs(p.x - m_pathX) > 3.3f && OpenPark(p)) return p;
             }
             return PathPoint(Random.Range(-HalfSize, HalfSize));
         }
