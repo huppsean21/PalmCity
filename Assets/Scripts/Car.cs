@@ -729,10 +729,15 @@ namespace PalmCity
         /// <summary>True after a hit hard enough to crack lamps or glass.</summary>
         public bool LightsBroken { get; private set; }
 
+        /// <summary>Test/diagnostic only: every hit a car took (what it hit, how hard, kerb or not), newest last, capped.</summary>
+        public static readonly System.Collections.Generic.List<string> HitLog = new System.Collections.Generic.List<string>();
+
         void OnCollisionEnter(Collision collision)
         {
             float impact = collision.relativeVelocity.magnitude;
             bool kerb = collision.contactCount > 0 && collision.GetContact(0).normal.y >= 0.5f;
+            if (HitLog.Count < 200)
+                HitLog.Add($"{Time.unscaledTime:F2}\t{name}\thit {collision.collider.name} (root {collision.collider.transform.root.name}) impact={impact:F1} kerb={kerb} hp={health:F0} speed={Speed:F1}");
             if (Spec != null && Spec.riderVisible && Driver != null && impact > ThrowOffSpeed && !kerb)
                 Driver.ThrowOff(this, impact);
             // hard knocks against walls and other cars do damage; bumping up kerbs does not.

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using Unity.Profiling;
 
 namespace PalmCity
 {
@@ -555,6 +556,59 @@ namespace PalmCity
             return best;
         }
 
+        /// <summary>
+        /// Per-frame profiler counters for the real-time playthrough: main-thread, physics, script update, render, GC
+        /// bytes and draw counts next to each frame time, so a slow stretch can be pinned on the thing that costs it.
+        /// </summary>
+        sealed class PlayDiag
+        {
+            struct Rec { public string label; public ProfilerRecorder rec; public double scale; }
+            readonly List<Rec> m_recs = new List<Rec>();
+            public readonly List<string> Rows = new List<string>(4096);
+            public readonly List<string> Missing = new List<string>();
+
+            void Add(string label, ProfilerCategory cat, string stat, double scale)
+            {
+                ProfilerRecorder r = ProfilerRecorder.StartNew(cat, stat, 1);
+                if (!r.Valid) { Missing.Add(label + "(" + stat + ")"); r.Dispose(); return; }
+                m_recs.Add(new Rec { label = label, rec = r, scale = scale });
+            }
+
+            public PlayDiag()
+            {
+                Add("main_ms", ProfilerCategory.Internal, "Main Thread", 1e-6);
+                Add("phys_ms", ProfilerCategory.Physics, "Physics.Simulate", 1e-6);
+                Add("fixed_ms", ProfilerCategory.Scripts, "FixedBehaviourUpdate", 1e-6);
+                Add("update_ms", ProfilerCategory.Scripts, "Update.ScriptRunBehaviourUpdate", 1e-6);
+                Add("late_ms", ProfilerCategory.Scripts, "PreLateUpdate.ScriptRunBehaviourLateUpdate", 1e-6);
+                Add("render_ms", ProfilerCategory.Render, "Camera.Render", 1e-6);
+                Add("gc_bytes", ProfilerCategory.Memory, "GC Allocated In Frame", 1);
+                Add("draws", ProfilerCategory.Render, "Draw Calls Count", 1);
+                Add("batches", ProfilerCategory.Render, "Batches Count", 1);
+                Add("setpass", ProfilerCategory.Render, "SetPass Calls Count", 1);
+                Add("tris_k", ProfilerCategory.Render, "Triangles Count", 1e-3);
+            }
+
+            public string Header()
+            {
+                var sb = new System.Text.StringBuilder("idx\tt\tdt_ms");
+                foreach (Rec r in m_recs) sb.Append('\t').Append(r.label);
+                sb.Append("\tstate");
+                return sb.ToString();
+            }
+
+            public void Row(int idx, float t, float dtMs, string state)
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.Append(idx).Append('\t').Append(t.ToString("F3")).Append('\t').Append(dtMs.ToString("F1"));
+                foreach (Rec r in m_recs) sb.Append('\t').Append((r.rec.LastValue * r.scale).ToString("F2"));
+                sb.Append('\t').Append(state);
+                Rows.Add(sb.ToString());
+            }
+
+            public void Dispose() { foreach (Rec r in m_recs) r.rec.Dispose(); m_recs.Clear(); }
+        }
+
         static void PlaceOrHoldCar(Car car, Vector3 pos, Quaternion rot)
         {
             if (car == null) return;
@@ -617,10 +671,22 @@ namespace PalmCity
             var marks = new List<(string name, float at)>();
             float t0 = Time.unscaledTime;
             string lastZone = title0;
+            var diag = new PlayDiag();
+            Car.HitLog.Clear();
+            float nextCounts = 0f;
+            string counts = "";
 
             System.Action sample = () =>
             {
                 samples.Add(Time.unscaledDeltaTime);
+                if (Time.unscaledTime - t0 >= nextCounts)
+                {
+                    nextCounts += 1f;
+                    counts = $" | objs lights={Object.FindObjectsByType<Light>(FindObjectsSortMode.None).Length} cars={Object.FindObjectsByType<Car>(FindObjectsSortMode.None).Length} bodies={Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Length} particles={Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None).Length}";
+                }
+                string phase = marks.Count > 0 ? marks[marks.Count - 1].name : "walk";
+                string carState = car == null ? "nocar" : $"car=({car.transform.position.x:F0},{car.transform.position.y:F1},{car.transform.position.z:F0}) spd={car.Speed:F1} wrecked={car.Wrecked} exploded={car.Exploded} hp={car.health:F0}";
+                diag.Row(samples.Count - 1, Time.unscaledTime - t0, Time.unscaledDeltaTime * 1000f, $"{phase} | {carState} | inCar={player.CurrentCar != null} busy={player.Busy} php={player.health:F0} pp=({player.transform.position.x:F0},{player.transform.position.y:F1},{player.transform.position.z:F0}){counts}");
                 string z = hud.ActiveZone;
                 if (z != null && !titles.Contains(z)) titles.Add(z);
                 if (z != null && lastZone != z)
@@ -731,6 +797,7 @@ namespace PalmCity
                 if (game.Clock != null) { game.Clock.SetHour(savedHour); game.Clock.frozen = savedFrozen; }
                 arms.SetAmmo(new int[] { 0, 0, 0, 0 });
                 HudCapture.LegacyNoTextForTest = false;
+                diag.Dispose();
             }
 
             float elapsed = Time.unscaledTime - t0;
@@ -795,6 +862,11 @@ namespace PalmCity
                     lines.Add($"{i}\t{t:F4}\t{samples[i] * 1000f:F2}");
                 }
                 File.WriteAllLines(path, lines);
+                var dl = new List<string> { "missing recorders: " + (diag.Missing.Count == 0 ? "none" : string.Join(", ", diag.Missing)), diag.Header() };
+                dl.AddRange(diag.Rows);
+                dl.Add("--- car hits ---");
+                dl.AddRange(Car.HitLog);
+                File.WriteAllLines(Path.Combine(Path.GetDirectoryName(path), "hudplay_diag.txt"), dl);
             }
             catch (System.Exception) { }
 
