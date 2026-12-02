@@ -1684,12 +1684,10 @@ namespace PalmCity
             people.frozen = false;
             float spawnWait = 0f;
             int active = 0, targetNow = 0, walking = 0;
-            const int SaBand = 60;   // same floor as "Busy streets downtown at noon reach the San Andreas bands"
-            int need = SaBand;
+            const int SaBand = 60;   // downtown at noon must target at least this, and fill to it (no "lower target" loophole)
             while (spawnWait < 25f)
             {
                 targetNow = people.TargetNow;
-                need = Mathf.Max(8, Mathf.Min(targetNow > 0 ? targetNow : SaBand, SaBand));
                 active = 0; walking = 0;
                 foreach (Pedestrian person in people.All)
                     if (person != null && person.gameObject.activeInHierarchy)
@@ -1697,13 +1695,13 @@ namespace PalmCity
                         active++;
                         if (!person.Dead && person.isActiveAndEnabled) walking++;
                     }
-                if (active >= need) break;
+                if (active >= SaBand && targetNow >= SaBand) break;
                 spawnWait += Time.deltaTime;
                 yield return null;
             }
-            Check("INT-C1b ordinary population: with the crowd running at the ordinary density downtown at noon the streets fill to the San Andreas band (at least 60 active people, or the current target if lower, within 25 s)",
-                active >= need && targetNow >= 8,
-                $"active={active} walking={walking} listed={people.All.Count} target={targetNow} need={need} after {spawnWait:F1} s (smoke default: frozen={wasFrozen} target={oldTarget})");
+            Check("INT-C1b ordinary population: downtown at noon the ordinary density targets at least 60 people and the streets fill to that band within 25 s",
+                targetNow >= SaBand && active >= SaBand,
+                $"active={active} walking={walking} listed={people.All.Count} target={targetNow} (must be >= {SaBand}) after {spawnWait:F1} s (smoke default: frozen={wasFrozen} target={oldTarget})");
             if (game.Clock != null) game.Clock.SetHour(oldHour);
             people.frozen = wasFrozen;
             people.target = oldTarget;
