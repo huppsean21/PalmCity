@@ -532,6 +532,52 @@ namespace PalmCity
                 ToTrack(game, player);
             }
 
+            // ---- N2: pressed against a wall, the arms stay by the sides (pt2: "arms out like a T-pose" on a wall at dusk) ----
+            if (TravWants("wallarms"))
+            {
+                ToTrack(game, player);
+                player.RestoreBreath();
+                yield return new WaitForSeconds(0.4f);
+                Animator an = player.Body != null ? player.Body.Anim : null;
+                Vector3 p0 = player.transform.position;
+                Vector3 wfwd = player.transform.forward; wfwd.y = 0f; wfwd.Normalize();
+                GameObject wall = TravWall(p0 + wfwd * 6f, p0.y, 3f, 40f, 0.5f, true);
+                yield return null;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = false;
+                yield return new WaitForSeconds(3.0f);   // walk up and press into it
+                float abMax = -99f, abRaw = -99f; int frames = 0, airborne = 0; float against = (wall.transform.position - player.transform.position).magnitude;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    ArmSwing.LimitAbduction = pass == 0;
+                    yield return new WaitForSeconds(0.4f);
+                    float t0 = Time.time;
+                    while (Time.time - t0 < 1.5f)
+                    {
+                        yield return null;
+                        if (an == null) break;
+                        Vector3 f = Flat(player.transform.forward).normalized;
+                        if (pass == 0) { frames++; if (!an.GetBool(CharacterKit.GroundedId)) airborne++; }
+                        foreach (bool left in new[] { true, false })
+                        {
+                            Transform u = an.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                            Transform l = an.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                            float ab = ArmSwing.Abduction(u.position, l.position, Vector3.Cross(Vector3.up, f) * (left ? -1f : 1f));
+                            if (pass == 0) abMax = Mathf.Max(abMax, ab); else abRaw = Mathf.Max(abRaw, ab);
+                        }
+                    }
+                }
+                ArmSwing.LimitAbduction = true;
+                float gap = Mathf.Abs(Vector3.Dot(wall.transform.position - player.transform.position, wfwd)) - 0.25f;
+                Debug.Log($"SMOKE INFO: wallarms pressed arm abduction without the limit: up to {abRaw:F0} deg");
+                Check("Wall: pressing into a wall keeps the player upright and the arms by the sides (no T-pose)",
+                    an != null && frames > 10 && gap < 1.2f && airborne == 0 && abMax < ArmSwing.MaxAbduction + 6f,
+                    $"{(gap):F1} m from the wall face; airborne frames {airborne}/{frames}; worst abduction {abMax:F0} deg (want under {ArmSwing.MaxAbduction + 6f:F0}; clip alone {abRaw:F0})");
+                Object.Destroy(wall);
+                TravReset();
+                yield return new WaitForSeconds(0.3f);
+            }
+
             // ---- N1: walk a block to a parked car and get in (no teleport to the door) ----
             if (TravWants("walkcar"))
             {
