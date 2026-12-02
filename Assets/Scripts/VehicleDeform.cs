@@ -79,6 +79,24 @@ namespace PalmCity
             return n.Contains("wheel") || n.Contains("tyre") || n.Contains("tire") || n.Contains("rim") || n.Contains("brake");
         }
 
+        /// <summary>
+        /// RecalculateNormals leaves a zero normal on a vertex whose triangles collapsed in the dent (it lights as blown-out
+        /// white): those keep the normal they had before.
+        /// </summary>
+        static void KeepNormals(Mesh mesh, Vector3[] before)
+        {
+            Vector3[] now = mesh.normals;
+            if (now == null || before == null || before.Length != now.Length) return;
+            bool fixedAny = false;
+            for (int i = 0; i < now.Length; i++)
+                if (now[i].sqrMagnitude < 0.25f || float.IsNaN(now[i].x))
+                {
+                    now[i] = before[i].sqrMagnitude > 0.25f ? before[i] : Vector3.up;
+                    fixedAny = true;
+                }
+            if (fixedAny) mesh.normals = now;
+        }
+
         public void DentAt(Vector3 worldPoint, float strength)
         {
             Capture();
@@ -142,8 +160,10 @@ namespace PalmCity
                 if (changed)
                 {
                     Mesh mesh = snap.filter.sharedMesh;
+                    Vector3[] normalsBefore = mesh.normals;
                     mesh.vertices = snap.work;
                     mesh.RecalculateNormals();
+                    KeepNormals(mesh, normalsBefore);
                     mesh.RecalculateBounds();
                 }
             }
@@ -175,8 +195,10 @@ namespace PalmCity
                 MeshSnap snap = m_meshes[m];
                 if (snap.filter == null || snap.original == null) continue;
                 snap.work = (Vector3[])snap.original.Clone();
+                Vector3[] normalsBefore = snap.filter.sharedMesh.normals;
                 snap.filter.sharedMesh.vertices = snap.work;
                 snap.filter.sharedMesh.RecalculateNormals();
+                KeepNormals(snap.filter.sharedMesh, normalsBefore);
                 snap.filter.sharedMesh.RecalculateBounds();
             }
             Dent = 0f;
