@@ -393,6 +393,7 @@ namespace PalmCity
 
             yield return StartCoroutine(CrashCollisionChecks(game, player));
             yield return StartCoroutine(CrashRestChecks(game, player));
+            yield return StartCoroutine(BrokenLampChecks(game));
             yield return StartCoroutine(HudShowcase(game, player, radar));
         }
 
@@ -610,6 +611,73 @@ namespace PalmCity
             CarModel.ReproduceRotorGlowForTest = false;
             yield return null;
             Check("CAR-ROTOR the old brake-lamp rule really made the discs glow (so the check above would have caught it)", oldGlow > 0.3f, $"glow={oldGlow:F2}");
+        }
+
+        /// <summary>How lit a lamp looks: its emission, or how bright its lens paint is (a red tail light is bright paint even with no emission).</summary>
+        static float LampGlowNow(Car car, out string where)
+        {
+            where = "";
+            float max = 0f;
+            foreach (Renderer r in car.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled) continue;
+                foreach (Material m in r.sharedMaterials)
+                {
+                    if (m == null || !Car.IsLampPart(r, m)) continue;
+                    float lum = 0f;
+                    if (m.HasProperty("_EmissionColor") && m.IsKeywordEnabled("_EMISSION"))
+                    {
+                        Color e = m.GetColor("_EmissionColor");
+                        lum = 0.2126f * e.r + 0.7152f * e.g + 0.0722f * e.b;
+                    }
+                    float paint = Mathf.Max(0f, m.color.maxColorComponent - 0.15f);
+                    float v = Mathf.Max(lum, paint);
+                    if (v > max) { max = v; where = r.name + ":" + m.name; }
+                }
+            }
+            return max;
+        }
+
+        /// <summary>P2-1: after a crash the broken lamps are dark cracked lenses, never a red glow (any car, code-built or a model).</summary>
+        IEnumerator BrokenLampChecks(Game game)
+        {
+            if (game.Roads != null) game.Roads.frozen = true;
+            int gi = CityBuilder.Blocks / 2, gj = CityBuilder.Blocks / 2 + 2;
+            Vector3 n0 = Traffic.Node(gi, gj), n1 = Traffic.Node(gi, gj + 1);
+            Vector3 dir = n1 - n0; dir.y = 0f; dir.Normalize();
+            Vector3 bay = Vector3.Lerp(n0, n1, 0.2f) + dir * 140f;
+            bay.y = 0.4f;
+            float worstOld = 0f, worstNew = 0f, intact = 0f;
+            string whereOld = "", whereNew = "";
+            int cars = 0;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Car.LegacyLampsForTest = pass == 0;
+                float x = 0f;
+                var list = new List<(VehicleSpec spec, string model)> { (null, null) };
+                foreach (VehicleSpec spec in Vehicles.All)
+                    list.Add((spec, spec.models != null && spec.models.Length > 0 ? spec.models[0] : null));
+                foreach (var entry in list)
+                {
+                    Vector3 at = bay + Vector3.right * x;
+                    x += 7f;
+                    Car car = entry.spec == null ? Car.Spawn(VehicleClass.Sedan, at, Quaternion.identity, 0)
+                                                 : Car.Spawn(entry.spec, at, Quaternion.identity, 0, entry.model);
+                    if (car == null) continue;
+                    if (pass == 0) cars++;
+                    intact = Mathf.Max(intact, LampGlowNow(car, out _));
+                    car.BreakLightsForTest();
+                    float g = LampGlowNow(car, out string where);
+                    if (pass == 0 && g > worstOld) { worstOld = g; whereOld = (entry.model ?? entry.spec?.name ?? "code-built") + " " + where; }
+                    if (pass == 1 && g > worstNew) { worstNew = g; whereNew = (entry.model ?? entry.spec?.name ?? "code-built") + " " + where; }
+                    Tidy(car);
+                }
+                yield return null;
+            }
+            Car.LegacyLampsForTest = false;
+            Check("CAR-LAMP the lamp check can see lamps: an intact car's lamps read as lit", intact > 0.3f, $"intact lamp glow={intact:F2} over {cars} cars");
+            Check("CAR-LAMP the old broken-lamp rule left some lamps glowing red (so the check below would have caught it)", worstOld > 0.3f, $"worst={worstOld:F2} {whereOld}");
+            Check("CAR-LAMP broken lamps are dark cracked lenses on every car: no emission and no bright red lens", worstNew <= 0.1f, $"worst={worstNew:F2} {whereNew} over {cars} cars");
         }
 
         static bool CarsInterpenetrate(Car a, Car b, float slop)

@@ -942,6 +942,9 @@ namespace PalmCity
             return Prims.Mat(Color.white).shader;
         }
 
+        /// <summary>A smashed lamp lens: dark smoked plastic that never glows, whatever the lamp looked like before.</summary>
+        public static Material BrokenLens() => CarMat(new Color(0.06f, 0.03f, 0.03f), 0f, 0.8f, Color.black);
+
         static Material CarMat(Color color, float metallic, float smooth, Color glow)
         {
             // only lamps glow; every other surface is kept below the albedo limit

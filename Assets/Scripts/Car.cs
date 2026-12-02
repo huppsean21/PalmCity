@@ -858,6 +858,28 @@ namespace PalmCity
             CrashSounds++;
         }
 
+        /// <summary>Smoke test only: the old broken-lamp rule (lamps found by material name alone, tinted rather than replaced), for the "before" half of a check.</summary>
+        internal static bool LegacyLampsForTest;
+
+        /// <summary>
+        /// A lamp part: named like one (the part or its material), or lit (emission on). Wheel hardware (brake discs, rims) is never a lamp.
+        /// A code-built car's "Tail Light" is a plain red paint box: its material name says nothing, so the part name has to be read too.
+        /// </summary>
+        internal static bool IsLampPart(Renderer r, Material m)
+        {
+            if (r == null || r is ParticleSystemRenderer) return false;
+            string rn = r.name.ToLowerInvariant(), mn = m != null ? m.name.ToLowerInvariant() : "";
+            if (CarModel.IsBrakeHardware(rn) || CarModel.IsBrakeHardware(mn) || CarModel.IsWheelPart(r.name)) return false;
+            foreach (string token in new[] { "lamp", "light", "lens", "tail", "head", "indicator", "blinker", "brake" })
+                if (rn.Contains(token) || mn.Contains(token)) return true;
+            if (m != null && m.HasProperty("_EmissionColor") && m.IsKeywordEnabled("_EMISSION"))
+                return m.GetColor("_EmissionColor").maxColorComponent > 0.05f;
+            return false;
+        }
+
+        /// <summary>Breaks the lamps (tests).</summary>
+        public void BreakLightsForTest() => BreakLights();
+
         void BreakLights()
         {
             if (LightsBroken) return;
@@ -865,17 +887,32 @@ namespace PalmCity
             foreach (Renderer r in GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
-                string n = r.sharedMaterial != null ? r.sharedMaterial.name.ToLowerInvariant() : r.name.ToLowerInvariant();
-                if (!(n.Contains("lamp") || n.Contains("light") || n.Contains("lens") || n.Contains("tail") || n.Contains("head")))
-                    continue;
-                var mats = r.materials;
-                for (int i = 0; i < mats.Length; i++)
+                if (LegacyLampsForTest)
                 {
-                    mats[i].DisableKeyword("_EMISSION");
-                    if (mats[i].HasProperty("_EmissionColor")) mats[i].SetColor("_EmissionColor", Color.black);
-                    if (mats[i].HasProperty("_Color")) mats[i].color *= 0.25f;
+                    string n = r.sharedMaterial != null ? r.sharedMaterial.name.ToLowerInvariant() : r.name.ToLowerInvariant();
+                    if (!(n.Contains("lamp") || n.Contains("light") || n.Contains("lens") || n.Contains("tail") || n.Contains("head")))
+                        continue;
+                    var old = r.materials;
+                    for (int i = 0; i < old.Length; i++)
+                    {
+                        old[i].DisableKeyword("_EMISSION");
+                        if (old[i].HasProperty("_EmissionColor")) old[i].SetColor("_EmissionColor", Color.black);
+                        if (old[i].HasProperty("_Color")) old[i].color *= 0.25f;
+                    }
+                    r.materials = old;
+                    continue;
                 }
-                r.materials = mats;
+                // a smashed lamp is a dark cracked lens, not a red glow: swap the lamp's material for a dark one
+                Material[] shared = r.sharedMaterials;
+                var mats = new Material[shared.Length];
+                bool any = false;
+                for (int i = 0; i < shared.Length; i++)
+                {
+                    bool lamp = IsLampPart(r, shared[i]);
+                    mats[i] = lamp ? CarModel.BrokenLens() : shared[i];
+                    any |= lamp;
+                }
+                if (any) r.sharedMaterials = mats;
             }
             if (m_headlights != null) m_headlights.enabled = false;
         }
