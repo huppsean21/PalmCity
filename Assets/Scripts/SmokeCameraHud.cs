@@ -320,6 +320,65 @@ namespace PalmCity
                 Check("a wall behind you still pulls the camera in front of it", d < 3.1f, "distance=" + d.ToString("F2"));
             }
 
+            // bushes have no collider: the camera must still never sit inside one with leaves filling the screen
+            {
+                var bushRoot = new GameObject("Smoke Bush Wall");
+                bushRoot.transform.position = origin + new Vector3(40f, 0f, 0f);
+                props.Add(bushRoot);
+                var brng = new System.Random(11);
+                Vector3[] spots = { new Vector3(0f, 0f, -6f), new Vector3(-1f, 0f, -5.2f), new Vector3(1f, 0f, -6.8f),
+                                    new Vector3(0f, 0f, -4.5f), new Vector3(-1.6f, 0f, -6.5f), new Vector3(1.6f, 0f, -5.5f) };
+                foreach (Vector3 sp in spots) Foliage.CreateBush(bushRoot.transform, sp, brng);
+                var leaves = new List<Renderer>(bushRoot.GetComponentsInChildren<Renderer>());
+                player.Teleport(bushRoot.transform.position + new Vector3(0f, 0.1f, 0f), Quaternion.identity);
+                game.Rig.yaw = 0f;
+                game.Rig.pitch = 12f;
+                yield return new WaitForSeconds(0.5f);
+                System.Func<float> leafShare = () =>
+                {
+                    Transform ct = Camera.main.transform;
+                    Vector3 eye = ct.position, at = ct.position + ct.forward * 10f;
+                    Color[] with = RenderPixels(eye, at, 320, 180);
+                    foreach (Renderer r in leaves) r.enabled = false;
+                    Color[] without = RenderPixels(eye, at, 320, 180);
+                    foreach (Renderer r in leaves) r.enabled = true;
+                    int ch = 0;
+                    for (int i = 0; i < with.Length; i++)
+                    {
+                        Color a = with[i], b = without[i];
+                        if ((Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b)) / 3f > 0.05f) ch++;
+                    }
+                    return ch / (float)with.Length;
+                };
+                CameraRig.LegacyForTest = true;
+                yield return new WaitForSeconds(1.5f);
+                float oldShare = leafShare();
+                bool oldInside = Foliage.InCrown(Camera.main.transform.position, 0.1f);
+                if (cam != null)
+                {
+                    Transform ct = cam.transform;
+                    var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 1600, 900);
+                    SaveShot(tex, "foliage_before.png");
+                    Object.Destroy(tex);
+                }
+                CameraRig.LegacyForTest = false;
+                yield return new WaitForSeconds(2.5f);
+                float newShare = leafShare();
+                bool newInside = Foliage.InCrown(Camera.main.transform.position, 0.1f);
+                float bd = game.Rig.CurrentDistance;
+                if (cam != null)
+                {
+                    Transform ct = cam.transform;
+                    var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 1600, 900);
+                    SaveShot(tex, "foliage_after.png");
+                    Object.Destroy(tex);
+                }
+                Debug.Log($"SMOKE INFO: camera in bushes before: leaves {oldShare:P0} of the screen, inside={oldInside}; after: {newShare:P0}, inside={newInside}, distance {bd:F2}");
+                Check("the camera never sits inside a bush: leaves cover at most 40% of the screen and the lens is outside every crown",
+                    Foliage.CrownCount > 0 && newShare <= 0.40f && !newInside,
+                    $"leaves {newShare:P0} inside={newInside} distance={bd:F2} (old camera: {oldShare:P0}, inside={oldInside})");
+            }
+
             foreach (GameObject g in props) if (g != null) Destroy(g);
             GameInput.forcedPad = null;
             InputSystem.RemoveDevice(pad);

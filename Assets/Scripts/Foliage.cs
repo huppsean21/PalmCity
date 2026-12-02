@@ -492,7 +492,76 @@ namespace PalmCity
             var renderer = leafObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = leafMat;
             renderer.shadowCastingMode = ShadowCastingMode.TwoSided;
+            if (leaves != null) s_crowns.Add(new Crown { t = leafObject.transform, local = leaves.bounds });
             return go;
+        }
+
+        // ---------------------------------------------------------------- crowns (what the camera must not sit inside)
+        // Bushes have no collider and tree crowns are above their trunk collider, so the camera's wall pull-in never saw
+        // them: it could end up inside a bush with leaves filling the screen. Each leaf mesh is registered here with its
+        // bounds so the camera can ask whether a spot is inside foliage.
+        struct Crown { public Transform t; public Bounds local; }
+        static readonly List<Crown> s_crowns = new List<Crown>();
+        static Dictionary<long, List<int>> s_crownGrid;
+        static int s_crownGridCount = -1;
+        const float CrownCell = 12f;
+
+        /// <summary>Foliage crowns registered so far (tests).</summary>
+        public static int CrownCount => s_crowns.Count;
+
+        static long CrownKey(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
+
+        static void BuildCrownGrid()
+        {
+            s_crowns.RemoveAll(c => c.t == null);
+            s_crownGrid = new Dictionary<long, List<int>>();
+            for (int i = 0; i < s_crowns.Count; i++)
+            {
+                Vector3 w = s_crowns[i].t.position;
+                long key = CrownKey(Mathf.FloorToInt(w.x / CrownCell), Mathf.FloorToInt(w.z / CrownCell));
+                if (!s_crownGrid.TryGetValue(key, out List<int> list)) s_crownGrid[key] = list = new List<int>();
+                list.Add(i);
+            }
+            s_crownGridCount = s_crowns.Count;
+        }
+
+        /// <summary>True if a camera at this world point would sit inside (or within its near clip of) a bush or tree crown.</summary>
+        public static bool InCrown(Vector3 p, float margin = 0.5f)
+        {
+            if (s_crowns.Count == 0) return false;
+            if (s_crownGrid == null || s_crownGridCount != s_crowns.Count) BuildCrownGrid();
+            int cx = Mathf.FloorToInt(p.x / CrownCell), cz = Mathf.FloorToInt(p.z / CrownCell);
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (!s_crownGrid.TryGetValue(CrownKey(cx + dx, cz + dz), out List<int> list)) continue;
+                    foreach (int i in list)
+                    {
+                        Crown c = s_crowns[i];
+                        if (c.t == null) continue;
+                        Vector3 local = c.t.InverseTransformPoint(p);
+                        // the leaf mesh is lumpy: the middle 80% of its width, all of its height, plus the lens's near clip
+                        Bounds b = c.local;
+                        Vector3 e = b.extents;
+                        e.x *= 0.8f; e.z *= 0.8f;
+                        b.extents = e;
+                        b.Expand(margin / Mathf.Max(0.1f, c.t.lossyScale.x));
+                        if (b.Contains(local)) return true;
+                    }
+                }
+            return false;
+        }
+
+        /// <summary>
+        /// How far along dir from "from" a camera can go before it would be inside foliage. Starts looking after "start"
+        /// metres (the player standing in a hedge does not collapse the camera), and returns max if the way is clear.
+        /// </summary>
+        public static float CameraClearance(Vector3 from, Vector3 dir, float max, float start = 1.0f)
+        {
+            if (s_crowns.Count == 0) return max;
+            for (float d = start; d <= max; d += 0.2f)
+                if (InCrown(from + dir * d)) return Mathf.Max(start, d - 0.2f);
+            return max;
         }
 
         public static GameObject CreateTree(Transform parent, Vector3 localPos, System.Random rng, float scale)

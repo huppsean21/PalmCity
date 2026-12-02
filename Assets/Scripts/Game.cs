@@ -674,6 +674,8 @@ if (parts.Length >= 12
                 if (h.distance <= 0f || !Blocks(h, car)) continue;   // distance 0: started inside it
                 limit = Mathf.Min(limit, Mathf.Max(1.2f, h.distance));
             }
+            // bushes and tree crowns have no collider: stay out of them, so leaves never fill the screen
+            limit = Mathf.Min(limit, Mathf.Max(1.2f, Foliage.CameraClearance(target, back, m_distance)));
             if (m_pulled < 0f) m_pulled = limit;
             if (limit < m_pulled - 0.01f)
             {
