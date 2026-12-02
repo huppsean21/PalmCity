@@ -43,7 +43,7 @@ namespace PalmCity
                 m.Anim = p.GetComponentInChildren<Animator>(); m.Body = p.transform;
                 meters.Add(m);
             }
-            yield return new WaitForSeconds(0.6f);
+            yield return new WaitForSeconds(2.5f);   // a jogger trims its stride to its own body's clip in about two seconds, then holds it for as long as it runs
             foreach (GaitMeter m in meters) m.Restart();
             yield return new WaitForSeconds(3f);
             float worst = picked.Count > 0 ? 0f : -1f;
@@ -55,7 +55,7 @@ namespace PalmCity
                 float slide = p != null && p.state == Pedestrian.State.Walk ? meters[i].Measure(out detail, out _, out _) : -1f;
                 Debug.Log($"SMOKE INFO: gait jogger ({(p != null ? p.Variant : "gone")}, stride factor {(p != null ? p.StrideFactor : 0f):F2}): slide={slide:F2} | {detail}");
                 worst = slide < 0f ? 9f : Mathf.Max(worst, slide);
-                slides += $"{(p != null ? p.Variant : "gone")}={slide:F2} ";
+                slides += $"{(p != null ? p.Variant : "gone")}={slide:F2}(trim {(p != null ? p.RunTrim : 0f):F2}) ";
                 if (p != null) { p.HoldPace = false; p.FullDetail = false; Destroy(meters[i]); }
             }
             Check("joggers' planted feet do not slide, men and women, slow and fast (under 10%, as the player's run)", picked.Count == 4 && worst >= 0f && worst < 0.10f,

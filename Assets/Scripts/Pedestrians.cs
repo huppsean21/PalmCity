@@ -505,7 +505,51 @@ namespace PalmCity
             float gait = speed < 0.05f ? 0f : speed < 2.6f ? CharacterKit.WalkClipSpeed : speed < 7f ? CharacterKit.RunClipSpeed : CharacterKit.SprintClipSpeed;
             m_anim.SetFloat(CharacterKit.SpeedId, gait);
             // a taller person takes longer steps: the gait rates are set for the player's build, so scale by size
-            Play(m_locomotion, gait > 0f ? Mathf.Clamp(speed / (gait * Stride()), 0.6f, 1.6f) : 1f);
+            Play(m_locomotion, gait > 0f ? Mathf.Clamp(speed / (gait * Stride()), 0.6f, 1.6f) * (m_jogger ? m_runTrim : 1f) : 1f);
+            m_moveSpeed = speed;
+        }
+
+        // ---------- jogger foot-lock: the clip's own ground speed differs by body, so a jogger measures how fast its
+        // planted foot slides back against the way it travels and trims the playback rate until the two match ----------
+        float m_runTrim = 1f, m_moveSpeed;
+        /// <summary>The playback trim a jogger has settled on (1 = the nominal rate), and the last planted-foot/body speed ratio it measured.</summary>
+        public float RunTrim => m_runTrim;
+        public float LastFootRatio { get; private set; }
+        Transform m_ankleL, m_ankleR;
+        float m_lowL = 9f, m_lowR = 9f, m_prevZL, m_prevZR, m_footSum, m_footTime, m_window;
+        bool m_footPrev;
+
+        void LateUpdate()
+        {
+            if (!m_jogger || m_anim == null || !m_anim.isHuman || Detail != 0 || Scripted || state != State.Walk || m_moveSpeed < 2.6f || Time.deltaTime <= 0f)
+            {
+                m_footPrev = false;
+                return;
+            }
+            if (m_ankleL == null) { m_ankleL = m_anim.GetBoneTransform(HumanBodyBones.LeftFoot); m_ankleR = m_anim.GetBoneTransform(HumanBodyBones.RightFoot); }
+            if (m_ankleL == null || m_ankleR == null) return;
+            Vector3 l = transform.InverseTransformPoint(m_ankleL.position), r = transform.InverseTransformPoint(m_ankleR.position);
+            m_lowL = Mathf.Min(m_lowL, l.y); m_lowR = Mathf.Min(m_lowR, r.y);
+            float dt = Time.deltaTime;
+            if (m_footPrev)
+            {
+                // a foot within 6 cm of its lowest is on the ground: it moves back in the body's frame at the clip's speed
+                if (l.y < m_lowL + 0.06f) { m_footSum += -(l.z - m_prevZL) / dt; m_footTime += 1f; }
+                if (r.y < m_lowR + 0.06f) { m_footSum += -(r.z - m_prevZR) / dt; m_footTime += 1f; }
+                m_window += dt;
+                if (m_window >= (m_footTime > 0f && Mathf.Abs(m_runTrim - 1f) < 0.001f ? 0.5f : 0.9f) && m_footTime >= 6f)
+                {
+                    float foot = m_footSum / m_footTime;
+                    // world speed of the feet against the body: the animator's speed scales the clip's own motion
+                    float ratio = foot / Mathf.Max(0.5f, m_moveSpeed);
+                    LastFootRatio = ratio;
+                    if (ratio > 0.3f && ratio < 3f)
+                        m_runTrim = Mathf.Clamp(m_runTrim * Mathf.Pow(1f / ratio, 0.7f), 0.6f, 1.5f);
+                    m_footSum = m_footTime = m_window = 0f;
+                }
+            }
+            m_prevZL = l.z; m_prevZR = r.z;
+            m_footPrev = true;
         }
 
         static float s_refStride;
