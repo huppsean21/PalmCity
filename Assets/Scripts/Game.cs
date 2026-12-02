@@ -182,7 +182,9 @@ namespace PalmCity
             }
 #endif
             SmokeTest.ConsumeRequest();
-            if (SmokeTest.IsRequested) { Roads.frozen = true; Roads.minSpawnDistance = 130f; Heat.spawning = false; People.frozen = true; Roads.target = 16; People.target = 22; }
+            // a smoke run freezes the crowd, traffic and police so its checks are repeatable; a recorded playthrough asks for
+            // "liveworld" instead and gets the real crowd, traffic and police (fights draw stars, squad cars come, peds to run over)
+            if (SmokeTest.IsRequested && !SmokeTest.LiveWorld) { Roads.frozen = true; Roads.minSpawnDistance = 130f; Heat.spawning = false; People.frozen = true; Roads.target = 16; People.target = 22; }
 
 #if UNITY_EDITOR
             // development hook: start at a fixed time of day and hold it there

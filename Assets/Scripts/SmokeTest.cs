@@ -28,6 +28,8 @@ namespace PalmCity
         public static bool OnlyCover { get; private set; }
         /// <summary>True when the request asked only for car-vs-pedestrian impact checks (DMG-09).</summary>
         public static bool OnlyPedHit { get; private set; }
+        /// <summary>"liveworld" in the request: keep the real crowd, traffic and police (recorded playthroughs); smoke checks stay frozen.</summary>
+        public static bool LiveWorld { get; private set; }
 
         /// <summary>
         /// Checks for the request file and removes it, so the test runs once and never
@@ -60,6 +62,7 @@ namespace PalmCity
                 OnlyCover = request.Contains("cover");
                 // "pedhit": only the car-vs-pedestrian impact checks
                 OnlyPedHit = request.Contains("pedhit");
+                LiveWorld = request.Contains("liveworld");
                 // "tour": the recorded integration review session; "perf": the same session unrecorded, profiled
                 ReadTourRequest(request);
                 File.Delete(path);
@@ -120,6 +123,7 @@ namespace PalmCity
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
                 if (Sec("graphics")) yield return StartCoroutine(GraphicsChecks(game, player));
+                if (Sec("gp.people")) yield return StartCoroutine(GpPeopleChecks(game, player));
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
