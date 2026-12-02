@@ -706,10 +706,38 @@ namespace PalmCity
                 Weather.Instance.Set(wk, true); game.Clock.SetHour(wh); yield return null;
             }
             {
-                CloudPuffs puffs = game.Clock != null ? game.Clock.Puffs : null;
-                Check("the sky has cumulus puffs: camera-facing procedural sprites in clusters on a dome, lit tops over darker bases (replaces the ray-marched slab check; ticket 138)",
-                    puffs != null && puffs.PuffCount >= 60 && puffs.ClusterCount >= 15 && puffs.BakedShading >= 0.12f,
-                    puffs == null ? "puff shader missing" : $"puffs={puffs.PuffCount} clusters={puffs.ClusterCount} top-minus-base brightness={puffs.BakedShading:F2} (min 0.12)");
+                // the clouds are a baked dome inside the sky shader (puff sprites and the ray-marched slab were both rejected by eye)
+                DayNight dn = game.Clock;
+                Texture dome = dn != null ? dn.DomeTexture : null;
+                Material skyMat = RenderSettings.skybox;
+                bool follows = skyMat != null && skyMat.HasProperty("_DomeHour") && dn != null && Mathf.Abs(Mathf.DeltaAngle(skyMat.GetFloat("_DomeHour") * 15f, dn.hour * 15f)) < 7.5f;
+                Check("the sky is a baked cloud dome: a tileable Perlin-Worley texture (2048 px or more) drawn inside the sky and scrolled by the game clock (replaces the puff-sprite existence check; puffs and slab were rejected by eye)",
+                    dome != null && dome.width >= 2048 && dome.height >= 2048 && dn.Puffs == null && follows,
+                    dome == null ? "dome texture missing" : $"dome {dome.width}x{dome.height}, puff sprites built={(dn.Puffs != null)}, scroll follows the clock={follows}");
+            }
+            if (game.Clock != null && Weather.Instance != null)
+            {
+                // dusk: the benchmark's dusk is a dark cloudy sky with a burning horizon, not a clear peach wash. Measured on a sky-only view
+                // pitched 12 degrees up and turned away from the sun, above the sea strip. San Andreas' dusk sky region measures mean luma
+                // 0.20 with 80% of its pixels under 0.30; the bars are about twice and half of that (set from the reference, not from our output).
+                WeatherKind wk2 = Weather.Instance.Current; float wh2 = game.Clock.hour;
+                game.Clock.SetHour(19.5f); Weather.Instance.Set(WeatherKind.Clear, true); yield return null; yield return null;
+                Light duskSun = game.Clock.sun; Vector3 toSun = duskSun != null ? -duskSun.transform.forward : Vector3.right;
+                Vector3 away = new Vector3(-toSun.x, 0f, -toSun.z).normalized;
+                Vector3 duskEye = new Vector3(60f, 4f, -900f), duskAt = duskEye + (away * Mathf.Cos(12f * Mathf.Deg2Rad) + Vector3.up * Mathf.Sin(12f * Mathf.Deg2Rad)) * 100f;
+                Color[] dsky = RenderPixels(duskEye, duskAt, 320, 180);
+                Snapshot("world_dusk_sky", duskEye, duskAt);
+                float dsum = 0f; int dn2 = 0, ddark = 0;
+                for (int row = 70; row < 180; row++)   // ReadPixels rows run bottom-up: rows 70+ are the part above the sea strip
+                    for (int col = 0; col < 320; col++)
+                    {
+                        Color c = dsky[row * 320 + col]; float l = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                        dsum += l; dn2++; if (l < 0.30f) ddark++;
+                    }
+                float dmean = dsum / dn2, dshare = ddark / (float)dn2;
+                Check("dusk is a dark cloudy sky, not a clear peach wash (sky away from the sun: mean brightness 0.40 or less, at least 40% of it under 0.30; San Andreas dusk 0.20 and 80%)",
+                    dmean <= 0.40f && dshare >= 0.40f, $"dusk sky mean={dmean:F3} (max 0.40), pixels under 0.30={dshare:P0} (min 40%)");
+                Weather.Instance.Set(wk2, true); game.Clock.SetHour(wh2); yield return null;
             }
             skip_world_light: ;
             if (!Sec("world.draw")) goto skip_world_draw;
@@ -939,27 +967,38 @@ namespace PalmCity
                     Bounds bb = bc.Value.bounds;
                     bool near = false; foreach (Vector3 sn in brickSeen) if ((sn - bb.center).sqrMagnitude < 15f * 15f) near = true;
                     if (near) continue;
-                    Vector3[] dirs = { Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
-                    foreach (Vector3 dir in dirs)
+                    if (BrickFaceProbe(bc.Value, out float bm, out int bl, out string blog, out bool bcam, out Vector3 bwcam, out Vector3 bface))
                     {
-                        float along = Mathf.Abs(dir.x) > 0.5f ? bb.extents.x : bb.extents.z, across = Mathf.Abs(dir.x) > 0.5f ? bb.extents.z : bb.extents.x;
-                        if (across < 5f) continue;
-                        Vector3 face = new Vector3(bb.center.x, Mathf.Min(bb.min.y + 5f, bb.center.y), bb.center.z) + dir * along;
-                        Vector3 wcam = face + dir * 11f;
-                        if (!Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore) || wh.collider != bc.Value) continue;
                         brickTried++;
-                        Color[] wall = RenderPixels(wcam, face, 320, 180);
-                        float m = MacroChroma(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, c => c.r - c.b, out int bl);
-                        int inCls = 0; foreach (Color px in wall) if (px.r > px.g && px.r > px.b * 1.15f && px.r - px.b < 0.5f) inCls++;
-                        brickLog += $" [{bc.Value.name} {bb.size.x:F0}x{bb.size.y:F0}x{bb.size.z:F0} at {bb.center.x:F0},{bb.center.z:F0} {dir}: {bl} blocks std={m:F3} brick px {inCls / (float)wall.Length:P0}]";
+                        brickLog += blog;
                         brickSeen.Add(bb.center);
-                        if (bl >= 8) { brickStd.Add(m); if (brickStd.Count == 1) Snapshot("world_look_14h_brick", wcam, face); }
-                        break;
+                        if (bl >= 8) { brickStd.Add(bm); if (brickStd.Count == 1) Snapshot("world_look_14h_brick", bwcam, bface); }
                     }
                 }
                 brickStd.Sort(); float brickMedian = brickStd.Count > 0 ? brickStd[brickStd.Count / 2] : 0f;
                 Check("brick does not tile like wallpaper (block red-minus-blue spreads 0.04 or more, median of at least 2 real brick walls with 8 or more brick blocks each, seen face-on)",
                     brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks; {brickAll} brick colliders, old cut {brickOldCut}, new cut {brickCols.Count}, tried {brickTried}:{brickLog}");
+
+                // controls for the size cut and the bar, run on two walls built here (9 x 4 x 9 m, a one-storey brick house's size, which the old
+                // y>=6 / max>=10 cut threw away): the real brick material must pass the same probe, and the same brick colour on a flat, untextured
+                // wall must still fail it. Both walls stand in the open country field and are removed straight after.
+                {
+                    var ctrlRoot = new GameObject("Brick Controls").transform;
+                    Color brickC = new Color(0.55f, 0.30f, 0.22f);
+                    foreach (var wl in HouseStyle.Walls) if (wl.kind == HouseStyle.WallKind.Brick) { brickC = wl.color; break; }
+                    GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, new Vector3(-693.5f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.Plain);
+                    GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, new Vector3(-640f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick,
+                        Mathf.Max(2f, Mathf.Round(9f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(4f / 3.2f)) / Prims.FacadeWindows);
+                    Bounds fb = flatWall.GetComponent<Collider>().bounds;
+                    bool cutAcceptsBoth = fb.size.y >= 3.2f && Mathf.Max(fb.size.x, fb.size.z) >= 6f;
+                    bool oldCutAccepts = fb.size.y >= 6f && Mathf.Max(fb.size.x, fb.size.z) >= 10f;
+                    bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _);
+                    bool flatSeen = BrickFaceProbe(flatWall.GetComponent<Collider>(), out float flatStd, out int flatBlocks, out string flatLog, out bool _, out Vector3 _, out Vector3 _);
+                    Object.Destroy(ctrlRoot.gameObject);
+                    Check("brick probe controls: the new size cut accepts a 9 x 4 x 9 m house (the old cut did not), the real brick material passes the unchanged 0.04 bar, and the same colour flat and untextured still fails it",
+                        cutAcceptsBoth && !oldCutAccepts && realSeen && realBlocks >= 8 && realStd >= 0.04f && flatSeen && (flatBlocks < 8 || flatStd < 0.04f),
+                        $"new cut accepts={cutAcceptsBoth} old cut accepts={oldCutAccepts}; real brick seen={realSeen} blocks={realBlocks} std={realStd:F3} (min 0.04); flat seen={flatSeen} blocks={flatBlocks} std={flatStd:F3} (must stay under 0.04 or under 8 blocks){realLog}{flatLog}");
+                }
 
                 // kerbside props: parking meters, mail boxes and rubbish dress the downtown kerbs, so a still is not a blank pavement
                 int meters = 0, mailboxes = 0, rubbish = 0;
@@ -1246,6 +1285,30 @@ namespace PalmCity
             float mean = 0f; foreach (float m in means) mean += m; mean /= blocks;
             float var = 0f; foreach (float m in means) var += (m - mean) * (m - mean);
             return Mathf.Sqrt(var / blocks);
+        }
+
+        /// <summary>Stand 11 m off a face of this collider, look straight at it and measure block (r-b) spread over the brick-coloured blocks.
+        /// Returns false when no face can be seen face-on (too narrow, or something stands in the way).</summary>
+        bool BrickFaceProbe(Collider col, out float std, out int blocks, out string log, out bool seen, out Vector3 camPos, out Vector3 facePos)
+        {
+            std = 0f; blocks = 0; log = ""; seen = false; camPos = Vector3.zero; facePos = Vector3.zero;
+            Bounds bb = col.bounds;
+            Vector3[] dirs = { Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
+            foreach (Vector3 dir in dirs)
+            {
+                float along = Mathf.Abs(dir.x) > 0.5f ? bb.extents.x : bb.extents.z, across = Mathf.Abs(dir.x) > 0.5f ? bb.extents.z : bb.extents.x;
+                if (across < 5f) continue;
+                Vector3 face = new Vector3(bb.center.x, Mathf.Min(bb.min.y + 5f, bb.center.y), bb.center.z) + dir * along;
+                Vector3 wcam = face + dir * 11f;
+                if (!Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore) || wh.collider != col) continue;
+                Color[] wall = RenderPixels(wcam, face, 320, 180);
+                std = MacroChroma(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, c => c.r - c.b, out blocks);
+                int inCls = 0; foreach (Color px in wall) if (px.r > px.g && px.r > px.b * 1.15f && px.r - px.b < 0.5f) inCls++;
+                log = $" [{col.name} {bb.size.x:F0}x{bb.size.y:F0}x{bb.size.z:F0} at {bb.center.x:F0},{bb.center.z:F0} {dir}: {blocks} blocks std={std:F3} brick px {inCls / (float)wall.Length:P0}]";
+                seen = true; camPos = wcam; facePos = face;
+                return true;
+            }
+            return false;
         }
 
         static float CloudStepEdge(Color[] px, int W, int H)

@@ -40,8 +40,21 @@ namespace PalmCity
         public CloudPuffs Puffs { get; private set; }
         public bool VolumetricClouds => m_clouds != null && m_clouds.HasProperty("_Thickness") && m_clouds.shader.isSupported;
 
+        /// <summary>True when the photo sky carries the baked cloud dome (the clouds are then drawn inside the sky itself).</summary>
+        public bool HasDome
+        {
+            get
+            {
+                Material s = RenderSettings.skybox;
+                return s != null && s.HasProperty("_DomeOn") && s.GetFloat("_DomeOn") > 0.5f && s.GetTexture("_CloudTex") != null;
+            }
+        }
+        public Texture DomeTexture => HasDome ? RenderSettings.skybox.GetTexture("_CloudTex") : null;
+
         public void BuildClouds()
         {
+            // the dome replaces both the puff sprites and the ray-marched slab (each rejected by eye); they only build if the dome texture is missing
+            if (HasDome) return;
             if (Puffs == null)
                 Puffs = CloudPuffs.Build(transform);
             Shader shader = Resources.Load<Shader>("Shaders/Clouds");
@@ -204,6 +217,8 @@ namespace PalmCity
                 // photographed sky: blend the panoramas and turn them so their sun matches ours
                 Vector3 toSun = sun != null ? -sun.transform.forward : Vector3.up;
                 sky.SetFloat("_SunAng", Mathf.Atan2(toSun.z, toSun.x));
+                sky.SetVector("_DomeSun", toSun);
+                sky.SetFloat("_DomeHour", hour);   // the dome scrolls with the game clock (deterministic per hour)
                 sky.SetFloat("_DuskW", Mathf.Clamp01(dusk * 1.3f) * (1f - Night01));
                 sky.SetFloat("_NightW", Night01);
                 sky.SetColor("_HorizonHaze", RenderSettings.fogColor);

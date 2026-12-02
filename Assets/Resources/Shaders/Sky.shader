@@ -1,5 +1,8 @@
 // Photographed sky (Poly Haven CC0 HDRIs) for the built-in pipeline. Blends day, dusk, night and overcast
 // panoramas by time of day and weather, turns each so its sun sits where the game's sun is, and flashes for lightning.
+// On top of that sits a cloud dome: a baked 2048 px Perlin-Worley texture (Tools/bake_cloud_dome.py, no photos) projected onto a
+// flattened sky plane, scrolled slowly by the game clock, litC from the sun side with silver rims, tinted per time of day, with a dark
+// cloudy bank along the horizon at dusk and a grey sheet in storms. (Puff sprites and the ray-marched slab were both rejected by eye.)
 Shader "PalmCity/Sky"
 {
     Properties
@@ -19,6 +22,13 @@ Shader "PalmCity/Sky"
         _Tint ("Smog tint", Color) = (1, 1, 1, 1)
         _HorizonHaze ("Haze colour near the horizon", Color) = (0.8, 0.76, 0.66, 1)
         _HazeAmount ("Haze amount", Range(0, 1)) = 0.35
+        _CloudTex ("Cloud dome (R cumulus, G billow, B wisps, A macro)", 2D) = "black" {}
+        _DomeOn ("Cloud dome on", Range(0, 1)) = 0
+        _DomeCover ("Cloud cover", Range(0, 1)) = 0.38
+        _DomeDark ("Cloud darkness (storm)", Range(0, 1)) = 0
+        _DomeHour ("Game hour (scrolls the dome)", Float) = 13
+        _DomeSun ("Direction to the sun", Vector) = (0, 1, 0, 0)
+        _DomeUV0 ("Dome offset (art direction)", Vector) = (0.82, 0.45, 0, 0)
     }
     SubShader
     {
@@ -32,8 +42,10 @@ Shader "PalmCity/Sky"
             #pragma target 3.0
             #include "UnityCG.cginc"
 
-            sampler2D _Day, _Dusk, _Night, _Overcast;
+            sampler2D _Day, _Dusk, _Night, _Overcast, _CloudTex;
             float _Exposure, _DuskW, _NightW, _Cloud, _Flash, _SunAng, _HazeAmount;
+            float _DomeOn, _DomeCover, _DomeDark, _DomeHour;
+            float4 _DomeSun, _DomeUV0;
             float4 _Offsets, _Scales;
             half4 _Tint, _HorizonHaze;
 
@@ -55,6 +67,49 @@ Shader "PalmCity/Sky"
                 return tex2Dlod(tex, float4(uv, 0, 0)).rgb;
             }
 
+
+            // The cloud dome. Same maths as the offline mock in Tools/sky_mock (tuned there before any Unity run).
+            half3 DomeClouds (float3 d, half3 baseSky)
+            {
+                float up = max(d.y, 0.0);
+                float2 p = d.xz / (up + 0.16);                                  // flattened sky plane: clouds pile up toward the horizon
+                float2 wind = _DomeHour * float2(0.25, 0.083333) + _DomeUV0.xy;   // 24 h = 6 x 2 tiles: midnight wraps seamlessly
+                float2 sxz = _DomeSun.xz / max(length(_DomeSun.xz), 1e-4);
+                float cover = _DomeCover, dark = _DomeDark, duskW = _DuskW, nightW = _NightW, day = 1.0 - nightW;
+                float2 uv = p * 0.20 + wind;
+                float macro = tex2D(_CloudTex, p * 0.10 + 0.3 + wind * 0.5).a;
+                float band = 1.0 - smoothstep(0.04, 0.50, up);
+                float cov = saturate(cover + 0.22 * duskW + 0.40 * duskW * band + 0.2 * dark * band);
+                float mshape = 0.55 + 0.9 * macro;
+                float4 tA = tex2D(_CloudTex, uv);
+                float dens = tA.r * mshape - (1.0 - tex2D(_CloudTex, uv * 2.0).g) * 0.16;
+                float thr = 1.0 - 0.94 * cov;
+                float soft = saturate(dark + (cover - 0.6) * 1.2);
+                float alpha = smoothstep(thr, thr + lerp(0.004, 0.30, soft), dens);   // fair-weather rims are a hard cut; storms soften
+                float baseD = tA.r * mshape;
+                float dS = tex2D(_CloudTex, uv + sxz * 0.028).r * mshape;
+                float toward = saturate(0.55 - (dS - baseD) * 9.0);                // thickness toward the sun = shadeC, soft lobes
+                float az = dot(d.xz, sxz);
+                toward *= lerp(1.0, 0.15 + 0.85 * smoothstep(-0.1, 0.9, az), duskW);   // at dusk only the sun side of the bank is litC
+                float core = saturate((dens - thr) / 0.55);
+                float w = lerp(0.075, 0.30, saturate(dark + (cover - 0.6) * 1.2));
+                half3 litC = lerp(half3(0.90, 0.90, 0.88), half3(0.50, 0.24, 0.14), duskW) * (1.0 - dark * 0.55) * day + half3(0.05, 0.06, 0.10) * nightW;
+                half3 shadeC = lerp(half3(0.36, 0.38, 0.42), half3(0.045, 0.040, 0.075), duskW) * (1.0 - dark * 0.6) * day + half3(0.03, 0.035, 0.06) * nightW;
+                half3 rimC = lerp(half3(0.18, 0.17, 0.14), half3(0.85, 0.42, 0.16), duskW) * day;
+                half3 col = lerp(shadeC, litC, toward * (1.0 - 0.85 * core)) * (1.0 - 0.36 * core) * (0.86 + 0.28 * tex2D(_CloudTex, uv * 2.0).g);
+                float rimK = (1.0 - saturate((dens - thr) / (w * 2.5 + 0.02))) * smoothstep(-0.3, 0.8, az);
+                col += rimC * (rimK * toward);
+                float glow = duskW * (1.0 - core) * band * smoothstep(0.0, 1.0, az);   // dusk: the underside of the bank burns orange toward the sun
+                col += half3(1.0, 0.45, 0.16) * (1.1 * glow * alpha);
+                float wi = tex2D(_CloudTex, p * float2(0.10, 0.34) + wind * 2.0).b * tex2D(_CloudTex, p * 0.07 + 0.3).a;   // thin high wisps
+                float wal = smoothstep(0.50, 0.95, wi) * 0.35 * (1.0 - nightW) * (1.0 - dark) * smoothstep(0.25, 0.7, up);
+                float fade = smoothstep(0.015, 0.16, up);                           // the dome melts into the haze at the horizon
+                alpha *= fade * (1.0 - 0.45 * nightW);
+                half3 o = baseSky * (1.0 - alpha) + col * alpha;
+                o = o * (1.0 - wal) + litC * (0.9 * wal);
+                return lerp(baseSky, o, _DomeOn);
+            }
+
             half4 frag (v2f i) : SV_Target
             {
                 float3 d = normalize(i.dir);
@@ -68,9 +123,16 @@ Shader "PalmCity/Sky"
                 c = lerp(c, over * lerp(1.0, 0.35, _DuskW), _Cloud);
                 c = lerp(c, night * lerp(1.0, 0.6, _Cloud), _NightW);
                 c *= _Tint.rgb;
+                // dusk: away from the sun the clear gaps go dark teal, not peach (the benchmark dusk is a dark cloudy sky)
+                float2 sxz = _DomeSun.xz / max(length(_DomeSun.xz), 1e-4);
+                float farSide = 1.0 - saturate(dot(up.xz, sxz) * 0.5 + 0.5);
+                c *= 1.0 - _DomeOn * _DuskW * 0.9 * (farSide * (0.55 + 0.45 * up.y));
+                c *= 1.0 - _DomeOn * 0.30 * _DuskW * up.y;
+                c *= lerp(half3(1, 1, 1), half3(0.50, 0.70, 0.95), _DuskW * farSide * _DomeOn);
                 // smog: the low sky fades into the haze colour, like San Andreas' brown distance
                 float h = saturate(1.0 - up.y * 3.0);
                 c = lerp(c, _HorizonHaze.rgb, h * h * _HazeAmount);
+                c = DomeClouds(up, c);
                 c += _Flash * half3(0.75, 0.8, 1.0) * (0.4 + 0.6 * saturate(up.y * 2.0));
                 return half4(c * _Exposure, 1.0);
             }

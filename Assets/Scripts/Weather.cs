@@ -227,7 +227,15 @@ namespace PalmCity
                 // dusk on a clear day still gets a bank of cloud (the benchmark dusk has a dark cloudy sky, not a clear peach wash);
                 // rain and storm close the sky over to a heavy grey sheet
                 float duskW = clock != null ? clock.Dusk01 : 0f;
-                sky.SetFloat("_Cloud", Mathf.Max(Cloud, FogAmount, duskW * 0.62f * (1f - night)));
+                // the dome now carries the dusk bank, so only real overcast and fog swap in the grey panorama
+                sky.SetFloat("_Cloud", Mathf.Max(Cloud, FogAmount));
+                // dome: fair weather 38% cover, up to a full sheet under cloud, rain and storm; storms and rain darken it
+                float sheet = Mathf.Max(Cloud, FogAmount * 0.8f, RainAmount * 0.9f, StormAmount);
+                if (sky.HasProperty("_DomeCover"))
+                {
+                    sky.SetFloat("_DomeCover", Mathf.Clamp01(0.38f + 0.62f * sheet));
+                    sky.SetFloat("_DomeDark", Mathf.Clamp01(Mathf.Max(StormAmount * 0.95f, RainAmount * 0.65f, Cloud * 0.4f)));
+                }
                 if (sky.HasProperty("_Exposure"))
                 {
                     // the photo sky's exposure is set once when it is built, so scale from that, never compound

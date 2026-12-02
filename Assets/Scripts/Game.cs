@@ -374,6 +374,9 @@ if (parts.Length >= 12
             sky.SetTexture("_Dusk", Resources.Load<Texture>("Sky/Dusk") ?? day);
             sky.SetTexture("_Night", Resources.Load<Texture>("Sky/Night") ?? day);
             sky.SetTexture("_Overcast", Resources.Load<Texture>("Sky/Overcast") ?? day);
+            // the cloud dome: baked offline by Tools/bake_cloud_dome.py (tileable Perlin-Worley, no photos); without it the sky stays cloud-free
+            Texture dome = Resources.Load<Texture>("Sky/CloudDome");
+            if (dome != null) { sky.SetTexture("_CloudTex", dome); sky.SetFloat("_DomeOn", 1f); }
             sky.SetVector("_Offsets", SkySunOffsets);
             sky.SetVector("_Scales", new Vector4(1.25f, 1.0f, 0.08f, 0.95f));
             sky.SetFloat("_Exposure", 1f);
