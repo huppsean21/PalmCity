@@ -868,6 +868,8 @@ namespace PalmCity
 
         /// <summary>True once the car has been destroyed. A wreck cannot be driven.</summary>
         public bool Wrecked { get; private set; }
+        /// <summary>True when the car is on its roof or its side, too far gone to drive or climb back into.</summary>
+        public bool Overturned => transform.up.y < 0.35f;
         /// <summary>The engine has died: the car will coast and steer, but it will not pull away.</summary>
         public bool EngineDead { get; private set; }
         /// <summary>The car exploded after a long drop or being wrecked from a hard fall.</summary>
@@ -908,8 +910,11 @@ namespace PalmCity
             {
                 if (Driver == player)
                 {
+                    // a non-explosive wreck throws the driver out badly hurt, but it is not a blast:
+                    // crash damage already floors at 1 hp ("belted in: well short of deadly in one hit"),
+                    // and a raw -= 60 on top of that made a police ram an instant Wasted (tour INT-T1)
                     player.ExitCar();
-                    player.health -= 60f;
+                    player.health = Mathf.Max(1f, player.health - 60f);
                 }
                 else if (player.CurrentCar == null && Vector3.Distance(player.transform.position, transform.position) < 7f)
                 {
