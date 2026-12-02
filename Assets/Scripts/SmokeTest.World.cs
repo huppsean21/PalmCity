@@ -912,17 +912,25 @@ namespace PalmCity
 
                 // brick: seen face-on. WorldBuilder.Merge destroys every wall's own renderer and keeps only its collider (the merged
                 // "x,z" mesh is one renderer per square, so aiming at its bounds found nothing and reading its triangles found no walls
-                // either). Merge remembers each collider's material, so find big brick-faced colliders directly: stand 11 m off a face,
-                // look straight at it, and keep only views whose ray lands on that very collider.
-                var brickCols = new List<KeyValuePair<float, Collider>>(); int brickAll = 0;
+                // either). Merge remembers each collider's material. The old size cut (y>=6 and max(x,z)>=10) is a detector bug:
+                // ticket 186 found 55 FacadeBrick part-colliders and 0 "big" ones, because Hood/suburb brick houses are 3.4 or 6.2 m
+                // tall and about 8.5–10.5 m wide (WorldBuilder.Districts.cs). The 0.04 / 8-block / 2-wall bar is unchanged. The new
+                // cut accepts a one-storey house or walk-up (y>=3.2, max(x,z)>=6) and still drops chimneys (0.95 m) and bays (~3 m).
+                var brickCols = new List<KeyValuePair<float, Collider>>(); int brickAll = 0, brickOldCut = 0;
+                int nYlt34 = 0, nY34to62 = 0, nYge62 = 0, nMaxlt6 = 0, nMax6to10 = 0, nMaxge10 = 0;
                 foreach (var kv in WorldBuilder.MergedParts)
                 {
                     if (kv.Key == null || kv.Value == null || !Prims.SurfaceOf(kv.Value, out Surface bsf) || bsf != Surface.FacadeBrick) continue;
                     brickAll++;
                     Bounds bb = kv.Key.bounds;
-                    if (bb.size.y < 6f || Mathf.Max(bb.size.x, bb.size.z) < 10f) continue;
+                    float y = bb.size.y, xz = Mathf.Max(bb.size.x, bb.size.z);
+                    if (y < 3.4f) nYlt34++; else if (y < 6.2f) nY34to62++; else nYge62++;
+                    if (xz < 6f) nMaxlt6++; else if (xz < 10f) nMax6to10++; else nMaxge10++;
+                    if (y >= 6f && xz >= 10f) brickOldCut++;
+                    if (y < 3.2f || xz < 6f) continue;
                     brickCols.Add(new KeyValuePair<float, Collider>(Vector3.Distance(bb.center, spawnLawn), kv.Key));
                 }
+                Debug.Log($"[PalmCity] brick size histogram: {brickAll} FacadeBrick colliders; y:<3.4={nYlt34} 3.4–6.2={nY34to62} >=6.2={nYge62}; max(x,z):<6={nMaxlt6} 6–10={nMax6to10} >=10={nMaxge10}; old cut (y>=6 and max>=10)={brickOldCut}; new cut (y>=3.2 and max>=6)={brickCols.Count}");
                 brickCols.Sort((p, q) => p.Key.CompareTo(q.Key));
                 var brickStd = new List<float>(); var brickSeen = new List<Vector3>(); int brickTried = 0; string brickLog = "";
                 foreach (var bc in brickCols)
@@ -951,7 +959,7 @@ namespace PalmCity
                 }
                 brickStd.Sort(); float brickMedian = brickStd.Count > 0 ? brickStd[brickStd.Count / 2] : 0f;
                 Check("brick does not tile like wallpaper (block red-minus-blue spreads 0.04 or more, median of at least 2 real brick walls with 8 or more brick blocks each, seen face-on)",
-                    brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks; {brickAll} brick colliders, {brickCols.Count} big ones, tried {brickTried}:{brickLog}");
+                    brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks; {brickAll} brick colliders, old cut {brickOldCut}, new cut {brickCols.Count}, tried {brickTried}:{brickLog}");
 
                 // kerbside props: parking meters, mail boxes and rubbish dress the downtown kerbs, so a still is not a blank pavement
                 int meters = 0, mailboxes = 0, rubbish = 0;

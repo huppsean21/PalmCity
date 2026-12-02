@@ -629,10 +629,12 @@ namespace PalmCity
                         // lush (deeper, bluer green), dry (yellower, lighter but still clearly green) and worn (paler, thinner) patches. The detail
                         // map multiplies albedo x2, so 0.5 x m is a multiplier m. The first version swung red +40% / blue -40% in the dry
                         // patches: every lawn came out mustard yellow. Dry must stay green (green over red above 1.05).
-                        float lush = Mathf.SmoothStep(0.40f, 0.20f, rankA[y * size + x]), dry = Mathf.SmoothStep(0.68f, 0.88f, rankB[y * size + x]), worn = Mathf.SmoothStep(0.86f, 0.96f, rankW[y * size + x]);
-                        float mr = 1f - 0.22f * lush + 0.08f * dry + 0.07f * worn;
-                        float mg = 1f + 0.08f * lush - 0.02f * dry + 0.02f * worn;
-                        float mb = 1f - 0.10f * lush - 0.16f * dry - 0.04f * worn;
+                        // stronger patches so block (g-r) spreads >= 0.05 (186 measured 0.013 with the mild multipliers).
+                        // Dry stays green: with the park tint (0.42, 0.60, 0.32), dry g/r stays above 1.15 (inClass needs 1.05).
+                        float lush = Mathf.SmoothStep(0.40f, 0.18f, rankA[y * size + x]), dry = Mathf.SmoothStep(0.66f, 0.88f, rankB[y * size + x]), worn = Mathf.SmoothStep(0.84f, 0.96f, rankW[y * size + x]);
+                        float mr = 1f - 0.30f * lush + 0.16f * dry + 0.10f * worn;
+                        float mg = 1f + 0.14f * lush - 0.04f * dry + 0.02f * worn;
+                        float mb = 1f - 0.12f * lush - 0.22f * dry - 0.06f * worn;
                         float r = 0.5f * mr, g = 0.5f * mg, bl = 0.5f * mb;
                         px[y * size + x] = new Color(r, g, bl);
                     }
