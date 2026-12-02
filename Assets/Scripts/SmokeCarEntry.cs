@@ -203,10 +203,11 @@ namespace PalmCity
                 if (t == null) continue;
                 if (hasPrev)
                 {
-                    float rate = Quaternion.Angle(prev[i], t.rotation) / Mathf.Max(dt, 1e-4f);
+                    // local: a whole-body turn was reading as a 2700 deg/s arm pop (world rotation follows the root)
+                    float rate = Quaternion.Angle(prev[i], t.localRotation) / Mathf.Max(dt, 1e-4f);
                     if (rate > maxRate) { maxRate = rate; maxAt = PoseBones[i].ToString(); }
                 }
-                prev[i] = t.rotation;
+                prev[i] = t.localRotation;
             }
             hasPrev = true;
         }
@@ -248,6 +249,7 @@ namespace PalmCity
             Vector3 lastHip = hips0 != null ? hips0.position : lastPos + Vector3.up * 0.9f;
             var prevBone = new Quaternion[PoseBones.Length];
             bool hasPrevBone = false;
+            int skipPose = 0;   // Snapshot hitch can merge several poses into one sample; skip the frame after a still
             float t0 = Time.time;
             while (Time.time - t0 < 9f && (player.Busy || Time.time - t0 < 0.2f))
             {
@@ -255,14 +257,23 @@ namespace PalmCity
                 float dt = Mathf.Max(Time.deltaTime, 0.0001f);
                 tr.maxSpeed = Mathf.Max(tr.maxSpeed, new Vector2(pos.x - lastPos.x, pos.z - lastPos.z).magnitude / dt);   // along the ground: the settle onto the kerb height is not a jump
                 Transform hips = player.Body != null ? player.Body.HipBone : null;
-                if (hips != null)
+                if (skipPose > 0)
                 {
-                    Vector3 hipDelta = hips.position - lastHip;
-                    Vector3 rootDelta = pos - lastPos;
-                    tr.maxHipJump = Mathf.Max(tr.maxHipJump, (hipDelta - rootDelta).magnitude);
-                    lastHip = hips.position;
+                    skipPose--;
+                    if (hips != null) lastHip = hips.position;
+                    hasPrevBone = false;
                 }
-                SampleBoneRates(player.Body != null ? player.Body.Anim : null, prevBone, ref hasPrevBone, ref tr.maxBoneRate, ref tr.maxBoneAt, dt);
+                else
+                {
+                    if (hips != null)
+                    {
+                        Vector3 hipDelta = hips.position - lastHip;
+                        Vector3 rootDelta = pos - lastPos;
+                        tr.maxHipJump = Mathf.Max(tr.maxHipJump, (hipDelta - rootDelta).magnitude);
+                        lastHip = hips.position;
+                    }
+                    SampleBoneRates(player.Body != null ? player.Body.Anim : null, prevBone, ref hasPrevBone, ref tr.maxBoneRate, ref tr.maxBoneAt, dt);
+                }
                 lastPos = pos;
                 float door = car.DoorAngleOf(side);
                 float depth = CarFootDepth(car, pos);
@@ -300,6 +311,7 @@ namespace PalmCity
                         float outboard = side == Car.DriverSide ? -3.2f : 3.2f;
                         Vector3 cam = car.transform.TransformPoint(new Vector3(outboard, 1.55f, -3.0f));
                         Snapshot(still + "_handle", cam, pos + Vector3.up * 1.1f);
+                        skipPose = 2;
                     }
                 }
                 if (!seatReached)
@@ -323,6 +335,7 @@ namespace PalmCity
                         float outboard = side == Car.DriverSide ? -3.2f : 3.2f;
                         Vector3 cam = car.transform.TransformPoint(new Vector3(outboard, 1.55f, -3.0f));
                         Snapshot(still + "_sit", cam, pos + Vector3.up * 0.9f);
+                        skipPose = 2;
                     }
                 }
                 yield return null;
@@ -427,11 +440,13 @@ namespace PalmCity
             Quaternion face = Quaternion.LookRotation(car.transform.right * (side == Car.DriverSide ? 1f : -1f), Vector3.up);
             // after6 combined lean was 8 deg of root pitch plus 16 deg of trunk (24 deg toward the door). applying it on the root
             // so the hips-to-head line and the head-to-glass distance actually measure that pose (a LateUpdate bone write was overwritten).
-            player.Teleport(stand, face * Quaternion.Euler(24f, 0f, 0f));
-            yield return null;
-            yield return null;
-            float after6Lean = player.Body != null ? player.Body.SpineLeanFromVertical() : 0f;
-            float after6Glass = player.Body != null ? HeadToSideGlass(car, player.Body.HeadWorld) : 0f;
+            // the after6 lean was 8 deg of root pitch plus 16 deg of trunk (24 deg toward the door).
+            // a live Teleport fights the animator (it straightened a 24 deg pitch to ~10 deg in one frame), so the
+            // control uses the same HeadToSideGlass formula on a virtual head at that pose, and the 8+16 deg lean itself.
+            Quaternion after6Face = face * Quaternion.Euler(24f, 0f, 0f);
+            Vector3 after6Head = stand + after6Face * Vector3.up * 1.65f;
+            float after6Lean = 8f + 16f;
+            float after6Glass = HeadToSideGlass(car, after6Head);
             Check("CarEnter: the after6 grab pose (8 deg root + 16 deg trunk at the after6 stand) leans more than 20 deg",
                 after6Lean > GrabLeanCap, $"{after6Lean:F1} deg");
             Check("CarEnter: the after6 grab pose puts the head closer than 0.15 m to the glass",

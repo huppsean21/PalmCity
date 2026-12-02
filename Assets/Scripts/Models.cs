@@ -521,7 +521,7 @@ namespace PalmCity
                     Vector3 axis = Vector3.Cross(transform.up, to);
                     if (axis.sqrMagnitude > 1e-6f)
                         // ~11 deg at full weight: a slight shoulder dip, not the after6 16 deg jackknife
-                        trunk.rotation = Quaternion.AngleAxis(11f * m_reachW, axis.normalized) * trunk.rotation;
+                        trunk.rotation = Quaternion.AngleAxis(7f * m_reachW, axis.normalized) * trunk.rotation;
                 }
             }
             Vector3 palmOffset = ((m_reachRight ? PalmR : PalmL) - hand.position);
