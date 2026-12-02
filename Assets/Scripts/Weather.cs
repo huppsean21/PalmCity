@@ -276,10 +276,14 @@ namespace PalmCity
                 if (roadLike && lum < 0.11f) target = Mathf.Max(target, Mathf.Lerp(lum, 0.11f, dayWet));
                 // the road slab is a 0.52 tint over a dark photo, so the 0.085 floor never touched it: it still rendered near black beside a medium-grey San Andreas wet road (look_walls12).
                 // Lift its albedo by half by day, never past what the tint can hold.
-                if (roadLike && lum >= 0.11f)
+                // look_walls14: lifting crosswalk paint and the intersection pad by 1.9 blew them to pale concrete in the storm still (and the storm frame went brighter than 0.9 x noon); paint is left alone,
+                // and the lift is 1.6 and fades in a storm (a storm road is darker than a rain road).
+                bool isPaint = Prims.SurfaceOf(mat, out Surface lsf) && lsf == Surface.Crosswalk;
+                if (roadLike && lum >= 0.11f && !isPaint)
                 {
                     float room = 1f / Mathf.Max(color.r, Mathf.Max(color.g, color.b));
-                    target = Mathf.Max(target, lum * Mathf.Min(Mathf.Lerp(1f, 1.9f, dayWet), room));
+                    float liftW = dayWet * (1f - 0.6f * StormAmount);
+                    target = Mathf.Max(target, lum * Mathf.Min(Mathf.Lerp(1f, 1.6f, liftW), room));
                 }
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
                 // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
