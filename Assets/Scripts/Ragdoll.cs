@@ -127,6 +127,8 @@ namespace PalmCity
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
                 rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
                 rb.solverIterations = 12;
+                // limbs built overlapping the ground are eased out, not fired up into the air (no 'balloon')
+                rb.maxDepenetrationVelocity = 1f;
                 m_added.Add(rb);
                 m_bodies.Add(rb);
                 made[part.bone] = rb;

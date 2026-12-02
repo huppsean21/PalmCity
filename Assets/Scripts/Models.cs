@@ -441,6 +441,7 @@ namespace PalmCity
             if (state == m_swim || Anim == null) { m_swim = state; return; }
             m_swim = state;
             Anim.speed = 1f;
+            m_swimSpeed = 1f;
             Anim.CrossFadeInFixedTime(state ?? "Locomotion", state == "ClimbOut" ? 0.12f : 0.3f, 0);
         }
 
@@ -478,6 +479,45 @@ namespace PalmCity
             m_speed = horizontalSpeed;
             m_grounded = grounded;
         }
+
+        // ---------- procedural poses over the clips (bump, winded, jump takeoff, hard landing, tumble) ----------
+        float m_bump, m_windTarget, m_windW, m_takeTarget, m_takeW, m_landW, m_landHold, m_tumbleRate, m_tumbleAngle, m_swimSpeed = 1f;
+        Transform m_head, m_footL, m_footR, m_chest;
+
+        /// <summary>A knock from running into something: the trunk rocks back and settles in about 0.45 s (TRV-02).</summary>
+        public void PlayBump() { m_bump = 1f; }
+        /// <summary>Winded after a sprint: hands on hips, a slight lean and a heaving chest (TRV-03). 0 = off, 1 = full.</summary>
+        public void SetWinded(float amount) { m_windTarget = Mathf.Clamp01(amount); }
+        public float WindedPose => m_windW;
+        /// <summary>The knee comes up and the arms swing up just before a jump leaves the ground (TRV-06).</summary>
+        public void SetTakeoff(float amount) { m_takeTarget = Mathf.Clamp01(amount); }
+        public float TakeoffPose => m_takeW;
+        /// <summary>A landing: knees bend and the trunk folds forward, then recovers; hard = longer and deeper (TRV-06).</summary>
+        public void PlayLanding(bool hard) { m_landW = hard ? 1f : 0.45f; m_landHold = hard ? 0.35f : 0.05f; }
+        public float LandingPose => m_landW;
+        /// <summary>A long fall: the body rolls head over heels at this rate (degrees a second) with the arms windmilling (TRV-07); 0 stops it.</summary>
+        public void SetTumble(float degreesPerSecond) { m_tumbleRate = degreesPerSecond; if (degreesPerSecond <= 0f) m_tumbleAngle = 0f; }
+        public bool Tumbling => m_tumbleRate > 1f;
+        /// <summary>Stands the body straight at once (a fatal landing hands an upright body to the ragdoll).</summary>
+        /// <summary>True while a ragdoll has the body (no pose, bend or root offset is applied then).</summary>
+        public bool Limp => Anim != null && Anim.TryGetComponent<Ragdoll>(out _);
+        public void SnapUpright() { m_tumbleRate = 0f; m_tumbleAngle = 0f; m_diveW = 0f; m_diveTarget = 0f; transform.localRotation = Quaternion.identity; transform.localPosition = Vector3.zero; }
+        float m_diveTarget, m_diveW;
+        /// <summary>Falling toward water from a height: arms overhead, body straight and tipped head first (TRV-14). 0 = off.</summary>
+        public void SetDive(float amount) { m_diveTarget = Mathf.Clamp01(amount); }
+        public float DivePose => m_diveW;
+        float m_chamberStart = -10f, m_chamberFor, m_chamberSide, m_chamberPower;
+        /// <summary>Draws the fist back and coils the trunk before a blow (MEL-02); side +1 = right fist, -1 = left.</summary>
+        public void PlayChamber(float seconds, int side, float power) { m_chamberStart = Time.time; m_chamberFor = Mathf.Max(0.05f, seconds); m_chamberSide = side; m_chamberPower = power; }
+        /// <summary>0..1 how far the current chamber is drawn (tests).</summary>
+        public float ChamberPose { get; private set; }
+        /// <summary>How fast the trunk is turning right now (degrees a second, for tests).</summary>
+        public float TrunkTurnRate { get; private set; }
+        Quaternion m_lastTrunk = Quaternion.identity;
+        /// <summary>Playback speed of a swim or traverse state (the vault plays the climb clip faster).</summary>
+        public void SetSwimSpeed(float speed) { m_swimSpeed = Mathf.Clamp(speed, 0.5f, 2.5f); }
+        /// <summary>The hands' height and mean position (tests: hands on the lip during a hang).</summary>
+        public Vector3 HandsCentre => m_handL != null && m_handR != null ? (m_handL.position + m_handR.position) * 0.5f : transform.position;
 
         /// <summary>How far through a stride the legs are, for tests.</summary>
         public float Phase => m_phase;
@@ -701,6 +741,12 @@ namespace PalmCity
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
+            m_bump = Mathf.MoveTowards(m_bump, 0f, dt / 0.45f);
+            m_diveW = Mathf.MoveTowards(m_diveW, m_swim != null ? 0f : m_diveTarget, dt * 5f);
+            m_windW = Mathf.MoveTowards(m_windW, m_windTarget, dt * 3f);
+            m_takeW = Mathf.MoveTowards(m_takeW, m_takeTarget, dt * 10f);
+            if (m_landHold > 0f) m_landHold -= dt; else m_landW = Mathf.MoveTowards(m_landW, 0f, dt * 2.6f);
+            if (m_tumbleRate > 0f) m_tumbleAngle += m_tumbleRate * dt;
 
             // stride rate follows ground speed, so feet don't skate
             float stridesPerSecond = Mathf.Lerp(1.5f, 2.9f, Mathf.InverseLerp(1f, 9.5f, m_speed));
@@ -708,6 +754,8 @@ namespace PalmCity
 
             if (Anim == null)
                 return;
+            // limp under physics: the ragdoll owns the bones and the model root, so nothing here may move them
+            if (Limp) return;
             Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.08f, dt);
             // a character controller can lose touch with the ground for a frame or two: only a real fall counts
             m_airTime = m_grounded ? 0f : m_airTime + dt;
@@ -715,16 +763,29 @@ namespace PalmCity
             Anim.SetBool(CharacterKit.GroundedId, !airborne);
             Anim.SetBool(CharacterKit.SeatedId, m_seatTarget > 0.5f || m_rideTarget > 0.5f);
             m_blockWeight = Mathf.MoveTowards(m_blockWeight, m_block ? 1f : 0f, dt * 10f);
-            transform.localRotation = Quaternion.Slerp(transform.localRotation, Quaternion.Euler(m_swimPitch, 0f, 0f), dt * 4f);
+            if (m_tumbleRate > 1f || m_diveW > 0.001f)
+            {
+                // roll head over heels about the hips (a dive tips the body head first and holds it)
+                Quaternion roll = Quaternion.Euler(m_tumbleRate > 1f ? m_tumbleAngle : 72f * m_diveW, 0f, 0f);
+                transform.localRotation = roll;
+                Vector3 pivot = new Vector3(0f, 1f, 0f);
+                transform.localPosition = pivot - roll * pivot;
+            }
+            else
+            {
+                if (m_tumbleAngle != 0f) { m_tumbleAngle = 0f; transform.localPosition = new Vector3(0f, transform.localPosition.y, 0f); }
+                transform.localRotation = Quaternion.Slerp(transform.localRotation, Quaternion.Euler(m_swimPitch, 0f, 0f), dt * 4f);
+            }
             float lift = m_swim != null ? Swimmer.BodyLift(m_swim) : 0f;
             Vector3 lp = transform.localPosition;
-            if (m_swim != null || Mathf.Abs(lp.y) > 0.0001f)
+            if (m_tumbleRate <= 1f && m_diveW <= 0.001f && (m_swim != null || Mathf.Abs(lp.y) > 0.0001f))
                 transform.localPosition = new Vector3(lp.x, Mathf.MoveTowards(lp.y, lift, dt * (m_swim != null ? 0.8f : 3f)), lp.z);
-            if (m_swim != null) { Anim.SetLayerWeight(1, 0f); Anim.speed = 1f; return; }
+            if (m_swim != null) { Anim.SetLayerWeight(1, 0f); Anim.speed = m_swimSpeed; return; }
             Anim.SetLayerWeight(1, Mathf.Max(m_aim, m_blockWeight) * (1f - m_lift));
             // the blend tree thresholds are the clips' own ground speeds, so between walk and sprint the blend
             // already matches; only past a full sprint does the clip need to play faster
-            float clipSpeed = m_speed > CharacterKit.SprintClipSpeed ? m_speed / CharacterKit.SprintClipSpeed : 1f;
+            // (stride matching: the clip plays at body speed over the ground speed its feet really carry, at every speed)
+            float clipSpeed = m_speed > CharacterKit.WalkClipSpeed ? m_speed / CharacterKit.ClipGroundSpeed(m_speed) : 1f;
             Anim.speed = m_seatTarget > 0.5f || airborne ? 1f : Mathf.Clamp(clipSpeed, 0.6f, 1.6f);
         }
 
@@ -733,6 +794,7 @@ namespace PalmCity
             if (Anim == null || !Modelled)
                 return;
             ApplyScales();
+            if (Limp) { CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim); return; }
             // lifting a barbell: upper arms a little forward, forearms curl up with each rep
             if (m_lift > 0.001f)
             {
@@ -745,9 +807,122 @@ namespace PalmCity
                 Point(m_lowerR, m_handR, foreDir, m_lift);
             }
 
+            ApplyPoses();
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
             ApplyRidePose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
+        }
+
+        void ApplyPoses()
+        {
+            if (m_head == null) m_head = Anim.GetBoneTransform(HumanBodyBones.Head);
+            if (m_chest == null) m_chest = Anim.GetBoneTransform(HumanBodyBones.Chest) ?? m_spine;
+            if (m_footL == null) m_footL = Anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+            if (m_footR == null) m_footR = Anim.GetBoneTransform(HumanBodyBones.RightFoot);
+            Transform trunk = m_spine != null ? m_spine : m_chest;
+            if (trunk != null)
+            {
+                float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+                Quaternion q = trunk.rotation;
+                TrunkTurnRate = Quaternion.Angle(m_lastTrunk, q) / dt;
+                m_lastTrunk = q;
+            }
+            Vector3 fwd = transform.forward, right = transform.right, down = -transform.up, up = transform.up;
+            if (m_swim != null) return;
+
+            // a fist drawn back: the trunk coils away from the striking side and the arm cocks, then it is gone as the blow travels
+            float cu = (Time.time - m_chamberStart) / m_chamberFor;
+            ChamberPose = cu >= 0f && cu < 1f ? Mathf.Sin(cu * Mathf.PI * 0.5f) * (1f - Mathf.Clamp01((cu - 0.7f) / 0.3f) * 0.6f) : 0f;
+            if (ChamberPose > 0.001f && trunk != null)
+            {
+                float cw = ChamberPose * 0.55f * m_chamberPower;
+                trunk.rotation = Quaternion.AngleAxis(-m_chamberSide * 26f * cw, up) * trunk.rotation;
+                Transform cu1 = m_chamberSide > 0 ? m_upperR : m_upperL, cu2 = m_chamberSide > 0 ? m_lowerR : m_lowerL, ch = m_chamberSide > 0 ? m_handR : m_handL;
+                Vector3 side = right * m_chamberSide;
+                Point(cu1, cu2, (down * 0.35f - fwd * 0.55f + side * 0.45f).normalized, cw);
+                Point(cu2, ch, (up * 0.35f + fwd * 0.4f - side * 0.2f).normalized, cw);
+            }
+
+            // knock from a collision: the trunk rocks back, the arms fly out a little
+            if (m_bump > 0.001f && trunk != null)
+            {
+                float k = Mathf.Sin(m_bump * Mathf.PI * 0.5f);
+                trunk.rotation = Quaternion.AngleAxis(-18f * k, right) * trunk.rotation;
+                if (m_head != null) m_head.rotation = Quaternion.AngleAxis(-8f * k, right) * m_head.rotation;
+            }
+
+            // winded: hands on hips, a slight lean, chest heaving (SA: upright, hands at the waist, 3.5-4 s)
+            if (m_windW > 0.001f && trunk != null)
+            {
+                float w = m_windW;
+                float heave = Mathf.Sin(Time.time * 7.5f) * 2.2f;
+                trunk.rotation = Quaternion.AngleAxis((13f + heave) * w, right) * trunk.rotation;
+                if (m_head != null) m_head.rotation = Quaternion.AngleAxis((7f + heave * 0.5f) * w, right) * m_head.rotation;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Transform upper = side < 0 ? m_upperL : m_upperR, lower = side < 0 ? m_lowerL : m_lowerR, hand = side < 0 ? m_handL : m_handR;
+                    Vector3 outward = right * side;
+                    Point(upper, lower, (outward * 0.55f + down * 0.8f - fwd * 0.12f).normalized, w);
+                    Point(lower, hand, (down * 0.55f - outward * 0.62f + fwd * 0.38f).normalized, w);
+                }
+                // weight on the legs: knees soft
+                Point(m_thighL, m_kneeL, Vector3.Slerp(down, fwd, 0.08f), w * 0.6f);
+                Point(m_thighR, m_kneeR, Vector3.Slerp(down, fwd, 0.08f), w * 0.6f);
+            }
+
+            // jump takeoff: the near knee up and both arms swinging up
+            if (m_takeW > 0.001f)
+            {
+                float w = m_takeW;
+                Point(m_thighR, m_kneeR, Vector3.Slerp(down, fwd, 0.62f), w);
+                if (m_footR != null) Point(m_kneeR, m_footR, Vector3.Slerp(down, -fwd, 0.4f), w);
+                Point(m_thighL, m_kneeL, Vector3.Slerp(down, -fwd, 0.18f), w * 0.8f);
+                Vector3 raise = (up * 0.8f + fwd * 0.5f).normalized;
+                Point(m_upperL, m_lowerL, (raise - right * 0.2f).normalized, w);
+                Point(m_upperR, m_lowerR, (raise + right * 0.2f).normalized, w);
+                Point(m_lowerL, m_handL, raise, w);
+                Point(m_lowerR, m_handR, raise, w);
+                if (trunk != null) trunk.rotation = Quaternion.AngleAxis(-6f * w, right) * trunk.rotation;
+            }
+
+            // landing: knees bent, trunk folded forward, arms out for balance
+            if (m_landW > 0.001f && trunk != null)
+            {
+                float w = m_landW;
+                trunk.rotation = Quaternion.AngleAxis(26f * w, right) * trunk.rotation;
+                Point(m_thighL, m_kneeL, Vector3.Slerp(down, fwd, 0.62f * w), 1f);
+                Point(m_thighR, m_kneeR, Vector3.Slerp(down, fwd, 0.62f * w), 1f);
+                if (m_footL != null) Point(m_kneeL, m_footL, Vector3.Slerp(down, -fwd, 0.55f * w), 1f);
+                if (m_footR != null) Point(m_kneeR, m_footR, Vector3.Slerp(down, -fwd, 0.55f * w), 1f);
+                Point(m_upperL, m_lowerL, (down * 0.4f - right * 0.9f + fwd * 0.2f).normalized, w * 0.7f);
+                Point(m_upperR, m_lowerR, (down * 0.4f + right * 0.9f + fwd * 0.2f).normalized, w * 0.7f);
+            }
+
+            // dive: arms together overhead, legs straight and together
+            if (m_diveW > 0.001f && m_tumbleRate <= 1f)
+            {
+                float w = m_diveW;
+                Vector3 over = (up * 1f + fwd * 0.12f).normalized;
+                Point(m_upperL, m_lowerL, (over - right * 0.08f).normalized, w);
+                Point(m_upperR, m_lowerR, (over + right * 0.08f).normalized, w);
+                Point(m_lowerL, m_handL, over, w); Point(m_lowerR, m_handR, over, w);
+                Point(m_thighL, m_kneeL, Vector3.Slerp(down, -fwd, 0.04f), w);
+                Point(m_thighR, m_kneeR, Vector3.Slerp(down, -fwd, 0.04f), w);
+                if (m_footL != null) Point(m_kneeL, m_footL, Vector3.Slerp(down, -fwd, 0.1f), w);
+                if (m_footR != null) Point(m_kneeR, m_footR, Vector3.Slerp(down, -fwd, 0.1f), w);
+            }
+
+            // tumble: arms windmill and the legs scissor while the body rolls
+            if (m_tumbleRate > 1f)
+            {
+                float a = m_tumbleAngle * 0.0174533f * 1.4f;
+                Vector3 l = (up * Mathf.Sin(a) + fwd * Mathf.Cos(a) - right * 0.5f).normalized;
+                Vector3 r = (up * Mathf.Sin(a + 2.4f) + fwd * Mathf.Cos(a + 2.4f) + right * 0.5f).normalized;
+                Point(m_upperL, m_lowerL, l, 1f); Point(m_upperR, m_lowerR, r, 1f);
+                Point(m_lowerL, m_handL, l, 1f); Point(m_lowerR, m_handR, r, 1f);
+                Point(m_thighL, m_kneeL, Vector3.Slerp(down, fwd, 0.55f + 0.3f * Mathf.Sin(a)), 1f);
+                Point(m_thighR, m_kneeR, Vector3.Slerp(down, fwd, 0.55f - 0.3f * Mathf.Sin(a)), 1f);
+            }
         }
 
         /// <summary>Turns a bone so the line to its child points along dir, blended by weight.</summary>

@@ -63,6 +63,7 @@ namespace PalmCity
             player.Fists = go.AddComponent<Melee>();
             player.Swim = go.AddComponent<Swimmer>();
             player.Cover = go.AddComponent<Cover>();
+            player.Traverse = go.AddComponent<Traverse>();
             // the feet meet the real ground on slopes and kerbs
             if (player.Body != null && player.Body.Anim != null)
             {
@@ -97,7 +98,7 @@ namespace PalmCity
 
         void Update()
         {
-            if (Busy)
+            if (Busy || Wasted)
                 return;
 
             if (Frozen)
@@ -150,9 +151,21 @@ namespace PalmCity
             }
 
             if (Swim != null && Swim.Tick(Time.deltaTime))
+            {
+                if (Body != null) Body.SetDive(0f);
+                m_airPeak = transform.position.y; m_wasGrounded = true;
                 return;
+            }
             if (Cover != null && Cover.Tick(Time.deltaTime))
+            {
+                m_airPeak = transform.position.y; m_wasGrounded = true;
                 return;
+            }
+            if (Traverse != null && Traverse.Tick(Time.deltaTime))
+            {
+                m_airPeak = transform.position.y; m_wasGrounded = true; m_lastY = transform.position.y;
+                return;
+            }
             HitByCars();
             Move();
         }
@@ -177,6 +190,7 @@ namespace PalmCity
                     continue;
 
                 health -= speed * 2.2f;
+                LastHit = v.normalized * Mathf.Min(speed * 0.55f, 6f) + Vector3.up * 2f;
                 m_nextCarHit = Time.time + 1f;
                 Sfx.Play("Melee/HitHeavy", 0.8f);
                 Sfx.Play("Voice/Pain", 0.8f);
@@ -193,6 +207,13 @@ namespace PalmCity
         // sprinting uses up breath, more so when tapping, that comes back while not sprinting.
         public const float Accel = 16f, Decel = 16f;
         public const float WalkTurn = 720f, JogTurn = 520f, SprintTurn = 320f;
+        /// <summary>How quickly the body pivots when the stick is well off the way it faces. San Andreas turns
+        /// into the new heading first; the slow sprint-turn rate would skate the planted foot
+        /// (trav7: 2.5 m/s slide starting a sprint 90°+ off facing).</summary>
+        public const float PivotTurn = 840f;
+        /// <summary>A right-angle cut keeps this share of the wanted speed (San Andreas: an arc, not a dead stop).
+        /// A full about-face sheds more. gait.sprintturn checks that at 90° the speed does not sit under this for more than 0.3 s.</summary>
+        public const float SharpTurnKeep = 0.40f;
         /// <summary>The share of sprintSpeed (the tapped top speed) that a held sprint reaches: 6.7 of 9.5.</summary>
         public const float HeldSprintShare = CharacterKit.SprintClipSpeed / 9.5f;
 
@@ -201,6 +222,8 @@ namespace PalmCity
 
         /// <summary>Current speed over the ground on foot, metres a second.</summary>
         public float GroundSpeed => m_groundSpeed;
+        /// <summary>Sets the pace the legs carry on with (a vault lands running).</summary>
+        public void SetGroundSpeed(float speed) { m_groundSpeed = Mathf.Max(0f, speed); }
         /// <summary>Breath for sprinting, 0..1. At 0 the player can only jog until it is back over 0.3.</summary>
         public float Breath { get; private set; } = 1f;
         public bool Winded => m_winded;
@@ -212,9 +235,49 @@ namespace PalmCity
         public Swimmer Swim { get; private set; }
         /// <summary>Taking cover behind walls and cars (GTA V).</summary>
         public Cover Cover { get; private set; }
+        /// <summary>Vaulting low walls and mantling ledges (San Andreas).</summary>
+        public Traverse Traverse { get; private set; }
         /// <summary>The melee fighting on foot (fists, kicks, lock-on, block).</summary>
         public Melee Fists { get; private set; }
 
+        /// <summary>How long a wasted body is left on the ground before the respawn, and the most it will wait.</summary>
+        public const float WastedHold = 3.5f, WastedMax = 5.5f;
+        /// <summary>True while the player is down and the body is a ragdoll, until the respawn.</summary>
+        public bool Wasted { get; private set; }
+        /// <summary>The death ragdoll, if one is running.</summary>
+        public Ragdoll Death { get; private set; }
+        /// <summary>World velocity of the last blow or shot (carries the body when it goes limp).</summary>
+        public Vector3 LastHit;
+
+        /// <summary>The player goes limp under physics, carried by the last blow (or <paramref name="push"/>).</summary>
+        public void Die(Vector3? push = null)
+        {
+            if (Wasted) return;
+            InterruptTransition();
+            if (Cover != null && Cover.InCover) Cover.Leave();
+            if (CurrentCar != null) ExitCar();
+            Wasted = true;
+            health = 0f;
+            if (Traverse != null) Traverse.Cancel();
+            if (m_controller != null) m_controller.enabled = false;
+            Vector3 v = push ?? (LastHit.sqrMagnitude > 0.01f ? LastHit : -transform.forward * 2.2f + Vector3.up * 0.8f);
+            Death = Body != null ? Ragdoll.Go(Body.Anim, v) : null;
+        }
+
+        /// <summary>Clears a death ragdoll and stands the player back up (the respawn teleports after).</summary>
+        public void Revive()
+        {
+            if (Body != null) Ragdoll.Clear(Body.Anim);
+            Death = null;
+            Wasted = false;
+            LastHit = Vector3.zero;
+            health = maxHealth;
+            if (m_controller != null) m_controller.enabled = true;
+            RestoreBreath();
+        }
+
+        /// <summary>Tests: sets the breath meter (0 = empty).</summary>
+        public void SetBreath(float amount) { Breath = Mathf.Clamp01(amount); }
         /// <summary>Full breath again (tests, respawning).</summary>
         public void RestoreBreath() { Breath = 1f; m_winded = false; m_burst = 0f; }
 
@@ -239,7 +302,7 @@ namespace PalmCity
                 // a fitter body (the treadmill's stamina stat) runs out of breath later: ~9 s to ~22 s held
                 float drain = Mathf.Lerp(0.11f, 0.045f, lifeStamina) * (1f + m_burst);
                 Breath = Mathf.Max(0f, Breath - drain * dt);
-                if (Breath <= 0f) { m_winded = true; m_burst = 0f; }
+                if (Breath <= 0f) { m_winded = true; m_burst = 0f; BeginTired(); }
                 float held = sprintSpeed * HeldSprintShare;
                 pace = Mathf.Max(pace, held + (sprintSpeed - held) * m_burst);
             }
@@ -250,6 +313,257 @@ namespace PalmCity
                 if (!sprintHeld) m_burst = Mathf.Max(0f, m_burst - dt * 0.6f);
             }
             return pace;
+        }
+
+        /// <summary>When the wanted step is blocked, follow the face of the obstacle instead of pinning in a corner or under a canopy (N1, N2).</summary>
+        Vector3 SlideAlong(Vector3 want, float speed, float dt, out float headOn)
+        {
+            headOn = 1f;
+            if (m_controller == null || want.sqrMagnitude < 0.01f || speed < 0.2f) return Vector3.zero;
+            want.y = 0f; want.Normalize();
+            Vector3 p = transform.position + m_controller.center;
+            float h = m_controller.height, r = Mathf.Max(0.05f, m_controller.radius * 0.92f);
+            Vector3 bot = p + Vector3.down * (h * 0.5f - r), top = p + Vector3.up * (h * 0.5f - r);
+            if (!Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, 0.65f, ~0, QueryTriggerInteraction.Ignore)
+                && !Physics.CapsuleCast(bot - want * 0.25f, top - want * 0.25f, r, want, out hit, 0.9f, ~0, QueryTriggerInteraction.Ignore))
+                return Vector3.zero;
+            if (SlideIgnore(hit.collider)) return Vector3.zero;
+            Vector3 flatN = new Vector3(hit.normal.x, 0f, hit.normal.z);
+            headOn = flatN.sqrMagnitude > 0.01f ? Mathf.Clamp01(Vector3.Dot(want, -flatN.normalized)) : 1f;
+            Vector3 n = hit.normal;
+            // a low canopy or tilted awning over the head: step out horizontally, don't stay under it
+            if (n.y < -0.35f)
+            {
+                n.y = 0f;
+                if (n.sqrMagnitude < 0.01f) n = -want;
+                n.Normalize();
+                Vector3 outStep = n * speed * dt;
+                m_controller.Move(outStep);
+                return outStep;
+            }
+            Vector3 along = Vector3.Cross(Vector3.up, n); along.y = 0f;
+            if (along.sqrMagnitude < 0.0001f) return Vector3.zero;
+            along.Normalize();
+            // Head-on into a wall the stick gives no side to slide to. San Andreas skirts the obstacle: pick the side
+            // that is the shorter walk around the bounds to where the stick is aiming (a long facade is a wall to
+            // go around, not a heading to hold — playtest2 clip1 still ended 96.8 m short of the first car on a
+            // shop front after 6fab01d used only the nearer end). Keep that side until the way toward the target
+            // is clear, then the stick heading takes over again.
+            // where the stick points is what the player wants, not where the body happens to face while it turns
+            Vector3 goalDir = m_stickDir.sqrMagnitude > 0.0025f ? m_stickDir.normalized : want;
+            float lean = Vector3.Dot(along, goalDir);
+            if (Time.time < m_slideSideUntil && m_slideCollider == hit.collider) along *= m_slideSide;
+            else
+            {
+                along *= Mathf.Abs(lean) < 0.35f
+                    ? SkirtSide(hit.collider.bounds, transform.position, along, goalDir)
+                    : (lean < 0f ? -1f : 1f);
+                m_slideCollider = hit.collider;
+            }
+            m_slideSide = Vector3.Dot(along, Vector3.Cross(Vector3.up, n).normalized) >= 0f ? 1f : -1f;
+            m_slideSideUntil = Time.time + 0.7f;
+            // Cast from slightly off the face so a flush overlap doesn't read both ways as blocked (N2 dusk: pinned
+            // on a low wall a step from an opening, then a T-pose).
+            Vector3 outN = flatN.sqrMagnitude > 0.01f ? flatN.normalized : -want;
+            Vector3 botS = bot + outN * 0.28f, topS = top + outN * 0.28f;
+            if (Physics.CapsuleCast(botS, topS, r, along, out RaycastHit side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
+                && !SlideIgnore(side.collider))
+            {
+                along = -along;
+                m_slideSide = -m_slideSide;
+                if (Physics.CapsuleCast(botS, topS, r, along, out side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
+                    && !SlideIgnore(side.collider))
+                {
+                    Vector3 back = (outN * 0.5f - want * 0.4f) * speed * dt;
+                    m_controller.Move(back);
+                    return back;
+                }
+            }
+            // Head-on into a wall: commit to going round it. Without this the side was re-picked every frame from the way the
+            // stick leans, and once the player was level with the car the stick leaned back and he rocked in front of the shop
+            // window for ever (trav7 reel: entered=False, 22 m short). The skirt holds until the way toward the stick is clear.
+            if (headOn > 0.5f && Vector3.Dot(goalDir, -flatN.normalized) > 0.3f)
+            {
+                if (m_skirtUntil < 0f) { m_skirtStick = goalDir; m_skirtClear = 0f; m_skirtUntil = Time.time + SkirtSeconds; }
+                m_skirtDir = along.normalized;
+            }
+            Vector3 step = along * speed * dt;
+            m_controller.Move(step);
+            return step;
+        }
+
+        float m_slideSide = 1f, m_slideSideUntil = -1f;
+        const float SkirtSeconds = 10f;
+        Vector3 m_stickDir, m_skirtDir, m_skirtStick;
+        float m_skirtUntil = -1f, m_skirtClear;
+
+        /// <summary>While skirting an obstacle the body steers along it, and the stick takes over again once the way it points is
+        /// clear for a moment (or the stick turns right round, or the skirt has gone on too long).</summary>
+        Vector3 SkirtSteer(Vector3 dir, float dt)
+        {
+            if (m_skirtUntil < 0f) return dir;
+            if (Time.time > m_skirtUntil || dir.sqrMagnitude < 0.0025f || Vector3.Angle(dir, m_skirtStick) > 110f || m_skirtDir.sqrMagnitude < 0.01f)
+            {
+                m_skirtUntil = -1f;
+                return dir;
+            }
+            if (WayClear(dir.normalized, 2.2f)) m_skirtClear += dt; else m_skirtClear = 0f;
+            if (m_skirtClear > 0.12f)
+            {
+                m_skirtUntil = -1f; m_slideSideUntil = -1f;
+                return dir;
+            }
+            return m_skirtDir * dir.magnitude;
+        }
+
+        bool WayClear(Vector3 want, float dist)
+        {
+            if (m_controller == null) return true;
+            Vector3 p = transform.position + m_controller.center;
+            float h = m_controller.height, r = Mathf.Max(0.05f, m_controller.radius * 0.92f);
+            Vector3 bot = p + Vector3.down * (h * 0.5f - r), top = p + Vector3.up * (h * 0.5f - r);
+            return !(Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, dist, ~0, QueryTriggerInteraction.Ignore) && !SlideIgnore(hit.collider));
+        }
+        Collider m_slideCollider;
+
+        /// <summary>+1 if walking to the +along end of <paramref name="b"/> then on to a point along <paramref name="want"/> is shorter than the other end, else -1.</summary>
+        static float SkirtSide(Bounds b, Vector3 from, Vector3 along, Vector3 want)
+        {
+            Vector3 goal = from + want.normalized * 80f;
+            float Path(float sign)
+            {
+                float ext = 0f;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, from.y, (i & 2) == 0 ? b.min.z : b.max.z) - from;
+                    ext = Mathf.Max(ext, Vector3.Dot(c, along * sign));
+                }
+                Vector3 past = from + along * sign * (ext + 1.6f);
+                return Vector3.Distance(from, past) + Vector3.Distance(past, goal);
+            }
+            return Path(1f) <= Path(-1f) ? 1f : -1f;
+        }
+
+        static bool SlideIgnore(Collider c)
+        {
+            if (c == null || c.isTrigger) return true;
+            return c.GetComponentInParent<PlayerController>() != null || c.GetComponentInParent<Pedestrian>() != null
+                || c.GetComponentInParent<Officer>() != null;
+        }
+
+        // ---------- running into things (TRV-02) ----------
+        /// <summary>Running at something solid cuts the stride within this long.</summary>
+        public const float BumpAfter = 0.06f, BumpSeconds = 0.45f;
+        float m_blockedFor, m_bumpUntil, m_bumpPushUntil;
+        /// <summary>How many times the player has run into something and been stopped (tests).</summary>
+        public int Bumps { get; private set; }
+        public bool Bumped => Time.time < m_bumpUntil;
+
+        /// <summary>Compares the pace asked for with the ground actually covered: a blocked runner stops pumping his legs
+        /// and, at a run, takes a bump (the trunk rocks back, a step recoils, the camera jolts).</summary>
+        void TrackBlocked(float actual, float dt, bool planted, float headOn, ref float shown)
+        {
+            bool blocked = !planted && m_groundSpeed > 0.5f && actual < m_groundSpeed * 0.4f && m_controller.isGrounded && m_takeoff < 0f;
+            m_blockedFor = blocked ? m_blockedFor + dt : 0f;
+            if (!blocked) return;
+            // the legs follow the ground that is really being covered, not the pace being asked for
+            shown = Mathf.Min(shown, actual + 0.2f);
+            // a glance along a shop front or awning post is not a bump (San Andreas only rocks back on a head-on hit)
+            if (m_groundSpeed > 3.5f && m_blockedFor >= BumpAfter && Time.time >= m_bumpUntil && headOn > 0.6f)
+            {
+                Bumps++;
+                m_groundSpeed = 0f; m_burst = 0f; Sprinting = false;
+                m_bumpUntil = Time.time + BumpSeconds;
+                m_bumpPushUntil = Time.time + 0.14f;
+                shown = 0f;
+                if (Body != null) Body.PlayBump();
+                if (Game.Instance != null && Game.Instance.Rig != null) Game.Instance.Rig.Jolt(0.9f);
+                Sfx.Play(Sfx.Land, 0.5f);
+            }
+            else if (Time.time < m_bumpUntil) shown = 0f;
+        }
+
+        // ---------- winded (TRV-03): San Andreas stops him dead with his hands on his hips ----------
+        public const float TiredSeconds = 3.6f, TiredLocked = 1.2f;
+        bool m_tired;
+        float m_tiredT;
+        /// <summary>True during the winded pose after a sprint ran out of breath: stands panting, sprint and jump ignored.</summary>
+        public bool Tired => m_tired;
+        public float TiredTime => m_tired ? m_tiredT : 0f;
+
+        void BeginTired()
+        {
+            if (m_tired) return;
+            m_tired = true; m_tiredT = 0f;
+        }
+
+        void UpdateTired(float stick, ref float target, float dt)
+        {
+            if (!m_tired)
+            {
+                if (Body != null && Body.WindedPose > 0f) Body.SetWinded(0f);
+                return;
+            }
+            m_tiredT += dt;
+            Sprinting = false; m_burst = 0f;
+            // the first moments are a gasp; after that pushing the stick walks off (the jog cap stays until breath is back over 30%)
+            bool leave = m_tiredT >= TiredSeconds || (m_tiredT >= TiredLocked && stick > 0.5f);
+            if (leave) { m_tired = false; if (Body != null) Body.SetWinded(0f); return; }
+            target = 0f;
+            if (stick < 0.05f) Breath = Mathf.Min(1f, Breath + dt * 0.2f);   // (with the stick pushed, TargetSpeed already gives it back)
+            if (m_winded && Breath > 0.3f) m_winded = false;
+            if (Body != null) Body.SetWinded(1f);
+        }
+
+        // ---------- jumps and falls (TRV-06, TRV-07) ----------
+        public const float TakeoffSeconds = 0.09f;
+        /// <summary>Health lost per metre fallen beyond the first, so about 14 m kills from full health.</summary>
+        public const float FallFreeMetres = 1.2f, FallDamagePerMetre = 7.7f, TumbleDrop = 4.5f;
+        float m_takeoff = -1f, m_airPeak, m_lastY;
+        /// <summary>The drop of the last landing in metres, the health it cost, and whether it was a hard landing (tests).</summary>
+        public float LastDrop { get; private set; }
+        public float LastFallDamage { get; private set; }
+        public bool LastLandingHard { get; private set; }
+        public int Landings { get; private set; }
+
+        void TrackFall(bool grounded, float fallSpeed)
+        {
+            float y = transform.position.y;
+            if (Mathf.Abs(y - m_lastY) > 3.5f && Time.deltaTime < 0.2f) m_airPeak = y;   // a teleport, not a fall
+            m_lastY = y;
+            if (grounded)
+            {
+                if (!m_wasGrounded && m_airPeak - y > 0.7f) Land(m_airPeak - y);
+                if (Body != null && Body.Tumbling) Body.SetTumble(0f);
+                if (Body != null && Body.DivePose > 0f) Body.SetDive(0f);
+                m_airPeak = y;
+                return;
+            }
+            m_airPeak = Mathf.Max(m_airPeak, y);
+            // over water from a height (a pier, a bridge): a dive, arms overhead, head first; no damage
+            float? surface = Water.Surface(transform.position);
+            bool overWater = surface.HasValue && y > surface.Value + 0.6f && m_airPeak - y > 1.2f && fallSpeed < -3.5f;
+            if (Body != null) Body.SetDive(overWater ? 1f : 0f);
+            // a long fall: the pose is dropped and the body tumbles for the rest of the way down
+            if (Body != null && !overWater && m_airPeak - y > TumbleDrop && fallSpeed < -9f && !Body.Tumbling)
+                Body.SetTumble(300f);
+        }
+
+        void Land(float drop)
+        {
+            Landings++;
+            LastDrop = drop;
+            LastFallDamage = Mathf.Max(0f, drop - FallFreeMetres) * FallDamagePerMetre;
+            LastLandingHard = drop >= 1.5f;
+            if (Body != null) { Body.SetTumble(0f); Body.PlayLanding(LastLandingHard); }
+            if (LastFallDamage > 0f)
+            {
+                health -= LastFallDamage;
+                if (health <= 0f) { LastHit = transform.forward * 1.5f + Vector3.down * 1f; if (Body != null) Body.SnapUpright(); }   // crumples where he falls, no balloon
+                Sfx.Play(Sfx.Crash, Mathf.Clamp01(0.3f + LastFallDamage / 80f));
+            }
+            if (Game.Instance != null && Game.Instance.Rig != null && drop > 1.5f) Game.Instance.Rig.Jolt(Mathf.Clamp(drop * 0.25f, 0.4f, 2.5f));
+            if (drop >= 1.5f) m_bumpUntil = Mathf.Max(m_bumpUntil, Time.time + Mathf.Clamp(drop * 0.05f, 0.1f, 0.4f));   // a beat of recovery
         }
 
         void Move()
@@ -275,16 +589,28 @@ namespace PalmCity
             else if (locked) target = stick < 0.05f ? 0f : CharacterKit.WalkClipSpeed * 1.1f;   // circling in a fighting stance
             else target = TargetSpeed(stick, sprintHeld, sprintPressed && (Fists == null || !Fists.WantsKick), dt);
             if (committed || locked) { Sprinting = false; Breath = Mathf.Min(1f, Breath + dt * 0.2f); }
+            UpdateTired(stick, ref target, dt);
+            if (Time.time < m_bumpUntil) target = Mathf.Min(target, 1.2f);
 
+            m_stickDir = dir;
+            if (locked || committed) m_skirtUntil = -1f;
+            else dir = SkirtSteer(dir, dt);
             Vector3 forward = transform.forward;
             if (dir.sqrMagnitude > 0.0025f && !locked && !committed)
             {
-                // turn toward the stick; a sharp turn sheds speed first (the weight of the body)
+                // turn toward the stick. A sharp change turns the body into the new heading (San Andreas) without
+                // a dead stop: a 90° cut keeps SharpTurnKeep of the pace in an arc; an about-face sheds more.
+                // The planted foot must not skate (trav7: 2.5 m/s slide at 90°+ off).
                 float off = Vector3.Angle(forward, dir);
-                target *= Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(70f, 170f, off));
+                float keep = off <= 90f
+                    ? Mathf.Lerp(1f, SharpTurnKeep, Mathf.InverseLerp(35f, 90f, off))
+                    : Mathf.Lerp(SharpTurnKeep, 0.15f, Mathf.InverseLerp(90f, 160f, off));
+                target *= keep;
                 float rate = m_groundSpeed < CharacterKit.RunClipSpeed
                     ? Mathf.Lerp(WalkTurn, JogTurn, Mathf.InverseLerp(CharacterKit.WalkClipSpeed, CharacterKit.RunClipSpeed, m_groundSpeed))
                     : Mathf.Lerp(JogTurn, SprintTurn, Mathf.InverseLerp(CharacterKit.RunClipSpeed, sprintSpeed, m_groundSpeed));
+                if (off > 45f)
+                    rate = Mathf.Lerp(rate, PivotTurn, Mathf.InverseLerp(45f, 90f, off));
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), rate * dt);
             }
             else if (locked && Fists.Target != null)
@@ -302,26 +628,61 @@ namespace PalmCity
             if (m_controller.isGrounded)
             {
                 m_verticalSpeed = -1f;
-                if (GameInput.JumpDown && !locked)
-                    m_verticalSpeed = jumpSpeed;
+                if (m_takeoff >= 0f)
+                {
+                    // the knee comes up and the arms swing before the feet leave the ground
+                    m_takeoff -= dt;
+                    if (Body != null) Body.SetTakeoff(1f);
+                    if (m_takeoff < 0f)
+                    {
+                        m_verticalSpeed = jumpSpeed;
+                        if (Body != null) Body.SetTakeoff(0f);
+                    }
+                }
+                else if (GameInput.JumpDown && !locked && !m_tired)
+                {
+                    m_takeoff = TakeoffSeconds;
+                    if (Body != null) Body.SetTakeoff(1f);
+                }
             }
             else
             {
+                if (m_takeoff >= 0f) { m_takeoff = -1f; if (Body != null) Body.SetTakeoff(0f); }
                 m_verticalSpeed -= gravity * dt;
             }
 
             float fallSpeed = m_verticalSpeed;
             Vector3 velocity = heading * m_groundSpeed + Vector3.up * m_verticalSpeed;
+            if (Time.time < m_bumpPushUntil) velocity += -transform.forward * 1.6f;
+            Vector3 before = transform.position;
             m_controller.Move(velocity * dt);
+            float headOn = 1f;
+            Vector3 wantFlat = heading; wantFlat.y = 0f;
+            Vector3 slid = SlideAlong(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt, out headOn);
+            if (slid.sqrMagnitude > 0.0001f && !locked && !committed)
+            {
+                Vector3 alongH = slid; alongH.y = 0f;
+                if (alongH.sqrMagnitude > 0.0001f)
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(alongH.normalized), 520f * dt);
+            }
+            Vector3 moved = transform.position - before; moved.y = 0f;
+            float actualSpeed = dt > 0f ? moved.magnitude / dt : 0f;
+            float shownSpeed = m_groundSpeed;
+            TrackBlocked(actualSpeed, dt, locked || committed, headOn, ref shownSpeed);
+            // a blocked walk should idle or shuffle at the speed really covered, never a T-pose or a full run into the wall
+            if (headOn > 0.45f && actualSpeed < m_groundSpeed * 0.5f)
+                shownSpeed = Mathf.Min(shownSpeed, Mathf.Max(actualSpeed, slid.sqrMagnitude > 0.0001f ? 1.6f : 0f));
 
             // footsteps while moving on the ground, and a thump when landing
-            bool grounded = m_controller.isGrounded;
+            bool grounded = m_controller.isGrounded
+                || (m_verticalSpeed > -2.5f && Physics.Raycast(transform.position + Vector3.up * 0.25f, Vector3.down, 0.55f, ~0, QueryTriggerInteraction.Ignore));
             if (grounded && !m_wasGrounded && fallSpeed < -4f)
                 Sfx.PlayAt("Footsteps/Land", transform.position, 0.6f);
+            TrackFall(grounded, fallSpeed);
             m_wasGrounded = grounded;
 
             if (Body != null)
-                Body.SetMotion(m_groundSpeed, grounded);
+                Body.SetMotion(shownSpeed, grounded);
 
             if (grounded && m_groundSpeed > 0.5f)
             {
@@ -774,10 +1135,13 @@ namespace PalmCity
             // a CharacterController ignores direct position changes unless it is disabled first
             m_controller.enabled = false;
             transform.SetPositionAndRotation(position, rotation);
-            m_controller.enabled = true;
+            if (!Wasted) m_controller.enabled = true;
             m_verticalSpeed = 0f;
             m_groundSpeed = 0f;
             m_burst = 0f;
+            m_airPeak = position.y; m_lastY = position.y; m_wasGrounded = true; m_takeoff = -1f; m_blockedFor = 0f; m_bumpUntil = 0f; m_tired = false;
+            if (Traverse != null) Traverse.Cancel();
+            if (Body != null) { Body.SetTumble(0f); Body.SetTakeoff(0f); Body.SetWinded(0f); }
             if (Swim != null) Swim.Reset();
         }
     }

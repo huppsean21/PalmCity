@@ -28,6 +28,11 @@ namespace PalmCity
         public static bool OnlyCover { get; private set; }
         /// <summary>True when the request asked only for car-vs-pedestrian impact checks (DMG-09).</summary>
         public static bool OnlyPedHit { get; private set; }
+        /// <summary>The movement and melee checks of this lane ("trav" or "trav.bump,trav.vault"...): bump, camera, tired, jump, fall, vault, climb, dodge, punch, swim.</summary>
+        public static bool OnlyTrav { get; private set; }
+        static string s_travRequest = "";
+        /// <summary>True when the request asked only for the movement reel (one clip per mechanic, DevLog/video_*).</summary>
+        public static bool OnlyReel { get; private set; }
 
         /// <summary>
         /// Checks for the request file and removes it, so the test runs once and never
@@ -62,6 +67,10 @@ namespace PalmCity
                 OnlyPedHit = request.Contains("pedhit");
                 // "tour": the recorded integration review session; "perf": the same session unrecorded, profiled
                 ReadTourRequest(request);
+                // "trav": the traversal, stamina, camera, fall and melee checks (all, or named: trav.vault ...)
+                OnlyTrav = request.Contains("trav");
+                s_travRequest = request;
+                OnlyReel = request.Contains("mvreel");
                 File.Delete(path);
                 IsRequested = true;
             }
@@ -115,7 +124,9 @@ namespace PalmCity
                 GameInput.overrideEnabled = false;
                 yield break;
             }
-            if (Only != null)
+            // the lane modes (trav, mvreel, pedhit, gait, fight, cover, motion) have their own runners below
+            bool laneMode = OnlyTrav || OnlyReel || OnlyPedHit || OnlyGait || OnlyFight || OnlyCover || OnlyMotion;
+            if (Only != null && !laneMode)
             {
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
@@ -149,6 +160,25 @@ namespace PalmCity
             {
                 yield return StartCoroutine(CoverChecks(game, player));
                 yield return StartCoroutine(PlayerStateChecks(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
+            if (OnlyReel && !OnlyTrav)
+            {
+                yield return StartCoroutine(MoveReel(game, player));
+                Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
+                GameInput.overrideEnabled = false;
+                yield break;
+            }
+            if (OnlyTrav)
+            {
+                yield return StartCoroutine(TravelChecks(game, player));
+                if (OnlyPedHit) yield return StartCoroutine(CarHitPedestrianChecks(game, player));
+                // trav + gait: also the stride and arm-swing checks the new poses could disturb
+                if (OnlyGait) { yield return StartCoroutine(GaitChecks(game, player)); yield return StartCoroutine(ArmChecks(game, player)); }
+                // trav + mvreel in one request: the checks first, then the clips, in one Unity run
+                if (OnlyReel) yield return StartCoroutine(MoveReel(game, player));
                 Debug.Log($"SMOKE DONE pass={m_pass} fail={m_fail}");
                 GameInput.overrideEnabled = false;
                 yield break;
@@ -1501,7 +1531,7 @@ namespace PalmCity
             Check("turning round at a jog is snappy, not instant (180 degrees in 0.2-0.6 s)", turn >= 0.2f && turn <= 0.6f && firstFrame < 60f,
                 $"turn={turn:F2}s first frame={firstFrame:F0} deg");
 
-            // breath: tapping flat out runs out, then only a jog until it comes back
+            // breath: tapping flat out runs out; he stops and pants (TRV-03), and only a jog is allowed until breath is back over 30%
             ToTrack(game, player);
             player.RestoreBreath();
             GameInput.overrideMove = new Vector2(0f, 1f);
@@ -1511,18 +1541,19 @@ namespace PalmCity
             while (!player.Winded && Time.time - t0 < 9f) yield return null;
             float windedAfter = Time.time - t0;
             // still tapping: the pace the body is asked for (a wall or car in the way can't hide it)
-            float after = 0f, least = 99f;
-            for (float t = 0f; t < 1.2f; t += Time.deltaTime)
+            float after = 0f; bool pantedSeen = false;
+            for (float t = 0f; t < 2.4f; t += Time.deltaTime)
             {
-                if (t > 0.5f) { after = Mathf.Max(after, player.GroundSpeed); least = Mathf.Min(least, player.GroundSpeed); }
+                if (t > 0.3f && player.Winded) after = Mathf.Max(after, player.GroundSpeed);
+                if (player.Tired && player.Body != null && player.Body.WindedPose > 0.8f) pantedSeen = true;
                 yield return null;
             }
             r[0] = after;
             m_tapping = false;
             GameInput.overrideMove = Vector2.zero;
             GameInput.overrideSprint = false;
-            Check("sprinting uses up breath: flat out it runs out in 3-8 s, then only a jog", player.Winded && windedAfter >= 3f && windedAfter <= 8f
-                && r[0] <= player.walkSpeed + 0.25f && least > player.walkSpeed - 0.5f && !player.Sprinting, $"winded after {windedAfter:F1}s, then {least:F2}-{r[0]:F2} m/s");
+            Check("sprinting uses up breath: flat out it runs out in 3-8 s, then he stops to pant and only a jog is allowed", windedAfter >= 3f && windedAfter <= 8f
+                && r[0] <= player.walkSpeed + 0.25f && pantedSeen && !player.Sprinting, $"winded after {windedAfter:F1}s, pant seen={pantedSeen}, fastest while winded {r[0]:F2} m/s");
             yield return new WaitForSeconds(0.5f);
             player.RestoreBreath();
 
@@ -1552,6 +1583,7 @@ namespace PalmCity
                 Check("a long fall widens the lens and shakes it harder, then it settles on landing (GTA V camera feel)",
                     fovFall > CameraRig.BaseFov + 8f && fovFall <= CameraRig.FallFovMax + 0.01f && shakeFall > 0.3f && Mathf.Abs(game.Rig.Fov - CameraRig.BaseFov) < 1f,
                     $"fall fov peak {fovFall:F1}, shake peak {shakeFall:F2} deg, after landing {game.Rig.Fov:F1}");
+                if (player.Wasted) { player.Revive(); ToTrack(game, player); yield return new WaitForSeconds(0.5f); }
                 player.health = Mathf.Max(player.health, hpFall);
                 if (player.health <= 0f) player.health = player.maxHealth;
 
@@ -1616,6 +1648,7 @@ namespace PalmCity
                     yield return null;
                 }
                 yield return StartCoroutine(CarHitPedestrianChecks(game, player));
+                yield return StartCoroutine(TravelChecks(game, player));
                 yield return StartCoroutine(CoverChecks(game, player));
             }
             TrafficBack(game);
@@ -1634,11 +1667,17 @@ namespace PalmCity
                 yield break;
             }
 
-            for (float wait = 0f; wait < 6f && people.All.Count < 1; wait += Time.deltaTime)
-                yield return null;
+            // people are held off the streets until a test asks for them
+            int pedTargetBefore = people.target;
+            bool pedFrozenBefore = people.frozen;
+            // (pooled people can be in the list but switched off: wait for a live one, spawning if need be)
             Pedestrian ped = null;
-            foreach (Pedestrian p in people.All)
-                if (p != null && p.gameObject.activeInHierarchy) { ped = p; break; }
+            for (float wait = 0f; wait < 12f && ped == null; wait += Time.deltaTime)
+            {
+                foreach (Pedestrian p in people.All)
+                    if (p != null && p.gameObject.activeInHierarchy) { ped = p; break; }
+                if (ped == null) { people.target = Mathf.Max(people.target, 22); people.frozen = false; yield return null; }
+            }
             if (ped == null)
             {
                 Check("a car hitting a pedestrian is tested (a pedestrian is available)", false);
@@ -1661,7 +1700,8 @@ namespace PalmCity
 
             IEnumerator Prep(Vector3 at)
             {
-                if (ped.Dead) ped.Revive();
+                // still down (or dead) from the last trial: stood up again, so each trial hits a standing person
+                if (ped.Dead || ped.Down) { ped.Revive(); ped.HoldPace = true; }
                 ped.GetComponent<Collider>().enabled = true;
                 Place(ped, at, at + Vector3.forward);
                 ped.health = 100f;
@@ -1728,6 +1768,8 @@ namespace PalmCity
                 ped.health = 100f;
                 ped.HoldPace = held;
             }
+            people.target = pedTargetBefore;
+            people.frozen = pedFrozenBefore;
             game.Me.ClearWanted();
             if (game.Me.Stars != starsBefore) game.Me.ClearWanted();
             yield return null;
@@ -1760,16 +1802,24 @@ namespace PalmCity
                 bool cvTook = cv != null && cv.TryTake();
                 yield return new WaitForSeconds(0.7f);
                 Transform cvHeadBone = player.Body.Anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform cvShL = player.Body.Anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform cvShR = player.Body.Anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                Transform cvHipsB = player.Body.Anim.GetBoneTransform(HumanBodyBones.Hips);
                 float cvGap = (cvP.z + 1.1f) - player.transform.position.z;
-                float cvFacing = Vector3.Dot(player.transform.forward, Vector3.forward);
+                float cvAlong = Mathf.Abs(Vector3.Dot(player.transform.forward, Vector3.right));
+                float cvInto = Vector3.Dot(player.transform.forward, Vector3.forward);
+                float cvShCloser = 0f;
+                if (cvShL != null && cvShR != null && cvHipsB != null)
+                    cvShCloser = Mathf.Max(cvShL.position.z, cvShR.position.z) - cvHipsB.position.z;
+                bool cvShoulder = cvAlong > 0.85f && Mathf.Abs(cvInto) < 0.4f && cvShCloser > 0.06f;
                 string cvCrouchState = StateOf(player.Body.Anim);
                 float cvHeadLow = cvHeadBone != null ? cvHeadBone.position.y - cvGround : 9f;
                 Vector3 cvShooter = new Vector3(cvP.x, cvGround + 1.3f, cvP.z + 15f);
                 bool cvShieldLow = cv != null && cv.Shields(cvShooter) && !Cover.Exposed(player, cvShooter);
-                Check("cover: pressing into a low wall crouches behind it, facing it, head below the top, out of the line of fire (GTA V)",
-                    cvTook && cv.InCover && cv.Low && cvGap > 0.3f && cvGap < 0.56f && cvFacing > 0.95f && cvCrouchState == "CrouchIdle"
+                Check("cover: pressing into a low wall crouches behind it, a shoulder to the wall, facing along it, head below the top, out of the line of fire (GTA V)",
+                    cvTook && cv.InCover && cv.Low && cvGap > 0.3f && cvGap < 0.56f && cvShoulder && cvCrouchState == "CrouchIdle"
                     && cvHeadLow < 1.1f && cvShieldLow,
-                    $"took={cvTook} low={(cv != null && cv.Low)} height {(cv != null ? cv.Height : 0f):F2} m gap {cvGap:F2} m facing {cvFacing:F2} state {cvCrouchState} head {cvHeadLow:F2} m up (wall 1.10) shielded={cvShieldLow}");
+                    $"took={cvTook} low={(cv != null && cv.Low)} height {(cv != null ? cv.Height : 0f):F2} m gap {cvGap:F2} m along {cvAlong:F2} into {cvInto:F2} shoulder {cvShCloser:F2} m closer to the wall than the hips, state {cvCrouchState} head {cvHeadLow:F2} m up (wall 1.10) shielded={cvShieldLow}");
 
                 // slide along it (crouch-walking) and stop at its end, still in cover
                 float cvX0 = player.transform.position.x;
@@ -1860,6 +1910,72 @@ namespace PalmCity
                 yield return null;
             }
 
+            // GTA V: wrap around an outside corner onto the next face, still in cover
+            {
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.3f);
+                Cover cv = player.Cover;
+                Vector3 cvP = player.transform.position;
+                float cvGround = cvP.y;
+                GameObject cvBox = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cvBox.name = "Smoke Corner Cover";
+                cvBox.transform.position = new Vector3(cvP.x + 1.0f, cvGround + 1.05f, cvP.z + 2.0f);
+                cvBox.transform.localScale = new Vector3(2f, 2.1f, 2f);
+                Physics.SyncTransforms();
+                player.lookYaw = 0f;
+                bool cvWasOverride = GameInput.overrideEnabled;
+                GameInput.overrideEnabled = true;
+                GameInput.overrideMove = Vector2.zero;
+                player.Teleport(cvP, Quaternion.identity);
+                yield return null;
+                bool cvTook = cv != null && cv.TryTake();
+                yield return new WaitForSeconds(0.5f);
+                Vector3 cvN0 = cv != null ? cv.Normal : Vector3.zero;
+                GameInput.overrideMove = new Vector2(1f, 0f);
+                yield return new WaitForSeconds(2.8f);
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(0.35f);
+                Vector3 cvN1 = cv != null ? cv.Normal : Vector3.zero;
+                Vector3 cvAt = player.transform.position;
+                bool cvWrapped = cvTook && cv.InCover && cvN1.x > 0.7f && cvAt.x > cvP.x + 2.15f && cvAt.z > cvP.z + 1.15f;
+                Check("cover: sliding past the end of a wall wraps around the outside corner onto the next face (GTA V)",
+                    cvWrapped,
+                    $"took={cvTook} in={cv != null && cv.InCover} normal {cvN0} -> {cvN1} pos {cvAt - cvP} (east face at +2 x, +2 z)");
+                if (cv != null) cv.Leave();
+                Destroy(cvBox);
+                GameInput.overrideEnabled = cvWasOverride;
+                GameInput.overrideMove = Vector2.zero;
+                yield return null;
+            }
+
+            // the camera looks through a slim tree that sits between it and the player, but still stops at a wall
+            {
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.2f);
+                Vector3 camP = player.transform.position;
+                if (game.Rig != null) { game.Rig.yaw = 0f; game.Rig.pitch = 14f; game.Rig.fixedDistance = 6f; game.Rig.fixedHeight = 1.6f; }
+                player.lookYaw = 0f;
+                GameObject camTree = Foliage.CreateTree(null, camP + new Vector3(0f, 0f, -2.2f), new System.Random(7), 1.15f);
+                Physics.SyncTransforms();
+                yield return new WaitForSeconds(0.7f);
+                Vector3 camAim = camP + Vector3.up * 1.6f;
+                float camTreeDist = game.Rig != null ? Vector3.Distance(game.Rig.transform.position, camAim) : 0f;
+                if (camTree != null) Destroy(camTree);
+                GameObject camWall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                camWall.name = "Smoke Camera Wall";
+                camWall.transform.position = camP + new Vector3(0f, 1.5f, -2.2f);
+                camWall.transform.localScale = new Vector3(3f, 3f, 0.4f);
+                Physics.SyncTransforms();
+                yield return new WaitForSeconds(0.7f);
+                float camWallDist = game.Rig != null ? Vector3.Distance(game.Rig.transform.position, camAim) : 9f;
+                Destroy(camWall);
+                if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; }
+                Check("the camera looks through thin foliage but still stops at a wall",
+                    camTreeDist > 4.0f && camWallDist < 3.2f && camWallDist > 1.15f,
+                    $"through a tree {camTreeDist:F2} m back (wanted 6); stopped by a wall at {camWallDist:F2} m");
+                yield return null;
+            }
+
             // GTA V deaths: the body goes limp under physics, carried away from the blow, and comes to rest lying down
             {
                 ToTrack(game, player);
@@ -1925,6 +2041,39 @@ namespace PalmCity
                 }
                 rgPeople.target = rgOldTarget;
                 rgPeople.frozen = rgFrozen0;
+            }
+
+            // the player's own death: goes limp, the camera stays on the body, then a delayed wasted respawn
+            {
+                ToTrack(game, player);
+                yield return null;
+                if (player.Cover != null && player.Cover.InCover) player.Cover.Leave();
+                player.health = player.maxHealth;
+                Vector3 pdAt = player.transform.position;
+                Vector3 pdSpawn = game.City.PlayerSpawn;
+                player.LastHit = Vector3.forward * 3.2f + Vector3.up * 0.9f;
+                player.health = 0f;
+                yield return null;
+                yield return null;
+                bool pdDown = player.Wasted && player.Death != null && player.Death.Bodies == 11
+                    && player.Body != null && player.Body.Anim != null && !player.Body.Anim.enabled;
+                Transform pdHips = player.Death != null ? player.Death.Hips : null;
+                Vector3 pdHips0 = pdHips != null ? pdHips.position : pdAt + Vector3.up * 0.9f;
+                for (float t = 0f; t < 1.2f; t += Time.deltaTime) yield return null;
+                Vector3 pdHips1 = pdHips != null ? pdHips.position : pdHips0;
+                float pdAway = Vector3.Dot(pdHips1 - pdHips0, Vector3.forward);
+                float pdDrop = pdHips0.y - pdHips1.y;
+                float pdCam = (game.Rig != null && pdHips != null) ? Vector3.Distance(game.Rig.transform.position, pdHips1) : 99f;
+                float pdWait = Time.time;
+                while (player.Wasted && Time.time - pdWait < 8f) yield return null;
+                bool pdBack = !player.Wasted && player.health == player.maxHealth
+                    && Vector3.Distance(player.transform.position, pdSpawn) < 3f
+                    && player.Death == null
+                    && player.Body != null && player.Body.Anim != null && player.Body.Anim.enabled;
+                if (player.Wasted) game.Respawn("Wasted");
+                Check("the player goes limp under physics when wasted, the camera stays on the body, then they respawn (GTA V)",
+                    pdDown && pdAway > 0.3f && pdAway < 5f && pdDrop > 0.15f && pdCam < 6f && pdBack,
+                    $"down={pdDown} hips carried {pdAway:F2} m, dropped {pdDrop:F2} m, camera {pdCam:F2} m from the hips, respawned={pdBack} at spawn {Vector3.Distance(player.transform.position, pdSpawn):F2} m");
             }
             TrafficBack(game);
         }
@@ -2454,7 +2603,7 @@ namespace PalmCity
                 yield return new WaitForSeconds(1.8f);
                 var armL = new System.Collections.Generic.List<float>(); var armR = new System.Collections.Generic.List<float>();
                 var legL = new System.Collections.Generic.List<float>(); var legR = new System.Collections.Generic.List<float>();
-                float eMin = 999f, eMax = 0f, eSum = 0f, behind = 99f, lean = 0f; int n = 0, nl = 0;
+                float eMin = 999f, eMax = 0f, eSum = 0f, behind = 99f, lean = 0f, abMax = -99f, abSum = 0f; int n = 0, nl = 0;
                 float t0 = Time.time;
                 while (Time.time - t0 < 1.6f)
                 {
@@ -2473,9 +2622,33 @@ namespace PalmCity
                         (left ? legL : legR).Add(ArmSwing.Swing(t.position, k.position, fwd));
                         float e = Vector3.Angle(u.position - l.position, h.position - l.position);
                         eMin = Mathf.Min(eMin, e); eMax = Mathf.Max(eMax, e); eSum += e; n++;
+                        float ab = ArmSwing.Abduction(u.position, l.position, Vector3.Cross(Vector3.up, fwd) * (left ? -1f : 1f));
+                        abMax = Mathf.Max(abMax, ab); abSum += ab;
                         behind = Mathf.Min(behind, Vector3.Dot(h.position - u.position, fwd));
                     }
                 }
+                // the same run with the arm-width limit switched off: the clip's own abduction, so the check below means something
+                ArmSwing.LimitAbduction = false;
+                if (mode == 2) player.SetBreath(1f);   // a tapped sprint would run out of breath over the extra seconds
+                yield return new WaitForSeconds(0.4f);
+                float rawMax = -99f; t0 = Time.time;
+                while (Time.time - t0 < 1.6f)
+                {
+                    if (mode == 2) player.SetBreath(1f);
+                    yield return null;
+                    Vector3 fwdR = Flat(player.transform.forward).normalized;
+                    foreach (bool left in new[] { true, false })
+                    {
+                        Transform u = an.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                        Transform l = an.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                        rawMax = Mathf.Max(rawMax, ArmSwing.Abduction(u.position, l.position, Vector3.Cross(Vector3.up, fwdR) * (left ? -1f : 1f)));
+                    }
+                }
+                ArmSwing.LimitAbduction = true;
+                yield return new WaitForSeconds(0.4f);
+                Debug.Log($"SMOKE INFO: {name} arm abduction without the limit: up to {rawMax:F0} deg from the body's side (limit {ArmSwing.MaxAbduction:F0})");
+                Check($"{name}: the upper arms stay close to the body, never out to the side like a T-pose (San Andreas: elbows in)",
+                    abMax < ArmSwing.MaxAbduction + 6f, $"worst {abMax:F0} deg, mean {abSum / Mathf.Max(1, n):F0} deg from the body's side (want under {ArmSwing.MaxAbduction + 6f:F0}; clip alone {rawMax:F0})");
                 m_tapping = false;
                 GameInput.overrideSprint = false;
                 GameInput.overrideMove = Vector2.zero;
@@ -2530,7 +2703,7 @@ namespace PalmCity
             GameInput.overrideMove = new Vector2(0f, 1f);
             yield return new WaitForSeconds(1.0f);
             GameInput.overrideSprint = true;
-            yield return new WaitForSeconds(4.5f);
+            yield return new WaitForSeconds(2.5f);
             GameInput.overrideSprint = false;
             yield return new WaitForSeconds(1.2f);
             GameInput.overrideMove = Vector2.zero;
@@ -2538,39 +2711,7 @@ namespace PalmCity
             if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; game.Rig.pitch = 14f; }
             Debug.Log($"SMOKE INFO: video sprint {clip0:F1}-{Time.time:F1}s");
 
-            // 2. off a roof: the nearest flat roof 6-25 m up near the street, walking off its edge
-            float clip1 = Time.time;
-            Vector3 roof = Vector3.zero, edgeDir = Vector3.right; bool found = false;
-            Vector3 c0 = player.transform.position;
-            for (int ring = 1; ring < 12 && !found; ring++)
-                for (int k = 0; k < 16 && !found; k++)
-                {
-                    float ang = k * Mathf.PI / 8f;
-                    Vector3 q = c0 + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * ring * 6f;
-                    if (!Physics.Raycast(q + Vector3.up * 90f, Vector3.down, out RaycastHit rh, 120f, ~0, QueryTriggerInteraction.Ignore)) continue;
-                    if (rh.point.y < 6f || rh.point.y > 25f || rh.normal.y < 0.95f) continue;
-                    foreach (Vector3 dir in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
-                    {
-                        // a drop within 8 m in this direction, with 2 m of roof before it
-                        for (float d = 2.5f; d < 8f; d += 0.5f)
-                        {
-                            Vector3 e = rh.point + dir * d;
-                            bool hitLow = Physics.Raycast(e + Vector3.up * 2f, Vector3.down, out RaycastHit eh, 60f, ~0, QueryTriggerInteraction.Ignore);
-                            if (!hitLow || eh.point.y < rh.point.y - 5f) { roof = rh.point + dir * (d - 2.5f); edgeDir = dir; found = true; break; }
-                            if (Mathf.Abs(eh.point.y - rh.point.y) > 0.3f) break;
-                        }
-                        if (found) break;
-                    }
-                }
-            if (!found) roof = c0 + Vector3.up * 14f;
-            FaceYaw(game, player, roof + Vector3.up * 0.15f, Quaternion.LookRotation(edgeDir).eulerAngles.y);
-            yield return new WaitForSeconds(1.0f);
-            GameInput.overrideMove = new Vector2(0f, 1f);
-            float fallT = Time.time;
-            while (Time.time - fallT < 6f && !(Time.time - fallT > 1f && player.IsGrounded && player.transform.position.y < roof.y - 3f)) yield return null;
-            GameInput.overrideMove = Vector2.zero;
-            yield return new WaitForSeconds(1.5f);
-            Debug.Log($"SMOKE INFO: video fall from {(found ? "a roof" : "the air (no roof found)")} at {roof.y:F1} m, {clip1:F1}-{Time.time:F1}s");
+            // 2. roof fall skipped in this short reel (shown in v2)
 
             // 3. a fist fight: a combo into someone in front, then punches into someone's back
             float clip2 = Time.time;
@@ -2624,13 +2765,12 @@ namespace PalmCity
             if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; game.Rig.pitch = 14f; }
             Debug.Log($"SMOKE INFO: video fight with {two.Count} people, {clip2:F1}-{Time.time:F1}s");
 
-            // 3b. cover: into a low wall, slide along it, rise and shoot over it; then lean out of a high wall
+            // 3b. cover: a shoulder to the wall, slide, and wrap around an outside corner; then lean out and shoot
             float clipC = Time.time;
             {
                 ToTrack(game, player);
                 yield return null;
                 Vector3 vp = player.transform.position;
-                // keep passers-by out of the shot: hold the crowd still and move anyone close to 30 m away
                 bool vFrozen = people.frozen;
                 people.frozen = true;
                 foreach (Pedestrian pp in people.All)
@@ -2640,110 +2780,51 @@ namespace PalmCity
                         if (away.sqrMagnitude < 0.01f) away = Vector3.back;
                         Place(pp, vp + away.normalized * 30f, vp);
                     }
-                GameObject vLow = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                vLow.name = "Video Low Cover";
-                vLow.transform.position = new Vector3(vp.x, vp.y + 0.55f, vp.z + 1.3f);
-                vLow.transform.localScale = new Vector3(3f, 1.1f, 0.4f);
-                GameObject vHigh = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                vHigh.name = "Video High Cover";
-                vHigh.transform.position = new Vector3(vp.x + 5f, vp.y + 1.3f, vp.z + 1.3f);
-                vHigh.transform.localScale = new Vector3(2f, 2.6f, 0.4f);
+                GameObject vBox = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                vBox.name = "Video Corner Cover";
+                vBox.transform.position = new Vector3(vp.x + 1.0f, vp.y + 1.3f, vp.z + 2.0f);
+                vBox.transform.localScale = new Vector3(2f, 2.6f, 2f);
                 Physics.SyncTransforms();
                 player.lookYaw = 0f;
-                if (game.Rig != null) { game.Rig.yaw = 35f; game.Rig.pitch = 12f; game.Rig.fixedDistance = 3.2f; game.Rig.fixedHeight = 1.2f; }
+                // three-quarter view, far enough that a street tree can't eat the shot (camera ignores thin foliage anyway)
+                if (game.Rig != null) { game.Rig.yaw = 40f; game.Rig.pitch = 10f; game.Rig.fixedDistance = 4.2f; game.Rig.fixedHeight = 1.25f; }
                 game.Arms.Give(Weapons.Kind.Pistol, 40);
-                yield return new WaitForSeconds(0.5f);
+                yield return new WaitForSeconds(0.4f);
                 player.Cover.TryTake();
-                yield return new WaitForSeconds(1.0f);
+                yield return new WaitForSeconds(0.9f);
                 GameInput.overrideMove = new Vector2(1f, 0f);
-                yield return new WaitForSeconds(1.0f);
+                yield return new WaitForSeconds(2.4f);
                 GameInput.overrideMove = Vector2.zero;
                 yield return new WaitForSeconds(0.4f);
                 GameInput.overrideAim = true;
                 yield return new WaitForSeconds(0.5f);
                 for (int n = 0; n < 3; n++)
                 {
-                    game.Arms.FireAt(player.transform.position + new Vector3(0f, 1.2f, 14f));
+                    game.Arms.FireAt(player.transform.position + new Vector3(6f, 1.3f, 4f));
                     yield return new WaitForSeconds(0.35f);
                 }
                 GameInput.overrideAim = false;
-                yield return new WaitForSeconds(0.8f);
+                yield return new WaitForSeconds(0.6f);
                 player.Cover.Leave();
-                player.Teleport(new Vector3(vp.x + 5f, vp.y, vp.z), Quaternion.identity);
-                yield return null;
-                player.Cover.TryTake();
-                yield return new WaitForSeconds(0.9f);
-                GameInput.overrideAim = true;
-                yield return new WaitForSeconds(0.7f);
-                for (int n = 0; n < 3; n++)
-                {
-                    game.Arms.FireAt(player.transform.position + new Vector3(0f, 1.3f, 14f));
-                    yield return new WaitForSeconds(0.35f);
-                }
-                GameInput.overrideAim = false;
-                yield return new WaitForSeconds(0.9f);
-                player.Cover.Leave();
-                Destroy(vLow);
-                Destroy(vHigh);
+                Destroy(vBox);
                 people.frozen = vFrozen;
                 game.Arms.SetAmmo(null);
                 if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; game.Rig.pitch = 14f; }
             }
             Debug.Log($"SMOKE INFO: video cover {clipC:F1}-{Time.time:F1}s");
 
-            // 4. into the sea, a dive, swimming under, and back up through the surface
+            // 4. the player is wasted: goes limp under physics, camera on the body
             float clip3 = Time.time;
-            Swimmer swim = player.Swim;
-            float edge = CityBuilder.CitySize * 0.5f + CityBuilder.BeachWidth;
-            FaceYaw(game, player, new Vector3(20f, 0.1f, -(edge - 3f)), 180f);
-            GameInput.overrideMove = new Vector2(0f, 1f);
-            float t0 = Time.time;
-            while (swim != null && swim.Current != Swimmer.Mode.Surface && Time.time - t0 < 5f) yield return null;
-            yield return new WaitForSeconds(2.0f);
-            if (swim != null)
-            {
-                swim.Dive();
-                GameInput.overrideHandbrake = true;
-                yield return new WaitForSeconds(3.0f);
-                GameInput.overrideHandbrake = false;
-                GameInput.overrideMove = new Vector2(0f, 0.4f);
-                t0 = Time.time;
-                while (swim.Current == Swimmer.Mode.Under && Time.time - t0 < 8f) yield return null;
-                GameInput.overrideMove = new Vector2(0f, 1f);
-                yield return new WaitForSeconds(2.0f);
-            }
-            GameInput.overrideMove = Vector2.zero;
-            Debug.Log($"SMOKE INFO: video swim {clip3:F1}-{Time.time:F1}s, surfaced {(swim != null ? swim.Surfaced : 0)}x");
+            ToTrack(game, player);
+            yield return new WaitForSeconds(0.4f);
+            if (game.Rig != null) { game.Rig.yaw = 90f; game.Rig.pitch = 8f; game.Rig.fixedDistance = 3.6f; game.Rig.fixedHeight = 1.2f; }
+            player.LastHit = player.transform.right * 3.4f + Vector3.up * 1.0f;
+            player.health = 0f;
+            yield return new WaitForSeconds(3.0f);
+            Debug.Log($"SMOKE INFO: video player death {clip3:F1}-{Time.time:F1}s, wasted={player.Wasted}");
             rec.End();
-            {
-                // dark-line hunt: the first surfacing frame's view (1.8 m down, looking a little down, portrait),
-                // normal / without the underside sheet / without post effects / with the near plane pulled in
-                Vector3 dp = player.transform.position;
-                float? dsy = Water.Surface(dp);
-                if (dsy.HasValue)
-                {
-                    Vector3 dl = new Vector3(dp.x + 2.6f, dsy.Value - 1.8f, dp.z), dat = new Vector3(dp.x, dsy.Value - 1.9f, dp.z);
-                    GameObject dUnder = GameObject.Find("Water Underside");
-                    PostFX dfx = Camera.main != null ? Camera.main.GetComponent<PostFX>() : null;
-                    Snapshot("dark_a_normal", dl, dat, 480, 640);
-                    Debug.Log($"SMOKE INFO: dark line a normal: top {m_lastTopLum:F3} bottom {m_lastBottomLum:F3}");
-                    if (dUnder != null) dUnder.SetActive(false);
-                    Snapshot("dark_b_nosheet", dl, dat, 480, 640);
-                    Debug.Log($"SMOKE INFO: dark line b no sheet: top {m_lastTopLum:F3}");
-                    if (dUnder != null) dUnder.SetActive(true);
-                    if (dfx != null) dfx.enabled = false;
-                    Snapshot("dark_c_nofx", dl, dat, 480, 640);
-                    Debug.Log($"SMOKE INFO: dark line c no post fx (had {dfx != null}): top {m_lastTopLum:F3}");
-                    if (dfx != null) dfx.enabled = true;
-                    float dnear = Camera.main.nearClipPlane;
-                    Camera.main.nearClipPlane = 0.02f;
-                    Snapshot("dark_d_near", dl, dat, 480, 640);
-                    Camera.main.nearClipPlane = dnear;
-                    Debug.Log($"SMOKE INFO: dark line d near 0.02: top {m_lastTopLum:F3}");
-                    Snapshot("dark_e_land", dl, dat, 1280, 720);
-                    Debug.Log($"SMOKE INFO: dark line e landscape: top {m_lastTopLum:F3}");
-                }
-            }
+            if (player.Wasted) game.Respawn("Wasted");
+            if (game.Rig != null) { game.Rig.fixedDistance = 0f; game.Rig.fixedHeight = 0f; game.Rig.pitch = 14f; }
             Debug.Log($"SMOKE INFO: video {rec.Frames} frames at {rec.fps} fps ({rec.Frames / (float)rec.fps:F1} s)");
             game.Heat.calm = wasCalm;
         }
@@ -3298,16 +3379,21 @@ namespace PalmCity
         }
 
         /// <summary>The player at a slow walk, a run and a sprint, then a pedestrian walking: foot slide and hip twist.</summary>
+        static bool GaitWants(string section) => s_travRequest == null || !s_travRequest.Contains("gait.") || s_travRequest.Contains("gait." + section);
+
         IEnumerator GaitChecks(Game game, PlayerController player)
         {
-            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            FaceYaw(game, player, game.City.PlayerSpawn, 0f);   // camera and look yaw too: the stick is camera-relative (trav7: the car walk left them pointing at a door)
             yield return new WaitForSeconds(0.5f);
             var results = new System.Text.StringBuilder();
             float worst = 0f, worstSide = 0f, worstYaw = 0f;
-            bool sideOk = true, slideOk = true;
+            bool sideOk = true, slideOk = true, windowOk = true;
+            var windowResults = new System.Text.StringBuilder();
             foreach (var (name, stick, sprint) in new[] { ("walk", 0.3f, false), ("run", 1f, false), ("sprint", 1f, true), ("sprint tapped", 1f, true) })
             {
-                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                // the long road, not PlayerSpawn: a sprint covers ~25 m, and ticket 133's last 1.6 s window
+                // at the spawn crept to 0.37 with the body already aligned (sideways 0)
+                ToTrack(game, player);
                 player.RestoreBreath();
                 GameInput.overrideMove = new Vector2(0f, stick);
                 GameInput.overrideSprint = sprint;
@@ -3317,16 +3403,47 @@ namespace PalmCity
                 GaitOf(player).Restart();
                 Vector3 p0 = player.transform.position;
                 float t0 = Time.time;
-                yield return new WaitForSeconds(1.6f);
+                // where the stick points against where the body faces, and what stands on the straight line ahead (trav7's
+                // sprint slid because the stick pointed away from the body; this makes any repeat visible)
+                {
+                    Vector3 stickDir = Quaternion.Euler(0f, player.lookYaw, 0f) * Vector3.forward;
+                    float turnNeeded = Vector3.Angle(player.transform.forward, stickDir);
+                    string ahead = "clear";
+                    if (Physics.SphereCast(p0 + Vector3.up * 0.9f, 0.3f, stickDir, out RaycastHit ah, 40f, ~0, QueryTriggerInteraction.Ignore))
+                        ahead = $"{ah.collider.name} at {ah.distance:F1} m";
+                    Debug.Log($"SMOKE INFO: gait player {name} start: look yaw {player.lookYaw:F0}, rig yaw {(game.Rig != null ? game.Rig.yaw : 0f):F0}, body turn needed {turnNeeded:F0} deg; ahead on the stick line: {ahead}");
+                }
+                // a run and a sprint are measured over twice the footfalls (3.2 s); a tapped sprint (very short stance)
+                // is held until a planted-foot sample lands, up to 6.4 s. The limits are unchanged.
+                float hold = name == "sprint tapped" ? 6.4f : name == "run" || name == "sprint" ? 3.2f : 1.6f;
+                // Tapping drains breath about twice as fast as holding: from full it ran out ~2.7 s into the 6.4 s hold
+                // (ticket 99), so the worst window (0.70 @ 3.6 s) was the winded stop and the walk-off, not the sprint;
+                // the "tapped" clip speed (3.51 m/s per 1x) came from those few planted samples. Keep the breath topped up
+                // so the whole window is tapped sprinting; the winded stop is measured on its own below (info).
+                bool wentTired = false; float shownSum = 0f; int shownN = 0;
+                for (float th = 0f; th < hold; th += Time.deltaTime)
+                {
+                    if (tapped) player.SetBreath(1f);
+                    wentTired |= player.Tired;
+                    if (player.Body != null) { shownSum += player.Body.Speed; shownN++; }
+                    yield return null;
+                }
+                if (tapped) Debug.Log($"SMOKE INFO: gait tapped sprint held tapping for {hold:F1} s: went tired={wentTired}, mean shown speed={(shownN > 0 ? shownSum / shownN : 0f):F2} m/s, burst={player.Burst:F2}");
                 float pace = Vector3.Distance(p0, player.transform.position) / Mathf.Max(0.1f, Time.time - t0);
                 m_tapping = false;
+                Debug.Log($"SMOKE INFO: gait player {name} covered {Vector3.Distance(p0, player.transform.position):F1} m in {Time.time - t0:F1} s (mean {pace:F2} m/s); body turned {Vector3.Angle(Quaternion.Euler(0f, player.lookYaw, 0f) * Vector3.forward, player.transform.forward):F0} deg off the stick at the end");
                 // a planted foot may roll a little sideways: under 0.25 m/s, or 8% of the pace at a sprint
+                float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out float avgSlide, out int nWin, out float winAt, out string perWin);
+                Debug.Log($"SMOKE INFO: gait player {name} windows (start s=slide): {perWin}");
                 float slide = GaitOf(player).Measure(out string detail, out float side, out float yaw);
                 Debug.Log($"SMOKE INFO: gait player {name}: slide={slide:F2} | {detail}");
                 results.Append($"{name}={slide:F2} ");
                 // walk and run are measured over plenty of footfalls: held to 10%; sprint (few footfalls) to 25%
                 float limit = name.StartsWith("sprint") ? 0.25f : 0.10f;
                 slideOk &= slide >= 0f && slide < limit;
+                // and no single 1.6 s window may skate more than the limit either (an average can hide a bad stride)
+                windowOk &= worstWin >= 0f && worstWin < limit;
+                windowResults.Append($"{name}={worstWin:F2}@{winAt:F1}s/{nWin} ");
                 worst = slide < 0f ? 9f : Mathf.Max(worst, slide);
                 // a sprinting foot is down for only ~11% of the window, too little to read sideways drift reliably
                 // (it reads 0.4 to 1.8 m/s run to run), so sideways drift is judged at walk and run
@@ -3338,13 +3455,33 @@ namespace PalmCity
             }
             GameInput.overrideMove = Vector2.zero;
             GameInput.overrideSprint = false;
+            // info only: running out of breath mid tapped sprint (the stop and the walk-off), measured on its own
+            {
+                FaceYaw(game, player, game.City.PlayerSpawn, 0f);
+                player.RestoreBreath();
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                m_tapping = true; StartCoroutine(TapSprint());
+                yield return new WaitForSeconds(1.2f);
+                player.SetBreath(0.05f);
+                float tw = 0f;
+                while (!player.Tired && tw < 3f) { tw += Time.deltaTime; yield return null; }
+                m_tapping = false;
+                GaitOf(player).Restart();
+                yield return new WaitForSeconds(3.2f);
+                float ws = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out float wAvg, out int wN, out float wAt, out string wPer);
+                GaitOf(player).Measure(out string wd, out _, out _);
+                Debug.Log($"SMOKE INFO: gait winded stop from a tapped sprint (tired={player.Tired} after {tw:F1} s): average={wAvg:F2} worst={ws:F2}@{wAt:F1}s/{wN} | {wPer} | {wd}");
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(0.5f);
+                player.RestoreBreath();
+            }
             // diagnosis (info only): the same walk and run with the foot IK off, and where the ground under the run is uneven
             {
                 FootIK fik = player.Body != null && player.Body.Anim != null ? player.Body.Anim.GetComponent<FootIK>() : null;
                 if (fik != null) fik.enabled = false;
                 foreach (var (dn, dstick) in new[] { ("walk", 0.3f), ("run", 1f) })
                 {
-                    player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                    FaceYaw(game, player, game.City.PlayerSpawn, 0f);
                     GameInput.overrideMove = new Vector2(0f, dstick);
                     yield return new WaitForSeconds(0.6f);
                     GaitOf(player).Restart();
@@ -3362,8 +3499,146 @@ namespace PalmCity
                 if (fik != null) fik.enabled = true;
             }
             Check("player steps match ground speed (planted foot slide under 10% at walk and run, 25% at sprint)", slideOk, results.ToString());
+            Check("player steps match ground speed in every 1.6 s window, not just on average (worst window under 10% walk and run, 25% sprint)", windowOk, windowResults.ToString());
             Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift at walk and run)", worstYaw < 10f && sideOk,
                 $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
+
+            // Players sprint wherever they spawn. The measures above use the long road so a clear stride can
+            // be judged; this check keeps the same 0.25 bar at PlayerSpawn, default facing (+z), so a kerb or
+            // shop in the first 25 m cannot be hidden. Ticket 133: last 1.6 s window crept to 0.37 with the
+            // body already aligned — the spawn park's north shop kerb is at z ≈ 16.6 m, facades at z ≈ 20 m.
+            if (GaitWants("spawnSprint"))
+            {
+                FaceYaw(game, player, game.City.PlayerSpawn, 0f);
+                player.RestoreBreath();
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                yield return new WaitForSeconds(0.5f);
+                Vector3 p0 = player.transform.position;
+                Vector3 fwd = Flat(player.transform.forward); if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward; fwd.Normalize();
+                string ahead = "clear";
+                if (Physics.SphereCast(p0 + Vector3.up * 0.9f, 0.3f, fwd, out RaycastHit ah, 40f, ~0, QueryTriggerInteraction.Ignore))
+                    ahead = $"{ah.collider.name} at {ah.distance:F1} m, hit y={ah.point.y:F2}";
+                Debug.Log($"SMOKE INFO: gait spawnSprint start: spawn {p0}, facing {fwd}, ahead {ahead}");
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = true;
+                yield return new WaitForSeconds(0.6f);
+                GaitOf(player).Restart();
+                float t0 = Time.time; Vector3 p1 = player.transform.position;
+                string firstHit = "none"; float hitAt = -1f; float yMin = 99f, yMax = -99f;
+                while (Time.time - t0 < 3.2f)
+                {
+                    Vector3 now = player.transform.position;
+                    if (now.y < yMin) yMin = now.y; if (now.y > yMax) yMax = now.y;
+                    if (firstHit == "none" && Physics.SphereCast(now + Vector3.up * 0.9f, 0.3f, fwd, out RaycastHit hit, 0.8f, ~0, QueryTriggerInteraction.Ignore)
+                        && hit.collider != null && !hit.collider.isTrigger)
+                    {
+                        firstHit = $"{hit.collider.name} at {Vector3.Dot(hit.point - p0, fwd):F1} m, hit y={hit.point.y:F2}";
+                        hitAt = Time.time - t0;
+                    }
+                    yield return null;
+                }
+                Vector3 p2 = player.transform.position;
+                float covered = Vector3.Distance(new Vector3(p1.x, 0f, p1.z), new Vector3(p2.x, 0f, p2.z));
+                float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out _, out int nWin, out float winAt, out string perWin);
+                float slide = GaitOf(player).Measure(out string detail, out _, out _);
+                Debug.Log($"SMOKE INFO: gait spawnSprint: covered {covered:F1} m in 3.2 s, y {yMin:F2}..{yMax:F2}, first solid {firstHit} (t={(hitAt < 0f ? -1f : hitAt):F2} s), slide={slide:F2} window={worstWin:F2}@{winAt:F1}s/{nWin} | {perWin} | {ahead} | {detail}");
+                Check("Sprint: from PlayerSpawn facing the default way, planted-foot slide stays under 25% (including every 1.6 s window)",
+                    slide >= 0f && slide < 0.25f && worstWin >= 0f && worstWin < 0.25f,
+                    $"slide={slide:F2} window={worstWin:F2}@{winAt:F1}s; covered {covered:F1} m; ahead {ahead}; first solid {firstHit}");
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                yield return new WaitForSeconds(0.3f);
+            }
+
+            // a sprint that starts with the stick well off facing: San Andreas turns into the new heading in an arc
+            if (GaitWants("sprintturn"))
+            {
+                var turnDetail = new System.Text.StringBuilder();
+                bool turnFaceOk = true, turnSlideOk = true, turnKeepOk = true;
+                float floor = CharacterKit.SprintClipSpeed * PlayerController.SharpTurnKeep;
+                foreach (float offDeg in new[] { 90f, 160f })
+                {
+                    ToTrack(game, player);
+                    player.RestoreBreath();
+                    GameInput.overrideMove = Vector2.zero;
+                    GameInput.overrideSprint = false;
+                    // body faces off the road, stick (look yaw 0) points down the long straight so the sprint after the
+                    // turn has a clear run, not a shop front a few metres to the side
+                    player.Teleport(player.transform.position, Quaternion.Euler(0f, offDeg, 0f));
+                    player.lookYaw = 0f;
+                    if (game.Rig != null) game.Rig.yaw = 0f;
+                    yield return new WaitForSeconds(0.4f);
+                    Vector3 stickDir = Vector3.forward;
+                    float startedOff = Vector3.Angle(Flat(player.transform.forward), stickDir);
+                    GaitOf(player).Restart();
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    GameInput.overrideSprint = true;
+                    float t0 = Time.time, facedAt = -1f, below = 0f, minSp = 99f;
+                    while (Time.time - t0 < 3.2f)
+                    {
+                        float ang = Vector3.Angle(Flat(player.transform.forward), stickDir);
+                        if (facedAt < 0f && ang <= 20f) facedAt = Time.time - t0;
+                        float sp = player.GroundSpeed;
+                        if (sp < minSp) minSp = sp;
+                        if (sp < floor) below += Time.deltaTime;
+                        yield return null;
+                    }
+                    float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out _, out int nWin, out float winAt, out string perWin);
+                    float slide = GaitOf(player).Measure(out string detail, out _, out _);
+                    bool faced = facedAt >= 0f && facedAt <= 0.6f;
+                    bool slides = slide >= 0f && slide < 0.25f && worstWin >= 0f && worstWin < 0.25f;
+                    bool kept = offDeg != 90f || below <= 0.3f;
+                    turnFaceOk &= faced;
+                    turnSlideOk &= slides;
+                    turnKeepOk &= kept;
+                    Debug.Log($"SMOKE INFO: gait sprintturn {offDeg:F0} deg: started {startedOff:F0} deg off, faced the stick at {(facedAt < 0f ? -1f : facedAt):F2} s, below {floor:F2} m/s for {below:F2} s (min {minSp:F2}), slide={slide:F2} window={worstWin:F2}@{winAt:F1}s/{nWin} | {perWin} | {detail}");
+                    turnDetail.Append($"[{offDeg:F0} deg: started {startedOff:F0} off, faced at {(facedAt < 0f ? -1f : facedAt):F2} s, below {below:F2} s, slide={slide:F2}, window={worstWin:F2}] ");
+                    GameInput.overrideMove = Vector2.zero;
+                    GameInput.overrideSprint = false;
+                    yield return new WaitForSeconds(0.3f);
+                }
+                // a 90° cut mid-sprint, already up to speed: keep the arc (not a plant). Short window so a sideways
+                // run off the lane is measured before a facade, not for 3 s into a wall.
+                {
+                    ToTrack(game, player);
+                    player.RestoreBreath();
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    GameInput.overrideSprint = true;
+                    yield return new WaitForSeconds(1.2f);
+                    GaitOf(player).Restart();
+                    float pre = player.GroundSpeed;
+                    player.lookYaw = 90f;
+                    if (game.Rig != null) game.Rig.yaw = 90f;
+                    Vector3 stickDir = Quaternion.Euler(0f, 90f, 0f) * Vector3.forward;
+                    float t0 = Time.time, facedAt = -1f, below = 0f, minSp = 99f;
+                    while (Time.time - t0 < 1.0f)
+                    {
+                        float ang = Vector3.Angle(Flat(player.transform.forward), stickDir);
+                        if (facedAt < 0f && ang <= 20f) facedAt = Time.time - t0;
+                        float sp = player.GroundSpeed;
+                        if (sp < minSp) minSp = sp;
+                        if (sp < floor) below += Time.deltaTime;
+                        yield return null;
+                    }
+                    float slide = GaitOf(player).Measure(out string detail, out _, out _);
+                    bool faced = facedAt >= 0f && facedAt <= 0.6f;
+                    bool slides = slide >= 0f && slide < 0.25f;
+                    bool kept = below <= 0.3f;
+                    turnFaceOk &= faced;
+                    turnSlideOk &= slides;
+                    turnKeepOk &= kept;
+                    Debug.Log($"SMOKE INFO: gait sprintturn mid-sprint 90 deg: pre {pre:F2} m/s, faced the stick at {(facedAt < 0f ? -1f : facedAt):F2} s, below {floor:F2} m/s for {below:F2} s (min {minSp:F2}), slide={slide:F2} | {detail}");
+                    turnDetail.Append($"[mid-sprint 90: pre {pre:F2}, faced at {(facedAt < 0f ? -1f : facedAt):F2} s, below {below:F2} s, slide={slide:F2}] ");
+                    GameInput.overrideMove = Vector2.zero;
+                    GameInput.overrideSprint = false;
+                    yield return new WaitForSeconds(0.3f);
+                }
+                Check("Sprint: starting with the stick 90 or 160 degrees off facing, the body turns to the stick within 0.6 s (within 20 deg) and planted-foot slide stays under 25%; at 90° a sprinting cut keeps at least 40% of sprint speed except for 0.3 s",
+                    turnFaceOk && turnSlideOk && turnKeepOk, turnDetail.ToString());
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.2f);
+            }
 
             // a pedestrian walking a pavement
             Pedestrians people = game.People;
@@ -3408,7 +3683,7 @@ namespace PalmCity
         IEnumerator CrowdSpeed(Game game, PlayerController player)
         {
             Pedestrians people = game.People;
-            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            FaceYaw(game, player, game.City.PlayerSpawn, 0f);
             var cops = new System.Collections.Generic.List<PoliceCar>();
             for (int i = 0; i < 4; i++)
             {

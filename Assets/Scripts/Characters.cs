@@ -36,6 +36,19 @@ namespace PalmCity
         // and held sprint 6.7. Each clip plays at the rate (CharacterImport.ClipRate, measured from its planted
         // feet) that makes its steps cover exactly that, so steps match the ground speed
         public const float WalkClipSpeed = 1.6f, RunClipSpeed = 5.7f, SprintClipSpeed = 6.7f;
+        /// <summary>How fast the jog clip really carries a planted foot back (measured 4.75-5.5 m/s by the gait check,
+        /// not the 5.7 the blend tree is keyed to), so the jog plays a little fast to keep the feet from skating.</summary>
+        public const float RunClipGround = 5.1f;
+
+        /// <summary>The ground speed the blended walk, jog and sprint clips really carry the feet at when the speed
+        /// parameter is <paramref name="speed"/> (the clips' own speeds, with the jog's measured value).</summary>
+        public static float ClipGroundSpeed(float speed)
+        {
+            if (speed <= WalkClipSpeed) return Mathf.Max(speed, 0.01f);
+            if (speed <= RunClipSpeed) return Mathf.Lerp(WalkClipSpeed, RunClipGround, Mathf.InverseLerp(WalkClipSpeed, RunClipSpeed, speed));
+            if (speed <= SprintClipSpeed) return Mathf.Lerp(RunClipGround, SprintClipSpeed, Mathf.InverseLerp(RunClipSpeed, SprintClipSpeed, speed));
+            return SprintClipSpeed;
+        }
 
         public static readonly int SpeedId = Animator.StringToHash("Speed");
         public static readonly int GroundedId = Animator.StringToHash("Grounded");
@@ -328,6 +341,46 @@ namespace PalmCity
                 body = Body.position, facing = Body.rotation, dt = Time.deltaTime,
                 hipYaw = Vector3.SignedAngle(travel, hipsForward, Vector3.up),
             });
+        }
+
+        /// <summary>
+        /// The worst slide over any window of windowSeconds, stepping by stepSeconds through the recording (a stride
+        /// that skates for half a second must not hide inside a good average). Windows with too little contact to
+        /// read are skipped; returns -1 if none could be read. average is the slide over the whole recording.
+        /// </summary>
+        public float MeasureWorstWindow(float windowSeconds, float stepSeconds, out float average, out int windows, out float startAt)
+            => MeasureWorstWindow(windowSeconds, stepSeconds, out average, out windows, out startAt, out _);
+
+        /// <summary>As above, with every window's slide listed ("0.0=0.03 0.4=0.05 ...", "-" where unreadable).</summary>
+        public float MeasureWorstWindow(float windowSeconds, float stepSeconds, out float average, out int windows, out float startAt, out string perWindow)
+        {
+            var list = new System.Text.StringBuilder();
+            average = Measure(out _, out _, out _); windows = 0; startAt = 0f;
+            var all = new List<Sample>(m_samples);
+            float worst = -1f, t0 = 0f, tAll = 0f;
+            foreach (Sample x in all) tAll += x.dt;
+            try
+            {
+                for (float t = 0f; t + windowSeconds <= tAll + 0.001f; t += stepSeconds)
+                {
+                    m_samples.Clear();
+                    float acc = 0f;
+                    foreach (Sample x in all)
+                    {
+                        if (acc >= t && acc < t + windowSeconds) m_samples.Add(x);
+                        acc += x.dt;
+                    }
+                    float w = Measure(out _, out _, out _);
+                    list.Append(w < 0f ? $"{t:F1}=- " : $"{t:F1}={w:F2} ");
+                    if (w < 0f) continue;
+                    windows++;
+                    if (w > worst) { worst = w; t0 = t; }
+                }
+            }
+            finally { m_samples.Clear(); m_samples.AddRange(all); }
+            perWindow = list.ToString().TrimEnd();
+            startAt = t0;
+            return worst;
         }
 
         /// <summary>
