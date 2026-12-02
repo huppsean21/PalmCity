@@ -61,8 +61,16 @@ namespace PalmCity
             Vector3 side = Vector3.Cross(Vector3.up, toCam);
             m_fill.transform.position = chest + toCam * 1.3f + side * 0.5f + Vector3.up * 0.55f;
             m_rim.transform.position = chest - toCam * 1.1f - side * 0.3f + Vector3.up * 0.9f;
-            m_fill.intensity = fillIntensity * m_level;
-            m_rim.intensity = rimIntensity * m_level;
+            // under a street lamp the lamp already lights the character: ease the fill off so it does not blow out to white
+            float nearLamp = 1e9f;
+            foreach (Vector3 q in StreetLights.Bulbs)
+            {
+                float dx = q.x - chest.x, dz = q.z - chest.z, d2 = dx * dx + dz * dz;
+                if (d2 < nearLamp) nearLamp = d2;
+            }
+            float lampEase = Mathf.Lerp(0.35f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 14f, Mathf.Sqrt(nearLamp))));
+            m_fill.intensity = fillIntensity * m_level * lampEase;
+            m_rim.intensity = rimIntensity * m_level * lampEase;
         }
     }
 }

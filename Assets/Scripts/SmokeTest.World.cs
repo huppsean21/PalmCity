@@ -734,8 +734,8 @@ namespace PalmCity
                 Renderer[] myMeshes = player.GetComponentsInChildren<Renderer>();
                 float noonFrame = -1f;
                 // the playtest's worst frame (luma 0.089): an unlit country field at midnight, far from any lamp
-                Vector3 countrySpot = Ground(new Vector3(-800f, 0f, 1550f));
-                bool foundCountry = countrySpot.y > 0.2f;
+                Vector3 countrySpot = DistrictSpot(District.Countryside);
+                bool foundCountry = Physics.Raycast(new Vector3(countrySpot.x, 300f, countrySpot.z), Vector3.down, 400f, ~0, QueryTriggerInteraction.Ignore) && NearestLamp(countrySpot) >= 60f;
                 string[] spotNames = { "lit street", "dark road", "unlit country field" };
                 Vector3[] spots = { litSpot, darkSpot, countrySpot };
                 // scenarios: clear noon (the reference), clear midnight and 03:00, then rain at midnight and rain at midday
@@ -747,7 +747,7 @@ namespace PalmCity
                     float hr = hours[sc]; bool rain = rainy[sc];
                     for (int s = 0; s < 3; s++)
                     {
-                        if (s == 2 && !foundCountry) { Check("night visibility: found the country field", false, $"no ground at {countrySpot}"); continue; }
+                        if (s == 2 && !foundCountry) { Check("night visibility: found an unlit country spot", false, $"no ground or a lamp within 60 m at {countrySpot}"); continue; }
                         if (s == 1 && !foundDark) { Check("night visibility: found a dark spot away from the lamps", false, "no open ground 60 m from a lamp"); continue; }
                         if (hr == 13f && s != 0) continue;
                         if (hr == 17f && s == 2) continue;
@@ -785,8 +785,8 @@ namespace PalmCity
                         {
                             // rain is moody but never murky: the road and the character read, and the picture is dimmer than a clear noon
                             float minRoad = hr >= 12f ? 0.14f : 0.06f, minFrame = hr >= 12f ? 0.20f : 0.04f;
-                            Check($"at {hr:00}:00 in rain on a {spotNames[s]} the road and the whole picture are readable, not murky (road at least {minRoad:F2}, frame at least {minFrame:F2}, no darker than a clear noon allows)",
-                                road >= minRoad && frame >= minFrame && (hr != 13f || frame <= noonFrame * 0.92f),
+                            Check($"at {hr:00}:00 in rain on a {spotNames[s]} the road and the whole picture are readable, not murky (road at least {minRoad:F2}, frame at least {minFrame:F2}, no darker than a clear noon allows, and never washed out white above 0.80)",
+                                road >= minRoad && frame >= minFrame && (hr != 13f || frame <= noonFrame * 0.92f) && (hr < 12f || frame <= 0.80f),
                                 $"road={road:F3} frame={frame:F3} noon clear={noonFrame:F3}");
                         }
                         Check($"at {hr:00}:00 {what}on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (pixels differ from the view behind by 0.08+ on average)",

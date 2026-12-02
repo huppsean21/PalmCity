@@ -335,7 +335,7 @@ namespace PalmCity
                     light.spotAngle = 140f;
                     light.innerSpotAngle = 70f;
                     light.range = 28f;
-                    light.intensity = 3.6f;   // a real pool of light on the pavement under every nearby lamp
+                    light.intensity = 1.8f;   // a real pool of light on the pavement under every nearby lamp, not a blown-out white patch (3.6 was)
                     light.color = LampColor;
                     light.shadows = i < 2 ? LightShadows.Soft : LightShadows.None;   // only the two nearest cast shadows
                     light.enabled = false;

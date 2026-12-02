@@ -91,7 +91,7 @@ namespace PalmCity
             Camera cam = Camera.main;
             if (cam != null)
                 WetProbe.transform.position = cam.transform.position + Vector3.up * 0.5f;
-            WetProbe.intensity = Mathf.Lerp(0.6f, 1.25f, Wetness);
+            WetProbe.intensity = Mathf.Lerp(0.6f, 1.0f, Wetness);   // 1.25 turned open wet ground into a white mirror of the sky at 17:00
             if (Time.unscaledTime >= m_nextProbe)
             {
                 m_nextProbe = Time.unscaledTime + 0.2f;
@@ -225,7 +225,7 @@ namespace PalmCity
                 {
                     // the photo sky's exposure is set once when it is built, so scale from that, never compound
                     if (m_skyExposure < 0f || m_sky != sky) { m_sky = sky; m_skyExposure = sky.GetFloat("_Exposure"); }
-                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.30f * RainAmount - 0.25f * StormAmount));
+                    sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.42f * RainAmount - 0.25f * StormAmount));
                 }
                 sky.SetFloat("_Flash", Flash);
                 sky.SetFloat("_HazeAmount", 0.35f + 0.5f * FogAmount + 0.25f * Haze);
