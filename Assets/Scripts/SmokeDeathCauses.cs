@@ -8,7 +8,8 @@ namespace PalmCity
     /// (INT-S1) did not reproduce them on main's old rules (deaths_before: 0 deaths: its drives stayed under 17 m/s and never
     /// met a passing car), so each cause has its own case that FAILS on the old rules and passes on the fix.
     /// D1 a fast ramp/kerb hit must not blow the car up and kill the driver; D2 a car passing a walker must not hurt them
-    /// but one driving at them must; D3 a bike crash must not kill on its own. D1p/D3p are positive controls: a genuinely severe drop still explodes a car and a
+    /// but one driving at them must; D3 a bike crash must not kill on its own; D4 a non-explosive wreck at 1 hp must not
+    /// kill the driver (Explode remains lethal: D1p). D1p/D3p are positive controls: a genuinely severe drop still explodes a car and a
     /// genuinely severe bike crash still kills, so the fixes cannot be passing by switching damage off (D2 already carries its own
     /// control: a car driven at the walker hurts). All on a private deck above the city.
     /// </summary>
@@ -38,6 +39,8 @@ namespace PalmCity
             yield return StartCoroutine(IntSevereDropExplodes(game, player));
             IntIsolate(player);
             yield return StartCoroutine(IntSevereBikeCrashKills(game, player));
+            IntIsolate(player);
+            yield return StartCoroutine(IntWreckDoesNotKillDriver(game, player));
             IntIsolate(player);
         }
 
@@ -238,6 +241,36 @@ namespace PalmCity
             IntIsolate(player);
             player.health = player.maxHealth;
             if (bike != null) Object.Destroy(bike.gameObject);
+            Object.Destroy(floor);
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        // INT-D4: a non-explosive wreck (car health reaches 0; Explode is not called) must not kill the driver.
+        // Crash damage at the wheel already floors at 1 hp. The old Wreck() did a raw health -= 60 after ExitCar,
+        // so a driver already at 1 hp died from a wreck that was not a blast. Explode() remains the lethal path
+        // for occupants (INT-D1p).
+        IEnumerator IntWreckDoesNotKillDriver(Game game, PlayerController player)
+        {
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 deck = Traffic.Node(5, 3) + Vector3.up * 95f;
+            GameObject floor = DeathDeck(deck, new Vector3(40f, 0f, 40f));
+            Car car = Car.Spawn(VehicleClass.Sedan, deck + new Vector3(0f, 0.3f, 0f), Quaternion.identity, 0);
+            yield return new WaitForSeconds(0.5f);
+            player.Teleport(car.ExitPosition, Quaternion.identity);
+            yield return null;
+            player.EnterCar(car);
+            player.health = 1f;
+            int terminals0 = flow.Terminals, respawns0 = game.Respawns;
+            car.Damage(10000f);   // health to 0 -> Wreck(), not Explode()
+            yield return new WaitForSeconds(1.2f);
+            Check("INT-D4 a non-explosive wreck at 1 hp must not kill the driver: they are thrown out hurt, the car is wrecked but not exploded, and they live",
+                player.health >= 1f && flow.Terminals == terminals0 && game.Respawns == respawns0
+                && player.CurrentCar == null && car != null && car.Wrecked && !car.Exploded,
+                $"health={player.health:F1} terminals={flow.Terminals - terminals0} respawns={game.Respawns - respawns0} inCar={player.CurrentCar != null} wrecked={(car != null && car.Wrecked)} exploded={(car != null && car.Exploded)}");
+            IntIsolate(player);
+            player.health = player.maxHealth;
+            if (car != null) Object.Destroy(car.gameObject);
             Object.Destroy(floor);
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return new WaitForSeconds(0.3f);
