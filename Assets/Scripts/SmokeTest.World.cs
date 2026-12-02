@@ -1050,8 +1050,12 @@ namespace PalmCity
                     var ctrlRoot = new GameObject("Brick Controls").transform;
                     Color brickC = new Color(0.55f, 0.30f, 0.22f);
                     foreach (var wl in HouseStyle.Walls) if (wl.kind == HouseStyle.WallKind.Brick) { brickC = wl.color; break; }
-                    GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, new Vector3(-693.5f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.Plain);
-                    GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, new Vector3(-640f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick,
+                    // the fixed spot in the country field was never seen in tickets 213 and 219 (a ray from 11 m out hit something else first, or the
+                    // ground there is not at y=0), so each wall goes on open ground found by a search: flat ground, 36 x 10 x 36 m of free air around it
+                    Vector3 spotA = FindOpenGround(game.City != null ? game.City.PlayerSpawn : Vector3.zero, Vector3.zero, out string spotWhyA);
+                    Vector3 spotB = FindOpenGround(spotA + new Vector3(70f, 0f, 0f), spotA, out string spotWhyB);
+                    GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, spotA + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.Plain);
+                    GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, spotB + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick,
                         Mathf.Max(2f, Mathf.Round(9f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(4f / 3.2f)) / Prims.FacadeWindows);
                     // colliders made this frame report empty bounds and are invisible to raycasts until physics syncs (ticket 213: size 0, nothing seen)
                     Physics.SyncTransforms();
@@ -1063,7 +1067,7 @@ namespace PalmCity
                     Object.Destroy(ctrlRoot.gameObject);
                     Check("brick probe controls: the new size cut accepts a 9 x 4 x 9 m house (the old cut did not), the real brick material passes the unchanged 0.04 bar, and the same colour flat and untextured still fails it",
                         cutAcceptsBoth && !oldCutAccepts && realSeen && realBlocks >= 8 && realStd >= 0.04f && flatSeen && (flatBlocks < 8 || flatStd < 0.04f),
-                        $"new cut accepts={cutAcceptsBoth} old cut accepts={oldCutAccepts}; real brick seen={realSeen} blocks={realBlocks} std={realStd:F3} (min 0.04); flat seen={flatSeen} blocks={flatBlocks} std={flatStd:F3} (must stay under 0.04 or under 8 blocks){realLog}{flatLog}");
+                        $"[control spots: flat {spotWhyA}; real {spotWhyB}] new cut accepts={cutAcceptsBoth} old cut accepts={oldCutAccepts}; real brick seen={realSeen} blocks={realBlocks} std={realStd:F3} (min 0.04); flat seen={flatSeen} blocks={flatBlocks} std={flatStd:F3} (must stay under 0.04 or under 8 blocks){realLog}{flatLog}");
                 }
 
                 // kerbside props: parking meters, mail boxes and rubbish dress the downtown kerbs, so a still is not a blank pavement
@@ -1356,6 +1360,27 @@ namespace PalmCity
 
         /// <summary>Stand 11 m off a face of this collider, look straight at it and measure block (r-b) spread over the brick-coloured blocks.
         /// Returns false when no face can be seen face-on (too narrow, or something stands in the way).</summary>
+        /// <summary>Open, level ground near a start point (a spiral of 30 m steps): a downward ray finds ground with a flat normal, and 36 x 10 x 36 m of air above it is free
+        /// of colliders. Never within 50 m of `avoid` (when given). Falls back to the start point, and says so in `why`.</summary>
+        Vector3 FindOpenGround(Vector3 start, Vector3 avoid, out string why)
+        {
+            for (int ring = 0; ring <= 14; ring++)
+                for (int ix = -ring; ix <= ring; ix++)
+                    for (int iz = -ring; iz <= ring; iz++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(ix), Mathf.Abs(iz)) != ring) continue;
+                        Vector3 q = new Vector3(start.x + ix * 30f, 500f, start.z + iz * 30f);
+                        if (avoid != Vector3.zero && (new Vector2(q.x - avoid.x, q.z - avoid.z)).magnitude < 50f) continue;
+                        if (!Physics.Raycast(q, Vector3.down, out RaycastHit gh, 600f, ~0, QueryTriggerInteraction.Ignore) || gh.normal.y < 0.97f) continue;
+                        Vector3 g = gh.point;
+                        if (Physics.CheckBox(g + new Vector3(0f, 6.5f, 0f), new Vector3(18f, 5f, 18f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
+                        why = $"open ground at {g.x:F0},{g.y:F1},{g.z:F0} (ring {ring}, ground {gh.collider.name})";
+                        return g;
+                    }
+            why = "NO open ground found, used the start point";
+            return start;
+        }
+
         bool BrickFaceProbe(Collider col, out float std, out int blocks, out string log, out bool seen, out Vector3 camPos, out Vector3 facePos)
         {
             std = 0f; blocks = 0; log = ""; seen = false; camPos = Vector3.zero; facePos = Vector3.zero;

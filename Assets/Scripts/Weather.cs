@@ -257,7 +257,7 @@ namespace PalmCity
             // multiply leaves a 0.85 cream plaza near-white. Cap wet albedo by day so pale ground becomes wet-dark (~0.32)
             // while already-dark asphalt (the 17:00 lit street that already looks right) only takes the usual wetDark multiply.
             float dayWet = Mathf.Max(RainAmount, StormAmount) * (1f - night);
-            float wetDark = Mathf.Lerp(0.70f, 0.68f, dayWet);   // wet asphalt is a medium dark grey with a sheen, not black (San Andreas rain roads read ~0.25-0.30)
+            float wetDark = Mathf.Lerp(0.70f, 0.86f, dayWet);   // wet asphalt is a medium grey with a sheen, not black (San Andreas rain roads read ~0.25-0.30). 219 at 0.68 still rendered the road near black (0.124 / 0.133), so by day a wet road only loses ~14% of its dry albedo; pale lots still take paleCap
             float paleCap = Mathf.Lerp(1f, 0.32f, dayWet);
             foreach (var (mat, smooth, color) in Prims.WetMaterials)
             {
