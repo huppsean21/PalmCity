@@ -996,6 +996,20 @@ namespace PalmCity
                 Check("brick does not tile like wallpaper (block red-minus-blue spreads 0.04 or more, median of at least 2 real brick walls with 8 or more brick blocks each, seen face-on)",
                     brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks; {brickAll} brick colliders, old cut {brickOldCut}, new cut {brickCols.Count}, tried {brickTried}:{brickLog}");
 
+                // root cause of "0 brick walls": GlowVariant made an unregistered material copy for every styled facade, so SurfaceOf was false for it
+                // (the part kept its collider but lost its surface identity). Every facade material must know its surface.
+                {
+                    int fm = 0, fmKnown = 0, fmBrick = 0;
+                    foreach (Material fmat in Prims.FacadeMaterials)
+                    {
+                        if (fmat == null) continue;
+                        fm++;
+                        if (Prims.SurfaceOf(fmat, out Surface fs)) { fmKnown++; if (fs == Surface.FacadeBrick) fmBrick++; }
+                    }
+                    Check("every facade material keeps its surface after styling (glow copies are registered, so brick walls are still brick to the probe)",
+                        fm > 0 && fmKnown == fm && fmBrick > 0, $"facade materials={fm} with a known surface={fmKnown} brick={fmBrick}");
+                }
+
                 // controls for the size cut and the bar, run on two walls built here (9 x 4 x 9 m, a one-storey brick house's size, which the old
                 // y>=6 / max>=10 cut threw away): the real brick material must pass the same probe, and the same brick colour on a flat, untextured
                 // wall must still fail it. Both walls stand in the open country field and are removed straight after.

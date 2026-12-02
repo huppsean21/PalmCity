@@ -48,6 +48,9 @@ namespace PalmCity
             m = new Material(source) { name = source.name + " glow " + s_glowVariants.Count };
             m.EnableKeyword("_EMISSION");
             m.SetColor("_EmissionColor", Color.black);
+            // the glow copy is the same surface as its source: without this every styled facade (houses, walk-ups, towers) lost its
+            // surface identity, so SurfaceOf failed for it and footsteps and the brick probe never saw a real wall (55 small pieces only)
+            RegisterCopy(m, source);
             FacadeMaterials.Add(m);
             GlowColor[m] = glow;
             s_glowVariants[(source, glow)] = m;

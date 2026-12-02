@@ -73,7 +73,7 @@ official site at 1K, then resized, regraded and combined (lane markings, slab jo
 |---|---|
 | `Road`, `Crosswalk` | Asphalt031 (https://ambientcg.com/view?id=Asphalt031) |
 | `Asphalt` | Asphalt025C (https://ambientcg.com/view?id=Asphalt025C) |
-| `Concrete` (pavements) | Concrete031 (https://ambientcg.com/view?id=Concrete031) |
+| `Concrete` (pavements) | Concrete034 (https://ambientcg.com/view?id=Concrete034, CC0) base, darkened and dressed with slab joints, cracks, grime, oil, rust and gum by Tools/bake_sidewalk.py |
 | `Grass` | Grass004 and Ground037 (https://ambientcg.com/view?id=Grass004, https://ambientcg.com/view?id=Ground037) |
 | `Sand` (beach, dirt lots) | Ground054 (https://ambientcg.com/view?id=Ground054) |
 | `Facade`, `Stucco` | Plaster007 (https://ambientcg.com/view?id=Plaster007) |
