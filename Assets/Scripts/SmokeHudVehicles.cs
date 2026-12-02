@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -464,7 +465,7 @@ namespace PalmCity
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + parked.transform.position) * 0.5f;
-                var before = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var before = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(before, "crash_parked_before.png");
                 Object.Destroy(before);
             }
@@ -513,7 +514,7 @@ namespace PalmCity
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + parked.transform.position) * 0.5f;
-                var after = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var after = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(after, "crash_parked_after.png");
                 Object.Destroy(after);
             }
@@ -545,7 +546,7 @@ namespace PalmCity
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + moving.transform.position) * 0.5f;
-                var before = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var before = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(before, "crash_moving_before.png");
                 Object.Destroy(before);
             }
@@ -569,7 +570,7 @@ namespace PalmCity
             if (cam != null)
             {
                 Vector3 mid = (attacker.transform.position + moving.transform.position) * 0.5f;
-                var after = RenderView(cam, mid + new Vector3(-9f, 3.4f, -7f), mid + Vector3.up * 0.5f, 50f, 1600, 900);
+                var after = RenderView(cam, ClearEye(mid, mid + new Vector3(-9f, 3.4f, -7f)), mid + Vector3.up * 0.5f, 50f, 1600, 900);
                 SaveShot(after, "crash_moving_after.png");
                 Object.Destroy(after);
             }
@@ -586,6 +587,46 @@ namespace PalmCity
             if (moving != null) Object.Destroy(moving.gameObject);
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return null;
+        }
+
+        static List<Renderer> s_leafRenderers;
+
+        /// <summary>
+        /// A shot's camera spot with a clear view: bushes and tree crowns have no collider, so a fixed offset can land
+        /// inside one and fill the picture with leaves. Tries the wanted spot, then swings round the subject and rises,
+        /// and takes the first spot whose lens and line of sight to the subject touch no foliage.
+        /// </summary>
+        static Vector3 ClearEye(Vector3 subject, Vector3 wanted)
+        {
+            if (s_leafRenderers == null || s_leafRenderers.Count == 0 || s_leafRenderers.Exists(r => r == null))
+            {
+                s_leafRenderers = new List<Renderer>();
+                foreach (Renderer r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                    if (r != null && r.name == "Leaves") s_leafRenderers.Add(r);
+            }
+            if (s_leafRenderers.Count == 0) return wanted;
+            Vector3 off = wanted - subject;
+            Vector3 best = wanted; int bestHits = int.MaxValue;
+            float[] turns = { 0f, 45f, -45f, 90f, -90f, 135f, -135f, 180f };
+            float[] lifts = { 1f, 1.7f, 3f };
+            foreach (float lift in lifts)
+                foreach (float turn in turns)
+                {
+                    Vector3 flat = Quaternion.Euler(0f, turn, 0f) * new Vector3(off.x, 0f, off.z);
+                    Vector3 eye = subject + flat + Vector3.up * (off.y * lift);
+                    int hits = 0;
+                    foreach (Renderer r in s_leafRenderers)
+                    {
+                        if (r == null) continue;
+                        Bounds b = r.bounds;
+                        if (b.SqrDistance(eye) < 1.5f * 1.5f) { hits += 100; continue; }
+                        for (int k = 1; k <= 8; k++)
+                            if (b.SqrDistance(Vector3.Lerp(eye, subject, k / 9f)) < 0.5f * 0.5f) { hits++; break; }
+                    }
+                    if (hits < bestHits) { bestHits = hits; best = eye; }
+                    if (hits == 0) return eye;
+                }
+            return best;
         }
 
         static int WriteCrashFrame(string dir, int i, Camera cam, Vector3 eye, Vector3 look)
@@ -653,7 +694,7 @@ namespace PalmCity
             // 1) ram the parked car (~3.5 s)
             // one frame per physics step (0.02 s) is already slow motion; the camera is fixed beside the impact point
             Vector3 hit1 = road + ahead * 11f;
-            Vector3 eye1 = hit1 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f;
+            Vector3 eye1 = ClearEye(hit1, hit1 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f);
             for (int i = 0; i < 70; i++)
             {
                 yield return new WaitForFixedUpdate();
@@ -673,7 +714,7 @@ namespace PalmCity
             PlaceCar(moving, movAt, face, ahead * 2.5f);
             GameInput.overrideMove = new Vector2(0f, 1f);
             Vector3 hit2 = road + ahead * 25f;
-            Vector3 eye2 = hit2 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f;
+            Vector3 eye2 = ClearEye(hit2, hit2 - ahead * 6.5f + Vector3.up * 2.1f - face * Vector3.right * 4.2f);
             for (int i = 0; i < 70; i++)
             {
                 yield return new WaitForFixedUpdate();
