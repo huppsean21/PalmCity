@@ -765,13 +765,20 @@ namespace PalmCity
                         Color[] without = RenderPixels(nEye, nAt, 320, 180);
                         foreach (Renderer r in myMeshes) r.enabled = true;
                         int n = 0; float lp = 0f, lb = 0f, frame = 0f, sky = 0f, road = 0f, mad = 0f; int roadN = 0;
+                        var playerLum = new List<float>(); int playerClipped = 0, frameClipped = 0;
                         for (int i = 0; i < with.Length; i++)
                         {
                             frame += Lum(with[i]);
+                            if (Mathf.Min(with[i].r, Mathf.Min(with[i].g, with[i].b)) > 0.95f) frameClipped++;
                             if (i < 320 * 45 && Mathf.Abs(Lum(with[i]) - Lum(without[i])) < 0.01f) { road += Lum(with[i]); roadN++; }   // bottom 25% of rows, away from the player
                             if (i >= with.Length - 320 * 30) sky += Lum(with[i]);   // top 30 rows (rows are bottom-up)
                             Color d = with[i] - without[i];
-                            if (Mathf.Abs(d.r) + Mathf.Abs(d.g) + Mathf.Abs(d.b) > 0.03f) { n++; lp += Lum(with[i]); lb += Lum(without[i]); mad += Mathf.Abs(Lum(with[i]) - Lum(without[i])); }
+                            if (Mathf.Abs(d.r) + Mathf.Abs(d.g) + Mathf.Abs(d.b) > 0.03f)
+                            {
+                                n++; lp += Lum(with[i]); lb += Lum(without[i]); mad += Mathf.Abs(Lum(with[i]) - Lum(without[i]));
+                                playerLum.Add(Lum(with[i]));
+                                if (Mathf.Min(with[i].r, Mathf.Min(with[i].g, with[i].b)) > 0.95f) playerClipped++;
+                            }
                         }
                         frame /= with.Length; sky /= 320 * 30;
                         if (n > 0) { lp /= n; lb /= n; mad /= n; }
@@ -792,6 +799,17 @@ namespace PalmCity
                         Check($"at {hr:00}:00 {what}on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (pixels differ from the view behind by 0.08+ on average)",
                             n >= 300 && lp >= 0.16f && mad >= 0.08f,
                             $"player pixels={n} (min 300) player brightness={lp:F3} background={lb:F3} mean pixel difference={mad:F3} (min 0.08) ratio={ratio:F2} spot={spot} nearest lamp={NearestLamp(spot):F0} m");
+                        if (hr < 12f && playerLum.Count >= 300)
+                        {
+                            // P2-4 (playtest2): the player read as a glowing white blob. A character with real shading has a highlight that is
+                            // not clipped and a clear step from its lit side to its shaded side.
+                            playerLum.Sort();
+                            float pHi = playerLum[(int)(playerLum.Count * 0.95f)], pLo = playerLum[(int)(playerLum.Count * 0.10f)];
+                            float clipShare = playerClipped / (float)playerLum.Count, frameClip = frameClipped / (float)with.Length;
+                            Check($"at {hr:00}:00 {what}on a {spotNames[s]} the character is shaded, not a white blob (brightest 5% under 0.85, under 3% of the character clipped white, lit-to-shade step 0.12 to 0.65) and lamps do not bloom the frame white (under 2% clipped)",
+                                pHi <= 0.85f && clipShare <= 0.03f && pHi - pLo >= 0.12f && pHi - pLo <= 0.65f && frameClip <= 0.02f,
+                                $"player highlight p95={pHi:F3} (max 0.85) shade p10={pLo:F3} step={pHi - pLo:F3} (0.12..0.65) clipped player={clipShare:P1} (max 3%) clipped frame={frameClip:P1} (max 2%)");
+                        }
                         if (hr < 12f) Check($"at {hr:00}:00 {what}on a {spotNames[s]} it still looks like night (frame under 60% of noon and under 0.30, sky under 0.22)",
                             noonFrame > 0f && frame <= noonFrame * 0.6f && frame <= 0.30f && sky <= 0.22f,
                             $"frame={frame:F3} noon={noonFrame:F3} sky={sky:F3}");
@@ -801,6 +819,83 @@ namespace PalmCity
             }
             else Debug.Log("SMOKE INFO: night visibility not checked (post effects off or no lamps)");
             skip_world_night: ;
+            if (!Sec("world.look")) goto skip_world_look;
+            if (game.Clock != null && Weather.Instance != null && PostFX.Instance != null && PostFX.Instance.Active)
+            {
+                // Gap 10 (playtest2): the daytime look was grey and flat. Mid-afternoon needs a warm, lower key light with long shadows, turf that
+                // is not one even green, brick that does not tile like wallpaper, and kerbs dressed with props.
+                WeatherKind lWeather = Weather.Instance.Current; float lHour = game.Clock.hour;
+                Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(14f); DynamicGI.UpdateEnvironment();
+                for (int i = 0; i < 4; i++) yield return null;
+                Light key = game.Clock.sun;
+                if (key != null)
+                {
+                    float elev = Mathf.Asin(Mathf.Clamp(-key.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+                    float shadow = 1.8f / Mathf.Tan(Mathf.Max(elev, 1f) * Mathf.Deg2Rad);
+                    float warm = key.color.r / Mathf.Max(0.02f, key.color.b);
+                    Check("at 14:00 the sun is a warm, lower key light with long shadows (30 to 52 degrees up so a 1.8 m person casts 1.4 m or more, red over blue 1.45 or more)",
+                        elev >= 30f && elev <= 52f && shadow >= 1.4f && warm >= 1.45f,
+                        $"sun elevation={elev:F1} deg shadow of a 1.8 m person={shadow:F2} m sun red/blue={warm:F2} colour={key.color} intensity={key.intensity:F2}");
+                }
+                Vector3 sEye = new Vector3(37f, 2.2f, -200f), sLook = new Vector3(37f, 12f, 0f);
+                Color afternoon = MeanColour(sEye, sLook, out _);
+                Snapshot("world_look_14h_street", sEye, sLook);
+                float aWarm = afternoon.r / Mathf.Max(0.01f, afternoon.b);
+                Check("at 14:00 the street picture is warm, not grey (red over blue 1.30 or more)", aWarm >= 1.30f, $"mean rgb={afternoon} red/blue={aWarm:F2}");
+
+                // turf: not one even green. Block-by-block brightness over a lawn view varies by 7% or more.
+                Vector3 spawnLawn = game.City != null ? game.City.PlayerSpawn : Vector3.zero;
+                Vector3 lawnEye = new Vector3(spawnLawn.x + 14f, 9f, spawnLawn.z - 14f), lawnAt = new Vector3(spawnLawn.x + 14f, 0f, spawnLawn.z + 4f);
+                Color[] lawn = RenderPixels(lawnEye, lawnAt, 320, 180);
+                Snapshot("world_look_14h_lawn", lawnEye, lawnAt);
+                float lawnCv = MacroMottle(lawn, 320, 180, c => c.g > c.r * 1.05f && c.g > c.b * 1.15f, out int lawnBlocks);
+                Check("turf is broken up: patches of lush, dry and worn grass, not one even green (block brightness varies 8% or more over at least 8 lawn blocks)",
+                    lawnBlocks >= 8 && lawnCv >= 0.08f, $"lawn mottle={lawnCv:P1} (min 8%) over {lawnBlocks} lawn blocks");
+
+                // brick: a wall seen face-on varies from patch to patch, not one repeated tile
+                Renderer brickWall = null; float bestD = 1e9f;
+                foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                {
+                    if (r == null || r.sharedMaterial == null || !Prims.SurfaceOf(r.sharedMaterial, out Surface sf) || sf != Surface.FacadeBrick) continue;
+                    Bounds b = r.bounds;
+                    if (b.size.y < 8f || Mathf.Max(b.size.x, b.size.z) < 14f) continue;
+                    float d = Vector3.Distance(b.center, spawnLawn);
+                    if (d < bestD) { bestD = d; brickWall = r; }
+                }
+                if (brickWall == null) Check("a brick wall exists to judge tiling on", false, "no large FacadeBrick renderer");
+                else
+                {
+                    Bounds wb = brickWall.bounds; float bestMottle = -1f; int bestBlocks = 0; string face = "-";
+                    Vector3[] dirs = { Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
+                    foreach (Vector3 dir in dirs)
+                    {
+                        float reach = Mathf.Abs(Vector3.Dot(wb.extents, new Vector3(Mathf.Abs(dir.x), 0f, Mathf.Abs(dir.z)))) + 11f;
+                        Vector3 target = new Vector3(wb.center.x, Mathf.Min(wb.min.y + 6f, wb.center.y), wb.center.z);
+                        Vector3 wcam = target + dir * reach;
+                        if (!Physics.Raycast(wcam, (target - wcam).normalized, out RaycastHit wh, reach + 5f, ~0, QueryTriggerInteraction.Ignore) || wh.collider.GetComponentInParent<Renderer>() != brickWall && wh.collider.gameObject != brickWall.gameObject) continue;
+                        Color[] wall = RenderPixels(wcam, target, 320, 180);
+                        float m = MacroMottle(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, out int bl);
+                        if (bl > bestBlocks) { bestBlocks = bl; bestMottle = m; face = dir.ToString(); Snapshot("world_look_14h_brick", wcam, target); }
+                    }
+                    Check("brick does not tile like wallpaper (block brightness varies 8% or more over at least 8 brick blocks, seen face-on)",
+                        bestBlocks >= 8 && bestMottle >= 0.08f, $"brick mottle={bestMottle:P1} (min 8%) over {bestBlocks} blocks, face {face}, wall {brickWall.name} at {wb.center}");
+                }
+
+                // kerbside props: parking meters, mail boxes and rubbish dress the downtown kerbs, so a still is not a blank pavement
+                int meters = 0, mailboxes = 0, rubbish = 0;
+                foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                {
+                    if (t.name == "Parking Meter") meters++;
+                    else if (t.name == "Mail Box") mailboxes++;
+                    else if (t.name == "Rubbish Bags") rubbish++;
+                }
+                Check("kerbs are dressed with props: at least 30 parking meters, 8 mail boxes and 8 rubbish piles downtown",
+                    meters >= 30 && mailboxes >= 8 && rubbish >= 8, $"parking meters={meters} (min 30) mail boxes={mailboxes} (min 8) rubbish piles={rubbish} (min 8)");
+
+                Weather.Instance.Set(lWeather, true); game.Clock.SetHour(lHour);
+            }
+            else Debug.Log("SMOKE INFO: daytime look not checked (post effects off)");
+            skip_world_look: ;
             if (!Sec("world.downtown")) goto skip_world_downtown;
             if (CityBuilder.PlazaSpots.Count > 0)
             {
@@ -952,6 +1047,30 @@ namespace PalmCity
         }
 
         /// <summary>Cloud cover, outline sharpness and interior shading of a sky-only picture (see the cloud check).</summary>
+        /// <summary>Macro variation of a picture: split into 20x20 pixel blocks, keep blocks that are almost all of one kind of surface
+        /// (inClass), and return the spread of their mean brightness over their average (0 = perfectly even).</summary>
+        static float MacroMottle(Color[] px, int W, int H, System.Func<Color, bool> inClass, out int blocks)
+        {
+            var means = new List<float>();
+            for (int by = 0; by + 20 <= H; by += 20)
+                for (int bx = 0; bx + 20 <= W; bx += 20)
+                {
+                    int ok = 0; float sum = 0f;
+                    for (int y = by; y < by + 20; y++)
+                        for (int x = bx; x < bx + 20; x++)
+                        {
+                            Color c = px[y * W + x];
+                            if (inClass(c)) { ok++; sum += c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f; }
+                        }
+                    if (ok >= 360) means.Add(sum / ok);
+                }
+            blocks = means.Count;
+            if (blocks < 2) return 0f;
+            float mean = 0f; foreach (float m in means) mean += m; mean /= blocks;
+            float var = 0f; foreach (float m in means) var += (m - mean) * (m - mean);
+            return Mathf.Sqrt(var / blocks) / Mathf.Max(0.02f, mean);
+        }
+
         static void CloudQuality(Color[] px, int W, int H, out float cover, out float edge, out float shade)
         {
             var lum = new float[W * H]; var cloud = new bool[W * H]; var sky = new bool[W * H];
