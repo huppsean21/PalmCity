@@ -1,0 +1,14 @@
+newmtl m0_soft_r94_k00_c88babf
+# soft metal=0.00 rough=0.95
+Kd 0.2500 0.5000 0.5300
+Ks 0.000 0.000 0.000
+Ns 10.0
+d 1.000
+
+newmtl m1_carcass_r54_k00_ceeede9
+# carcass metal=0.00 rough=0.55
+Kd 0.8600 0.8500 0.8200
+Ks 0.000 0.000 0.000
+Ns 90.0
+d 1.000
+

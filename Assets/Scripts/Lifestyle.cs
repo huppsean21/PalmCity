@@ -10,7 +10,7 @@ namespace PalmCity
     /// </summary>
     public class Lifestyle : MonoBehaviour
     {
-        public enum Kind { Weights, Treadmill, Food, Barber, Clothes, Spray, Guns }
+        public enum Kind { Weights, Treadmill, Food, Barber, Clothes, Spray, Guns, Bike, Bench }
 
         public class Place
         {
@@ -20,6 +20,8 @@ namespace PalmCity
             public float facing;
             public Transform marker;
             public float size = 1.3f;
+            /// <summary>For food places: what's on the menu (null = the burger stand's).</summary>
+            public Meal[] menu;
         }
 
         public struct Meal
@@ -27,13 +29,23 @@ namespace PalmCity
             public string name;
             public int price;
             public float health, fat;
+            /// <summary>How much hunger the meal takes away (0..100).</summary>
+            public float filling;
         }
 
         public static readonly Meal[] Menu =
         {
-            new Meal { name = "Gator Bites", price = 2, health = 20f, fat = 1.5f },
-            new Meal { name = "Big Chomp Burger", price = 6, health = 45f, fat = 3.5f },
-            new Meal { name = "Swamp Stack Meal", price = 12, health = 100f, fat = 6f },
+            new Meal { name = "Gator Bites", price = 2, health = 20f, fat = 1.5f, filling = 20f },
+            new Meal { name = "Big Chomp Burger", price = 6, health = 45f, fat = 3.5f, filling = 45f },
+            new Meal { name = "Swamp Stack Meal", price = 12, health = 100f, fat = 6f, filling = 80f },
+        };
+
+        /// <summary>Pluckin' Belle, the fried chicken shack (a parody of San Andreas's chicken chain, not a real brand).</summary>
+        public static readonly Meal[] ChickenMenu =
+        {
+            new Meal { name = "Little Clucker", price = 3, health = 25f, fat = 1.8f, filling = 25f },
+            new Meal { name = "Belle Bucket", price = 7, health = 50f, fat = 4f, filling = 50f },
+            new Meal { name = "Big Bell Feast", price = 13, health = 100f, fat = 7f, filling = 90f },
         };
 
         public struct Swatch
@@ -104,9 +116,10 @@ namespace PalmCity
             switch (Active.kind)
             {
                 case Kind.Food:
-                    var lines = new string[Menu.Length];
-                    for (int i = 0; i < Menu.Length; i++)
-                        lines[i] = Menu[i].name + "   $" + Menu[i].price;
+                    Meal[] menu = Active.menu ?? Menu;
+                    var lines = new string[menu.Length];
+                    for (int i = 0; i < menu.Length; i++)
+                        lines[i] = menu[i].name + "   $" + menu[i].price;
                     return lines;
                 case Kind.Barber:
                     return new[]
@@ -188,12 +201,20 @@ namespace PalmCity
         }
 
         public const float DailyWorkoutLimit = 14f;
-        const float RepSeconds = 0.85f;
+        const float RepSeconds = 0.85f, BenchRepSeconds = 1.8f;
 
-        /// <summary>All three run from 0 to 100.</summary>
+        /// <summary>All run from 0 to 100. Hunger: 0 = full, 100 = starving.</summary>
         public float Muscle { get; private set; }
         public float Fat { get; private set; }
         public float Stamina { get; private set; }
+        public float Strength { get; private set; }
+        public float Hunger { get; private set; } = 20f;
+        /// <summary>Below this much fat, cardio builds stamina; above it, cardio burns the fat first.</summary>
+        public const float LeanFat = 12f;
+        /// <summary>Game hours from full to starving.</summary>
+        public const float HoursToStarve = 48f;
+        /// <summary>The car the player drove last (it counts toward sex appeal while it's near).</summary>
+        public Car LastCar { get; private set; }
 
         public readonly List<Place> Places = new List<Place>();
         public Place Active { get; private set; }
@@ -217,15 +238,93 @@ namespace PalmCity
 
         // ---------- stats ----------
 
+        /// <summary>Sets the three visible stats; strength can't outlast the muscle behind it, so it is capped at the new muscle.</summary>
         public void SetStats(float muscle, float fat, float stamina, bool show = true)
+            => SetBody(muscle, fat, stamina, Mathf.Min(Strength, muscle), Hunger, show);
+
+        public void SetBody(float muscle, float fat, float stamina, float strength, float hunger, bool show = true)
         {
             Muscle = Mathf.Clamp(muscle, 0f, 100f);
             Fat = Mathf.Clamp(fat, 0f, 100f);
             Stamina = Mathf.Clamp(stamina, 0f, 100f);
+            Strength = Mathf.Clamp(strength, 0f, 100f);
+            Hunger = Mathf.Clamp(hunger, 0f, 100f);
+            if (Hunger < 100f) Starving = false;
             ApplyToPlayer();
             if (show)
                 m_showUntil = Time.unscaledTime + 6f;
         }
+
+        /// <summary>Melee damage multiplier: muscle and strength each add up to half again.</summary>
+        public float MeleeFactor => 1f + 0.5f * Muscle / 100f + 0.5f * Strength / 100f;
+        /// <summary>How long a full sprint lasts, in seconds (San Andreas: stamina stretches the sprint).</summary>
+        public float SprintSeconds => 6f + 0.24f * Stamina - 0.03f * Fat;
+        /// <summary>How long the player can hold their breath under water, for the swimming code.</summary>
+        public float BreathSeconds => 10f + 0.25f * Stamina;
+
+        /// <summary>
+        /// Sex appeal, 0..100, as in San Andreas: a fit body, good clothes and a good car. Fat costs appeal past a
+        /// little padding. Women on the street react to it.
+        /// </summary>
+        public float Appeal
+        {
+            get
+            {
+                float body = 30f * Muscle / 100f + 15f * Stamina / 100f - 35f * Mathf.Clamp01((Fat - 20f) / 80f);
+                int bought = 0;
+                for (int i = 0; i < Look.Length; i++) if (Look[i] > 0) bought++;
+                float clothes = Mathf.Min(20f, bought * 4f);
+                float car = 0f;
+                Car c = m_player != null && m_player.CurrentCar != null ? m_player.CurrentCar : LastCar;
+                if (c != null && m_player != null && Vector3.Distance(c.transform.position, m_player.transform.position) < 25f)
+                    car = CarAppeal(c);
+                return Mathf.Clamp(20f + body + clothes + car, 0f, 100f);
+            }
+        }
+
+        public static float CarAppeal(Car c)
+        {
+            if (c == null || c.Spec == null) return 4f;
+            switch (c.Spec.cls)
+            {
+                case VehicleClass.Supercar: return 20f;
+                case VehicleClass.Sports: return 16f;
+                case VehicleClass.Muscle: case VehicleClass.Lowrider: return 13f;
+                case VehicleClass.Motorbike: return 10f;
+                case VehicleClass.Police: return 2f;
+                default: return 5f;
+            }
+        }
+
+        /// <summary>
+        /// The slow drift of the body over game hours, as in San Andreas: you get hungry, hunger burns fat and then
+        /// muscle, unused muscle and stamina fade a little, and starving drains health.
+        /// </summary>
+        public void Advance(float hours)
+        {
+            if (hours <= 0f) return;
+            Hunger = Mathf.Min(100f, Hunger + 100f / HoursToStarve * hours);
+            if (Hunger > 40f)
+            {
+                if (Fat > 0f) Fat = Mathf.Max(0f, Fat - 0.25f * hours);
+                else Muscle = Mathf.Max(0f, Muscle - 0.08f * hours);
+            }
+            Muscle = Mathf.Max(0f, Muscle - 0.02f * hours);
+            Strength = Mathf.Max(0f, Mathf.Min(Strength - 0.02f * hours, Muscle + 25f));
+            Stamina = Mathf.Max(0f, Stamina - 0.02f * hours);
+            if (Hunger >= 100f && m_player != null)
+            {
+                Starving = true;
+                m_player.health = Mathf.Max(1f, m_player.health - StarveDamagePerHour * hours);
+                Muscle = Mathf.Max(0f, Muscle - 0.2f * hours);
+            }
+            else
+                Starving = false;
+            ApplyToPlayer();
+        }
+
+        public const float StarveDamagePerHour = 4f;
+        public bool Starving { get; private set; }
 
         void ApplyToPlayer()
         {
@@ -261,15 +360,17 @@ namespace PalmCity
             Transform gym = new GameObject("Gym").transform;
             gym.SetParent(root, false);
             gym.localPosition = new Vector3(-8.5f, y, 0f);
-            Prims.Box("Mat", gym, new Vector3(0f, 0.03f, 0f), new Vector3(7f, 0.06f, 9f), new Color(0.16f, 0.17f, 0.19f), false, Surface.Rubber, 4f, 5f);
+            Prims.Box("Mat", gym, new Vector3(0f, 0.03f, 0f), new Vector3(GymHalfX * 2f - 0.2f, 0.06f, GymHalfZ * 2f - 0.2f), new Color(0.16f, 0.17f, 0.19f), false, Surface.Rubber, 6f, 7f);
 
             // bench press with a second barbell on its rack (set dressing)
             Prims.Box("Bench", gym, new Vector3(-1.9f, 0.45f, -2.4f), new Vector3(0.5f, 0.1f, 1.5f), red);
             Prims.Box("Bench Leg", gym, new Vector3(-1.9f, 0.2f, -1.8f), new Vector3(0.4f, 0.4f, 0.08f), steel, false);
             Prims.Box("Bench Leg", gym, new Vector3(-1.9f, 0.2f, -3.0f), new Vector3(0.4f, 0.4f, 0.08f), steel, false);
-            Prims.Box("Rack", gym, new Vector3(-2.45f, 0.55f, -3.0f), new Vector3(0.07f, 1.1f, 0.07f), steel);
-            Prims.Box("Rack", gym, new Vector3(-1.35f, 0.55f, -3.0f), new Vector3(0.07f, 1.1f, 0.07f), steel);
-            Barbell(gym, new Vector3(-1.9f, 1.12f, -3.0f), steel, black, 0.26f);
+            Prims.Box("Rack", gym, new Vector3(-2.45f, 0.52f, -2.62f), new Vector3(0.07f, 1.04f, 0.07f), steel);
+            Prims.Box("Rack", gym, new Vector3(-1.35f, 0.52f, -2.62f), new Vector3(0.07f, 1.04f, 0.07f), steel);
+            m_benchBar = Barbell(gym, new Vector3(-1.9f, 1.06f, -2.62f), steel, black, 0.22f);
+            m_benchBar.name = "Bench Barbell";
+            m_benchBarRest = m_benchBar.localPosition;
 
             // dumbbell rack
             Prims.Box("Dumbbell Rack", gym, new Vector3(-2.9f, 0.45f, 1.2f), new Vector3(0.5f, 0.9f, 2.6f), black);
@@ -298,13 +399,66 @@ namespace PalmCity
             Prims.Box("Console", mill, new Vector3(0f, 1.38f, 0.85f), new Vector3(0.9f, 0.3f, 0.1f), new Color(0.15f, 0.16f, 0.18f), false);
             Prims.Box("Screen", mill, new Vector3(0f, 1.38f, 0.79f), new Vector3(0.5f, 0.18f, 0.02f), new Color(0.2f, 0.7f, 0.9f), false, Surface.Glass);
 
-            // a sign on two posts at the back of the gym, facing the park
-            Prims.Box("Sign Post", gym, new Vector3(-3.7f, 1.4f, -1.9f), new Vector3(0.12f, 2.8f, 0.12f), steel, false);
-            Prims.Box("Sign Post", gym, new Vector3(-3.7f, 1.4f, 1.9f), new Vector3(0.12f, 2.8f, 0.12f), steel, false);
-            Grit.StoreSign(gym, "Gym", new Vector3(-3.62f, 2.75f, 0f), 4.2f, Vector3.right);
+            // (the gym is an indoor room now: its Iron Grotto sign hangs over the door, see GymRoom)
 
             AddPlace(root, Kind.Weights, "lift weights", new Vector3(-8.3f, y, 0.55f), 180f);
             AddPlace(root, Kind.Treadmill, "run on the treadmill", new Vector3(-8.3f, y + 0.2f, 2.7f), 0f);
+
+            // the gym's name over the entrance on the east wall, facing the park centre: Iron Grotto (a parody, not a real gym)
+            GymRoom(gym, steel, black);
+            Grit.StoreSign(gym, "Gym", new Vector3(GymHalfX + 0.14f, 3.25f, 0f), 5.2f, Vector3.right);   // the city's storefront sign style
+
+            // exercise bike: frame, saddle, cranks that turn, bars
+            Transform bike = new GameObject("Exercise Bike").transform;
+            bike.SetParent(gym, false);
+            bike.localPosition = new Vector3(2.3f, 0f, 2.4f);
+            Prims.Box("Base", bike, new Vector3(0f, 0.05f, 0f), new Vector3(0.5f, 0.1f, 1.1f), black, true, Surface.Rubber);
+            Prims.Box("Flywheel Housing", bike, new Vector3(0f, 0.38f, 0.32f), new Vector3(0.14f, 0.55f, 0.55f), red, true, Surface.Paint);
+            GameObject post = Prims.Box("Seat Post", bike, new Vector3(0f, 0.5f, -0.25f), new Vector3(0.07f, 0.9f, 0.07f), steel, false);
+            post.transform.localRotation = Quaternion.Euler(-12f, 0f, 0f);
+            Prims.Box("Saddle", bike, new Vector3(0f, 0.95f, -0.32f), new Vector3(0.2f, 0.07f, 0.3f), black, false);
+            Prims.Box("Bar Post", bike, new Vector3(0f, 0.75f, 0.42f), new Vector3(0.07f, 0.8f, 0.07f), steel, false);
+            Prims.Box("Bars", bike, new Vector3(0f, 1.15f, 0.42f), new Vector3(0.55f, 0.05f, 0.05f), black, false);
+            Prims.Box("Console", bike, new Vector3(0f, 1.22f, 0.46f), new Vector3(0.2f, 0.12f, 0.04f), new Color(0.2f, 0.7f, 0.9f), false, Surface.Glass);
+            m_crank = new GameObject("Crank").transform;
+            m_crank.SetParent(bike, false);
+            m_crank.localPosition = new Vector3(0f, 0.36f, 0.05f);
+            m_bikePedals = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -0.17f : 0.17f, phase = i == 0 ? 0f : 180f;
+                Transform arm = new GameObject("Crank Arm").transform;
+                arm.SetParent(m_crank, false);
+                arm.localRotation = Quaternion.Euler(phase, 0f, 0f);
+                Prims.Box("Arm", arm, new Vector3(sx * 0.7f, -0.085f, 0f), new Vector3(0.03f, 0.17f, 0.03f), steel, false);
+                Transform pedal = new GameObject(i == 0 ? "pedal left" : "pedal right").transform;
+                pedal.SetParent(arm, false);
+                pedal.localPosition = new Vector3(sx, -0.17f, 0f);
+                Prims.Box("Pedal", pedal, Vector3.zero, new Vector3(0.1f, 0.025f, 0.07f), black, false);
+                m_bikePedals[i] = pedal;
+            }
+            m_bikeSeat = new GameObject("anchor seat").transform;
+            m_bikeSeat.SetParent(bike, false);
+            m_bikeSeat.localPosition = new Vector3(0f, 0.99f, -0.32f);
+            m_bikeGrips = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                m_bikeGrips[i] = new GameObject(i == 0 ? "grip left" : "grip right").transform;
+                m_bikeGrips[i].SetParent(bike, false);
+                m_bikeGrips[i].localPosition = new Vector3(i == 0 ? -0.24f : 0.24f, 1.15f, 0.42f);
+            }
+            m_bike = bike;
+            AddPlace(root, Kind.Bike, "ride the exercise bike", gym.TransformPoint(new Vector3(2.3f, 0f, 1.45f)) - root.position, 0f);
+
+            // spare dumbbells beside the bench (set dressing); the press itself is a lying barbell bench press
+            m_benchBells = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                m_benchBells[i] = Barbell(gym, new Vector3(-2.15f + i * 0.5f, 0.56f, -2.0f), steel, black, 0.07f, 0.28f);
+                m_benchBells[i].name = "Dumbbell";
+            }
+            m_benchRest = new[] { m_benchBells[0].localPosition, m_benchBells[1].localPosition };
+            DressGym(gym);
 
             // --- burger stand, east of the spawn point ---
             Transform stand = new GameObject("Burger Stand").transform;
@@ -332,6 +486,14 @@ namespace PalmCity
             Prims.Box("Table Leg", stand, new Vector3(-2.9f, 0.37f, 3.2f), new Vector3(0.08f, 0.74f, 1.5f), black, false);
 
             AddPlace(root, Kind.Food, "order food", new Vector3(7.0f, y, 0f), 90f);
+
+            // --- Pluckin' Belle, the fried chicken shack on the south side ---
+            Transform chicken = Hut(root, "Pluckin' Belle", new Vector3(6.5f, y, -22.5f), new Color(0.96f, 0.93f, 0.86f), red);
+            chicken.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            Sign(chicken, "chicken_sign", new Vector3(0f, 4.15f, -1.0f), Quaternion.identity, new Vector2(6.0f, 1.5f));
+            for (int side = -1; side <= 1; side += 2)
+                Prims.Box("Sign Leg", chicken, new Vector3(side * 2.6f, 3.6f, -1.0f), new Vector3(0.12f, 0.8f, 0.12f), steel, false);
+            AddPlace(root, Kind.Food, "order chicken", new Vector3(6.5f, y, -18.6f), 180f).menu = ChickenMenu;
 
             // --- barber and clothes shop on the north side of the park ---
             Transform barber = Hut(root, "Barber", new Vector3(-16f, y, 22.5f), new Color(0.90f, 0.88f, 0.84f), new Color(0.15f, 0.25f, 0.55f));
@@ -371,6 +533,334 @@ namespace PalmCity
             ApplyLook();
         }
 
+        /// <summary>A flat painted sign board (its picture under Resources/City/Signs) facing local -z, turned by rot.</summary>
+        /// <summary>Half size of the gym room inside its walls (x across, z along), and the wall height.</summary>
+        public const float GymHalfX = 5.0f, GymHalfZ = 6.0f, GymWallHeight = 4.2f, GymDoorWidth = 2.0f, GymDoorHeight = 2.5f;
+        public static int GymLights { get; private set; }
+
+        /// <summary>
+        /// The Iron Grotto as a room, like San Andreas's gyms: brick-red walls, a mirror wall behind the weights,
+        /// a ceiling with strip lights, a glass entrance door on the east side under the sign, and posters.
+        /// </summary>
+        void GymRoom(Transform gym, Color steel, Color black)
+        {
+            Transform room = new GameObject("Gym Room").transform;
+            room.SetParent(gym, false);
+            Color wall = new Color(0.78f, 0.75f, 0.68f), trim = new Color(0.12f, 0.12f, 0.13f), ceiling = new Color(0.50f, 0.50f, 0.48f);
+            float t = 0.2f, h = GymWallHeight, hx = GymHalfX, hz = GymHalfZ;
+            Prims.Box("Wall West", room, new Vector3(-hx, h * 0.5f, 0f), new Vector3(t, h, hz * 2f + t), wall, true, Surface.Concrete, 1.5f, 1f);
+            Prims.Box("Wall North", room, new Vector3(0f, h * 0.5f, hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 1.5f, 1f);
+            Prims.Box("Wall South", room, new Vector3(0f, h * 0.5f, -hz), new Vector3(hx * 2f + t, h, t), wall, true, Surface.Concrete, 1.5f, 1f);
+            // east wall with the doorway in the middle
+            float side = (hz * 2f + t - GymDoorWidth) * 0.5f;
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Wall East", room, new Vector3(hx, h * 0.5f, s * (GymDoorWidth * 0.5f + side * 0.5f)), new Vector3(t, h, side), wall, true, Surface.Concrete, 1f, 1f);
+            Prims.Box("Wall East Lintel", room, new Vector3(hx, (h + GymDoorHeight) * 0.5f, 0f), new Vector3(t, h - GymDoorHeight, GymDoorWidth), wall, true, Surface.Concrete);
+            Prims.Box("Roof", room, new Vector3(0f, h + 0.1f, 0f), new Vector3(hx * 2f + 0.6f, 0.2f, hz * 2f + 0.6f), new Color(0.3f, 0.3f, 0.32f), true, Surface.Concrete);
+            Prims.Box("Ceiling", room, new Vector3(0f, h - 0.01f, 0f), new Vector3(hx * 2f - t, 0.02f, hz * 2f - t), ceiling, false);
+            // painted walls broken up like an SA gym: a dark lower panel and a red stripe round three walls (the mirror has the fourth)
+            Color dado = new Color(0.20f, 0.22f, 0.25f), stripe = new Color(0.72f, 0.14f, 0.10f);
+            Prims.Box("Dado North", room, new Vector3(0f, 0.6f, hz - 0.12f), new Vector3(hx * 2f - t, 1.2f, 0.03f), dado, false, Surface.Paint);
+            Prims.Box("Dado South", room, new Vector3(0f, 0.6f, -hz + 0.12f), new Vector3(hx * 2f - t, 1.2f, 0.03f), dado, false, Surface.Paint);
+            Prims.Box("Stripe North", room, new Vector3(0f, 1.28f, hz - 0.12f), new Vector3(hx * 2f - t, 0.14f, 0.03f), stripe, false, Surface.Paint);
+            Prims.Box("Stripe South", room, new Vector3(0f, 1.28f, -hz + 0.12f), new Vector3(hx * 2f - t, 0.14f, 0.03f), stripe, false, Surface.Paint);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float zc = s * (GymDoorWidth * 0.5f + side * 0.5f);
+                Prims.Box("Dado East", room, new Vector3(hx - 0.12f, 0.6f, zc), new Vector3(0.03f, 1.2f, side - 0.3f), dado, false, Surface.Paint);
+                Prims.Box("Stripe East", room, new Vector3(hx - 0.12f, 1.28f, zc), new Vector3(0.03f, 0.14f, side - 0.3f), stripe, false, Surface.Paint);
+            }
+            Prims.Box("Skirting", room, new Vector3(-hx + 0.12f, 0.08f, 0f), new Vector3(0.04f, 0.16f, hz * 2f - t), trim, false);
+
+            // the door: a glass door standing open on its hinge, with a dark frame
+            Prims.Box("Door Frame", room, new Vector3(hx, GymDoorHeight + 0.04f, 0f), new Vector3(t + 0.04f, 0.08f, GymDoorWidth), trim, false);
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Door Frame", room, new Vector3(hx, GymDoorHeight * 0.5f, s * (GymDoorWidth * 0.5f - 0.04f)), new Vector3(t + 0.04f, GymDoorHeight, 0.08f), trim, false);
+            Transform hinge = new GameObject("Entrance Door").transform;
+            hinge.SetParent(room, false);
+            hinge.localPosition = new Vector3(hx + t * 0.5f, 0f, GymDoorWidth * 0.5f - 0.08f);
+            hinge.localRotation = Quaternion.Euler(0f, -80f, 0f);   // swung open outward
+            Prims.Box("Door Glass", hinge, new Vector3(0f, GymDoorHeight * 0.5f - 0.02f, -0.45f), new Vector3(0.04f, GymDoorHeight - 0.12f, 0.86f), new Color(0.55f, 0.7f, 0.75f), false, Surface.Glass);
+            Prims.Box("Door Bar", hinge, new Vector3(0.05f, 1.05f, -0.75f), new Vector3(0.04f, 0.04f, 0.3f), steel, false);
+
+            // mirror wall behind the weights (west), framed, with a reflection probe so it shows the room
+            Prims.Box("Mirror Frame", room, new Vector3(-hx + 0.11f, 1.45f, 0f), new Vector3(0.02f, 1.9f, hz * 2f - 1.0f), trim, false);
+            GameObject mirror = Prims.Box("Mirror", room, new Vector3(-hx + 0.125f, 1.45f, 0f), new Vector3(0.012f, 1.78f, hz * 2f - 1.15f), new Color(0.85f, 0.88f, 0.9f), false);
+            Renderer mr = mirror.GetComponent<Renderer>();
+            if (mr != null)
+            {
+                Material m = new Material(mr.sharedMaterial);
+                // silvered glass: mostly the reflection, but a pale base so it never reads as a black wall
+                m.color = new Color(0.72f, 0.76f, 0.78f);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.7f);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.96f);
+                mr.sharedMaterial = m;
+            }
+            var probeGo = new GameObject("Gym Reflections");
+            probeGo.transform.SetParent(room, false);
+            probeGo.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+            ReflectionProbe probe = probeGo.AddComponent<ReflectionProbe>();
+            probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+            probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.OnAwake;
+            probe.size = new Vector3(hx * 2f, h, hz * 2f);
+            probe.boxProjection = true;
+            probe.resolution = 128;
+
+            // fluorescent fixtures like SA's gyms: a metal housing with two warm tubes in each, two rows of three, and a
+            // warm, dim light under each (the old bright panels against a white ceiling blew out to white)
+            GymLights = 0;
+            Color housing = new Color(0.32f, 0.33f, 0.34f);
+            for (int row = -1; row <= 1; row += 2)
+                for (int i = -1; i <= 1; i++)
+                {
+                    Vector3 at = new Vector3(row * 2.0f, h - 0.09f, i * 3.6f);
+                    Prims.Box("Light Housing", room, at + Vector3.up * 0.04f, new Vector3(0.36f, 0.08f, 1.9f), housing, false, Surface.Paint);
+                    for (int tube = -1; tube <= 1; tube += 2)
+                    {
+                        GameObject tb = Prims.Make(PrimitiveType.Cylinder, "Fluorescent Tube", room, at + new Vector3(tube * 0.08f, -0.03f, 0f), new Vector3(0.045f, 0.88f, 0.045f), new Color(1f, 0.97f, 0.9f), false);
+                        tb.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                        Renderer tr = tb.GetComponent<Renderer>();
+                        if (tr != null)
+                        {
+                            Material m = new Material(tr.sharedMaterial);
+                            m.EnableKeyword("_EMISSION");
+                            m.SetColor("_EmissionColor", new Color(1f, 0.93f, 0.8f) * 0.9f);
+                            tr.sharedMaterial = m;
+                        }
+                    }
+                    var lightGo = new GameObject("Gym Light");
+                    lightGo.transform.SetParent(room, false);
+                    lightGo.transform.localPosition = at + Vector3.down * 0.45f;
+                    Light l = lightGo.AddComponent<Light>();
+                    l.type = LightType.Point; l.range = 8f; l.intensity = 0.85f; l.color = new Color(1f, 0.88f, 0.72f);
+                    l.shadows = LightShadows.None;
+                    // per-pixel always: the floor is one big slab touched by all six, and with the quality level's few pixel
+                    // lights the rest fell to per-vertex light on its corners, so the floor rendered near black (body18 luma 0.03)
+                    l.renderMode = LightRenderMode.ForcePixel;
+                    GymLights++;
+                }
+
+            // (a sign's picture faces away from its rotation's forward, so forward points into the wall)
+            // posters: the gym's own name inside over the mirror, and pump-up posters round the walls
+            Sign(room, "gym_sign", new Vector3(-hx + 0.13f, 3.15f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector2(3.6f, 0.9f));
+            Sign(room, "poster_nopain", new Vector3(-2.2f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(1.6f, 1.9f, hz - 0.12f), Quaternion.identity, new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_pump", new Vector3(-1.0f, 1.9f, -hz + 0.12f), Quaternion.Euler(0f, 180f, 0f), new Vector2(1.0f, 1.5f));
+            Sign(room, "poster_lift", new Vector3(hx - 0.12f, 1.9f, -3.8f), Quaternion.Euler(0f, 90f, 0f), new Vector2(1.0f, 1.5f));
+
+            // more kit, like an SA gym: a squat rack, a cable machine, a second treadmill, kettlebells, a plate tree, a water cooler
+            Transform rack = new GameObject("Squat Rack").transform;
+            rack.SetParent(room, false);
+            rack.localPosition = new Vector3(-3.4f, 0f, 4.6f);
+            foreach (Vector2 c in new[] { new Vector2(-0.65f, -0.5f), new Vector2(0.65f, -0.5f), new Vector2(-0.65f, 0.5f), new Vector2(0.65f, 0.5f) })
+                Prims.Box("Rack Upright", rack, new Vector3(c.x, 1.15f, c.y), new Vector3(0.08f, 2.3f, 0.08f), steel);
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Rack Top", rack, new Vector3(0f, 2.28f, s * 0.5f), new Vector3(1.38f, 0.06f, 0.06f), steel, false);
+            Barbell(rack, new Vector3(0f, 1.42f, -0.5f), steel, black, 0.24f, 1.9f);
+            Transform cable = new GameObject("Cable Machine").transform;
+            cable.SetParent(room, false);
+            cable.localPosition = new Vector3(3.6f, 0f, 4.8f);
+            for (int s = -1; s <= 1; s += 2)
+                Prims.Box("Cable Post", cable, new Vector3(s * 0.45f, 1.1f, 0f), new Vector3(0.09f, 2.2f, 0.09f), steel);
+            Prims.Box("Cable Top", cable, new Vector3(0f, 2.2f, 0f), new Vector3(1.0f, 0.1f, 0.12f), steel, false);
+            Prims.Box("Weight Stack", cable, new Vector3(0f, 0.55f, 0f), new Vector3(0.38f, 0.9f, 0.18f), black);
+            Prims.Box("Cable Seat", cable, new Vector3(0f, 0.45f, -0.9f), new Vector3(0.45f, 0.1f, 0.5f), new Color(0.75f, 0.12f, 0.10f));
+            Transform mill2 = new GameObject("Treadmill 2").transform;
+            mill2.SetParent(room, false);
+            mill2.localPosition = new Vector3(-1.4f, 0f, 2.9f);
+            Prims.Box("Deck", mill2, new Vector3(0f, 0.1f, 0f), new Vector3(0.85f, 0.2f, 1.9f), black, true, Surface.Rubber);
+            Prims.Box("Post", mill2, new Vector3(-0.4f, 0.75f, 0.85f), new Vector3(0.06f, 1.2f, 0.06f), steel, false);
+            Prims.Box("Post", mill2, new Vector3(0.4f, 0.75f, 0.85f), new Vector3(0.06f, 1.2f, 0.06f), steel, false);
+            Prims.Box("Console", mill2, new Vector3(0f, 1.38f, 0.85f), new Vector3(0.9f, 0.3f, 0.1f), new Color(0.15f, 0.16f, 0.18f), false);
+            for (int i = 0; i < 6; i++)
+            {
+                float r = 0.11f + 0.015f * i;
+                Prims.Make(PrimitiveType.Sphere, "Kettlebell", room, new Vector3(-0.6f + i * 0.45f, r, -hz + 0.45f), Vector3.one * r * 2f, black, false);
+            }
+            Prims.Make(PrimitiveType.Cylinder, "Plate Tree", room, new Vector3(-4.3f, 0.6f, -1.6f), new Vector3(0.08f, 0.6f, 0.08f), steel, false);
+            for (int i = 0; i < 4; i++)
+                Prims.Make(PrimitiveType.Cylinder, "Plate", room, new Vector3(-4.3f, 0.25f + i * 0.28f, -1.6f), new Vector3(0.45f - i * 0.06f, 0.02f, 0.45f - i * 0.06f), black, false);
+            Prims.Box("Water Cooler", room, new Vector3(hx - 0.35f, 0.55f, 2.8f), new Vector3(0.35f, 1.1f, 0.35f), new Color(0.9f, 0.9f, 0.92f));
+            Prims.Make(PrimitiveType.Cylinder, "Water Bottle", room, new Vector3(hx - 0.35f, 1.3f, 2.8f), new Vector3(0.26f, 0.2f, 0.26f), new Color(0.45f, 0.7f, 0.95f), false, Surface.Glass);
+        }
+
+        /// <summary>
+        /// Swaps the box stand-ins for real equipment models (proper proportions, worn finishes) and fills the room the way
+        /// SA's gyms are kitted out: power rack, benches, dumbbell and kettlebell racks, treadmills, bikes, a rower,
+        /// a leg press, a lat pulldown, a heavy bag, lockers, towels, a fan, a clock and a cooler. The stand-ins keep
+        /// their colliders and the anchors the workouts use (seat, grips, pedals, bars); only their boxes stop drawing.
+        /// </summary>
+        Transform m_gymT; bool m_gymGoers;
+        /// <summary>People working out, like SA's gym: one running on the far treadmill, one on the heavy bag, one
+        /// resting on the mat, one by the power rack.</summary>
+        void MakeGymGoers()
+        {
+            m_gymGoers = true;
+            // the mirror's reflection was captured before the kit and the people were in the room (it read as a black wall):
+            // capture it again now the room is furnished
+            ReflectionProbe rp = m_gymT.GetComponentInChildren<ReflectionProbe>();
+            if (rp != null) { rp.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting; rp.RenderProbe(); }
+            // people working out, like SA's gym: bodies out of the crowd's pool (not on the pavements), each held at a station
+            Pedestrians people = Pedestrians.Instance;
+            float yaw = m_gymT.rotation.eulerAngles.y;
+            void Add(GymRole role, Vector3 local, float turn)
+            {
+                Pedestrian p = people.Borrow();
+                if (p == null) return;
+                p.name = "Gym-goer " + role;
+                p.FullDetail = true;
+                p.Stationed = true;
+                GymGoers.Add(new GymGoer { body = p, role = role, at = m_gymT.TransformPoint(local), rot = Quaternion.Euler(0f, yaw + turn, 0f),
+                    nextPunch = Time.time + Random.Range(0.3f, 0.9f) });
+            }
+            Add(GymRole.Runner, new Vector3(-1.4f, 0.22f, 2.75f), 0f);      // on the far treadmill
+            Add(GymRole.Boxer, new Vector3(1.8f, 0f, -2.95f), 180f);       // working the heavy bag, clear of its weighted base
+            Add(GymRole.Rest, new Vector3(-1.9f, 0f, 4.2f), 230f);         // getting his breath back by the power rack
+            Add(GymRole.Rest, new Vector3(4.0f, 0f, 2.2f), 90f);           // at the water cooler
+        }
+
+        public enum GymRole { Runner, Boxer, Rest }
+        public class GymGoer { public Pedestrian body; public GymRole role; public Vector3 at; public Quaternion rot; public float nextPunch; }
+        /// <summary>The people working out in the gym (borrowed from the crowd's pool, never in its street list).</summary>
+        public readonly List<GymGoer> GymGoers = new List<GymGoer>();
+        public const float GymRunPace = 3.4f;
+
+        void UpdateGymGoers(float dt)
+        {
+            foreach (GymGoer g in GymGoers)
+            {
+                Pedestrian p = g.body;
+                if (p == null || p.Dead || !p.gameObject.activeInHierarchy) continue;
+                switch (g.role)
+                {
+                    case GymRole.Runner:
+                        p.ScriptedRunInPlace(g.at, g.rot, GymRunPace);
+                        break;
+                    case GymRole.Boxer:
+                        p.ScriptedHold(g.at, g.at + g.rot * Vector3.forward, dt);
+                        if (Time.time >= g.nextPunch) { p.Gesture(); g.nextPunch = Time.time + Random.Range(0.55f, 1.1f); }
+                        break;
+                    default:
+                        p.ScriptedHold(g.at, g.at + g.rot * Vector3.forward, dt);
+                        break;
+                }
+            }
+        }
+
+        void DressGym(Transform gym)
+        {
+            m_gymT = gym;
+            var hide = new HashSet<string> { "Bench", "Bench Leg", "Dumbbell Rack", "Bag Post", "Bag Arm", "Punch Bag", "Squat Rack",
+                "Cable Machine", "Treadmill", "Treadmill 2", "Kettlebell", "Plate Tree", "Plate", "Water Cooler", "Water Bottle",
+                "Base", "Flywheel Housing", "Seat Post", "Saddle", "Bar Post", "Bars", "Console", "Arm", "Pedal" };
+            var all = new List<Transform>(gym.GetComponentsInChildren<Transform>(true));
+            foreach (Transform t in all)
+            {
+                if (t == gym || t.parent == null) continue;
+                bool inRack = t.parent.name == "Dumbbell Rack";
+                if (hide.Contains(t.name) && (t.name != "Plate" || t.parent == gym || t.parent.name == "Gym Room")) GymKit.Hide(t);
+            }
+            foreach (Transform t in all)   // the dumbbells lying on the rack box
+                if (t != null && t.name == "Barbell" && t.parent == gym && Mathf.Abs(t.localPosition.x + 2.9f) < 0.01f) GymKit.Hide(t);
+
+            // the barbells the player lifts (and the one on the squat rack) become loaded Olympic bars at real size
+            foreach (Transform bar in new[] { m_barbell, m_benchBar })
+                if (bar != null) { HideBarParts(bar); GymKit.Put("barbell_loaded", bar, new Vector3(0f, -0.225f * 0.72f, 0f), 0f, 0.72f, false); }
+            if (m_benchBells != null)
+                foreach (Transform db in m_benchBells)
+                    if (db != null) { HideBarParts(db); GymKit.Put("dumbbell_single", db, new Vector3(0f, -0.09f * 0.75f, 0f), 0f, 0.75f, false); }
+
+            // stand-ins swapped one for one (front of each model is +z, so 180 turns a console to the room's +z)
+            GymKit.Put("flat_bench", gym, new Vector3(-1.9f, 0f, -2.4f), 0f, 1f, false);
+            GymKit.Put("treadmill", gym, new Vector3(0.2f, 0f, 2.9f), 180f, 1f, false);
+            GymKit.Put("treadmill", gym, new Vector3(-1.4f, 0f, 2.9f), 180f, 1f, false);
+            GymKit.Put("exercise_bike_upright", gym, new Vector3(2.3f, 0f, 2.45f), 180f, 1f, false);
+            GymKit.Put("dumbbell_rack_loaded", gym, new Vector3(-3.95f, 0f, 1.2f), 90f);
+            GymKit.Put("punching_bag_on_stand", gym, new Vector3(1.8f, 0f, -3.75f), 0f);
+            GymKit.Put("power_rack", gym, new Vector3(-3.25f, 0f, 4.85f), 0f);
+            GymKit.Put("lat_pulldown_station", gym, new Vector3(3.75f, 0f, 4.95f), 180f);
+            GymKit.Put("kettlebell_set", gym, new Vector3(0.6f, 0f, -5.45f), 0f);
+            GymKit.Put("weight_plate_tree", gym, new Vector3(-4.3f, 0f, -1.6f), 90f);
+            GymKit.Put("water_cooler", gym, new Vector3(4.65f, 0f, 2.8f), -90f);
+            // the rest of a working gym floor
+            GymKit.Put("spin_bike", gym, new Vector3(3.5f, 0f, 2.45f), 180f);
+            GymKit.Put("leg_press_machine", gym, new Vector3(3.85f, 0f, -4.6f), 0f);
+            GymKit.Put("rowing_machine", gym, new Vector3(-1.4f, 0f, -5.1f), 90f);
+            GymKit.Put("adjustable_bench_incline", gym, new Vector3(-2.65f, 0f, 1.6f), -90f);
+            GymKit.Put("medicine_ball_rack", gym, new Vector3(-4.35f, 0f, -5.3f), 90f);
+            GymKit.Put("yoga_mat_flat", gym, new Vector3(-3.4f, 0.06f, -3.9f), 90f, 1f, false);
+            GymKit.Put("locker_bank", gym, new Vector3(0.2f, 0f, 5.62f), 180f);
+            GymKit.Put("changing_bench", gym, new Vector3(0.2f, 0f, 4.75f), 0f);
+            GymKit.Put("towel_shelf", gym, new Vector3(4.65f, 0f, -2.2f), -90f);
+            GymKit.Put("standing_fan", gym, new Vector3(4.45f, 0f, 3.75f), -120f);
+            GymKit.Put("wall_clock", gym, new Vector3(4.86f, 2.95f, 2.0f), -90f, 1f, false);
+            GymKit.Put("barbell_loaded", gym, new Vector3(-3.25f, 1.35f - 0.225f * 0.72f, 4.45f), 0f, 0.72f, false);   // racked in the power rack
+            // the floor: worn interlocking rubber tiles (1 m, seams, speckle, scuffs) instead of plain black
+            Transform floor = gym.Find("Mat");
+            if (floor != null)
+            {
+                Renderer fr = floor.GetComponent<Renderer>();
+                fr.SetPropertyBlock(null);
+                fr.sharedMaterial = GymKit.RubberFloor(new Vector2(GymHalfX - 0.1f, GymHalfZ - 0.1f));
+            }
+            // blue training mats in the middle like SA's gym floor: 2 x 1 m panels with seams between them
+            Material blue = GymKit.MatMaterial(new Color(0.13f, 0.27f, 0.58f));
+            for (int mx = 0; mx < 2; mx++)
+                for (int mz = 0; mz < 3; mz++)
+                {
+                    GameObject panel = Prims.Box("Blue Mat", gym, new Vector3(-0.0f + mx * 2.02f, 0.078f, -1.55f + mz * 1.04f), new Vector3(1.99f, 0.035f, 1.01f), Color.white, false);
+                    panel.GetComponent<Renderer>().SetPropertyBlock(null);
+                    panel.GetComponent<Renderer>().sharedMaterial = blue;
+                }
+            GymKit.Put("battle_ropes", gym, new Vector3(3.75f, 0.06f, -0.35f), 0f, 1f, false);
+            GymKit.Put("plyo_box", gym, new Vector3(2.55f, 0.095f, -1.25f), 20f);
+            GymKit.Put("plyo_box", gym, new Vector3(1.75f, 0.095f, -1.45f), -10f, 0.8f);
+            GymKit.Put("bumper_plate_stack", gym, new Vector3(-0.75f, 0.095f, -1.6f), 0f, 1f, false);
+            GymKit.Put("foam_roller", gym, new Vector3(-0.65f, 0.095f, 0.85f), 70f, 1f, false);
+            GymKit.Put("yoga_mat_rolled", gym, new Vector3(-0.3f, 0.095f, 1.05f), 15f, 1f, false);
+            GymKit.Put("towel_folded", gym, new Vector3(-1.9f, 0.47f, -1.85f), 10f, 1f, false);
+            GymKit.Put("towel_folded", gym, new Vector3(0.2f, 0.47f, 4.75f), -5f, 1f, false);
+            GymKit.Put("water_bottle", gym, new Vector3(-0.85f, 0.06f, 2.0f), 0f, 1f, false);
+            GymKit.Put("water_bottle", gym, new Vector3(1.85f, 0.06f, 1.95f), 0f, 1f, false);
+            GymKit.Put("water_bottle", gym, new Vector3(1.0f, 0.06f, -2.7f), 0f, 1f, false);
+            GymKit.Put("dumbbell_single", gym, new Vector3(-2.6f, 0.06f, -0.9f), 30f, 1f, false);
+            GymKit.Put("dumbbell_single", gym, new Vector3(-2.45f, 0.06f, -0.55f), 75f, 1f, false);
+        }
+
+        static void HideBarParts(Transform bar)
+        {
+            for (int i = 0; i < bar.childCount; i++)
+            {
+                Transform c = bar.GetChild(i);
+                if (c.name == "Bar" || c.name == "Plate") foreach (Renderer r in c.GetComponentsInChildren<Renderer>()) r.enabled = false;
+            }
+        }
+
+        static void Sign(Transform parent, string picture, Vector3 pos, Quaternion rot, Vector2 size)
+        {
+            Texture2D tex = Resources.Load<Texture2D>("City/Signs/" + picture);
+            GameObject board = Prims.Box("Sign Board", parent, pos, new Vector3(size.x + 0.12f, size.y + 0.12f, 0.08f), new Color(0.1f, 0.1f, 0.11f), false);
+            board.transform.localRotation = rot;
+            GameObject face = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            face.name = "Sign " + picture;
+            Object.Destroy(face.GetComponent<Collider>());
+            face.transform.SetParent(board.transform, false);
+            // the quad faces -z; it sits just in front of the board's front face, in board space (unit cube scaled by size)
+            face.transform.localPosition = new Vector3(0f, 0f, -0.51f);
+            face.transform.localScale = new Vector3(size.x / (size.x + 0.12f), size.y / (size.y + 0.12f), 1f);
+            var mat = new Material(Shader.Find("Standard"));
+            mat.mainTexture = tex;
+            mat.SetFloat("_Glossiness", 0.25f);
+            mat.EnableKeyword("_EMISSION");
+            mat.SetTexture("_EmissionMap", tex);
+            mat.SetColor("_EmissionColor", new Color(0.25f, 0.25f, 0.25f));
+            face.GetComponent<Renderer>().sharedMaterial = mat;
+            SignsBuilt += tex != null ? 1 : 0;
+        }
+
+        /// <summary>Sign boards built with their pictures (for tests).</summary>
+        public static int SignsBuilt { get; private set; }
+
         /// <summary>A small shop: walls, a glass front facing the park centre (-z), an awning and a flat roof.</summary>
         static Transform Hut(Transform root, string name, Vector3 pos, Color wall, Color accent)
         {
@@ -406,13 +896,16 @@ namespace PalmCity
         Place AddPlace(Transform root, Kind kind, string prompt, Vector3 position, float facing)
         {
             GameObject marker = Prims.Make(PrimitiveType.Cylinder, "Marker " + kind, root, position + Vector3.up * 0.04f,
-                new Vector3(1.3f, 0.03f, 1.3f), new Color(0.9f, 0.1f, 0.1f), false);
+                new Vector3(0.9f, 0.02f, 0.9f), new Color(0.85f, 0.62f, 0.12f), false);   // a small amber disc, not a glowing red pad
+            // SA's gym has no floor pads: you walk up to the machine and the prompt shows, so workout markers stay hidden
+            if (IsWorkout(kind)) foreach (Renderer r in marker.GetComponentsInChildren<Renderer>()) r.enabled = false;
             var place = new Place { kind = kind, prompt = prompt, position = position, facing = facing, marker = marker.transform };
             Places.Add(place);
             return place;
         }
 
         public Place Find(Kind kind) => Places.Find(p => p.kind == kind);
+        public static bool IsWorkout(Kind k) => k == Kind.Weights || k == Kind.Treadmill || k == Kind.Bike || k == Kind.Bench;
 
         // ---------- using a place ----------
 
@@ -421,7 +914,7 @@ namespace PalmCity
             if (place == null || place.kind == Kind.Spray || Active != null || m_player.CurrentCar != null || m_player.Busy)
                 return false;
 
-            if ((place.kind == Kind.Weights || place.kind == Kind.Treadmill) && m_workedToday >= DailyWorkoutLimit)
+            if (IsWorkout(place.kind) && m_workedToday >= DailyWorkoutLimit)
             {
                 Game.Instance.Hud.Toast("You have worked out enough for today. Come back tomorrow.");
                 return false;
@@ -435,6 +928,14 @@ namespace PalmCity
             m_player.Teleport(place.position + Vector3.up * 0.05f, Quaternion.Euler(0f, place.facing, 0f));
             if (place.kind == Kind.Weights && m_player.Body != null)
                 m_player.Body.SetLift(1f, 0f);
+            if (place.kind == Kind.Bike && m_player.Body != null && m_bikeSeat != null)
+            {
+                // astride the saddle, feet on the pedals, hands on the bars (the same rider pose as a real bike)
+                m_player.Teleport(m_bikeSeat.position, m_bike.rotation);
+                m_player.Body.SetSeated(0f);
+                m_player.Body.SetRide(1f, 0f, 1f, 10f);
+                m_player.Body.SetRideTargets(m_bikeSeat, m_bikePedals[0], m_bikePedals[1], m_bikeGrips[0], m_bikeGrips[1]);
+            }
             // the mirror view: camera swings round to the front while choosing a look
             CameraRig rig = Game.Instance.Rig;
             if (rig != null && (place.kind == Kind.Barber || place.kind == Kind.Clothes))
@@ -447,7 +948,7 @@ namespace PalmCity
             }
             Sfx.Play("UI/Click", 0.4f);
             if (place.kind == Kind.Weights && m_player != null) GymAudio.Rack(m_player.transform.position);
-            if (place.kind == Kind.Weights || place.kind == Kind.Treadmill || place.kind == Kind.Food)
+            if (IsWorkout(place.kind) || place.kind == Kind.Food)
                 m_showUntil = Time.unscaledTime + 6f;
             return true;
         }
@@ -457,7 +958,19 @@ namespace PalmCity
             if (Active == null)
                 return;
             if (m_player.Body != null)
+            {
                 m_player.Body.SetLift(0f, 0f);
+                if (Active.kind == Kind.Bike)
+                {
+                    m_player.Body.SetRide(0f);
+                    m_player.Body.SetRideTargets(null, null, null, null, null);
+                    m_player.Teleport(Active.position + Vector3.up * 0.05f + m_bike.right * 0.6f, Quaternion.Euler(0f, Active.facing, 0f));
+                }
+            }
+            if (m_benchBells != null)
+                for (int i = 0; i < 2; i++) m_benchBells[i].SetLocalPositionAndRotation(m_benchRest[i], Quaternion.identity);
+            if (m_benchBar != null)
+                m_benchBar.SetLocalPositionAndRotation(m_benchBarRest, Quaternion.identity);
             m_player.TreadmillSpeed = 0f;
             if (m_belt != null) { Destroy(m_belt); m_belt = null; }
             m_player.Frozen = false;
@@ -475,31 +988,52 @@ namespace PalmCity
         }
 
         /// <summary>One lift of the barbell, or one burst on the treadmill. Returns false if busy or not exercising.</summary>
+        /// <summary>Starts a fresh day's workout allowance (what midnight does; tests use it to train past the limit).</summary>
+        public void NewDay() { m_workedToday = 0f; }
+
         public bool Rep()
         {
-            if (Active == null || (Active.kind != Kind.Weights && Active.kind != Kind.Treadmill) || m_repTime > 0f)
+            if (Active == null || !IsWorkout(Active.kind) || m_repTime > 0f)
                 return false;
             m_repTime = 0.0001f;
             return true;
         }
 
         AudioSource m_belt;
+        Transform m_bike, m_crank, m_bikeSeat;
+        Transform[] m_bikePedals, m_bikeGrips, m_benchBells;
+        Vector3[] m_benchRest;
+        Transform m_benchBar;
+        Vector3 m_benchBarRest;
+        /// <summary>The bench press bar (on its rack, or in the player's hands while pressing).</summary>
+        public Transform BenchBar => m_benchBar;
+        float m_crankAngle;
+        /// <summary>Exercise bike crank angle in degrees (turns while pedalling).</summary>
+        public float CrankAngle => m_crankAngle;
 
         void FinishRep()
         {
             RepsDone++;
             float gain;
-            if (Active.kind == Kind.Weights)
+            Vector3 at = m_player.transform.position;
+            if (Active.kind == Kind.Weights || Active.kind == Kind.Bench)
             {
-                gain = Mathf.Lerp(0.9f, 0.35f, Muscle / 100f);
-                SetStats(Muscle + gain, Fat - 0.25f, Stamina);
-                GymAudio.Lift(m_player.transform.position);
+                // weights build muscle and strength (the bench a little more of both); a lifter burns a little fat
+                bool bench = Active.kind == Kind.Bench;
+                gain = Mathf.Lerp(0.9f, 0.35f, Muscle / 100f) * (bench ? 1.2f : 1f);
+                SetBody(Muscle + gain, Fat - 0.25f, Stamina, Strength + gain * 1.3f, Hunger + 0.3f);
+                GymAudio.Lift(at);
             }
             else
             {
-                gain = Mathf.Lerp(0.9f, 0.35f, Stamina / 100f);
-                SetStats(Muscle, Fat - 0.6f, Stamina + gain);
-                if (Random.value < 0.3f) Sfx.PlayAt("Gym/Effort", m_player.transform.position + Vector3.up * 1.5f, 0.5f);
+                // cardio burns fat first; once lean it builds stamina (the bike burns a touch more, builds a touch less)
+                bool bike = Active.kind == Kind.Bike;
+                gain = Mathf.Lerp(0.9f, 0.35f, Stamina / 100f) * (bike ? 0.9f : 1f);
+                if (Fat > LeanFat)
+                    SetBody(Muscle, Fat - (bike ? 1.4f : 1.2f), Stamina + gain * 0.15f, Strength, Hunger + 0.4f);
+                else
+                    SetBody(Muscle, Fat - 0.1f, Stamina + gain, Strength, Hunger + 0.4f);
+                if (Random.value < 0.3f) Sfx.PlayAt("Gym/Effort", at + Vector3.up * 1.5f, 0.5f);
             }
 
             m_workedToday += gain;
@@ -517,7 +1051,10 @@ namespace PalmCity
                 return false;
 
             Game game = Game.Instance;
-            Meal meal = Menu[index];
+            Meal[] menu = Active != null && Active.menu != null ? Active.menu : Menu;
+            if (index >= menu.Length)
+                return false;
+            Meal meal = menu[index];
             if (!Wallet.TrySpend(meal.price))
             {
                 game.Hud.Toast("Not enough money for the " + meal.name);
@@ -538,7 +1075,9 @@ namespace PalmCity
                 return true;
             }
 
-            SetStats(Muscle, Fat + meal.fat, Stamina);
+            // eating when already full is what makes you fat
+            float overeat = Hunger < 25f ? 1.6f : Hunger > 60f ? 0.6f : 1f;
+            SetBody(Muscle, Fat + meal.fat * overeat, Stamina, Strength, Hunger - meal.filling);
             m_player.health = Mathf.Min(m_player.maxHealth, m_player.health + meal.health);
             Sfx.Play("UI/Confirm", 0.4f);
             game.Hud.Toast(meal.name + " eaten" + (Fat >= 99.5f ? ". You can't get any fatter" : ""));
@@ -552,6 +1091,8 @@ namespace PalmCity
             Game game = Game.Instance;
             if (game == null || m_player == null || game.Paused)
                 return;
+            if (!m_gymGoers && m_gymT != null && Pedestrians.Instance != null && Pedestrians.Instance.Ready) MakeGymGoers();
+            UpdateGymGoers(Time.deltaTime);
 
             // a new day resets the workout limit; going hungry slowly burns fat, then muscle
             float hour = game.Clock.hour;
@@ -561,12 +1102,10 @@ namespace PalmCity
                     m_workedToday = 0f;
                 float passed = Mathf.Repeat(hour - m_lastHour, 24f);
                 if (passed > 0f && passed < 2f)
-                {
-                    if (Fat > 0f) Fat = Mathf.Max(0f, Fat - 0.25f * passed);
-                    else if (Muscle > 0f) Muscle = Mathf.Max(0f, Muscle - 0.08f * passed);
-                }
+                    Advance(passed);
             }
             m_lastHour = hour;
+            if (m_player.CurrentCar != null) LastCar = m_player.CurrentCar;
 
             // running around is exercise too
             if (Active == null && m_player.CurrentCar == null && GameInput.Sprint && GameInput.Move.sqrMagnitude > 0.1f)
@@ -577,10 +1116,10 @@ namespace PalmCity
 
             // markers pulse; find the one the player is standing on
             Near = null;
-            float pulse = 1.3f + 0.12f * Mathf.Sin(Time.time * 4f);
+            float pulse = 0.85f + 0.05f * Mathf.Sin(Time.time * 3f);
             foreach (Place place in Places)
             {
-                place.marker.localScale = new Vector3(pulse * place.size / 1.3f, 0.03f, pulse * place.size / 1.3f);
+                place.marker.localScale = new Vector3(pulse * place.size / 1.3f, 0.02f, pulse * place.size / 1.3f);
                 Vector3 d = m_player.transform.position - place.position;
                 d.y = 0f;
                 if (place.kind == Kind.Spray)
@@ -598,7 +1137,8 @@ namespace PalmCity
                 Spray();
             if (Active == null)
             {
-                if (Near != null && GameInput.UseDown)
+                // E / X, or F / Y (when no car is in reach to get into) start using the place underfoot
+                if (Near != null && (GameInput.UseDown || (GameInput.EnterExitDown && m_player.FindNearestCar() == null)))
                     Begin(Near);
                 if (Time.frameCount % 30 == 0)
                     ApplyToPlayer();
@@ -633,8 +1173,15 @@ namespace PalmCity
             if (m_repTime > 0f)
             {
                 m_repTime += Time.deltaTime;
-                rep = Mathf.Sin(Mathf.Clamp01(m_repTime / RepSeconds) * Mathf.PI);
-                if (m_repTime >= RepSeconds)
+                float dur = Active.kind == Kind.Bench ? BenchRepSeconds : RepSeconds;
+                float k = Mathf.Clamp01(m_repTime / dur);
+                // the bench press moves like a real lift (rep 0 = bar on the chest, 1 = arms locked out): a firm press up
+                // (0.65 s), a short hold at lockout, then a slower controlled lowering back to the chest (about 1 s), easing in
+                // and out at both ends (a plain sine started and stopped with a jolt and went up and down at the same speed)
+                rep = Active.kind == Kind.Bench
+                    ? (k < 0.36f ? Mathf.SmoothStep(0f, 1f, k / 0.36f) : k < 0.46f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (k - 0.46f) / 0.54f))
+                    : Mathf.Sin(k * Mathf.PI);
+                if (m_repTime >= dur)
                 {
                     m_repTime = 0f;
                     FinishRep();
@@ -643,7 +1190,19 @@ namespace PalmCity
                 }
             }
 
-            if (Active.kind == Kind.Weights)
+            if (Active.kind == Kind.Bike)
+            {
+                // pedal faster with each burst; the cranks turn and the pedals stay level
+                m_runBoost = Mathf.MoveTowards(m_runBoost, m_repTime > 0f ? 1f : 0.25f, Time.deltaTime * 2.5f);
+                m_crankAngle = Mathf.Repeat(m_crankAngle + Time.deltaTime * Mathf.Lerp(120f, 520f, m_runBoost), 360f);
+                m_crank.localRotation = Quaternion.Euler(m_crankAngle, 0f, 0f);
+                foreach (Transform pedal in m_bikePedals) pedal.rotation = m_bike.rotation;
+                m_player.transform.SetPositionAndRotation(m_bikeSeat.position, m_bike.rotation);
+                m_player.Body.SetRide(1f, m_crankAngle * Mathf.Deg2Rad, 1f, 10f);
+                if (m_belt == null && Sfx.Ready) m_belt = GymAudio.Treadmill(m_bike.gameObject);
+                if (m_belt != null) { m_belt.volume = 0.12f + 0.25f * m_runBoost; m_belt.pitch = 0.6f + 0.5f * m_runBoost; }
+            }
+            else if (Active.kind == Kind.Weights)
             {
                 m_player.Body.SetLift(1f, rep);
                 // the bar rides in the hands: thigh height at rest, chest height at the top of a curl
@@ -662,16 +1221,45 @@ namespace PalmCity
 
         // ---------- on screen ----------
 
-        void Bar(float x, float y, string name, float value, Color color)
+        /// <summary>The full body stats screen (Tab / R3), San Andreas style.</summary>
+        public bool StatsOpen { get; set; }
+
+        /// <summary>The stats screen's rows, name and value 0..100, top to bottom.</summary>
+        public (string name, float value)[] StatRows() => new[]
+        {
+            ("Fat", Fat), ("Stamina", Stamina), ("Muscle", Muscle), ("Strength", Strength), ("Hunger", Hunger), ("Sex appeal", Appeal),
+        };
+
+        void StatsScreen()
+        {
+            float w = 520f, h = 330f, x = (Screen.width - w) * 0.5f, y = (Screen.height - h) * 0.5f;
+            GUI.color = new Color(0f, 0f, 0f, 0.78f);
+            GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            Centre(y + 10f, "STATS", m_big, new Color(1f, 0.9f, 0.4f));
+            Color[] colors =
+            {
+                new Color(0.95f, 0.75f, 0.2f), new Color(0.3f, 0.7f, 0.95f), new Color(0.85f, 0.25f, 0.2f),
+                new Color(0.9f, 0.5f, 0.2f), new Color(0.6f, 0.85f, 0.35f), new Color(0.95f, 0.4f, 0.7f),
+            };
+            var rows = StatRows();
+            for (int i = 0; i < rows.Length; i++)
+                Bar(x + 40f, y + 56f + i * 34f, rows[i].name, rows[i].value, colors[i], 260f, 120f);
+            string extra = $"Sprint {SprintSeconds:F0} s     Lung capacity {BreathSeconds:F0} s     Punch x{MeleeFactor:F2}";
+            GUI.Label(new Rect(x + 40f, y + 270f, w - 60f, 24f), extra, m_label);
+            GUI.Label(new Rect(x + 40f, y + 296f, w - 60f, 24f), Starving ? "You are starving: eat something!" : (GameInput.PadConnected ? "R3 to close" : "Tab to close"), m_label);
+        }
+
+        void Bar(float x, float y, string name, float value, Color color, float width = 160f, float label = 86f)
         {
             GUI.color = Color.black;
-            GUI.Label(new Rect(x + 1, y + 1, 90, 22), name, m_label);
+            GUI.Label(new Rect(x + 1, y + 1, label + 4, 22), name, m_label);
             GUI.color = Color.white;
-            GUI.Label(new Rect(x, y, 90, 22), name, m_label);
+            GUI.Label(new Rect(x, y, label + 4, 22), name, m_label);
             GUI.color = new Color(0f, 0f, 0f, 0.6f);
-            GUI.DrawTexture(new Rect(x + 86, y + 4, 164, 14), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + label, y + 4, width + 4, 14), Texture2D.whiteTexture);
             GUI.color = color;
-            GUI.DrawTexture(new Rect(x + 88, y + 6, 160f * Mathf.Clamp01(value / 100f), 10), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + label + 2, y + 6, width * Mathf.Clamp01(value / 100f), 10), Texture2D.whiteTexture);
             GUI.color = Color.white;
         }
 
@@ -702,7 +1290,12 @@ namespace PalmCity
                 Bar(20, 20, "Muscle", Muscle, new Color(0.85f, 0.25f, 0.2f));
                 Bar(20, 44, "Fat", Fat, new Color(0.95f, 0.75f, 0.2f));
                 Bar(20, 68, "Stamina", Stamina, new Color(0.3f, 0.7f, 0.95f));
+                Bar(20, 92, "Strength", Strength, new Color(0.9f, 0.5f, 0.2f));
+                Bar(20, 116, "Hunger", Hunger, new Color(0.6f, 0.85f, 0.35f));
             }
+
+            if (StatsOpen)
+                StatsScreen();
 
             if (game.Paused)
                 return;
@@ -712,9 +1305,9 @@ namespace PalmCity
             bool pad = GameInput.PadConnected;
             if (Active == null)
             {
-                string use = pad ? "E / X" : "E";
+                string use = pad ? "X or Y" : "E or F";
                 if (SprayReady)
-                    Centre(h - 120, "Press " + use + " to respray and repair   $" + SprayPrice, m_big, gold);
+                    Centre(h - 120, "Press " + (pad ? "X" : "E") + " to respray and repair   $" + SprayPrice, m_big, gold);
                 else if (Near != null)
                     Centre(h - 120, "Press " + use + " to " + Near.prompt, m_big, gold);
                 return;
@@ -727,7 +1320,13 @@ namespace PalmCity
                     Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
                     break;
                 case Kind.Treadmill:
-                    Centre(h - 150, (pad ? "Tap SPACE / A to sprint      Bursts: " : "Tap SPACE to sprint      Bursts: ") + RepsDone, m_big, gold);
+                case Kind.Bike:
+                    Centre(h - 150, (pad ? "Tap SPACE / A to " : "Tap SPACE to ") + (Active.kind == Kind.Bike ? "pedal hard      Bursts: " : "sprint      Bursts: ") + RepsDone, m_big, gold);
+                    Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
+                    Centre(h - 84, Fat > LeanFat ? "Burning fat" : "Building stamina", m_big, new Color(0.6f, 0.9f, 1f));
+                    break;
+                case Kind.Bench:
+                    Centre(h - 150, (pad ? "Tap SPACE / A to press      Reps: " : "Tap SPACE to press      Reps: ") + RepsDone, m_big, gold);
                     Centre(h - 116, pad ? "E / B to stop" : "E to stop", m_big, Color.white);
                     break;
                 default:

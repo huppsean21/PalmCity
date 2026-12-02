@@ -410,7 +410,7 @@ namespace PalmCity
             }
             life.SetStats(0f, 0f, 0f);
             float thinArm = player.Body.ArmWidth, thinBelly = player.Body.BellyDepth;
-            Check("gym and burger stand built", life.Places.Count == 7 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
+            Check("gym and burger stand built", life.Places.Count == 9 && GameObject.Find("Gun Store") != null && GameObject.Find("Gym") != null && GameObject.Find("Burger Stand") != null && GameObject.Find("Barber") != null && GameObject.Find("Spray Garage") != null);
 
             Check("start lifting", life.Begin(life.Find(Lifestyle.Kind.Weights)) && player.Frozen);
             for (int i = 0; i < 3; i++)
@@ -824,6 +824,10 @@ namespace PalmCity
                 yield return StartCoroutine(AuditChecks(game, player));
             if (SmokeWant(only, "integration"))
                 yield return StartCoroutine(IntegrationChecks(game, player));
+            if (SmokeWant(only, "gym"))
+                yield return StartCoroutine(GymRoomChecks(game, player));
+            if (SmokeWant(only, "goers"))
+                yield return StartCoroutine(GymGoerChecks(game, player));
 
             // speed: frames per second looking across the park (information, not a pass or fail)
             yield return new WaitForSeconds(0.5f);
@@ -1053,11 +1057,11 @@ namespace PalmCity
                 && people.Recycled > recycledP && roads.Recycled > recycledC, trip);
             yield return new WaitForSeconds(0.5f);
             yield return StartCoroutine(PoseChecks(people, "after being pooled and reused"));
-            bool pAccounted = people.All.Count + people.Pooled == people.Created;
+            bool pAccounted = people.All.Count + people.Pooled + people.Borrowed == people.Created;   // bodies on loan (beach, gym, park) are accounted for too
             bool cAccounted = roads.Cars.Count + roads.Pooled + roads.Converted == roads.Created;
             Check("the pools do not leak (bodies and cars are reused, every one accounted for)",
                 pAccounted && cAccounted && people.Created <= Mathf.Max(createdP, peak) + 12 && roads.Created <= createdC + 12,
-                $"people built {createdP}->{people.Created} active {people.All.Count} pooled {people.Pooled} reused {people.Recycled - recycledP}; "
+                $"people built {createdP}->{people.Created} active {people.All.Count} pooled {people.Pooled} on loan {people.Borrowed} reused {people.Recycled - recycledP}; "
                 + $"cars built {createdC}->{roads.Created} active {roads.Cars.Count} pooled {roads.Pooled} converted {roads.Converted} reused {roads.Recycled - recycledC}");
 
             // police: more cars with every star, roadblocks at four, SWAT at five

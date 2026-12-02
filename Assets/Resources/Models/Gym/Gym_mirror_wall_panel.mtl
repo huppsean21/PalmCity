@@ -1,0 +1,21 @@
+newmtl m0_dark_r45_k00_c85888d
+# dark metal=0.00 rough=0.45
+Kd 0.2400 0.2500 0.2700
+Ks 0.000 0.000 0.000
+Ns 110.0
+d 1.000
+
+newmtl m1_glass_r12_k06_cfbfdff
+# glass metal=0.06 rough=0.12
+Kd 0.9700 0.9800 1.0000
+Ks 0.060 0.060 0.060
+Ns 176.0
+d 1.000
+
+newmtl m2_frame_r57_k00_c6c6f75
+# frame metal=0.00 rough=0.58
+Kd 0.1500 0.1600 0.1800
+Ks 0.000 0.000 0.000
+Ns 84.0
+d 1.000
+
