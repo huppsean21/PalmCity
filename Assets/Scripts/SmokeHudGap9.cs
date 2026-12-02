@@ -368,15 +368,15 @@ namespace PalmCity
             float savedHour = game.Clock != null ? game.Clock.hour : 12f;
             bool savedFrozen = game.Clock != null && game.Clock.frozen;
 
-            var downtown = new List<Vector3>();
+            // street-level start (ticket 172 began on a downtown roof because SpotIn can land on a building)
+            Vector3 start = game.City != null ? game.City.PlayerSpawn : player.transform.position;
+            start = StreetLevel(start, District.Downtown);
             var other = new List<(District d, Vector3 p)>();
             foreach (District d in System.Enum.GetValues(typeof(District)))
             {
-                if (!SpotIn(d, out Vector3 sp)) continue;
-                if (d == District.Downtown) downtown.Add(sp);
-                else other.Add((d, sp));
+                if (d == District.Downtown) continue;
+                if (SpotIn(d, out Vector3 sp)) other.Add((d, StreetLevel(sp, d)));
             }
-            Vector3 start = downtown.Count > 0 ? downtown[0] : (game.City != null ? game.City.PlayerSpawn : player.transform.position);
             (District destD, Vector3 destP) = other.Count > 0 ? other[other.Count - 1] : (District.Countryside, start + new Vector3(80f, 0f, 80f));
 
             if (game.Clock != null) { game.Clock.SetHour(12f); game.Clock.frozen = true; }
@@ -389,21 +389,21 @@ namespace PalmCity
             arms.Give(Weapons.Kind.Pistol, 60);
             arms.Give(Weapons.Kind.Smg, 150);
             arms.Select(Weapons.Kind.Unarmed);
-            player.Teleport(start, Quaternion.identity);
+            player.lookYaw = 0f;
+            player.Teleport(start, Quaternion.Euler(0f, 0f, 0f));
             yield return new WaitForSeconds(0.8f);
 
             int money0 = game.Me.Money;
             string title0 = hud.ActiveZone;
-            string weapon0 = "FISTS";
             int frames = 0;
-            bool titleChanged = false, weaponChanged = false, moneyChanged = false, bannerSeen = false, listSeen = false;
+            bool titleChanged = false, weaponChanged = false, moneyChanged = false, bannerSeen = false, listSeen = false, drove = false;
             var titles = new List<string>();
             float nextFrame = Time.unscaledTime;
             const float fps = 15f;
 
             System.Action<bool> snap = cheats =>
             {
-                if (cam == null || Time.unscaledTime < nextFrame || frames >= 1000) return;
+                if (cam == null || Time.unscaledTime < nextFrame || frames >= 1200) return;
                 nextFrame = Time.unscaledTime + 1f / fps;
                 Transform ct = cam.transform;
                 var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 1280, 720);
@@ -419,7 +419,12 @@ namespace PalmCity
                 if (game.Me.Money != money0) moneyChanged = true;
                 if (hud.ActiveBanner == "Cheat activated") bannerSeen = true;
                 if (cheats) listSeen = true;
+                if (player.CurrentCar != null) drove = true;
             };
+
+            // holds use unscaled time so a hitch (RenderView + CompositeHud) cannot shrink the clip
+            System.Func<float, bool, IEnumerator> hold = null;
+            hold = (seconds, cheats) => HoldUnscaled(seconds, () => snap(cheats));
 
             try
             {
@@ -427,41 +432,42 @@ namespace PalmCity
                 GameInput.overrideSprint = false;
                 GameInput.overrideMove = new Vector2(0f, 0.7f);
 
-                // walk ~8 s, switch to the pistol, then a cash pickup on the HUD
-                for (float t = 0f; t < 8f; t += Time.deltaTime)
+                // walk ~10 s on the street, switch to the pistol, then a cash pickup
+                float walkUntil = Time.unscaledTime + 10f;
+                while (Time.unscaledTime < walkUntil)
                 {
-                    if (t >= 2.5f && !weaponChanged)
+                    if (!weaponChanged && Time.unscaledTime > walkUntil - 7.5f)
                     {
                         arms.Select(Weapons.Kind.Pistol);
                         weaponChanged = true;
                     }
-                    if (t >= 5.0f && game.Me.Money == money0)
+                    if (game.Me.Money == money0 && Time.unscaledTime > walkUntil - 5f)
                         game.Me.Earn(15000);
                     snap(false);
                     yield return null;
                 }
 
-                // get in a car and drive
+                // get in a car and drive along the street
                 Vector3 fwd = Quaternion.Euler(0f, player.lookYaw, 0f) * Vector3.forward;
-                car = Car.Spawn(CarType.Sedan, player.transform.position + fwd * 7f + Vector3.up * 0.4f, Quaternion.LookRotation(fwd));
+                Vector3 carPos = StreetLevel(player.transform.position + fwd * 8f, WorldMap.DistrictAt(player.transform.position));
+                car = Car.Spawn(CarType.Sedan, carPos + Vector3.up * 0.2f, Quaternion.LookRotation(fwd));
                 yield return null;
                 if (car != null)
                 {
                     player.EnterCar(car);
-                    float wait = 0f;
-                    while (player.Busy && wait < 3f) { snap(false); yield return null; wait += Time.unscaledDeltaTime; }
+                    float wait = Time.unscaledTime + 3f;
+                    while (player.Busy && Time.unscaledTime < wait) { snap(false); yield return null; }
                 }
                 GameInput.overrideMove = new Vector2(0f, 1f);
                 bool crossed = false;
-                for (float t = 0f; t < 14f; t += Time.deltaTime)
+                float driveUntil = Time.unscaledTime + 14f;
+                while (Time.unscaledTime < driveUntil)
                 {
-                    if (!crossed && t >= 6f)
+                    if (!crossed && Time.unscaledTime > driveUntil - 6f)
                     {
-                        // arrive in another district so the title fades in (spots can be far apart)
-                        Vector3 arrive = destP;
-                        player.Teleport(arrive, Quaternion.Euler(0f, player.lookYaw, 0f));
+                        player.Teleport(destP, Quaternion.Euler(0f, player.lookYaw, 0f));
                         if (player.CurrentCar != null)
-                            PlaceOrHoldCar(player.CurrentCar, arrive, Quaternion.Euler(0f, player.lookYaw, 0f));
+                            PlaceOrHoldCar(player.CurrentCar, destP, Quaternion.Euler(0f, player.lookYaw, 0f));
                         crossed = true;
                     }
                     snap(false);
@@ -469,24 +475,26 @@ namespace PalmCity
                 }
 
                 if (player.CurrentCar != null) player.ExitCar();
-                float w2 = 0f;
-                while (player.Busy && w2 < 3f) { snap(false); yield return null; w2 += Time.unscaledDeltaTime; }
+                float w2 = Time.unscaledTime + 3f;
+                while (player.Busy && Time.unscaledTime < w2) { snap(false); yield return null; }
                 GameInput.overrideMove = new Vector2(0f, 0.35f);
 
-                // type HESOYAM; the banner shows and the money jumps
                 foreach (char ch in "HESOYAM")
                 {
                     CheatCodes.TypeForTest(ch.ToString());
-                    float hold = 0f;
-                    while (hold < 0.18f) { snap(false); yield return null; hold += Time.unscaledDeltaTime; }
+                    float typ = Time.unscaledTime + 0.18f;
+                    while (Time.unscaledTime < typ) { snap(false); yield return null; }
                 }
-                for (float t = 0f; t < 2.4f; t += Time.deltaTime) { snap(false); yield return null; }
+                // hold the banner on screen
+                float ban = Time.unscaledTime + 2.6f;
+                while (Time.unscaledTime < ban) { snap(false); yield return null; }
 
-                // open the cheat list, hold it, close
                 hud.OpenCheats(true);
-                for (float t = 0f; t < 8f; t += Time.deltaTime) { snap(true); yield return null; }
+                float listUntil = Time.unscaledTime + 6f;
+                while (Time.unscaledTime < listUntil) { snap(true); yield return null; }
                 hud.OpenCheats(false);
-                for (float t = 0f; t < 2f; t += Time.deltaTime) { snap(false); yield return null; }
+                float endAt = Time.unscaledTime + 3f;
+                while (Time.unscaledTime < endAt) { snap(false); yield return null; }
             }
             finally
             {
@@ -503,10 +511,35 @@ namespace PalmCity
 
             float seconds = frames / fps;
             string titleLog = titles.Count == 0 ? "none" : string.Join(" -> ", titles);
-            Debug.Log($"SMOKE INFO: hud playthrough frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weaponChanged={weaponChanged} banner={bannerSeen} list={listSeen} dest={destD}");
+            Debug.Log($"SMOKE INFO: hud playthrough frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weaponChanged={weaponChanged} banner={bannerSeen} list={listSeen} drove={drove} dest={destD}");
             Check("HUD playthrough clip is 30-60 s with a district title change, a weapon switch, a money change, a typed cheat and the list opened",
-                frames >= 15 * 30 && frames <= 15 * 70 && (titleChanged || titles.Count >= 2) && weaponChanged && moneyChanged && bannerSeen && listSeen,
-                $"frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weapon={weaponChanged} banner={bannerSeen} list={listSeen}");
+                frames >= 15 * 30 && frames <= 15 * 70 && (titleChanged || titles.Count >= 2) && weaponChanged && moneyChanged && bannerSeen && listSeen && drove,
+                $"frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weapon={weaponChanged} banner={bannerSeen} list={listSeen} drove={drove}");
+        }
+
+        static IEnumerator HoldUnscaled(float seconds, System.Action tick)
+        {
+            float until = Time.unscaledTime + seconds;
+            while (Time.unscaledTime < until)
+            {
+                tick();
+                yield return null;
+            }
+        }
+
+        /// <summary>Lowest ground in a small radius, so a district sample on a roof is replaced by the street.</summary>
+        static Vector3 StreetLevel(Vector3 guess, District want)
+        {
+            Vector3 best = GroundAt(guess.x, guess.z);
+            float bestY = best.y;
+            for (int i = -4; i <= 4; i++)
+                for (int j = -4; j <= 4; j++)
+                {
+                    Vector3 g = GroundAt(guess.x + i * 8f, guess.z + j * 8f);
+                    if (want != (District)(-1) && WorldMap.DistrictAt(g) != want) continue;
+                    if (g.y < bestY - 0.05f) { bestY = g.y; best = g; }
+                }
+            return best;
         }
 
         static void PlaceOrHoldCar(Car car, Vector3 pos, Quaternion rot)
@@ -522,5 +555,6 @@ namespace PalmCity
         }
 
         static bool FontOk() => HudCapture.FontReady;
+
     }
 }
