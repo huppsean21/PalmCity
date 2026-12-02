@@ -10,7 +10,7 @@ namespace PalmCity
     public class PlayerNightLight : MonoBehaviour
     {
         public static PlayerNightLight Instance { get; private set; }
-        public float fillIntensity = 1.5f, rimIntensity = 2.2f;
+        public float fillIntensity = 2.0f, rimIntensity = 2.2f;
         Light m_fill, m_rim;
         PlayerController m_player;
         float m_findAt, m_level;

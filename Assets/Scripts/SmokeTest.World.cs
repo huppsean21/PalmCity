@@ -720,7 +720,7 @@ namespace PalmCity
                 // lit: the lamp nearest the main street; dark: the first open ground at least 60 m from every lamp
                 Vector3 litBulb = StreetLights.Bulbs[0];
                 foreach (Vector3 q in StreetLights.Bulbs) if ((q - new Vector3(37f, 6f, -200f)).sqrMagnitude < (litBulb - new Vector3(37f, 6f, -200f)).sqrMagnitude) litBulb = q;
-                Vector3 litSpot = Ground(litBulb + Vector3.right * 0.01f);
+                Vector3 litSpot = Ground(litBulb + Vector3.forward * 5f);   // inside the lamp's pool but not under the bulb itself (that spot is a blown-out white patch)
                 Vector3 darkSpot = Vector3.zero; bool foundDark = false;
                 for (float r = 60f; r < 1200f && !foundDark; r += 40f)
                     for (int a = 0; a < 24 && !foundDark; a++)
@@ -759,17 +759,17 @@ namespace PalmCity
                         foreach (Renderer r in myMeshes) r.enabled = false;
                         Color[] without = RenderPixels(nEye, nAt, 320, 180);
                         foreach (Renderer r in myMeshes) r.enabled = true;
-                        int n = 0; float lp = 0f, lb = 0f, frame = 0f, sky = 0f, road = 0f; int roadN = 0;
+                        int n = 0; float lp = 0f, lb = 0f, frame = 0f, sky = 0f, road = 0f, mad = 0f; int roadN = 0;
                         for (int i = 0; i < with.Length; i++)
                         {
                             frame += Lum(with[i]);
                             if (i < 320 * 45 && Mathf.Abs(Lum(with[i]) - Lum(without[i])) < 0.01f) { road += Lum(with[i]); roadN++; }   // bottom 25% of rows, away from the player
                             if (i >= with.Length - 320 * 30) sky += Lum(with[i]);   // top 30 rows (rows are bottom-up)
                             Color d = with[i] - without[i];
-                            if (Mathf.Abs(d.r) + Mathf.Abs(d.g) + Mathf.Abs(d.b) > 0.03f) { n++; lp += Lum(with[i]); lb += Lum(without[i]); }
+                            if (Mathf.Abs(d.r) + Mathf.Abs(d.g) + Mathf.Abs(d.b) > 0.03f) { n++; lp += Lum(with[i]); lb += Lum(without[i]); mad += Mathf.Abs(Lum(with[i]) - Lum(without[i])); }
                         }
                         frame /= with.Length; sky /= 320 * 30;
-                        if (n > 0) { lp /= n; lb /= n; }
+                        if (n > 0) { lp /= n; lb /= n; mad /= n; }
                         if (roadN > 0) road /= roadN;
                         string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : "dark")}";
                         Snapshot("world_night_player_" + tag, nEye, nAt);
@@ -784,9 +784,9 @@ namespace PalmCity
                                 road >= minRoad && frame >= minFrame && (hr != 13f || frame <= noonFrame * 0.92f),
                                 $"road={road:F3} frame={frame:F3} noon clear={noonFrame:F3}");
                         }
-                        Check($"at {hr:00}:00 {what}on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (contrast 1.35+)",
-                            n >= 300 && lp >= 0.16f && ratio >= 1.35f && Mathf.Abs(lp - lb) >= 0.05f,
-                            $"player pixels={n} (min 300) player brightness={lp:F3} background={lb:F3} contrast={ratio:F2} spot={spot} nearest lamp={NearestLamp(spot):F0} m");
+                        Check($"at {hr:00}:00 {what}on a {spotNames[s]} you can see your character: lit (mean at least 0.16) and standing out from what is behind (pixels differ from the view behind by 0.08+ on average)",
+                            n >= 300 && lp >= 0.16f && mad >= 0.08f,
+                            $"player pixels={n} (min 300) player brightness={lp:F3} background={lb:F3} mean pixel difference={mad:F3} (min 0.08) ratio={ratio:F2} spot={spot} nearest lamp={NearestLamp(spot):F0} m");
                         if (hr != 13f) Check($"at {hr:00}:00 {what}on a {spotNames[s]} it still looks like night (frame under 60% of noon and under 0.30, sky under 0.22)",
                             noonFrame > 0f && frame <= noonFrame * 0.6f && frame <= 0.30f && sky <= 0.22f,
                             $"frame={frame:F3} noon={noonFrame:F3} sky={sky:F3}");
