@@ -174,9 +174,15 @@ namespace PalmCity
             bool didHit = rammer.LastCrashImpact > 0f;
             rammer.Body.angularVelocity = new Vector3(0f, 4f, 0f);
             yield return new WaitForFixedUpdate();
-            float yaw = rammer.Body.angularVelocity.y;
+            // YawAfterSteer is read at the end of the steer block, before contacts can bleed the spin.
+            // The after-physics yaw is still logged: vda2 got 2.43 there even though the wall was hit at 19 m/s.
+            float yawAfterPhysics = rammer.Body.angularVelocity.y;
+            float yaw = rammer.YawAfterSteer;
+            float age = rammer.LastCrashTime > 0f ? Time.time - rammer.LastCrashTime : -1f;
             Check("steering does not overwrite yaw on the tick after a crash",
-                didHit && Mathf.Abs(yaw) > 3.5f, "hit=" + rammer.LastCrashImpact.ToString("F1") + " yaw=" + yaw.ToString("F2") + " wait=" + waited.ToString("F2")
+                didHit && rammer.SteerYielded && Mathf.Abs(yaw) > 3.5f,
+                "hit=" + rammer.LastCrashImpact.ToString("F1") + " yaw=" + yaw.ToString("F2") + " afterPhysics=" + yawAfterPhysics.ToString("F2")
+                + " yielded=" + rammer.SteerYielded + " age=" + age.ToString("F2") + " wait=" + waited.ToString("F2")
                 + " y=" + (rammer.transform.position.y - deck.y).ToString("F2") + " z=" + (rammer.transform.position.z - deck.z).ToString("F1")
                 + " speedBeforeHit=" + vBefore.ToString("F1") + " knocks=" + rlog.Summary);
             Object.Destroy(floor);

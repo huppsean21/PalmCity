@@ -741,6 +741,11 @@ namespace PalmCity
 
         /// <summary>Closing speed of the last crash, in metres a second (for tests).</summary>
         public float LastCrashImpact { get; private set; }
+        /// <summary>True when the last FixedUpdate skipped the yaw overwrite because of a fresh crash (tests).</summary>
+        public bool SteerYielded { get; private set; }
+        /// <summary>Body yaw after the steer block, still in FixedUpdate, before the solver runs (tests).</summary>
+        public float YawAfterSteer { get; private set; }
+        public float LastCrashTime => m_lastCrashTime;
         /// <summary>True after a hit hard enough to crack lamps or glass.</summary>
         public bool LightsBroken { get; private set; }
 
@@ -787,6 +792,7 @@ namespace PalmCity
             {
                 m_lastDamage = Time.time;
                 LastCrashImpact = impact;
+                m_lastCrashTime = Time.time;
                 // car-on-car: the first stretch as before (a 50 km/h ram is a bad dent), then twice as steep above that, so
                 // a 90 km/h head-on (severity ~19) costs about a third of the car and an 11 m/s bump costs little
                 float dmg = hitCar ? Mathf.Min(450f, (severity - 6f) * 8f + Mathf.Max(0f, severity - 12f) * 40f) : Mathf.Min(220f, (severity - 14f) * 6f);
@@ -1190,6 +1196,7 @@ namespace PalmCity
 
             // steering only works while rolling, and flips in reverse.
             // do not overwrite yaw after a crash: the solver just set it
+            SteerYielded = yieldToCollision;
             if (!yieldToCollision)
             {
                 float steerFactor = Mathf.Clamp(forwardSpeed / 6f, -1f, 1f);
@@ -1198,6 +1205,7 @@ namespace PalmCity
                 av.y = Mathf.Lerp(av.y, yawRate, Spec != null ? Spec.steerResponse : 0.25f);
                 Body.angularVelocity = av;
             }
+            YawAfterSteer = Body.angularVelocity.y;
         }
     }
 
