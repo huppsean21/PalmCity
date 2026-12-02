@@ -264,7 +264,8 @@ namespace PalmCity
             Pedestrian target = Pedestrians.Instance != null
                 ? Pedestrians.Instance.InFront(m_player.transform.position, m_player.transform.forward, 1.7f) : null;
             float muscle = Game.Instance.Life != null ? Game.Instance.Life.Muscle / 100f : 0f;
-            float damage = 14f * (1f + muscle);
+            // muscle and strength each add up to half again (a fully built, fully trained fighter hits twice as hard)
+            float damage = 14f * (Game.Instance.Life != null ? Game.Instance.Life.MeleeFactor : 1f);
             if (target == null)
             {
                 // a driver through the window or the open door (one in passing traffic is in a real car from then on)

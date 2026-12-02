@@ -332,10 +332,11 @@ namespace PalmCity
             }
             if (t == null)
                 return;
-            float muscle = Game.Instance != null && Game.Instance.Life != null ? Game.Instance.Life.Muscle / 100f : 0f;
+            // muscle and strength (the gym's stats) each add up to half again: a fully built, fully trained fighter hits twice as hard
+            float power = Game.Instance != null && Game.Instance.Life != null ? Game.Instance.Life.MeleeFactor : 1f;
             var hit = new MeleeHit
             {
-                damage = spec.damage * (1f + muscle),
+                damage = spec.damage * power,
                 knockdown = spec.knockdown,
                 from = transform.position,
                 by = PlayerState.Of(m_player),

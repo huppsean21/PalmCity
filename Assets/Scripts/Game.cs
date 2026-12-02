@@ -78,12 +78,12 @@ namespace PalmCity
             : SavePathOverride;
         public static string BackupPath => SavePath + ".bak";
 
-        public const int SaveVersion = 2;
+        public const int SaveVersion = 3;
 
         [Serializable]
         class SaveData
         {
-            /// <summary>1: the first format. 2: adds the wanted level (stars, heat) and times busted.</summary>
+            /// <summary>1: the first format. 2: adds the wanted level (stars, heat) and times busted. 3: adds strength and hunger.</summary>
             public int version = SaveVersion;
             public int money;
             public int stars;
@@ -94,6 +94,7 @@ namespace PalmCity
             public float yaw;
             public float hour = 10f;
             public float muscle, fat, stamina;
+            public float strength = -1f, hunger = 20f;
             public int[] look;
             public int[] ammo;
         }
@@ -488,6 +489,7 @@ if (parts.Length >= 12
                     yaw = Player.transform.eulerAngles.y,
                     hour = Clock.hour,
                     muscle = Life.Muscle, fat = Life.Fat, stamina = Life.Stamina,
+                    strength = Life.Strength, hunger = Life.Hunger,
                     look = (int[])Life.Look.Clone(),
                     ammo = (int[])Arms.Ammo.Clone(),
                 };
@@ -575,7 +577,9 @@ if (parts.Length >= 12
             bool hasWanted = data.version >= 2;
             Me.Restore(data.money, hasWanted ? data.stars : 0, hasWanted ? data.heat : 1f, hasWanted ? data.timesBusted : 0);
             Clock.SetHour(data.hour);
-            Life.SetStats(data.muscle, data.fat, data.stamina, false);
+            // version 2 and older saves have no strength or hunger: strength follows muscle, hunger starts low
+            bool hasBody = data.version >= 3 && data.strength >= 0f;
+            Life.SetBody(data.muscle, data.fat, data.stamina, hasBody ? data.strength : data.muscle, hasBody ? data.hunger : 20f, false);
             Life.SetLook(data.look);
             Arms.SetAmmo(data.ammo);
             Player.health = Mathf.Clamp(data.health, 1f, Player.maxHealth);

@@ -1,0 +1,42 @@
+newmtl m0_frame_r57_k00_c6c6f75
+# frame metal=0.00 rough=0.58
+Kd 0.1500 0.1600 0.1800
+Ks 0.000 0.000 0.000
+Ns 84.0
+d 1.000
+
+newmtl m1_rubber_r94_k00_c5d5d61
+# rubber metal=0.00 rough=0.95
+Kd 0.1100 0.1100 0.1200
+Ks 0.000 0.000 0.000
+Ns 10.0
+d 1.000
+
+newmtl m2_pad_r89_k00_c727b8a
+# pad metal=0.00 rough=0.90
+Kd 0.1700 0.2000 0.2600
+Ks 0.000 0.000 0.000
+Ns 20.0
+d 1.000
+
+newmtl m3_dark_r45_k00_c85888d
+# dark metal=0.00 rough=0.45
+Kd 0.2400 0.2500 0.2700
+Ks 0.000 0.000 0.000
+Ns 110.0
+d 1.000
+
+newmtl m4_metal_r30_k99_cdcdde1
+# metal metal=1.00 rough=0.30
+Kd 0.7200 0.7300 0.7600
+Ks 1.000 1.000 1.000
+Ns 140.0
+d 1.000
+
+newmtl m5_accent_r59_k00_ce2786f
+# accent metal=0.00 rough=0.60
+Kd 0.7700 0.1900 0.1600
+Ks 0.000 0.000 0.000
+Ns 80.0
+d 1.000
+

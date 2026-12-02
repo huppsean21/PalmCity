@@ -29,6 +29,8 @@ namespace PalmCity
         public static bool overrideHandbrake;
         /// <summary>Hold aim (bare handed: lock on to the nearest person) while the overrides drive the player.</summary>
         public static bool overrideAim;
+        /// <summary>Press the stats key (I) while the overrides drive the player.</summary>
+        public static bool overrideStats;
 
         // ---------- settings ----------
 
@@ -91,7 +93,7 @@ namespace PalmCity
             public bool w, a, s, d, shift, space, h, lmb, rmb;
             public bool spaceDown, eDown, fDown, gDown, qDown, escDown, f5Down, leftBracketDown, rightBracketDown, lmbDown;
             public bool oneDown, twoDown, threeDown, cDown, minusDown, equalsDown, commaDown, periodDown, rHeld;
-            public bool tabHeld, qHeld, pDown;
+            public bool tabHeld, qHeld, pDown, iDown;
             public Vector2 mouse;
             public float mouseScroll;
         }
@@ -116,7 +118,7 @@ namespace PalmCity
             public bool sprint, handbrake, jumpDown, repDown, horn, enterExitDown, enterPassengerDown, useDown;
             public bool mouseFire, mouseFireDown, padFire, padFireDown, aim;
             public bool weaponNextDown, weaponPrevDown, coverDown;
-            public bool pauseDown, saveDown, hourForwardDown, hourBackDown;
+            public bool pauseDown, saveDown, hourForwardDown, hourBackDown, statsDown;
             public bool menuUp, menuDown, menuConfirm, menuBack;
             public bool choose1, choose2, choose3;
             public bool radioNextDown, radioPrevDown, radioWheelHeld;
@@ -194,6 +196,8 @@ namespace PalmCity
 
             f.pauseDown = k.escDown || (p.connected && p.startDown);
             f.saveDown = k.f5Down || (p.connected && p.selectDown);
+            // I: the body stats screen (on a pad every button is taken; the stats also show on the pause screen)
+            f.statsDown = k.iDown;
             f.hourForwardDown = k.rightBracketDown || (g && p.dpadRightDown);
             f.hourBackDown = k.leftBracketDown || (g && p.dpadLeftDown);
 
@@ -327,6 +331,7 @@ namespace PalmCity
                 tabHeld = Input.GetKey(KeyCode.Tab),
                 qHeld = Input.GetKey(KeyCode.Q),
                 pDown = Input.GetKeyDown(KeyCode.P),
+                iDown = Input.GetKeyDown(KeyCode.I),
                 mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")),
                 mouseScroll = Input.mouseScrollDelta.y,
             };
@@ -360,6 +365,7 @@ namespace PalmCity
                         sprint = overrideSprint,
                         handbrake = overrideHandbrake,
                         aim = overrideAim,
+                        statsDown = overrideStats,
                         pauseDown = k.escDown,
                         saveDown = k.f5Down,
                         hourForwardDown = k.rightBracketDown,
@@ -420,6 +426,8 @@ namespace PalmCity
         /// <summary>C or R3: take or leave cover.</summary>
         public static bool CoverDown => Current.coverDown;
         public static bool PauseDown => Current.pauseDown;
+        /// <summary>I: the body stats screen (it also shows while paused).</summary>
+        public static bool StatsDown => Current.statsDown;
         public static bool SaveDown => Current.saveDown;
         public static bool HourForwardDown => Current.hourForwardDown;
         public static bool HourBackDown => Current.hourBackDown;
