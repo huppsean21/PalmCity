@@ -451,6 +451,19 @@ namespace PalmCity
             if (upper == null || lower == null || hand == null) return;
             if (m_reachRight) { m_upperR = upper; m_lowerR = lower; m_handR = hand; }
             else { m_upperL = upper; m_lowerL = lower; m_handL = hand; }
+            // lean the trunk toward the handle so the shoulder closes the last gap (does not move the handle)
+            Transform trunk = m_spine != null ? m_spine : m_chest;
+            if (trunk == null && Anim != null) trunk = Anim.GetBoneTransform(HumanBodyBones.Spine) ?? Anim.GetBoneTransform(HumanBodyBones.Chest);
+            if (trunk != null)
+            {
+                Vector3 to = m_reachAt - trunk.position;
+                if (to.sqrMagnitude > 0.01f)
+                {
+                    Vector3 axis = Vector3.Cross(transform.up, to);
+                    if (axis.sqrMagnitude > 1e-6f)
+                        trunk.rotation = Quaternion.AngleAxis(16f * m_reachW, axis.normalized) * trunk.rotation;
+                }
+            }
             Vector3 palmOffset = ((m_reachRight ? PalmR : PalmL) - hand.position);
             Vector3 wristAt = m_reachAt - palmOffset;
             float side = m_reachRight ? 1f : -1f;
@@ -516,6 +529,44 @@ namespace PalmCity
             Point(knee, foot, shinDir, w);
             Transform trunk = m_spine != null ? m_spine : m_chest;
             if (trunk != null) trunk.rotation = Quaternion.AngleAxis(10f * w * lift, transform.right) * trunk.rotation;
+        }
+
+        float m_duck, m_duckTarget;
+        /// <summary>0..1 a crouch that ducks the head under a car roof while stepping in.</summary>
+        public float DuckPose => m_duck;
+        public void SetDuck(float amount)
+        {
+            m_duckTarget = Mathf.Clamp01(amount);
+            if (m_duckTarget >= 1f) m_duck = 1f;
+            if (m_duckTarget <= 0f) m_duck = 0f;
+        }
+        public void ClearDuck() { m_duckTarget = 0f; }
+        public void ApplyDuckNow() => ApplyDuck();
+
+        void ApplyDuck()
+        {
+            if (m_duck <= 0.001f) return;
+            if (m_thighL == null && Anim != null)
+            {
+                m_thighL = Anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                m_thighR = Anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                m_kneeL = Anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                m_kneeR = Anim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                m_footL = Anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+                m_footR = Anim.GetBoneTransform(HumanBodyBones.RightFoot);
+            }
+            Vector3 fwd = transform.forward, down = -transform.up, up = transform.up;
+            float w = m_duck;
+            // both knees bend and the trunk folds forward so the head drops under the roof line (~0.4 m)
+            Point(m_thighL, m_kneeL, Vector3.Slerp(down, fwd, 0.42f), w);
+            Point(m_thighR, m_kneeR, Vector3.Slerp(down, fwd, 0.42f), w);
+            if (m_footL != null) Point(m_kneeL, m_footL, Vector3.Slerp(down, -fwd, 0.35f), w);
+            if (m_footR != null) Point(m_kneeR, m_footR, Vector3.Slerp(down, -fwd, 0.35f), w);
+            Transform trunk = m_spine != null ? m_spine : m_chest;
+            if (trunk == null && Anim != null) trunk = Anim.GetBoneTransform(HumanBodyBones.Spine) ?? Anim.GetBoneTransform(HumanBodyBones.Chest);
+            if (trunk != null) trunk.rotation = Quaternion.AngleAxis(28f * w, transform.right) * trunk.rotation;
+            Transform head = m_head != null ? m_head : (Anim != null ? Anim.GetBoneTransform(HumanBodyBones.Head) : null);
+            if (head != null) head.rotation = Quaternion.AngleAxis(12f * w, transform.right) * head.rotation;
         }
         /// <summary>1 = arms raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
@@ -846,6 +897,7 @@ namespace PalmCity
             m_seat = Mathf.MoveTowards(m_seat, m_seatTarget, dt * 3.5f);
             m_reachW = Mathf.MoveTowards(m_reachW, m_reachTarget, dt * 6f);
             m_stepIn = Mathf.MoveTowards(m_stepIn, m_stepInTarget, dt * 8f);
+            m_duck = Mathf.MoveTowards(m_duck, m_duckTarget, dt * 6f);
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
@@ -918,6 +970,7 @@ namespace PalmCity
             ApplyPoses();
             if (m_reachW > 0.001f) ApplyReach();
             if (m_stepIn > 0.001f) ApplyStepIn();
+            if (m_duck > 0.001f) ApplyDuck();
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
             ApplyRidePose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
@@ -1060,6 +1113,7 @@ namespace PalmCity
         {
             if (m_body == null) m_body = GetComponent<CharacterAnimator>();
             if (m_body == null) return;
+            if (m_body.DuckPose > 0.001f) m_body.ApplyDuckNow();
             if (m_body.ReachPose > 0.001f) m_body.ApplyReachNow();
             if (m_body.StepInPose > 0.001f) m_body.ApplyStepInNow();
         }

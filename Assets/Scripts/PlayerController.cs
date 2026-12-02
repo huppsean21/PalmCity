@@ -890,6 +890,19 @@ namespace PalmCity
         }
 
         Quaternion FacingDoor(Car car, int side) => Quaternion.LookRotation(car.transform.right * (side == Car.DriverSide ? 1f : -1f), Vector3.up);
+        /// <summary>A small tilt toward the door so the shoulder closes on the handle (SA: lean in to grab it).</summary>
+        Quaternion FacingHandle(Car car, int side) => FacingDoor(car, side) * Quaternion.Euler(8f, 0f, 0f);
+        /// <summary>
+        /// Stand ~0.47 m from the handle, mostly outboard and a little toward the hinge, so the 0.44 m arm can reach
+        /// with the lean, and the rear of the door swings in front of the body rather than through it. Does not move the handle.
+        /// </summary>
+        static Vector3 HandleStand(Car car, int side)
+        {
+            Vector3 handle = car.HandlePosition(side);
+            Vector3 outboard = -car.transform.right * (side == Car.DriverSide ? 1f : -1f);
+            Vector3 at = handle + outboard * 0.42f + car.transform.forward * 0.22f;
+            return Occupant.Grounded(at + Vector3.up * 0.5f);
+        }
 
         void ReportJack(Car car, Occupant victim)
         {
@@ -968,11 +981,15 @@ namespace PalmCity
 
             if (car.HasDoorOn(side))
             {
-                // a hand on the handle first, then the door swings open
+                // step in to ~0.47 m from the handle and lean the shoulder in, then a hand on the handle
+                yield return Glide(() => HandleStand(car, side), () => FacingHandle(car, side), 0.2f);
                 Body.SetReach(car.HandlePosition(side), 1f, true);
                 yield return new WaitForSeconds(0.2f);
             }
             car.SetDoor(side, true);
+            // step back into the gap behind the opening door so the swinging rear edge does not pass through the body
+            if (car.HasDoorOn(side))
+                yield return Glide(() => Occupant.Grounded(car.ExitPositionOf(side) + Vector3.up * 0.5f), () => FacingDoor(car, side), 0.3f);
             for (float w = 0f; w < 0.5f && car.HasDoorOn(side) && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime)
                 yield return null;
             Body.ClearReach();
@@ -1005,18 +1022,20 @@ namespace PalmCity
             }
 
             // climb in: step up to the sill (walking, turning toward the seat), then sit down into the seat
-            Vector3 standL = car.transform.InverseTransformPoint(car.ExitPositionOf(side));
+            Vector3 standL = car.transform.InverseTransformPoint(transform.position);
             Vector3 seatL = car.transform.InverseTransformPoint(car.SeatPositionOf(side)) + Vector3.up * Occupant.SeatLift;
             float halfW = (car.Size.x > 0.1f ? car.Size.x : 2f) * 0.5f;
-            Vector3 sillL = new Vector3(Mathf.Sign(standL.x) * (halfW - 0.08f), standL.y, seatL.z);
+            // duck under the roof as we step in (SA: the head goes under the roof line, not standing up on the sill)
+            Vector3 sillL = new Vector3(Mathf.Sign(standL.x) * (halfW - 0.08f), Mathf.Lerp(standL.y, seatL.y, 0.55f), seatL.z);
             Body.SetMotion(1.6f, true);
-            // the inside leg steps over the sill (right foot from the driver's door, left from the passenger's)
             bool rightFoot = side == Car.DriverSide;
-            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.6f), 0.55f, true, rightFoot);
+            Body.SetDuck(1f);
+            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.7f), 0.55f, true, rightFoot);
             Body.ClearStepIn();
             Body.SetMotion(0f, true);
             Body.SetSeated(1f);
             yield return Climb(car, sillL, seatL, transform.rotation, () => car.transform.rotation, 0.45f);
+            Body.ClearDuck();
             if (car.HasDoorOn(side)) Body.SetReach(car.HandlePosition(side), 1f, side != Car.DriverSide);   // pull the door to
             if (npc != null) car.SlamDoor(side);   // a getaway: the door is slammed
             else car.SetDoor(side, false);
@@ -1046,6 +1065,7 @@ namespace PalmCity
         {
             Body.ClearReach();
             Body.ClearStepIn();
+            Body.ClearDuck();
             Body.SetMotion(0f, true);
             Body.SetAim(0f);
             if (!seated)
