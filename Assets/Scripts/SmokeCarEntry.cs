@@ -37,6 +37,7 @@ namespace PalmCity
             game.Heat.calm = true;
             if (solid) yield return StartCoroutine(CarSolidChecks(game, player));
             if (enter) yield return StartCoroutine(LegRateProbe(game, player));
+            if (enter) yield return StartCoroutine(ClipLegStudy(game, player));
             if (enter) yield return StartCoroutine(CarEnterSequenceChecks(game, player));
             if (reel) yield return StartCoroutine(CarEntryReel(game, player));
             TravReset();
@@ -320,6 +321,70 @@ namespace PalmCity
                 float step227 = Disc(a1, 0f, a2, dt, a3, 2f * dt);                  // the ticket 227 arm: 0.8 deg a frame, then 42 deg in one frame, then 0.6
                 Debug.Log($"SMOKE INFO: legprobe controls: after6 44 deg one-frame step disc {step6:F1} deg (raw {44f / dt:F0} deg/s), one-frame spike disc {spike6:F1} deg; ticket 227 arm 42 deg step disc {step227:F1} deg (raw {42f / dt:F0} deg/s); a smooth 2 Hz 45 deg swing at 50 fps would be about {45f * Mathf.Pow(2f * Mathf.PI * 2f * dt, 2f):F1} deg");
             }
+        }
+
+
+        /// <summary>
+        /// Info only (ticket 242): is the fast leg frame in the clip data? Animator disabled, speed parameter set directly (no damp), stepped by hand
+        /// at a fixed 1/120 s and 1/50 s. Reports the fastest thigh frames and where in the cycle (normalized time fraction) they are.
+        /// </summary>
+        IEnumerator ClipLegStudy(Game game, PlayerController player)
+        {
+            ToTrack(game, player);
+            GameInput.overrideMove = Vector2.zero;
+            yield return new WaitForSeconds(0.8f);
+            Animator an = player.Body != null ? player.Body.Anim : null;
+            if (an == null) yield break;
+            Transform lt = an.GetBoneTransform(HumanBodyBones.LeftUpperLeg), rt = an.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            if (lt == null || rt == null) yield break;
+            bool wasEnabled = an.enabled;
+            float oldSpeed = an.speed;
+            an.speed = 1f;
+            an.enabled = false;
+            foreach (float spd in new[] { 1.6f, 5.7f, 6.7f })
+            {
+                foreach (float step in new[] { 1f / 120f, 1f / 50f })
+                {
+                    an.SetFloat(CharacterKit.SpeedId, spd);
+                    for (float w = 0f; w < 3f; w += step) an.Update(step);   // settle into the cycle
+                    int n = (int)(4f / step);
+                    var ql = new Quaternion[n]; var qr = new Quaternion[n]; var nt = new float[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        an.Update(step);
+                        ql[i] = lt.localRotation; qr[i] = rt.localRotation;
+                        nt[i] = an.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                    }
+                    float maxRaw = 0f, maxDisc = 0f, sum = 0f; int rawAt = 0, discAt = 0; string rawBone = "", discBone = "";
+                    for (int i = 1; i < n - 1; i++)
+                    {
+                        for (int s = 0; s < 2; s++)
+                        {
+                            Quaternion[] q = s == 0 ? ql : qr; string bn = s == 0 ? "L" : "R";
+                            float raw = Quaternion.Angle(q[i], q[i + 1]) / step;
+                            float d = Disc(q[i - 1], 0f, q[i], step, q[i + 1], 2f * step);
+                            sum += raw;
+                            if (raw > maxRaw) { maxRaw = raw; rawAt = i; rawBone = bn; }
+                            if (d > maxDisc) { maxDisc = d; discAt = i; discBone = bn; }
+                        }
+                    }
+                    Debug.Log($"SMOKE INFO: clipstudy speed={spd:F1} step={step * 1000f:F1} ms: thigh raw max {maxRaw:F0} deg/s ({rawBone}, cycle frac {nt[rawAt] % 1f:F2}), mean {sum / (2f * (n - 2)):F0}; disc max {maxDisc:F1} deg ({discBone}, frac {nt[discAt] % 1f:F2})");
+                    // the five fastest thigh frames, so a seam shows as the same fractions again and again
+                    var top = new List<(float rate, string b, float frac)>();
+                    for (int i = 1; i < n - 1; i++)
+                    {
+                        top.Add((Quaternion.Angle(ql[i], ql[i + 1]) / step, "L", nt[i] % 1f));
+                        top.Add((Quaternion.Angle(qr[i], qr[i + 1]) / step, "R", nt[i] % 1f));
+                    }
+                    top.Sort((a, b) => b.rate.CompareTo(a.rate));
+                    var sb = new StringBuilder();
+                    for (int k = 0; k < 8 && k < top.Count; k++) sb.Append($"{top[k].b}@{top[k].frac:F2}={top[k].rate:F0} ");
+                    Debug.Log($"SMOKE INFO: clipstudy speed={spd:F1} step={step * 1000f:F1} ms top thigh frames: {sb}");
+                }
+            }
+            an.enabled = wasEnabled;
+            an.speed = oldSpeed;
+            yield return new WaitForSeconds(0.3f);
         }
 
         /// <summary>Per-frame facts that can explain a fast leg frame: the speed fed to the animator, its clip rate, FootIK, heading and root step.</summary>
