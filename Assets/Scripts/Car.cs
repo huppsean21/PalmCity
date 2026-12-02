@@ -284,6 +284,8 @@ namespace PalmCity
 
         public float WheelAngle => m_wheelAngle;
         public int WheelCount => m_spinWheels.Length;
+        /// <summary>The spinning wheel transforms (tests: rotors and rims must never glow).</summary>
+        public Transform[] SpinWheels => m_spinWheels;
 
         public bool HeadlightsOn => m_headlights != null && m_headlights.enabled;
 
@@ -763,6 +765,18 @@ namespace PalmCity
         public int PeopleHit { get; private set; }
         Vector3 m_preVel, m_preAng;
 
+        /// <summary>
+        /// Smoke test only: the old rules, where a car-on-car ram could pop one car up onto the other (10 m/s depenetration,
+        /// nothing capping the upward speed), for the "before" half of the stacking check.
+        /// </summary>
+        internal static bool LegacyCrashForTest;
+        /// <summary>The fastest a car may be pushed out of an overlap (Unity's 10 m/s throws a car onto its neighbour's roof).</summary>
+        const float MaxDepenetration = 2.5f;
+        /// <summary>A grounded car hit by another car may not be launched up faster than this (m/s), for a moment after the hit.</summary>
+        const float CarHitMaxRise = 1.5f;
+        float m_carHitTime = -10f;
+        bool m_carHitGrounded;
+
         void OnCollisionEnter(Collision collision)
         {
             // San Andreas: running people over never wrecks the car. A person is not a wall: no damage, no dent, no
@@ -785,6 +799,13 @@ namespace PalmCity
             // hard knocks against walls and other cars do damage; bumping up kerbs does not.
             // Car-on-car starts taking damage from about 30 km/h (8 m/s) so a 50 km/h ram always shows.
             bool hitCar = collision.rigidbody != null && collision.rigidbody.GetComponent<Car>() != null;
+            if (hitCar && !LegacyCrashForTest && Body != null && !Body.isKinematic)
+            {
+                // a flat ram pushes cars apart along the road; it does not lift one onto the other's roof
+                m_carHitTime = Time.time;
+                m_carHitGrounded = WheelsOnGround;
+                CapCarHitRise(Mathf.Max(0f, m_preVel.y) + CarHitMaxRise);
+            }
             float dentMin = hitCar ? 8f : 14f;
             float severity = CrashSeverity(impact, collision.rigidbody);
             LastCrashSeverity = severity;
@@ -1106,9 +1127,21 @@ namespace PalmCity
                 NpcDriver.GetOut();
         }
 
+        void CapCarHitRise(float cap)
+        {
+            if (!m_carHitGrounded) return;
+            Vector3 v = Body.linearVelocity;
+            if (v.y > cap) { v.y = cap; Body.linearVelocity = v; }
+        }
+
         void FixedUpdate()
         {
-            if (Body != null) { m_preVel = Body.linearVelocity; m_preAng = Body.angularVelocity; }
+            if (Body != null)
+            {
+                Body.maxDepenetrationVelocity = LegacyCrashForTest ? 10f : MaxDepenetration;
+                if (!LegacyCrashForTest && Time.time - m_carHitTime < 0.6f && !Body.isKinematic) CapCarHitRise(CarHitMaxRise);
+                m_preVel = Body.linearVelocity; m_preAng = Body.angularVelocity;
+            }
             Vector2 move = Vector2.zero;
             bool handbrake = Time.time >= CoastUntil; // a parked car holds still (one just bailed out of rolls on)
 

@@ -1008,6 +1008,20 @@ namespace PalmCity
             return s_glass;
         }
 
+        /// <summary>Smoke test only: brings back the old rule (rotors caught by the brake-lamp match) for a "before" picture.</summary>
+        internal static bool ReproduceRotorGlowForTest;
+
+        /// <summary>Brake discs, rotors and calipers (by material name): never emissive.</summary>
+        public static bool IsBrakeHardware(string n) =>
+            Has(n, "brake_disc", "brake disc", "brakedisc", "disc", "disk", "rotor", "caliper");
+
+        /// <summary>A part that turns with the wheels or the cranks (wheels, spokes, hubs, pedals), not the steering wheel.</summary>
+        public static bool IsWheelPart(string partName)
+        {
+            string p = partName.ToLowerInvariant();
+            return !p.Contains("steering") && Has(p, "pedal", "crank", "spoke", "wheel", "hub");
+        }
+
         static bool Has(string n, params string[] parts)
         {
             foreach (string p in parts)
@@ -1050,6 +1064,10 @@ namespace PalmCity
 
             if (n.StartsWith("tires") || Has(n, "tyre", "tire", "rubber"))
                 return CarMat(new Color(0.04f, 0.04f, 0.045f), 0f, 0.32f, Color.black);
+            // brake rotors and calipers are dark metal, never lamps: checked before the lamp rule, whose
+            // "brake" (brake light) would otherwise catch "brake_disc" and make every wheel glow red
+            if (IsBrakeHardware(n) && !ReproduceRotorGlowForTest)
+                return CarMat(c, 0.9f, 0.55f, Color.black);
             if (Has(n, "light_rear", "lamp_red", "lens_red", "rear light", "tail", "brake") || n == "red")
                 return CarMat(new Color(0.55f, 0.03f, 0.03f), 0f, 0.92f, new Color(1.6f, 0.05f, 0.04f));
             if (Has(n, "amber"))
@@ -1201,7 +1219,12 @@ namespace PalmCity
                         painted = true;
                     }
                     else
+                    {
                         mats[i] = CarSurface(mats[i], n);
+                        // pedal and wheel reflectors are retro-reflectors, not lamps: they never glow on their own
+                        if (IsWheelPart(r.name) && !ReproduceRotorGlowForTest && mats[i] != null && mats[i].name == "Car Lamp")
+                            mats[i] = CarMat(mats[i].color, 0f, 0.92f, Color.black);
+                    }
                 }
                 r.sharedMaterials = mats;
             }
