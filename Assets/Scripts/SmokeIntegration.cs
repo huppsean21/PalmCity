@@ -59,6 +59,8 @@ namespace PalmCity
                 IntIsolate(player);
                 yield return StartCoroutine(IntTerminalClearsWanted(game, player, heat, PlayerMode.Busted, tag));
                 IntIsolate(player);
+                yield return StartCoroutine(IntStandStillArrest(game, player, heat, tag));
+                IntIsolate(player);
             }
             Check("INT-Z no unauthorized player state transitions during the integration cases", flow.Unauthorized == unauthorized0,
                 $"unauthorized={flow.Unauthorized - unauthorized0} last={flow.LastUnauthorized}");

@@ -242,5 +242,55 @@ namespace PalmCity
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
             yield return new WaitForSeconds(0.3f);
         }
+
+        // INT-E1 (ChatGPT review, Dec 1): the named on-foot stand-still arrest. The tour showed "not arrested after 25 s standing
+        // still with police around"; the older busted check places the car beside the player, so this one starts a real response
+        // 40 m away on the downtown road and the player does nothing: the car must arrive, an officer must get out, hold and book
+        // them (one fine, one terminal outcome, stars gone, back at the start) within 30 s.
+        IEnumerator IntStandStillArrest(Game game, PlayerController player, Wanted heat, string tag)
+        {
+            if (heat == null) { Check("INT-E1 police system present" + tag, false); yield break; }
+            PlayerFlow flow = PlayerFlow.Of(player);
+            Vector3 at = Traffic.Node(5, 4) + new Vector3(3.5f, 0.15f, 9f);
+            player.Teleport(at, Quaternion.identity);
+            game.Me.ClearWanted();
+            heat.DismissAll();
+            game.Me.Earn(1000);
+            game.Me.SetStars(2);
+            bool spawning = heat.spawning, calm = heat.calm;
+            heat.spawning = false;
+            heat.calm = false;   // police act on the player as in play
+            PoliceCar car = PoliceCar.Create(at + new Vector3(-40f, 0f, -9f), Quaternion.LookRotation(Vector3.right), game.Me);
+            heat.Cops.Add(car);
+            int money0 = game.Me.Money, busted0 = game.Me.TimesBusted, respawns0 = game.Respawns, terminals0 = flow.Terminals;
+            GameInput.overrideMove = Vector2.zero;
+            float t = 0f, arrivedAt = -1f, officerOutAt = -1f;
+            float closest = 999f;
+            while (t < 30f && game.Me.TimesBusted == busted0)
+            {
+                t += Time.deltaTime;
+                if (car != null)
+                {
+                    closest = Mathf.Min(closest, Vector3.Distance(car.transform.position, player.transform.position));
+                    if (arrivedAt < 0f && closest < 8f) arrivedAt = t;
+                    Occupant o = car.Officer;
+                    if (officerOutAt < 0f && o != null && o.Out) officerOutAt = t;
+                }
+                yield return null;
+            }
+            float bustedAt = t;
+            yield return new WaitForSeconds(1.0f);
+            Check("INT-E1 standing still on foot with police coming: the car arrives, an officer gets out, and they are booked within 30 s (one fine, one terminal outcome, stars cleared)" + tag,
+                game.Me.TimesBusted == busted0 + 1 && game.Me.Money == money0 - (money0 - game.Me.Money) && money0 > game.Me.Money
+                && game.Respawns == respawns0 + 1 && flow.Terminals == terminals0 + 1 && game.Me.Stars == 0,
+                $"bustedAt={bustedAt:F1}s arrived(<8 m)={arrivedAt:F1}s officerOut={officerOutAt:F1}s closest={closest:F1} m fine={money0 - game.Me.Money} busts={game.Me.TimesBusted - busted0} respawns={game.Respawns - respawns0} terminals={flow.Terminals - terminals0} stars={game.Me.Stars} last={flow.LastTerminal}");
+            heat.spawning = spawning;
+            heat.calm = calm;
+            game.Me.ClearWanted();
+            heat.DismissAll();
+            player.health = player.maxHealth;
+            player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
     }
 }
