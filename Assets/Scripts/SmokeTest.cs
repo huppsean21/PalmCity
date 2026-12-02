@@ -120,6 +120,7 @@ namespace PalmCity
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
                 if (Sec("graphics")) yield return StartCoroutine(GraphicsChecks(game, player));
+                if (Sec("gp.tractor")) yield return StartCoroutine(GpTractorChecks(game, player));
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
