@@ -669,7 +669,7 @@ namespace PalmCity
             }
 
             mat.enableInstancing = true;
-            if (surface == Surface.Asphalt || surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Concrete)
+            if (surface == Surface.Asphalt || surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Concrete || surface == Surface.Sand)
                 WetMaterials.Add((mat, smooth, mat.color));
             s_materials[(color, surface)] = mat;
             s_surfaceOf[mat] = surface;
