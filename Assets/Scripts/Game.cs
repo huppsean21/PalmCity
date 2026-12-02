@@ -630,6 +630,18 @@ if (parts.Length >= 12
         public float CurrentDistance { get; private set; } = 6f;
         float m_pulled = -1f, m_lastSnap = -10f, m_runSpeed;
         static readonly RaycastHit[] s_camHits = new RaycastHit[24];
+        static readonly Collider[] s_lensHits = new Collider[16];
+        /// <summary>Smoke test only: the pull-in as it was in #23 (a SphereCast that starts inside a wall is ignored, a 1.2 m floor, no lift), for "before" shots.</summary>
+        public static bool LegacyWallForTest;
+        /// <summary>The closest the lens may come to the player's head (m) and the lens's own radius for the wall test.</summary>
+        public const float MinPull = 0.3f, AbsMinPull = 0.05f, LensRadius = 0.25f;
+        /// <summary>When a wall leaves less than this (m), the camera rises over the player's shoulder (steeper pitch) to find more room.</summary>
+        public const float ComfortDistance = 2.2f;
+        const float MaxLiftPitch = 75f;
+        float m_lift, m_liftHold;
+        Vector3 m_lastTarget;
+        /// <summary>Extra pitch (degrees) the camera has risen to get out from under a wall (tests).</summary>
+        public float Lift => m_lift;
         /// <summary>Colliders thinner than this (lamp posts, palm trunks, sign poles, hydrants) never pull the camera in.</summary>
         public const float ThinObstacle = 0.35f;
         /// <summary>Seconds the view must stay clear before the camera eases back out, and how fast it then goes (m/s).</summary>
@@ -645,11 +657,12 @@ if (parts.Length >= 12
         }
 
         /// <summary>True if this hit is something the camera should stay in front of: solid, still, and wider than a pole.</summary>
-        bool Blocks(RaycastHit h, Car car)
+        bool Blocks(RaycastHit h, Car car) => h.rigidbody == null && BlocksCollider(h.collider, car);
+
+        bool BlocksCollider(Collider c, Car car)
         {
-            Collider c = h.collider;
             if (c == null || c.isTrigger) return false;
-            if (h.rigidbody != null || c.attachedRigidbody != null) return false;   // cars, people, props: they move on
+            if (c.attachedRigidbody != null) return false;   // cars, people, props: they move on
             if (c is CharacterController) return false;                               // the player and anyone else walking
             int layer = c.gameObject.layer;
             if (layer == 2 || layer == 4) return false;                               // Ignore Raycast, Water
@@ -731,19 +744,50 @@ if (parts.Length >= 12
 
         void OnDisable() => ShowAllPosts();
 
-        float PullIn(Vector3 target, Vector3 back, Car car)
+        /// <summary>
+        /// How far back from the target the lens can sit without being in, or behind, a wall (m): no hysteresis, no state.
+        /// A sphere cast that starts inside a collider (the player standing against a wall, a ragdoll pinned to one) reports it at
+        /// distance 0, so the cast alone lets the lens through; the ray back from the lens and a check at the lens catch those.
+        /// </summary>
+        float FreeDistance(Vector3 target, Vector3 back, Car car)
         {
-            float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
             float limit = m_distance;
             int n = Physics.SphereCastNonAlloc(target, 0.3f, back, s_camHits, m_distance, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
                 RaycastHit h = s_camHits[i];
-                if (h.distance <= 0f || !Blocks(h, car)) continue;   // distance 0: started inside it
-                limit = Mathf.Min(limit, Mathf.Max(1.2f, h.distance));
+                if (h.distance <= 0f || !Blocks(h, car)) continue;   // distance 0: started inside it (handled below)
+                limit = Mathf.Min(limit, Mathf.Max(LegacyWallForTest ? 1.2f : MinPull, h.distance));
             }
             // bushes and tree crowns have no collider: stay out of them, so leaves never fill the screen
             limit = Mathf.Min(limit, Mathf.Max(1.2f, Foliage.CameraClearance(target, back, m_distance)));
+            if (LegacyWallForTest) return limit;
+
+            // a wall between the lens and the player that the cast started inside: look back from the lens
+            Vector3 lens = target + back * limit;
+            int r = Physics.RaycastNonAlloc(lens, -back, s_camHits, limit, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < r; i++)
+            {
+                RaycastHit h = s_camHits[i];
+                if (!Blocks(h, car)) continue;
+                limit = Mathf.Min(limit, Mathf.Max(AbsMinPull, limit - h.distance - 0.3f));
+            }
+            // and never leave the lens itself in a solid (concrete filling the frame)
+            for (int guard = 0; guard < 14 && limit > AbsMinPull + 0.01f; guard++)
+            {
+                int o = Physics.OverlapSphereNonAlloc(target + back * limit, LensRadius, s_lensHits, ~0, QueryTriggerInteraction.Ignore);
+                bool inside = false;
+                for (int i = 0; i < o && !inside; i++) inside = BlocksCollider(s_lensHits[i], car);
+                if (!inside) break;
+                limit = Mathf.Max(AbsMinPull, limit - 0.2f);
+            }
+            return limit;
+        }
+
+        float PullIn(Vector3 target, Vector3 back, Car car)
+        {
+            float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
+            float limit = FreeDistance(target, back, car);
             if (m_pulled < 0f) m_pulled = limit;
             if (limit < m_pulled - 0.01f)
             {
@@ -759,6 +803,55 @@ if (parts.Length >= 12
             else if (limit < m_pulled)
                 m_pulled = limit;
             return Mathf.Min(m_pulled, m_distance);
+        }
+
+        /// <summary>
+        /// A wall close behind the player leaves the lens too near. Rather than crush in (or sit in the wall), the camera rises over
+        /// the player's shoulder: the smallest extra pitch that gives <see cref="ComfortDistance"/>, or the best there is. It rises
+        /// fast and comes back down slowly, and only once the lower view has had room for a while, so it cannot pump.
+        /// </summary>
+        void UpdateLift(Vector3 target, float yawDeg, float basePitch, Car car, float dt)
+        {
+            float need = Mathf.Min(ComfortDistance, m_distance - 0.05f);
+            float want = 0f, best = -1f, bestLift = 0f;
+            for (int step = 0; step <= 6; step++)
+            {
+                float lift = step * 10f;
+                if (basePitch + lift > MaxLiftPitch) break;
+                Vector3 b = Quaternion.Euler(basePitch + lift, yawDeg, 0f) * Vector3.back;
+                float free = FreeDistance(target, b, car);
+                float threshold = lift < m_lift - 0.5f ? need + 0.3f : need;   // coming back down asks for a margin
+                if (free > best) { best = free; bestLift = lift; }
+                if (free >= threshold) { want = lift; best = -2f; break; }
+            }
+            if (best > -1.5f) want = bestLift;
+            if (want > m_lift) { m_liftHold = 0f; m_lift = Mathf.MoveTowards(m_lift, want, 90f * dt); }
+            else if (want < m_lift)
+            {
+                m_liftHold += dt;
+                if (m_liftHold > 0.5f) m_lift = Mathf.MoveTowards(m_lift, want, 20f * dt);
+            }
+            else m_liftHold = 0f;
+        }
+
+        /// <summary>The point the camera orbits: the head, or a point on the body when the head is inside something solid.</summary>
+        Vector3 SafeTarget(Vector3 target, Car car)
+        {
+            if (LegacyWallForTest || player == null) return target;
+            if (!InsideSolid(target, 0.2f, car)) return target;
+            Vector3 root = player.transform.position;
+            Vector3[] fallbacks = { root + Vector3.up * 1.0f, root + Vector3.up * 0.5f };
+            foreach (Vector3 f in fallbacks)
+                if (!InsideSolid(f, 0.2f, car)) return f;
+            return target;
+        }
+
+        bool InsideSolid(Vector3 at, float radius, Car car)
+        {
+            int o = Physics.OverlapSphereNonAlloc(at, radius, s_lensHits, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < o; i++)
+                if (BlocksCollider(s_lensHits[i], car)) return true;
+            return false;
         }
 
         void Awake()
@@ -817,7 +910,17 @@ if (parts.Length >= 12
             m_distance = Mathf.Lerp(m_distance, wantedDistance, 5f * Time.unscaledDeltaTime);
             player.lookYaw = yaw;
 
-            Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+            if (!LegacyForTest)
+            {
+                // a teleport (respawn, a test): forget the old view's pull-in and lift
+                if ((target - m_lastTarget).sqrMagnitude > 25f) { m_pulled = -1f; m_lift = 0f; m_liftHold = 0f; }
+                m_lastTarget = target;
+                if (car == null) target = SafeTarget(target, null);
+                if (car == null && !LegacyWallForTest) UpdateLift(target, yaw, pitch, null, Time.unscaledDeltaTime);
+                else m_lift = 0f;
+            }
+
+            Quaternion rotation = Quaternion.Euler(pitch + m_lift, yaw, 0f);
             Vector3 back = rotation * Vector3.back;
 
             // keep the camera out of walls

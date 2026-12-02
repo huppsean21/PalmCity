@@ -476,6 +476,8 @@ namespace PalmCity
                     newClear && comesBack, detail);
             }
 
+            yield return StartCoroutine(WallClipChecks(game, player, origin, props));
+
             foreach (GameObject g in props) if (g != null) Destroy(g);
             GameInput.forcedPad = null;
             InputSystem.RemoveDevice(pad);
@@ -484,6 +486,131 @@ namespace PalmCity
             game.Arms.SetAmmo(null);
 #endif
             player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+
+        sealed class WallResult { public bool inside, blocked; public float distance, lift, minDist = 99f; public int reversals; }
+
+        /// <summary>A solid the camera must stay out of: not a trigger, a body, a person or a pole.</summary>
+        static bool WallLike(Collider c, PlayerController player)
+        {
+            if (c == null || c.isTrigger || c.attachedRigidbody != null || c is CharacterController) return false;
+            if (player != null && c.transform.IsChildOf(player.transform)) return false;
+            if (c.name == "Smoke Camera Floor") return false;
+            Vector3 e = c.bounds.extents;
+            return Mathf.Max(e.x, e.z) >= CameraRig.ThinObstacle;
+        }
+
+        static void SampleWall(PlayerController player, WallResult r)
+        {
+            Transform ct = Camera.main.transform;
+            Vector3 lens = ct.position, head = player.transform.position + Vector3.up * 1.6f;
+            r.inside = false; r.blocked = false;
+            foreach (Collider c in Physics.OverlapSphere(lens, 0.1f, ~0, QueryTriggerInteraction.Ignore))
+                if (WallLike(c, player)) r.inside = true;
+            Vector3 to = head - lens;
+            if (to.magnitude > 0.05f)
+                foreach (RaycastHit h in Physics.RaycastAll(lens, to.normalized, to.magnitude, ~0, QueryTriggerInteraction.Ignore))
+                    if (WallLike(h.collider, player)) r.blocked = true;
+        }
+
+        /// <summary>One wall scenario: the player stands with a wall behind them; the lens must stay out of it and see the player.</summary>
+        IEnumerator WallScenario(Game game, PlayerController player, Vector3 at, Vector3 wallOffset, Vector3 wallScale, bool legacy,
+            float settle, WallResult res, List<GameObject> props, bool sweep = false)
+        {
+            player.Teleport(at, Quaternion.identity);
+            game.Rig.yaw = 0f;
+            game.Rig.pitch = 14f;
+            CameraRig.LegacyWallForTest = legacy;
+            yield return new WaitForSeconds(0.7f);
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "Smoke Wall Clip";
+            wall.transform.position = player.transform.position + wallOffset;
+            wall.transform.localScale = wallScale;
+            props.Add(wall);
+            Physics.SyncTransforms();
+            yield return new WaitForSeconds(settle);
+            SampleWall(player, res);
+            res.distance = game.Rig.CurrentDistance;
+            res.lift = game.Rig.Lift;
+            res.minDist = res.distance;
+            if (sweep)
+            {
+                float dir = 0f, refd = res.distance;
+                for (float t = 0f; t < 3f; t += Time.deltaTime)
+                {
+                    game.Rig.yaw = Mathf.Sin(t / 3f * Mathf.PI * 2f) * 30f;
+                    yield return null;
+                    float d = game.Rig.CurrentDistance;
+                    res.minDist = Mathf.Min(res.minDist, d);
+                    if (d - refd > 0.15f) { if (dir < 0f) res.reversals++; dir = 1f; refd = d; }
+                    else if (refd - d > 0.15f) { if (dir > 0f) res.reversals++; dir = -1f; refd = d; }
+                    else if ((dir > 0f && d > refd) || (dir < 0f && d < refd)) refd = d;
+                }
+                game.Rig.yaw = 0f;
+                yield return new WaitForSeconds(0.5f);
+            }
+            Destroy(wall);
+            props.Remove(wall);
+            CameraRig.LegacyWallForTest = false;
+            yield return null;
+        }
+
+        IEnumerator WallClipChecks(Game game, PlayerController player, Vector3 origin, List<GameObject> props)
+        {
+            Vector3 a = origin + new Vector3(-30f, 0.1f, -30f), b = origin + new Vector3(-45f, 0.1f, -30f), c = origin + new Vector3(-30f, 0.1f, -45f);
+            var oldSlab = new WallResult(); var newSlab = new WallResult();
+            var oldThin = new WallResult(); var newThin = new WallResult();
+            var oldRoom = new WallResult(); var newRoom = new WallResult();
+            // P2-3: pinned against a thick concrete wall (the lens used to land inside it)
+            yield return WallScenario(game, player, a, new Vector3(0f, 2f, -1.15f), new Vector3(8f, 4f, 1.2f), true, 1.2f, oldSlab, props);
+            yield return WallScenario(game, player, a, new Vector3(0f, 2f, -1.15f), new Vector3(8f, 4f, 1.2f), false, 1.2f, newSlab, props);
+            Check("the old pull-in leaves the lens inside a concrete wall the player stands against (the Wasted-in-a-wall bug)",
+                oldSlab.inside || oldSlab.blocked, $"inside={oldSlab.inside} blocked={oldSlab.blocked} distance={oldSlab.distance:F2}");
+            Check("the lens never ends up inside a concrete wall the player stands against, and keeps a clear line to the head",
+                !newSlab.inside && !newSlab.blocked, $"inside={newSlab.inside} blocked={newSlab.blocked} distance={newSlab.distance:F2} lift={newSlab.lift:F0}");
+            // a thin wall closer than the cast's radius: the SphereCast starts inside it, reports distance 0 and the old code skipped it
+            yield return WallScenario(game, player, b, new Vector3(0f, 2f, -0.4f), new Vector3(8f, 4f, 0.3f), true, 1.2f, oldThin, props);
+            yield return WallScenario(game, player, b, new Vector3(0f, 2f, -0.4f), new Vector3(8f, 4f, 0.3f), false, 1.2f, newThin, props);
+            Check("the old pull-in puts the lens behind a thin wall the player is touching (the cast starts inside it)",
+                oldThin.inside || oldThin.blocked, $"inside={oldThin.inside} blocked={oldThin.blocked} distance={oldThin.distance:F2}");
+            Check("a wall the cast starts inside never ends up between the lens and the player",
+                !newThin.inside && !newThin.blocked, $"inside={newThin.inside} blocked={newThin.blocked} distance={newThin.distance:F2}");
+            // look-around: a wall 1.9 m behind used to squeeze the lens to 1.6 m (and pump while looking about); now it rises over the shoulder
+            yield return WallScenario(game, player, c, new Vector3(0f, 2f, -2.1f), new Vector3(8f, 4f, 0.4f), true, 1.2f, oldRoom, props);
+            yield return WallScenario(game, player, c, new Vector3(0f, 2f, -2.1f), new Vector3(8f, 4f, 0.4f), false, 2.0f, newRoom, props, true);
+            Check("the old pull-in squeezes the lens under 2 m with a wall 1.9 m behind", oldRoom.distance < 2.0f, $"distance={oldRoom.distance:F2}");
+            Check("with a wall 1.9 m behind, the camera rises over the shoulder and keeps 2 m or more, without the wall in the lens",
+                newRoom.distance >= 2.0f && !newRoom.inside && !newRoom.blocked, $"distance={newRoom.distance:F2} lift={newRoom.lift:F0} inside={newRoom.inside} blocked={newRoom.blocked}");
+            Check("looking round with a wall behind keeps 1.9 m or more and does not pump (4 reversals at most)",
+                newRoom.minDist >= 1.9f && newRoom.reversals <= 4, $"min={newRoom.minDist:F2} reversals={newRoom.reversals}");
+
+            // a respawn teleports the player: the pulled-in distance from the old spot must not carry over
+            float oldBack = 0f, newBack = 0f;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                player.Teleport(a, Quaternion.identity);
+                game.Rig.yaw = 0f; game.Rig.pitch = 14f;
+                yield return new WaitForSeconds(0.5f);
+                var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                wall.transform.position = player.transform.position + new Vector3(0f, 2f, -1.15f);
+                wall.transform.localScale = new Vector3(8f, 4f, 1.2f);
+                props.Add(wall);
+                Physics.SyncTransforms();
+                yield return new WaitForSeconds(0.8f);
+                CameraRig.LegacyWallForTest = pass == 0;
+                player.Teleport(origin + new Vector3(-30f, 0.1f, 60f), Quaternion.identity);
+                yield return new WaitForSeconds(0.4f);
+                float d = game.Rig.CurrentDistance;
+                if (pass == 0) oldBack = d; else newBack = d;
+                CameraRig.LegacyWallForTest = false;
+                Destroy(wall); props.Remove(wall);
+                yield return null;
+            }
+            Check("the old camera is still squeezed in 0.4 s after a respawn teleport to open ground", oldBack < 3f, $"distance={oldBack:F2}");
+            Check("0.4 s after a respawn teleport to open ground the camera is back out (no pulled-in distance carried over)", newBack >= 4.5f, $"distance={newBack:F2}");
+            player.Teleport(origin + new Vector3(0f, 0.1f, 0f), Quaternion.identity);
             yield return new WaitForSeconds(0.3f);
         }
 
