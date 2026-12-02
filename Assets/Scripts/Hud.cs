@@ -603,6 +603,35 @@ namespace PalmCity
             return false;
         }
 
+        /// <summary>Feeds letters into the cheat buffer the same way a keypress does, for tests that drive the player with input overrides.</summary>
+        public void FeedLetters(string letters)
+        {
+            if (string.IsNullOrEmpty(letters)) return;
+            foreach (char ch in letters)
+            {
+                if (char.IsLetter(ch))
+                    m_buffer += char.ToUpperInvariant(ch);
+            }
+            if (m_buffer.Length > 32)
+                m_buffer = m_buffer.Substring(m_buffer.Length - 32);
+            foreach (Cheat cheat in s_cheats)
+            {
+                if (m_buffer.EndsWith(cheat.code, System.StringComparison.Ordinal))
+                {
+                    m_buffer = "";
+                    Apply(cheat.code);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Types a cheat from a test, even while <see cref="GameInput.overrideEnabled"/> is on.</summary>
+        public static void TypeForTest(string letters)
+        {
+            CheatCodes inst = Object.FindObjectOfType<CheatCodes>();
+            if (inst != null) inst.FeedLetters(letters);
+        }
+
         void Update()
         {
             if (GameInput.overrideEnabled)

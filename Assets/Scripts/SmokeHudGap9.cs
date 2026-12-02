@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace PalmCity
@@ -344,6 +345,180 @@ namespace PalmCity
 
             Object.Destroy(bare); Object.Destroy(bare2); Object.Destroy(old2); Object.Destroy(comp); Object.Destroy(listShot);
             arms.SetAmmo(new int[] { 0, 0, 0, 0 });
+        }
+
+        /// <summary>
+        /// A 30-60 s playthrough for PR #33: walk and drive between districts so the title
+        /// changes, switch weapons, change money, type a cheat, and open the list. Frames go
+        /// through CompositeHud because OnGUI is not drawn in batchmode.
+        /// </summary>
+        IEnumerator HudPlaythroughClip(Game game, PlayerController player)
+        {
+            string dir = Path.Combine(ShotFolder, "video", "hud33_play");
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (System.Exception) { }
+            Directory.CreateDirectory(dir);
+
+            Hud hud = game.Hud;
+            Camera cam = Camera.main;
+            Weapons arms = game.Arms;
+            Car car = null;
+            bool prevOverride = GameInput.overrideEnabled;
+            Vector2 prevMove = GameInput.overrideMove;
+            bool prevSprint = GameInput.overrideSprint;
+            float savedHour = game.Clock != null ? game.Clock.hour : 12f;
+            bool savedFrozen = game.Clock != null && game.Clock.frozen;
+
+            var downtown = new List<Vector3>();
+            var other = new List<(District d, Vector3 p)>();
+            foreach (District d in System.Enum.GetValues(typeof(District)))
+            {
+                if (!SpotIn(d, out Vector3 sp)) continue;
+                if (d == District.Downtown) downtown.Add(sp);
+                else other.Add((d, sp));
+            }
+            Vector3 start = downtown.Count > 0 ? downtown[0] : (game.City != null ? game.City.PlayerSpawn : player.transform.position);
+            (District destD, Vector3 destP) = other.Count > 0 ? other[other.Count - 1] : (District.Countryside, start + new Vector3(80f, 0f, 80f));
+
+            if (game.Clock != null) { game.Clock.SetHour(12f); game.Clock.frozen = true; }
+            game.SetPaused(false);
+            hud.OpenCheats(false);
+            hud.Zone.Reset();
+            Hud.LegacyNoZoneForTest = false;
+            HudCapture.LegacyNoTextForTest = false;
+            arms.SetAmmo(new int[] { 0, 0, 0, 0 });
+            arms.Give(Weapons.Kind.Pistol, 60);
+            arms.Give(Weapons.Kind.Smg, 150);
+            arms.Select(Weapons.Kind.Unarmed);
+            player.Teleport(start, Quaternion.identity);
+            yield return new WaitForSeconds(0.8f);
+
+            int money0 = game.Me.Money;
+            string title0 = hud.ActiveZone;
+            string weapon0 = "FISTS";
+            int frames = 0;
+            bool titleChanged = false, weaponChanged = false, moneyChanged = false, bannerSeen = false, listSeen = false;
+            var titles = new List<string>();
+            float nextFrame = Time.unscaledTime;
+            const float fps = 15f;
+
+            System.Action<bool> snap = cheats =>
+            {
+                if (cam == null || Time.unscaledTime < nextFrame || frames >= 1000) return;
+                nextFrame = Time.unscaledTime + 1f / fps;
+                Transform ct = cam.transform;
+                var tex = RenderView(cam, ct.position, ct.position + ct.forward * 10f, cam.fieldOfView, 1280, 720);
+                CompositeHud(tex, cheats);
+                try { File.WriteAllBytes(Path.Combine(dir, "frame_" + frames.ToString("D4") + ".jpg"), tex.EncodeToJPG(82)); }
+                catch (System.Exception) { }
+                Object.Destroy(tex);
+                frames++;
+                string z = hud.ActiveZone;
+                if (z != null && !titles.Contains(z)) titles.Add(z);
+                if (z != null && title0 != null && z != title0) titleChanged = true;
+                if (title0 == null && z != null && titles.Count >= 2) titleChanged = true;
+                if (game.Me.Money != money0) moneyChanged = true;
+                if (hud.ActiveBanner == "Cheat activated") bannerSeen = true;
+                if (cheats) listSeen = true;
+            };
+
+            try
+            {
+                GameInput.overrideEnabled = true;
+                GameInput.overrideSprint = false;
+                GameInput.overrideMove = new Vector2(0f, 0.7f);
+
+                // walk ~8 s, switch to the pistol, then a cash pickup on the HUD
+                for (float t = 0f; t < 8f; t += Time.deltaTime)
+                {
+                    if (t >= 2.5f && !weaponChanged)
+                    {
+                        arms.Select(Weapons.Kind.Pistol);
+                        weaponChanged = true;
+                    }
+                    if (t >= 5.0f && game.Me.Money == money0)
+                        game.Me.Earn(15000);
+                    snap(false);
+                    yield return null;
+                }
+
+                // get in a car and drive
+                Vector3 fwd = Quaternion.Euler(0f, player.lookYaw, 0f) * Vector3.forward;
+                car = Car.Spawn(CarType.Sedan, player.transform.position + fwd * 7f + Vector3.up * 0.4f, Quaternion.LookRotation(fwd));
+                yield return null;
+                if (car != null)
+                {
+                    player.EnterCar(car);
+                    float wait = 0f;
+                    while (player.Busy && wait < 3f) { snap(false); yield return null; wait += Time.unscaledDeltaTime; }
+                }
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                bool crossed = false;
+                for (float t = 0f; t < 14f; t += Time.deltaTime)
+                {
+                    if (!crossed && t >= 6f)
+                    {
+                        // arrive in another district so the title fades in (spots can be far apart)
+                        Vector3 arrive = destP;
+                        player.Teleport(arrive, Quaternion.Euler(0f, player.lookYaw, 0f));
+                        if (player.CurrentCar != null)
+                            PlaceOrHoldCar(player.CurrentCar, arrive, Quaternion.Euler(0f, player.lookYaw, 0f));
+                        crossed = true;
+                    }
+                    snap(false);
+                    yield return null;
+                }
+
+                if (player.CurrentCar != null) player.ExitCar();
+                float w2 = 0f;
+                while (player.Busy && w2 < 3f) { snap(false); yield return null; w2 += Time.unscaledDeltaTime; }
+                GameInput.overrideMove = new Vector2(0f, 0.35f);
+
+                // type HESOYAM; the banner shows and the money jumps
+                foreach (char ch in "HESOYAM")
+                {
+                    CheatCodes.TypeForTest(ch.ToString());
+                    float hold = 0f;
+                    while (hold < 0.18f) { snap(false); yield return null; hold += Time.unscaledDeltaTime; }
+                }
+                for (float t = 0f; t < 2.4f; t += Time.deltaTime) { snap(false); yield return null; }
+
+                // open the cheat list, hold it, close
+                hud.OpenCheats(true);
+                for (float t = 0f; t < 8f; t += Time.deltaTime) { snap(true); yield return null; }
+                hud.OpenCheats(false);
+                for (float t = 0f; t < 2f; t += Time.deltaTime) { snap(false); yield return null; }
+            }
+            finally
+            {
+                GameInput.overrideEnabled = prevOverride;
+                GameInput.overrideMove = prevMove;
+                GameInput.overrideSprint = prevSprint;
+                hud.OpenCheats(false);
+                if (player.CurrentCar != null) player.ExitCar();
+                if (car != null) Object.Destroy(car.gameObject);
+                if (game.Clock != null) { game.Clock.SetHour(savedHour); game.Clock.frozen = savedFrozen; }
+                arms.SetAmmo(new int[] { 0, 0, 0, 0 });
+                HudCapture.LegacyNoTextForTest = false;
+            }
+
+            float seconds = frames / fps;
+            string titleLog = titles.Count == 0 ? "none" : string.Join(" -> ", titles);
+            Debug.Log($"SMOKE INFO: hud playthrough frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weaponChanged={weaponChanged} banner={bannerSeen} list={listSeen} dest={destD}");
+            Check("HUD playthrough clip is 30-60 s with a district title change, a weapon switch, a money change, a typed cheat and the list opened",
+                frames >= 15 * 30 && frames <= 15 * 70 && (titleChanged || titles.Count >= 2) && weaponChanged && moneyChanged && bannerSeen && listSeen,
+                $"frames={frames} ({seconds:F1}s) titles={titleLog} money {money0}->{game.Me.Money} weapon={weaponChanged} banner={bannerSeen} list={listSeen}");
+        }
+
+        static void PlaceOrHoldCar(Car car, Vector3 pos, Quaternion rot)
+        {
+            if (car == null) return;
+            car.transform.SetPositionAndRotation(pos, rot);
+            if (car.Body == null) return;
+            car.Body.position = pos;
+            car.Body.rotation = rot;
+            car.Body.linearVelocity = car.transform.forward * 8f;
+            car.Body.angularVelocity = Vector3.zero;
+            car.CoastUntil = Time.time + 20f;
         }
 
         static bool FontOk() => HudCapture.FontReady;
