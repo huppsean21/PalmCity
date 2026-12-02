@@ -286,6 +286,34 @@ namespace PalmCity
             }
         }
 
+        /// <summary>Tests (playtest N5): swimmers must read as people in the water, not as stretched dark slabs. Counts the
+        /// swimmers whose rendered body does not show head and shoulders at least 0.35 m above the surface, or is wider
+        /// than 1.3 m on the surface (a body lying along it), or has no renderers at all.</summary>
+        public int SwimmersWrong(out string why, out int swimmers)
+        {
+            int bad = 0; swimmers = 0; why = "";
+            foreach (Beachgoer b in m_people)
+            {
+                if (b.role != Role.Swim || b.body == null || b.body.Dead || !b.body.gameObject.activeInHierarchy) continue;
+                swimmers++;
+                Bounds box = default; bool any = false;
+                foreach (Renderer r in b.body.GetComponentsInChildren<Renderer>())
+                {
+                    if (!r.enabled) continue;
+                    if (!any) { box = r.bounds; any = true; } else box.Encapsulate(r.bounds);
+                }
+                float surface = Sea.SurfaceHeight(b.body.transform.position);
+                float above = box.max.y - surface, wide = Mathf.Max(box.size.x, box.size.z);
+                string w = !any ? "no renderers" : above < 0.35f ? $"only {above:F2} m above the water" : wide > 1.3f ? $"{wide:F2} m wide on the surface" : null;
+                if (w != null)
+                {
+                    bad++;
+                    if (bad <= 3) why += $" [swimmer at {b.body.transform.position.x:F0},{b.body.transform.position.z:F0}: {w}]";
+                }
+            }
+            return bad;
+        }
+
         /// <summary>Tests: how high each beachgoer stands against the ground and the sea surface. Returns how many
         /// are wrong (underwater, floating above the water, sunk into the sand or hovering) and a description.</summary>
         public int Misplaced(out string why)

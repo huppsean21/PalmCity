@@ -574,6 +574,19 @@ namespace PalmCity
             s_areas.Add(new Area { centre = centre, sizeX = sizeX, sizeZ = sizeZ, spacing = spacing, height = height });
         }
 
+        /// <summary>Tests: how many grass clumps stand within r metres (flat) of a point.</summary>
+        public int ClumpsNear(Vector3 at, float r)
+        {
+            int n = 0; float r2 = r * r;
+            foreach (Cell c in m_cells)
+                for (int i = 0; i < c.count; i++)
+                {
+                    Vector3 q = c.matrices[i].GetColumn(3);
+                    if ((q.x - at.x) * (q.x - at.x) + (q.z - at.z) * (q.z - at.z) <= r2) n++;
+                }
+            return n;
+        }
+
         void Awake()
         {
             Instance = this;

@@ -305,6 +305,9 @@ namespace PalmCity
             yield return StartCoroutine(BeachChecks(game, player));
 
             skip_world_beach: ;
+            if (!Sec("world.playtest")) goto skip_world_playtest;
+            yield return StartCoroutine(PlaytestChecks(game, player));
+            skip_world_playtest: ;
             if (!Sec("world.shots")) goto skip_world_shots;
             // ---- pictures: a map from straight above, the skyline, a shot per district
             people.Clear(); roads.Clear();
@@ -985,6 +988,55 @@ namespace PalmCity
         }
 #endif
 
+        /// <summary>Playtest 2026-12-01: N6 the respawn lot, N3 empty downtown, N2 shopfront awnings.</summary>
+        IEnumerator PlaytestChecks(Game game, PlayerController player)
+        {
+            // N6: Wasted puts you back at City.PlayerSpawn. It must be paved and clear, not knee-high wet grass
+            Vector3 spawn = game.City.PlayerSpawn;
+            int clumps = GrassRenderer.Instance != null ? GrassRenderer.Instance.ClumpsNear(spawn, 8f) : -1;
+            GameObject plaza = GameObject.Find("Spawn Plaza");
+            bool paved = plaza != null && plaza.GetComponent<Renderer>() != null && plaza.GetComponent<Renderer>().bounds.Contains(new Vector3(spawn.x, plaza.GetComponent<Renderer>().bounds.center.y, spawn.z));
+            Check("the respawn spot is paved and clear of long grass (no knee-high grass within 8 m)", clumps == 0 && paved, $"grass clumps within 8 m={clumps} paved plaza={paved}");
+
+            // N3: downtown is never empty, by day or late at night
+            Pedestrians people = game.People; Traffic roads = game.Roads;
+            Density.TestStep = Density.DefaultStep;
+            Vector3 dt = DistrictSpot(District.Downtown);
+            foreach (float hr in new[] { 12f, 21f, 0f })
+            {
+                if (game.Clock != null) game.Clock.SetHour(hr);
+                people.frozen = false; people.target = -1;
+                player.Teleport(dt, Quaternion.LookRotation(Vector3.forward));
+                people.Clear(); roads.Clear();
+                yield return null;
+                for (float t = 0f; t < 10f; t += Time.deltaTime) yield return null;
+                int near = 0, live = 0;
+                foreach (Pedestrian p in people.All)
+                {
+                    if (p == null || !p.gameObject.activeInHierarchy || p.Dead) continue;
+                    live++;
+                    if (Vector3.Distance(p.transform.position, dt) < 80f) near++;
+                }
+                int want = Density.PeopleNear(dt);
+                Check($"downtown at {hr:00}:00 has people on its pavements ({want} wanted)", near >= Mathf.Max(5, want / 5) && live >= want - 3, $"live={live} within 80 m={near} target={want}");
+            }
+
+            // N2: nothing in a shopfront's awning hangs low enough to block the pavement under it
+            int fronts = 0, lowAwnings = 0, awningColliders = 0; string awnWhy = "";
+            foreach (MeshFilter mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+            {
+                if (mf.sharedMesh == null || !mf.sharedMesh.name.StartsWith("Shopfront Awning")) continue;
+                fronts++;
+                Bounds wb = mf.GetComponent<Renderer>().bounds;
+                float ground; RaycastHit gh; ground = Physics.Raycast(wb.center + Vector3.up * 20f, Vector3.down, out gh, 60f, ~0, QueryTriggerInteraction.Ignore) ? gh.point.y : 0f;
+                if (wb.min.y - ground < 2.2f) { lowAwnings++; if (lowAwnings <= 3) awnWhy += $" [awning at {wb.center.x:F0},{wb.center.z:F0}: lowest {wb.min.y - ground:F2} m above ground]"; }
+                if (mf.GetComponent<Collider>() != null) awningColliders++;
+            }
+            Check("shopfront awnings clear head height and are not solid down to the pavement", fronts > 0 && lowAwnings == 0 && awningColliders == 0,
+                $"{fronts} awning parts, {lowAwnings} lower than 2.2 m, {awningColliders} with a blocking collider{awnWhy}");
+            yield return null;
+        }
+
         IEnumerator BeachChecks(Game game, PlayerController player)
         {
             // the sea as a volume (for swimming; the stroke itself is the movement work's)
@@ -1019,6 +1071,9 @@ namespace PalmCity
                 beach.CountRole(BeachLife.Role.Sunbathe) > 0 && beach.CountRole(BeachLife.Role.Stroll) > 0 && games > 0
                 && beach.CountRole(BeachLife.Role.Wade) > 0 && beach.CountRole(BeachLife.Role.Swim) > 0,
                 $"sunbathe={beach.CountRole(BeachLife.Role.Sunbathe)} stroll={beach.CountRole(BeachLife.Role.Stroll)} games={games} wade={beach.CountRole(BeachLife.Role.Wade)} swim={beach.CountRole(BeachLife.Role.Swim)}");
+            int swimBad = beach.SwimmersWrong(out string swimWhy, out int swimmers);
+            Check("swimmers read as people in the water (head and shoulders above the surface, not a long slab on it)", swimmers >= 2 && swimBad == 0,
+                $"{swimBad} of {swimmers} wrong{swimWhy}");
             int bad = beach.Misplaced(out string why);
             Check("nobody on the beach is underwater, floating, or sunk in the sand", bad == 0 && onSand + inWater > 0, $"{bad} wrong{why}");
             Pedestrian.AllFullDetail = true;
