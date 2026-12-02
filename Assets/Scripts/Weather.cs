@@ -236,7 +236,9 @@ namespace PalmCity
                 if (sky.HasProperty("_DomeCover"))
                 {
                     sky.SetFloat("_DomeCover", Mathf.Clamp01(0.38f + 0.62f * sheet));
-                    sky.SetFloat("_DomeDark", Mathf.Clamp01(Mathf.Max(StormAmount * 0.95f, RainAmount * 0.65f, Cloud * 0.4f)));
+                    // rain already dims the sky through _Exposure below, so the dome's own darkening of a rain sheet was a second dimming: it halved the
+                    // ambient and sky reflection on wet roads (17:00 rain road 0.201 -> 0.126). Rain keeps a grey sheet; storms stay dark.
+                    sky.SetFloat("_DomeDark", Mathf.Clamp01(Mathf.Max(StormAmount * 0.95f, RainAmount * 0.32f, Cloud * 0.35f)));
                 }
                 if (sky.HasProperty("_Exposure"))
                 {
@@ -253,7 +255,7 @@ namespace PalmCity
             // multiply leaves a 0.85 cream plaza near-white. Cap wet albedo by day so pale ground becomes wet-dark (~0.32)
             // while already-dark asphalt (the 17:00 lit street that already looks right) only takes the usual wetDark multiply.
             float dayWet = Mathf.Max(RainAmount, StormAmount) * (1f - night);
-            float wetDark = Mathf.Lerp(0.70f, 0.62f, dayWet);
+            float wetDark = Mathf.Lerp(0.70f, 0.68f, dayWet);   // wet asphalt is a medium dark grey with a sheen, not black (San Andreas rain roads read ~0.25-0.30)
             float paleCap = Mathf.Lerp(1f, 0.32f, dayWet);
             foreach (var (mat, smooth, color) in Prims.WetMaterials)
             {
