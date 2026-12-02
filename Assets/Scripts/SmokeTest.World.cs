@@ -1026,6 +1026,9 @@ namespace PalmCity
 
                 Check("sidewalks are lived in: litter, bag piles beside bins and flyers on poles are placed along the streets (at least 1500 pieces, 20 bag piles, 20 flyers)",
                     StreetGrit.Placed >= 1500 && StreetGrit.BagPiles >= 20 && StreetGrit.Flyers >= 20, $"litter pieces={StreetGrit.Placed} bag piles={StreetGrit.BagPiles} flyers={StreetGrit.Flyers}");
+                Check("avenue walls carry wheat-pasted posters and graffiti at street level (invented 90s bills and tags, no real brands)",
+                    StreetGrit.WallPosters >= 200 && StreetGrit.AvenueTags >= 40,
+                    $"wall posters={StreetGrit.WallPosters} (min 200) avenue tags={StreetGrit.AvenueTags} (min 40)");
                 // controls for the size cut and the bar, run on two walls built here (9 x 4 x 9 m, a one-storey brick house's size, which the old
                 // y>=6 / max>=10 cut threw away): the real brick material must pass the same probe, and the same brick colour on a flat, untextured
                 // wall must still fail it. Both walls stand in the open country field and are removed straight after.

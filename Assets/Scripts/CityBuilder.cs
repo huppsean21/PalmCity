@@ -79,6 +79,7 @@ namespace PalmCity
         {
             CityKit.Reset();
             Grit.Reset();
+            StreetGrit.Reset();
             HouseStyle.Reset();
             m_seed = seed;
             DetailCount = 0;
@@ -555,6 +556,8 @@ namespace PalmCity
                     // ledges, window AC units, a drainpipe, a dirty plinth (not over the shopfronts) and sometimes a wall ad
                     FacadeKit.Dress(block, new Vector3(cx, baseY + (shopLot ? shopH : 0f), cz), w, d, lowerH - (shopLot ? shopH : 0f), color, skin,
                         lightHash, new Vector3(0f, 0f, streetSide), !shopLot);
+                    if (!glassTower)
+                        StreetGrit.DressStreetWalls(block, new Vector3(cx, baseY, cz), w, d, new Vector3(0f, 0f, streetSide), lightHash, true);
                     Prims.Box("Parapet", block, new Vector3(cx, baseY + lowerH + 0.3f, cz), new Vector3(w + 0.8f, 0.6f, d + 0.8f), RoofColor, false, Surface.Asphalt, 4f, 4f);
                     if (!glassTower)
                     {
