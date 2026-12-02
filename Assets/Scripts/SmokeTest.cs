@@ -3503,6 +3503,54 @@ namespace PalmCity
             Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift at walk and run)", worstYaw < 10f && sideOk,
                 $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
 
+            // Players sprint wherever they spawn. The measures above use the long road so a clear stride can
+            // be judged; this check keeps the same 0.25 bar at PlayerSpawn, default facing (+z), so a kerb or
+            // shop in the first 25 m cannot be hidden. Ticket 133: last 1.6 s window crept to 0.37 with the
+            // body already aligned — the spawn park's north shop kerb is at z ≈ 16.6 m, facades at z ≈ 20 m.
+            if (GaitWants("spawnSprint"))
+            {
+                FaceYaw(game, player, game.City.PlayerSpawn, 0f);
+                player.RestoreBreath();
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                yield return new WaitForSeconds(0.5f);
+                Vector3 p0 = player.transform.position;
+                Vector3 fwd = Flat(player.transform.forward); if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward; fwd.Normalize();
+                string ahead = "clear";
+                if (Physics.SphereCast(p0 + Vector3.up * 0.9f, 0.3f, fwd, out RaycastHit ah, 40f, ~0, QueryTriggerInteraction.Ignore))
+                    ahead = $"{ah.collider.name} at {ah.distance:F1} m, hit y={ah.point.y:F2}";
+                Debug.Log($"SMOKE INFO: gait spawnSprint start: spawn {p0}, facing {fwd}, ahead {ahead}");
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = true;
+                yield return new WaitForSeconds(0.6f);
+                GaitOf(player).Restart();
+                float t0 = Time.time; Vector3 p1 = player.transform.position;
+                string firstHit = "none"; float hitAt = -1f; float yMin = 99f, yMax = -99f;
+                while (Time.time - t0 < 3.2f)
+                {
+                    Vector3 now = player.transform.position;
+                    if (now.y < yMin) yMin = now.y; if (now.y > yMax) yMax = now.y;
+                    if (firstHit == "none" && Physics.SphereCast(now + Vector3.up * 0.9f, 0.3f, fwd, out RaycastHit hit, 0.8f, ~0, QueryTriggerInteraction.Ignore)
+                        && hit.collider != null && !hit.collider.isTrigger)
+                    {
+                        firstHit = $"{hit.collider.name} at {Vector3.Dot(hit.point - p0, fwd):F1} m, hit y={hit.point.y:F2}";
+                        hitAt = Time.time - t0;
+                    }
+                    yield return null;
+                }
+                Vector3 p2 = player.transform.position;
+                float covered = Vector3.Distance(new Vector3(p1.x, 0f, p1.z), new Vector3(p2.x, 0f, p2.z));
+                float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out _, out int nWin, out float winAt, out string perWin);
+                float slide = GaitOf(player).Measure(out string detail, out _, out _);
+                Debug.Log($"SMOKE INFO: gait spawnSprint: covered {covered:F1} m in 3.2 s, y {yMin:F2}..{yMax:F2}, first solid {firstHit} (t={(hitAt < 0f ? -1f : hitAt):F2} s), slide={slide:F2} window={worstWin:F2}@{winAt:F1}s/{nWin} | {perWin} | {ahead} | {detail}");
+                Check("Sprint: from PlayerSpawn facing the default way, planted-foot slide stays under 25% (including every 1.6 s window)",
+                    slide >= 0f && slide < 0.25f && worstWin >= 0f && worstWin < 0.25f,
+                    $"slide={slide:F2} window={worstWin:F2}@{winAt:F1}s; covered {covered:F1} m; ahead {ahead}; first solid {firstHit}");
+                GameInput.overrideMove = Vector2.zero;
+                GameInput.overrideSprint = false;
+                yield return new WaitForSeconds(0.3f);
+            }
+
             // a sprint that starts with the stick well off facing: San Andreas turns into the new heading in an arc
             if (GaitWants("sprintturn"))
             {
