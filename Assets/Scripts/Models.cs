@@ -520,6 +520,45 @@ namespace PalmCity
         /// <summary>True when the right hand is the one reaching.</summary>
         public bool ReachUsesRight => m_reachRight;
 
+        /// <summary>360 deg/s = 12 deg in a 30 fps frame, same bar as the pose-pop check. Only used while getting into a car.</summary>
+        public const float PoseRateCap = 360f;
+        static readonly HumanBodyBones[] RateBones =
+        {
+            HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest,
+            HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg
+        };
+        bool m_capPoseRate;
+        bool m_hasIkLast;
+        Quaternion[] m_lastIk;
+        /// <summary>While true, OnAnimatorIK eases the pose bones at the 360 deg/s cap. Scoped to EnterRoutine so normal jog/sprint is unchanged.</summary>
+        public void SetCapPoseRate(bool on)
+        {
+            m_capPoseRate = on;
+            m_hasIkLast = false;
+        }
+        public bool CapPoseRate => m_capPoseRate;
+        /// <summary>Call from OnAnimatorIK (the smoke samples after the IK pass and before LateUpdate).</summary>
+        public void CapPoseRatesFromIk()
+        {
+            if (!m_capPoseRate || Anim == null) return;
+            if (m_lastIk == null) m_lastIk = new Quaternion[RateBones.Length];
+            float maxDeg = PoseRateCap * Mathf.Max(Time.deltaTime, 1e-4f);
+            for (int i = 0; i < RateBones.Length; i++)
+            {
+                Transform t = Anim.GetBoneTransform(RateBones[i]);
+                if (t == null) continue;
+                if (m_hasIkLast)
+                {
+                    float a = Quaternion.Angle(m_lastIk[i], t.localRotation);
+                    if (a > maxDeg)
+                        t.localRotation = Quaternion.Slerp(m_lastIk[i], t.localRotation, maxDeg / a);
+                }
+                m_lastIk[i] = t.localRotation;
+            }
+            m_hasIkLast = true;
+        }
+
         /// <summary>Solves the reaching arm onto its target. Public so ArmSwing (later in the LateUpdate order) can re-apply it last.</summary>
         public void ApplyReachNow() => ApplyReach();
 
@@ -604,6 +643,7 @@ namespace PalmCity
             }
             Transform thigh = m_stepRight ? m_thighR : m_thighL, knee = m_stepRight ? m_kneeR : m_kneeL, foot = m_stepRight ? m_footR : m_footL;
             if (thigh == null || knee == null || foot == null) return;
+            Quaternion thigh0 = thigh.localRotation, knee0 = knee.localRotation, foot0 = foot.localRotation;
             Vector3 fwd = transform.forward, up = transform.up, down = -up;
             float w = m_stepIn, p = m_stepPhase;
             // 0-0.45: thigh comes up and in, knee folds, foot clears a ~0.45 m sill; 0.45-1: the foot plants down and in
@@ -616,6 +656,10 @@ namespace PalmCity
             Point(knee, foot, shinDir, w);
             Transform trunk = m_spine != null ? m_spine : m_chest;
             if (trunk != null) trunk.rotation = Quaternion.AngleAxis(10f * w * lift, transform.right) * trunk.rotation;
+            float k = Mathf.SmoothStep(0f, 1f, w);
+            thigh.localRotation = Quaternion.Slerp(thigh0, thigh.localRotation, k);
+            knee.localRotation  = Quaternion.Slerp(knee0,  knee.localRotation,  k);
+            foot.localRotation  = Quaternion.Slerp(foot0,  foot.localRotation,  k);
         }
 
         float m_duck, m_duckTarget;
@@ -642,6 +686,12 @@ namespace PalmCity
             }
             Vector3 fwd = transform.forward, down = -transform.up, up = transform.up;
             float w = m_duck;
+            Quaternion thighL0 = m_thighL != null ? m_thighL.localRotation : Quaternion.identity;
+            Quaternion thighR0 = m_thighR != null ? m_thighR.localRotation : Quaternion.identity;
+            Quaternion kneeL0  = m_kneeL  != null ? m_kneeL.localRotation  : Quaternion.identity;
+            Quaternion kneeR0  = m_kneeR  != null ? m_kneeR.localRotation  : Quaternion.identity;
+            Quaternion footL0  = m_footL  != null ? m_footL.localRotation  : Quaternion.identity;
+            Quaternion footR0  = m_footR  != null ? m_footR.localRotation  : Quaternion.identity;
             // both knees bend and the trunk folds forward so the head drops under the roof line (~0.4 m)
             Point(m_thighL, m_kneeL, Vector3.Slerp(down, fwd, 0.42f), w);
             Point(m_thighR, m_kneeR, Vector3.Slerp(down, fwd, 0.42f), w);
@@ -652,6 +702,13 @@ namespace PalmCity
             if (trunk != null) trunk.rotation = Quaternion.AngleAxis(28f * w, transform.right) * trunk.rotation;
             Transform head = m_head != null ? m_head : (Anim != null ? Anim.GetBoneTransform(HumanBodyBones.Head) : null);
             if (head != null) head.rotation = Quaternion.AngleAxis(12f * w, transform.right) * head.rotation;
+            float k = Mathf.SmoothStep(0f, 1f, w);
+            if (m_thighL != null) m_thighL.localRotation = Quaternion.Slerp(thighL0, m_thighL.localRotation, k);
+            if (m_thighR != null) m_thighR.localRotation = Quaternion.Slerp(thighR0, m_thighR.localRotation, k);
+            if (m_kneeL  != null) m_kneeL.localRotation  = Quaternion.Slerp(kneeL0,  m_kneeL.localRotation,  k);
+            if (m_kneeR  != null) m_kneeR.localRotation  = Quaternion.Slerp(kneeR0,  m_kneeR.localRotation,  k);
+            if (m_footL  != null) m_footL.localRotation  = Quaternion.Slerp(footL0,  m_footL.localRotation,  k);
+            if (m_footR  != null) m_footR.localRotation  = Quaternion.Slerp(footR0,  m_footR.localRotation,  k);
         }
         /// <summary>1 = arms raised to aim a gun.</summary>
         public void SetAim(float amount) { m_aimTarget = Mathf.Clamp01(amount); }
@@ -1002,8 +1059,8 @@ namespace PalmCity
                 return;
             // limp under physics: the ragdoll owns the bones and the model root, so nothing here may move them
             if (Limp) return;
-            // 0.08 s was short enough that Idle↔Walk popped the upper arm 8–18 deg in a frame (400–889 deg/s)
-            Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.2f, dt);
+            // 0.08 s is the normal locomotion damp. a 0.2 s damp made sprint/jog starts sluggish; enter-only pops are faded by CapPoseRates
+            Anim.SetFloat(CharacterKit.SpeedId, m_speed, 0.08f, dt);
             // a character controller can lose touch with the ground for a frame or two: only a real fall counts
             m_airTime = m_grounded ? 0f : m_airTime + dt;
             bool airborne = m_airTime > 0.2f && m_seatTarget < 0.5f && m_rideTarget < 0.5f;
@@ -1239,6 +1296,7 @@ namespace PalmCity
             m_anim.SetIKPositionWeight(goal, 0f);
             m_anim.SetIKRotationWeight(goal, 0f);
             m_anim.SetIKHintPositionWeight(hint, 0f);
+            if (body.CapPoseRate) body.CapPoseRatesFromIk();
         }
     }
 

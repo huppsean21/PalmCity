@@ -272,7 +272,7 @@ namespace PalmCity
             var prevBone = new Quaternion[PoseBones.Length];
             bool hasPrevBone = false;
             int skipPose = 0;   // Snapshot hitch can merge several poses into one sample; skip the frame after a still
-            Quaternion prevArm = Quaternion.identity;
+            Quaternion[] prevBonesLog = new Quaternion[PoseBones.Length];
             bool hasPrevArm = false;
             float prevReach = -1f;
             string prevState = "";
@@ -302,25 +302,41 @@ namespace PalmCity
                     SampleBoneRates(player.Body != null ? player.Body.Anim : null, prevBone, ref hasPrevBone, ref tr.maxBoneRate, ref tr.maxBoneAt, dt);
                 }
                 lastPos = pos;
-                // per-frame RightUpperArm local rate, IK weight and animator state (find the after9 ~70 deg snap)
+                // per-frame peak pose-bone local rate, IK weight and animator state
                 Animator anLog = player.Body != null ? player.Body.Anim : null;
-                Transform arm = anLog != null ? anLog.GetBoneTransform(HumanBodyBones.RightUpperArm) : null;
                 float reachNow = player.Body != null ? player.Body.ReachPose : 0f;
                 float reachTgt = player.Body != null ? player.Body.ReachTarget : 0f;
                 string stateNow = AnimStateOf(anLog);
-                if (arm != null && hasPrevArm && skipPose == 0)
+                if (hasPrevArm && skipPose == 0 && anLog != null)
                 {
-                    float armDeg = Quaternion.Angle(prevArm, arm.localRotation);
-                    float armRate = armDeg / dt;
+                    float peakDeg = 0f, peakRate = 0f;
+                    string peakAt = "";
+                    for (int bi = 0; bi < PoseBones.Length; bi++)
+                    {
+                        Transform bt = anLog.GetBoneTransform(PoseBones[bi]);
+                        if (bt == null) continue;
+                        float deg = Quaternion.Angle(prevBonesLog[bi], bt.localRotation);
+                        float rate = deg / dt;
+                        if (rate > peakRate) { peakRate = rate; peakDeg = deg; peakAt = PoseBones[bi].ToString(); }
+                    }
                     float dReach = prevReach >= 0f ? reachNow - prevReach : 0f;
                     bool stateCh = prevState != "" && prevState != stateNow;
-                    if (armLogs < 24 && (armRate >= 200f || Mathf.Abs(dReach) >= 0.2f || (stateCh && reachNow + reachTgt + (player.Body != null ? player.Body.Seated : 0f) > 0.01f)))
+                    if (armLogs < 48 && (peakRate >= 200f || Mathf.Abs(dReach) >= 0.2f || (stateCh && reachNow + reachTgt + (player.Body != null ? player.Body.Seated : 0f) > 0.01f)))
                     {
                         armLogs++;
-                        Debug.Log($"SMOKE INFO: armSnap [{label}] t={Time.time - t0:F2} dt={dt:F3} arm={armDeg:F1} deg {armRate:F0} deg/s reachW={reachNow:F2}->{reachTgt:F2} dW={dReach:F2} duck={player.Body.DuckPose:F2} seated={player.Body.Seated:F2} step={player.Body.StepInPose:F2} skip={skipPose} state={stateNow}");
+                        Debug.Log($"SMOKE INFO: armSnap [{label}] t={Time.time - t0:F2} dt={dt:F3} {peakAt}={peakDeg:F1} deg {peakRate:F0} deg/s reachW={reachNow:F2}->{reachTgt:F2} dW={dReach:F2} duck={player.Body.DuckPose:F2} seated={player.Body.Seated:F2} step={player.Body.StepInPose:F2} skip={skipPose} cap={((player.Body != null && player.Body.CapPoseRate) ? 1 : 0)} state={stateNow}");
                     }
                 }
-                if (arm != null) { prevArm = arm.localRotation; hasPrevArm = true; }
+                if (anLog != null)
+                {
+                    if (prevBonesLog == null) prevBonesLog = new Quaternion[PoseBones.Length];
+                    for (int bi = 0; bi < PoseBones.Length; bi++)
+                    {
+                        Transform bt = anLog.GetBoneTransform(PoseBones[bi]);
+                        if (bt != null) prevBonesLog[bi] = bt.localRotation;
+                    }
+                    hasPrevArm = true;
+                }
                 prevReach = reachNow;
                 prevState = stateNow;
                 float door = car.DoorAngleOf(side);
