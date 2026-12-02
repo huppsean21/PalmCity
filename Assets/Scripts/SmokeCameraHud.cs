@@ -384,28 +384,37 @@ namespace PalmCity
             // thin posts (lamp posts, sign poles, palm trunks) never pull the camera in, so one standing between the lens and
             // the player must be hidden, not left filling the screen; and it must come back once the view is clear
             {
-                player.Teleport(origin + new Vector3(60f, 0.1f, 0f), Quaternion.identity);
+                // a clear stretch of the smoke floor, past the roadside posts and off the pad's edge
+                // (origin+(60,0,0) is the +X rim: ticket 123's stills had no post, old coverage 0.3/0.0/0.1 %)
+                player.Teleport(origin + new Vector3(-40f, 0.1f, 280f), Quaternion.identity);
                 game.Rig.yaw = 0f;
                 game.Rig.pitch = 12f;
                 yield return new WaitForSeconds(1.0f);
-                float groundY = player.transform.position.y - 0.1f;
                 // a real lamp-post pole, a sign pole and a palm trunk, as the city builds them (width = the primitive's scale)
                 (string name, float width, float height)[] kinds = { ("lamp post", 0.14f, 7f), ("sign pole", 0.06f, 2.5f), ("palm trunk", 0.24f, 6f) };
                 string detail = "";
                 bool oldCovers = true, newClear = true, comesBack = true;
                 foreach (var kind in kinds)
                 {
-                    // charcoal, not white: a white pole vanished against the pale sand and the coverage
-                    // measure (0.05 channel delta) could not see it. Place it after the camera has settled,
-                    // on the line from the lens to the player (about a third of the way), so it fills the
-                    // shot. The first run put it 0.9 m in front of a camera that then moved, so the old
-                    // camera only saw 0.0–0.1 % (the "before" still had no post in it).
+                    // charcoal, on the look ray, close enough that even a 0.06 m sign pole covers 3%+.
+                    // A lerp of 0.35 sits 2 m+ out, where a thin pole is only a few pixels wide (at most
+                    // ~1.6 % for the sign, so the 3 % reproduce could never pass). Keep the shaft on the
+                    // ray (don't snap Y to the ground, which can drop a short pole under the look line).
                     System.Action<GameObject> placeOnView = go =>
                     {
                         Transform ct = Camera.main.transform;
+                        Camera ccam = ct.GetComponent<Camera>();
                         Vector3 aim = player.transform.position + Vector3.up * 1.2f;
-                        Vector3 onLine = Vector3.Lerp(ct.position, aim, 0.35f);
-                        go.transform.position = new Vector3(onLine.x, groundY + kind.height * 0.5f, onLine.z);
+                        Vector3 dir = aim - ct.position;
+                        float span = dir.magnitude;
+                        dir /= Mathf.Max(0.01f, span);
+                        float vfov = ccam != null ? ccam.fieldOfView : 65f;
+                        float aspect = ccam != null ? ccam.aspect : 16f / 9f;
+                        float hfov = Camera.VerticalToHorizontalFieldOfView(vfov, aspect);
+                        // d such that width / (2 d tan(hfov/2)) * ~0.85 height share >= 4 % (margin over 3 %)
+                        float dMax = kind.width * 0.85f / (0.04f * 2f * Mathf.Tan(hfov * 0.5f * Mathf.Deg2Rad));
+                        float d = Mathf.Clamp(dMax, 0.35f, Mathf.Min(1.2f, span * 0.25f));
+                        go.transform.position = ct.position + dir * d;
                         Physics.SyncTransforms();
                     };
                     GameObject post = Prims.Make(PrimitiveType.Cylinder, "Smoke " + kind.name, null,
@@ -463,10 +472,11 @@ namespace PalmCity
                     bool back = pr.enabled;
                     game.Rig.yaw -= 90f;
                     yield return new WaitForSeconds(1.0f);
+                    bool thisHidden = !pr.enabled;
                     oldCovers &= oldShare >= 0.03f;
-                    newClear &= newShare <= 0.005f && hidden >= 1;
+                    newClear &= newShare <= 0.005f && thisHidden;
                     comesBack &= back;
-                    detail += $" [{kind.name}: old camera {oldShare:P1} of the screen, now {newShare:P1}, hidden={hidden}, shown again={back}]";
+                    detail += $" [{kind.name}: old camera {oldShare:P1} of the screen, now {newShare:P1}, thisPostHidden={thisHidden}, shown again={back}]";
                     Destroy(post);
                     yield return null;
                 }
@@ -590,6 +600,11 @@ namespace PalmCity
             float oldBack = 0f, newBack = 0f;
             for (int pass = 0; pass < 2; pass++)
             {
+                // the old camera stays in the legacy wall path for the whole pass (settle + teleport),
+                // so m_pulled is actually squeezed before the jump; the flag used to be flipped only
+                // at the teleport, and the reset still ran under LegacyWallForTest, so both passes
+                // read 6 m (ticket 123).
+                CameraRig.LegacyWallForTest = pass == 0;
                 player.Teleport(a, Quaternion.identity);
                 game.Rig.yaw = 0f; game.Rig.pitch = 14f;
                 yield return new WaitForSeconds(0.5f);
@@ -599,7 +614,6 @@ namespace PalmCity
                 props.Add(wall);
                 Physics.SyncTransforms();
                 yield return new WaitForSeconds(0.8f);
-                CameraRig.LegacyWallForTest = pass == 0;
                 player.Teleport(origin + new Vector3(-30f, 0.1f, 60f), Quaternion.identity);
                 yield return new WaitForSeconds(0.4f);
                 float d = game.Rig.CurrentDistance;

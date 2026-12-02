@@ -913,7 +913,8 @@ if (parts.Length >= 12
             if (!LegacyForTest)
             {
                 // a teleport (respawn, a test): forget the old view's pull-in and lift
-                if ((target - m_lastTarget).sqrMagnitude > 25f) { m_pulled = -1f; m_lift = 0f; m_liftHold = 0f; }
+                // the old camera (LegacyWallForTest) kept the pulled-in distance, so a respawn in the open stayed tight
+                if (!LegacyWallForTest && (target - m_lastTarget).sqrMagnitude > 25f) { m_pulled = -1f; m_lift = 0f; m_liftHold = 0f; }
                 m_lastTarget = target;
                 if (car == null) target = SafeTarget(target, null);
                 if (car == null && !LegacyWallForTest) UpdateLift(target, yaw, pitch, null, Time.unscaledDeltaTime);
