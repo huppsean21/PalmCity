@@ -161,7 +161,14 @@ namespace PalmCity
             // sunrise at 6, sunset at 20
             float dayFraction = (hour - 6f) / 14f;
             bool isDay = dayFraction > 0f && dayFraction < 1f;
-            float elevation = isDay ? Mathf.Sin(Mathf.PI * dayFraction) * 68f : -20f;
+            float rawElevation = isDay ? Mathf.Sin(Mathf.PI * dayFraction) * 68f : -20f;
+            // gap 10: a sun that climbs to 66 degrees makes short, grey, flat shadows. Above 28 degrees the climb slows to under half, so
+            // mid-afternoon sits near 45 degrees (a 1.8 m person casts 1.8 m of shadow, not 0.8 m); sunrise, sunset and dusk are untouched
+            float elevation = rawElevation > 28f ? 28f + (rawElevation - 28f) * 0.45f : rawElevation;
+            // lower sun lights flat ground less (cos 45 vs cos 24): lift the key to keep the ground about as bright
+            float keyLift = Mathf.Lerp(1f, 1.22f, Mathf.InverseLerp(28f, 68f, rawElevation));
+            // warm afternoon: the key goes from white-gold at midday to honey between 13:00 and 17:00 (dusk still takes over from there)
+            float honey = Mathf.SmoothStep(0f, 1f, 1f - Mathf.Abs(hour - 15f) / 3.5f);
 
             // night falls once the sun is down (not while it still lights the street), so golden hour gets its turn
             Night01 = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-5f, 8f, elevation));
@@ -174,8 +181,8 @@ namespace PalmCity
                 {
                     float azimuth = Mathf.Lerp(-110f, 110f, dayFraction);
                     sun.transform.rotation = Quaternion.Euler(Mathf.Max(elevation, 1.5f), azimuth, 0f);
-                    sun.color = Color.Lerp(new Color(1f, 0.46f, 0.20f), new Color(1f, 0.91f, 0.76f), Mathf.InverseLerp(2f, 34f, elevation));
-                    sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation));
+                    sun.color = Color.Lerp(new Color(1f, 0.46f, 0.20f), Color.Lerp(new Color(1f, 0.91f, 0.76f), new Color(1f, 0.80f, 0.55f), honey), Mathf.InverseLerp(2f, 34f, elevation));
+                    sun.intensity = Mathf.Lerp(0.05f, 1.35f, Mathf.InverseLerp(0f, 12f, elevation)) * keyLift;
                 }
                 else
                 {

@@ -103,7 +103,7 @@ Shader "Hidden/PalmCity/PostFX"
         if (any(isnan(c)) || any(isinf(c)) || any(c < 0.0)) c = half3(0.0, 0.0, 0.0);
         half brightness = max(c.r, max(c.g, c.b));
         half keep = max(0.0, brightness - _Threshold) / max(brightness, 0.0001);
-        return half4(min(c * keep, 20.0), 1.0);
+        return half4(min(c * keep, 5.0), 1.0);   // lamp bloom cap: a bare bulb used to feed up to 20 into the chain and fill the street with a white haze
     }
 
     half4 fragDown (v2f i) : SV_Target

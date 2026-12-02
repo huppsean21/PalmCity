@@ -10,7 +10,7 @@ namespace PalmCity
     public class PlayerNightLight : MonoBehaviour
     {
         public static PlayerNightLight Instance { get; private set; }
-        public float fillIntensity = 2.0f, rimIntensity = 2.2f;
+        public float fillIntensity = 1.55f, rimIntensity = 1.45f;
         Light m_fill, m_rim;
         PlayerController m_player;
         float m_findAt, m_level;
@@ -21,8 +21,8 @@ namespace PalmCity
         void Awake()
         {
             Instance = this;
-            m_fill = Make("Player Fill Light", new Color(1f, 0.93f, 0.84f), 3.4f);
-            m_rim = Make("Player Rim Light", new Color(0.62f, 0.74f, 1f), 2.8f);
+            m_fill = Make("Player Fill Light", new Color(1f, 0.93f, 0.84f), 4.6f);
+            m_rim = Make("Player Rim Light", new Color(0.62f, 0.74f, 1f), 3.4f);
         }
 
         Light Make(string name, Color colour, float range)
@@ -59,7 +59,7 @@ namespace PalmCity
             Vector3 toCam = cam.transform.position - chest; toCam.y = 0f;
             toCam = toCam.sqrMagnitude > 0.01f ? toCam.normalized : -m_player.transform.forward;
             Vector3 side = Vector3.Cross(Vector3.up, toCam);
-            m_fill.transform.position = chest + toCam * 1.3f + side * 0.5f + Vector3.up * 0.55f;
+            m_fill.transform.position = chest + toCam * 1.9f + side * 0.9f + Vector3.up * 0.45f;   // further off and wider: a softer, even wash with a lit side and a shaded side, not a hot spot on the chest
             m_rim.transform.position = chest - toCam * 1.1f - side * 0.3f + Vector3.up * 0.9f;
             // under a street lamp the lamp already lights the character: ease the fill off so it does not blow out to white
             float nearLamp = 1e9f;

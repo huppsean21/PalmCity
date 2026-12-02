@@ -1002,6 +1002,9 @@ namespace PalmCity
             TrafficSignals.Build(block, new Vector3(e - 0.7f, CurbHeight, e - 0.7f), 90f, 0);
             TrafficSignals.Build(block, new Vector3(-e + 0.7f, CurbHeight, -e + 0.7f), 180f, 1);
 
+            // gap 10: the downtown walk was a blank pavement; parking meters, a mail box and rubbish dress every inner block's kerb
+            if (!park && dist < 3) BuildKerbDressing(block, e);
+
             if (dist >= 3 && !park)
                 return;
 
@@ -1022,6 +1025,47 @@ namespace PalmCity
             Prims.Make(PrimitiveType.Cylinder, "Body", hydrant, new Vector3(0f, 0.3f, 0f), new Vector3(0.24f, 0.3f, 0.24f), red, false, Surface.Paint);
             Prims.Make(PrimitiveType.Sphere, "Cap", hydrant, new Vector3(0f, 0.62f, 0f), new Vector3(0.26f, 0.2f, 0.26f), red, false, Surface.Paint);
             Prims.Box("Outlet", hydrant, new Vector3(0f, 0.38f, 0f), new Vector3(0.42f, 0.12f, 0.12f), red, false, Surface.Paint);
+        }
+
+        /// <summary>Parking meters in a row along both kerbs, a mail box and a pile of rubbish bags: small, cheap and what makes a kerb read as a street.</summary>
+        void BuildKerbDressing(Transform block, float e)
+        {
+            var kr = new System.Random(((int)Mathf.Round(block.position.x) * 73856093) ^ ((int)Mathf.Round(block.position.z) * 19349663));
+            float kerbLine = e - 1.2f;
+            Color steel = new Color(0.34f, 0.36f, 0.40f);
+            foreach (int side in new[] { -1, 1 })
+                foreach (float mx in new[] { -21f, -10.5f, 10.5f, 21f })
+                {
+                    Transform meter = new GameObject("Parking Meter").transform;
+                    meter.SetParent(block, false);
+                    meter.localPosition = new Vector3(mx + (float)(kr.NextDouble() - 0.5) * 1.2f, CurbHeight, side * kerbLine);
+                    Prims.Make(PrimitiveType.Cylinder, "Pole", meter, new Vector3(0f, 0.55f, 0f), new Vector3(0.05f, 0.55f, 0.05f), steel, false, Surface.Paint);
+                    Prims.Box("Head", meter, new Vector3(0f, 1.2f, 0f), new Vector3(0.16f, 0.30f, 0.11f), steel, false, Surface.Paint);
+                    Prims.Box("Dial", meter, new Vector3(0f, 1.24f, -side * 0.06f), new Vector3(0.10f, 0.12f, 0.01f), new Color(0.06f, 0.07f, 0.08f), false, Surface.Glass);
+                }
+
+            // a US-blue mail box on one corner of the block, rubbish bags by the other
+            float mailSide = kr.Next(2) == 0 ? -1f : 1f;
+            Transform mail = new GameObject("Mail Box").transform;
+            mail.SetParent(block, false);
+            mail.localPosition = new Vector3(-e + 5.5f + (float)kr.NextDouble() * 3f, CurbHeight, mailSide * kerbLine);
+            Color blue = new Color(0.10f, 0.22f, 0.52f);
+            Prims.Box("Legs", mail, new Vector3(0f, 0.22f, 0f), new Vector3(0.40f, 0.44f, 0.30f), steel * 0.7f, false, Surface.Paint);
+            Prims.Box("Body", mail, new Vector3(0f, 0.74f, 0f), new Vector3(0.58f, 0.62f, 0.48f), blue, false, Surface.Paint);
+            Prims.Make(PrimitiveType.Cylinder, "Lid", mail, new Vector3(0f, 1.05f, 0f), new Vector3(0.56f, 0.24f, 0.56f), blue, false, Surface.Paint).transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            Prims.Box("Slot", mail, new Vector3(0f, 0.86f, -mailSide * 0.245f), new Vector3(0.36f, 0.04f, 0.01f), new Color(0.03f, 0.03f, 0.05f), false, Surface.Plain);
+
+            Transform rubbish = new GameObject("Rubbish Bags").transform;
+            rubbish.SetParent(block, false);
+            rubbish.localPosition = new Vector3(e - 6f - (float)kr.NextDouble() * 4f, CurbHeight, -mailSide * (kerbLine + 0.2f));
+            for (int i = 0; i < 3 + kr.Next(2); i++)
+            {
+                float g = 0.04f + (float)kr.NextDouble() * 0.07f;
+                GameObject bag = Prims.Make(PrimitiveType.Sphere, "Bag", rubbish,
+                    new Vector3(((float)kr.NextDouble() - 0.5f) * 0.9f, 0.22f + 0.1f * (i / 3), ((float)kr.NextDouble() - 0.5f) * 0.5f),
+                    new Vector3(0.55f, 0.46f, 0.55f), new Color(g, g, g * 1.1f), false, Surface.Rubber);
+                bag.transform.localRotation = Quaternion.Euler(0f, (float)kr.NextDouble() * 360f, 0f);
+            }
         }
 
         /// <summary>One lamp post in the middle of each side of the block, at the kerb.</summary>

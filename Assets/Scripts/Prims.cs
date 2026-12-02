@@ -588,6 +588,49 @@ namespace PalmCity
             s_normal[surface] = MakeNormal(height, size, strength, "Generated " + surface + " Normal");
         }
 
+        public static int MacroMottleMaterials { get; private set; }
+        static Texture2D s_mottleGrass, s_mottleBrick;
+
+        /// <summary>A tileable 128 px mottle for the detail albedo slot: 0.5 grey leaves the colour alone, a tint shifts it.</summary>
+        static Texture2D MacroMottleMap(bool grass)
+        {
+            ref Texture2D slot = ref (grass ? ref s_mottleGrass : ref s_mottleBrick);
+            if (slot != null) return slot;
+            const int size = 128;
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size, v = y / (float)size;
+                    float a = TexNoise.Fbm(u, v, 3, 4, grass ? 11 : 41), b = TexNoise.Fbm(u, v, 5, 3, grass ? 23 : 53);
+                    if (grass)
+                    {
+                        // lush (darker, bluer green), dry (yellow-tan, lighter) and worn (pale, thin) patches
+                        float dry = Mathf.SmoothStep(0.52f, 0.72f, a), lush = Mathf.SmoothStep(0.56f, 0.30f, b), worn = Mathf.SmoothStep(0.70f, 0.82f, b);
+                        float r = 0.5f + 0.20f * dry + 0.12f * worn - 0.10f * lush;
+                        float g = 0.5f + 0.06f * dry + 0.08f * worn + 0.02f * lush - 0.06f * (1f - lush) * 0.3f;
+                        float bl = 0.5f - 0.20f * dry - 0.10f * worn - 0.02f * lush;
+                        px[y * size + x] = new Color(r, g, bl);
+                    }
+                    else
+                    {
+                        // sun-bleached wall (lighter, warmer), sooty streaks (darker, long vertical runs) and re-pointed patches
+                        float bleach = Mathf.SmoothStep(0.55f, 0.75f, a);
+                        float soot = Mathf.SmoothStep(0.55f, 0.80f, TexNoise.Value(u, v, 6, 2, 61)) * Mathf.SmoothStep(0.35f, 0.65f, b);
+                        float patch = Mathf.SmoothStep(0.72f, 0.80f, TexNoise.Fbm(u, v, 4, 2, 71));
+                        float l = 0.5f + 0.13f * bleach - 0.20f * soot + 0.07f * patch - 0.04f * (a - 0.5f);
+                        px[y * size + x] = new Color(l + 0.03f * bleach, l, l - 0.04f * bleach - 0.02f * patch);
+                    }
+                }
+            var tex = new Texture2D(size, size, TextureFormat.RGB24, true) { name = grass ? "Turf Mottle" : "Brick Mottle" };
+            tex.SetPixels(px);
+            tex.wrapMode = TextureWrapMode.Repeat;
+            tex.filterMode = FilterMode.Trilinear;
+            tex.Apply(true);
+            slot = tex;
+            return tex;
+        }
+
         public static Material Mat(Color color, Surface surface = Surface.Plain)
         {
             if (s_materials.TryGetValue((color, surface), out Material mat) && mat != null)
@@ -666,6 +709,17 @@ namespace PalmCity
                 mat.SetFloat("_DetailNormalMapScale", 0f);
                 mat.SetTextureScale("_DetailAlbedoMap", new Vector2(4f, 4f));
                 BeadMaterials.Add(mat);
+            }
+
+            // gap 10: turf and brick repeat a small tile, so a big lawn or wall read as wallpaper. A large, low-contrast mottle (a detail
+            // map that multiplies the albedo, 0.5 = unchanged) stretches over the whole face, so the repeat is hidden by patches of
+            // lush, dry and worn grass and by sun-bleached, sooty and re-pointed brick
+            if ((surface == Surface.Grass || surface == Surface.FacadeBrick) && mat.HasProperty("_DetailAlbedoMap"))
+            {
+                mat.SetTexture("_DetailAlbedoMap", MacroMottleMap(surface == Surface.Grass));
+                mat.SetTextureScale("_DetailAlbedoMap", surface == Surface.Grass ? new Vector2(3f, 3f) : new Vector2(2f, 2f));
+                mat.EnableKeyword("_DETAIL_MULX2");
+                MacroMottleMaterials++;
             }
 
             mat.enableInstancing = true;
