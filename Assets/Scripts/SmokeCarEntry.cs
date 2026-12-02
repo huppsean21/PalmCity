@@ -63,7 +63,8 @@ namespace PalmCity
                 ("rear", 0f, 0f), ("front", 180f, 0f), ("side", 90f, 0f), ("rear corner", 0f, 1.0f), ("front quarter", 135f, 0.6f),
             })
             {
-                foreach (var (mode, stick, sprint, runUp, seconds) in new[] { ("walk", 0.4f, false, 3.0f, 4.0f), ("sprint", 1f, true, 8.0f, 3.0f) })
+                // a walk may stop short of the car (the player eases off at a wall by design): it only has to stay out; a jog and a sprint must reach it
+                foreach (var (mode, stick, sprint, runUp, seconds) in new[] { ("walk", 0.4f, false, 3.0f, 4.0f), ("jog", 1f, false, 5.0f, 3.2f), ("sprint", 1f, true, 8.0f, 3.0f) })
                 {
                     Car car = CarEntrySpawn(carAt, yaw);
                     yield return new WaitForSeconds(0.6f);
@@ -96,7 +97,7 @@ namespace PalmCity
                     }
                     runs++;
                     bool isIn = maxDepth > -0.2f;
-                    bool reached = minDist < 0.8f;
+                    bool reached = mode == "walk" || minDist < 0.8f;
                     if (isIn) inside++;
                     if (!reached) notReached++;
                     worst = Mathf.Max(worst, maxDepth);
@@ -106,8 +107,8 @@ namespace PalmCity
                 }
             }
             Check("CarSolid: walking and sprinting into a parked car from the rear, front, side and corners never ends inside its footprint (the body stays 0.2 m or more outside it)",
-                runs == 10 && inside == 0, $"runs={runs}, inside={inside}, worst depth {worst:F2} m: {detail}");
-            Check("CarSolid: every one of those runs really reached the car (it was met, not missed)", runs == 10 && notReached == 0, $"notReached={notReached}");
+                runs == 15 && inside == 0, $"runs={runs}, inside={inside}, worst depth {worst:F2} m: {detail}");
+            Check("CarSolid: every jog and sprint run really reached the car (it was met, not missed)", runs == 15 && notReached == 0, $"notReached={notReached}");
 
             // the street's own kerb cars (static solid boxes, nose to tail along the kerbs): run into the side of a few from the road side
             GameObject holderGo = GameObject.Find("Kerb Cars");
@@ -174,6 +175,7 @@ namespace PalmCity
             public int violations;
             public float openDist = -1f, openFace = -1f, openHand = -1f, sitDist = -1f, maxSpeed, closedAfter = -1f, maxInside = -99f, doorAtCross = -1f;
             public bool opened;
+            public string doorInfo;
         }
 
         IEnumerator EnterTraceRun(Game game, PlayerController player, string label, float yaw, Vector2 startLocal, int side, EnterTrace tr, string still)
@@ -195,7 +197,7 @@ namespace PalmCity
             Vector3 standW = car.ExitPositionOf(side);
             float seatZ = car.transform.InverseTransformPoint(car.SeatPositionOf(side)).z;
             Vector3 seatW = car.SeatPositionOf(side);
-            bool sitSeen = false, shot1 = false, shot2 = false;
+            bool sitSeen = false, shot1 = false, shot2 = false, seatReached = false;
             Vector3 lastPos = player.transform.position;
             float t0 = Time.time;
             player.BeginEnter(car, side);
@@ -204,12 +206,13 @@ namespace PalmCity
             {
                 Vector3 pos = player.transform.position;
                 float dt = Mathf.Max(Time.deltaTime, 0.0001f);
-                tr.maxSpeed = Mathf.Max(tr.maxSpeed, (pos - lastPos).magnitude / dt);
+                tr.maxSpeed = Mathf.Max(tr.maxSpeed, new Vector2(pos.x - lastPos.x, pos.z - lastPos.z).magnitude / dt);   // along the ground: the settle onto the kerb height is not a jump
                 lastPos = pos;
                 float door = car.DoorAngleOf(side);
                 float depth = CarFootDepth(car, pos);
                 Vector3 local = car.transform.InverseTransformPoint(pos);
                 bool atSeat = Vector2.Distance(new Vector2(pos.x, pos.z), new Vector2(seatW.x, seatW.z)) < 0.25f;
+                if (atSeat) seatReached = true;   // sitting in the car: the slide across from the passenger seat to the wheel is inside it, door shut
                 if (!tr.opened && door > 1f)
                 {
                     tr.opened = true;
@@ -225,7 +228,7 @@ namespace PalmCity
                         Snapshot(still + "_handle", cam, pos + Vector3.up * 1.1f);
                     }
                 }
-                if (!atSeat && !tr.closed)
+                if (!seatReached)
                 {
                     tr.maxInside = Mathf.Max(tr.maxInside, depth);
                     if (depth > 0.1f)
@@ -253,13 +256,14 @@ namespace PalmCity
             tr.shuffled = player.Shuffled;
             tr.sitAtDoor = sitSeen && tr.sitDist <= 0.3f;
             tr.aligned = tr.opened && tr.openDist <= 0.35f && tr.openFace <= 25f;
-            tr.handOk = tr.opened && tr.openHand <= 0.4f;
+            tr.handOk = tr.opened && tr.openHand <= 0.2f;
             float tc = Time.time;
             while (Time.time - tc < 0.8f && car.DoorAngleOf(side) >= 2f) yield return null;
             tr.closedAfter = Time.time - tc;
             int opens1 = side == Car.DriverSide ? car.DoorOpenCount : car.PassengerDoorOpenCount;
             string ls = car.LastDoorSound ?? "";
             tr.closed = car.DoorAngleOf(side) < 2f && opens1 == opens0 + 1 && car.DoorSounds >= sounds0 + 2 && (ls.Contains("DoorClose") || ls.Contains("DoorSlam"));
+            tr.doorInfo = $"opens {opens0}->{opens1}, sounds {sounds0}->{car.DoorSounds}, last '{ls}', angle {car.DoorAngleOf(side):F0}";
             if (still != null)
             {
                 Vector3 cam = car.transform.TransformPoint(new Vector3(side == Car.DriverSide ? -4.6f : 4.6f, 1.7f, 2.6f));
@@ -297,14 +301,14 @@ namespace PalmCity
                 all(c => c.violations == 0), Join(c => $"{c.violations} frames inside the shell, deepest before the seat {c.maxInside:F2} m, door {c.doorAtCross:F0} deg at the crossing"));
             Check("CarEnter: the player stands at the door (within 0.35 m of the stand spot, facing the door within 25 deg) when it starts to open",
                 all(c => c.aligned), Join(c => $"{c.openDist:F2} m, {c.openFace:F0} deg"));
-            Check("CarEnter: a hand is on the door handle (palm within 0.4 m) when the door starts to open",
+            Check("CarEnter: a hand is on the door handle (palm within 0.2 m) when the door starts to open",
                 all(c => c.handOk), Join(c => $"{c.openHand:F2} m"));
             Check("CarEnter: the sit-down starts at the door (within 0.3 m of the car's side), not in mid-air outside it",
                 all(c => c.sitAtDoor), Join(c => $"{c.sitDist:F2} m from the shell"));
             Check("CarEnter: the door opens once and is shut again (under 2 deg, close sound) within 0.8 s of sitting down",
-                all(c => c.closed), Join(c => $"closed={c.closed} after {c.closedAfter:F2} s"));
-            Check("CarEnter: no teleporting: the body never moves faster than 9 m/s while getting in",
-                all(c => c.maxSpeed < 9f), Join(c => $"{c.maxSpeed:F1} m/s"));
+                all(c => c.closed), Join(c => $"closed={c.closed} after {c.closedAfter:F2} s ({c.doorInfo})"));
+            Check("CarEnter: no teleporting: the body never moves faster than 8 m/s along the ground while getting in (a run is 5.5)",
+                all(c => c.maxSpeed < 8f), Join(c => $"{c.maxSpeed:F1} m/s"));
         }
 
         // ---------------------------------------------------------------------------------------------------------------
