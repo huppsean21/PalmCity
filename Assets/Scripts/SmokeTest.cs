@@ -3391,7 +3391,9 @@ namespace PalmCity
             var windowResults = new System.Text.StringBuilder();
             foreach (var (name, stick, sprint) in new[] { ("walk", 0.3f, false), ("run", 1f, false), ("sprint", 1f, true), ("sprint tapped", 1f, true) })
             {
-                FaceYaw(game, player, game.City.PlayerSpawn, 0f);
+                // the long road, not PlayerSpawn: a sprint covers ~25 m, and ticket 133's last 1.6 s window
+                // at the spawn crept to 0.37 with the body already aligned (sideways 0)
+                ToTrack(game, player);
                 player.RestoreBreath();
                 GameInput.overrideMove = new Vector2(0f, stick);
                 GameInput.overrideSprint = sprint;
@@ -3501,11 +3503,12 @@ namespace PalmCity
             Check("player runs facing the way it moves (hips within 10 degrees, no sideways foot drift at walk and run)", worstYaw < 10f && sideOk,
                 $"hips={worstYaw:F0} deg sideways={worstSide:F2} m/s");
 
-            // a sprint that starts with the stick well off facing: San Andreas turns into the new heading first
+            // a sprint that starts with the stick well off facing: San Andreas turns into the new heading in an arc
             if (GaitWants("sprintturn"))
             {
                 var turnDetail = new System.Text.StringBuilder();
-                bool turnFaceOk = true, turnSlideOk = true;
+                bool turnFaceOk = true, turnSlideOk = true, turnKeepOk = true;
+                float floor = CharacterKit.SprintClipSpeed * PlayerController.SharpTurnKeep;
                 foreach (float offDeg in new[] { 90f, 160f })
                 {
                     ToTrack(game, player);
@@ -3513,7 +3516,7 @@ namespace PalmCity
                     GameInput.overrideMove = Vector2.zero;
                     GameInput.overrideSprint = false;
                     // body faces off the road, stick (look yaw 0) points down the long straight so the sprint after the
-                    // pivot has a clear run, not a shop front a few metres to the side
+                    // turn has a clear run, not a shop front a few metres to the side
                     player.Teleport(player.transform.position, Quaternion.Euler(0f, offDeg, 0f));
                     player.lookYaw = 0f;
                     if (game.Rig != null) game.Rig.yaw = 0f;
@@ -3523,27 +3526,68 @@ namespace PalmCity
                     GaitOf(player).Restart();
                     GameInput.overrideMove = new Vector2(0f, 1f);
                     GameInput.overrideSprint = true;
-                    float t0 = Time.time, facedAt = -1f;
+                    float t0 = Time.time, facedAt = -1f, below = 0f, minSp = 99f;
                     while (Time.time - t0 < 3.2f)
                     {
                         float ang = Vector3.Angle(Flat(player.transform.forward), stickDir);
                         if (facedAt < 0f && ang <= 20f) facedAt = Time.time - t0;
+                        float sp = player.GroundSpeed;
+                        if (sp < minSp) minSp = sp;
+                        if (sp < floor) below += Time.deltaTime;
                         yield return null;
                     }
                     float worstWin = GaitOf(player).MeasureWorstWindow(1.6f, 0.4f, out _, out int nWin, out float winAt, out string perWin);
                     float slide = GaitOf(player).Measure(out string detail, out _, out _);
                     bool faced = facedAt >= 0f && facedAt <= 0.6f;
                     bool slides = slide >= 0f && slide < 0.25f && worstWin >= 0f && worstWin < 0.25f;
+                    bool kept = offDeg != 90f || below <= 0.3f;
                     turnFaceOk &= faced;
                     turnSlideOk &= slides;
-                    Debug.Log($"SMOKE INFO: gait sprintturn {offDeg:F0} deg: started {startedOff:F0} deg off, faced the stick at {(facedAt < 0f ? -1f : facedAt):F2} s, slide={slide:F2} window={worstWin:F2}@{winAt:F1}s/{nWin} | {perWin} | {detail}");
-                    turnDetail.Append($"[{offDeg:F0} deg: started {startedOff:F0} off, faced at {(facedAt < 0f ? -1f : facedAt):F2} s, slide={slide:F2}, window={worstWin:F2}] ");
+                    turnKeepOk &= kept;
+                    Debug.Log($"SMOKE INFO: gait sprintturn {offDeg:F0} deg: started {startedOff:F0} deg off, faced the stick at {(facedAt < 0f ? -1f : facedAt):F2} s, below {floor:F2} m/s for {below:F2} s (min {minSp:F2}), slide={slide:F2} window={worstWin:F2}@{winAt:F1}s/{nWin} | {perWin} | {detail}");
+                    turnDetail.Append($"[{offDeg:F0} deg: started {startedOff:F0} off, faced at {(facedAt < 0f ? -1f : facedAt):F2} s, below {below:F2} s, slide={slide:F2}, window={worstWin:F2}] ");
                     GameInput.overrideMove = Vector2.zero;
                     GameInput.overrideSprint = false;
                     yield return new WaitForSeconds(0.3f);
                 }
-                Check("Sprint: starting with the stick 90 or 160 degrees off facing, the body turns to the stick within 0.6 s (within 20 deg) and planted-foot slide stays under 25%",
-                    turnFaceOk && turnSlideOk, turnDetail.ToString());
+                // a 90° cut mid-sprint, already up to speed: keep the arc (not a plant). Short window so a sideways
+                // run off the lane is measured before a facade, not for 3 s into a wall.
+                {
+                    ToTrack(game, player);
+                    player.RestoreBreath();
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    GameInput.overrideSprint = true;
+                    yield return new WaitForSeconds(1.2f);
+                    GaitOf(player).Restart();
+                    float pre = player.GroundSpeed;
+                    player.lookYaw = 90f;
+                    if (game.Rig != null) game.Rig.yaw = 90f;
+                    Vector3 stickDir = Quaternion.Euler(0f, 90f, 0f) * Vector3.forward;
+                    float t0 = Time.time, facedAt = -1f, below = 0f, minSp = 99f;
+                    while (Time.time - t0 < 1.0f)
+                    {
+                        float ang = Vector3.Angle(Flat(player.transform.forward), stickDir);
+                        if (facedAt < 0f && ang <= 20f) facedAt = Time.time - t0;
+                        float sp = player.GroundSpeed;
+                        if (sp < minSp) minSp = sp;
+                        if (sp < floor) below += Time.deltaTime;
+                        yield return null;
+                    }
+                    float slide = GaitOf(player).Measure(out string detail, out _, out _);
+                    bool faced = facedAt >= 0f && facedAt <= 0.6f;
+                    bool slides = slide >= 0f && slide < 0.25f;
+                    bool kept = below <= 0.3f;
+                    turnFaceOk &= faced;
+                    turnSlideOk &= slides;
+                    turnKeepOk &= kept;
+                    Debug.Log($"SMOKE INFO: gait sprintturn mid-sprint 90 deg: pre {pre:F2} m/s, faced the stick at {(facedAt < 0f ? -1f : facedAt):F2} s, below {floor:F2} m/s for {below:F2} s (min {minSp:F2}), slide={slide:F2} | {detail}");
+                    turnDetail.Append($"[mid-sprint 90: pre {pre:F2}, faced at {(facedAt < 0f ? -1f : facedAt):F2} s, below {below:F2} s, slide={slide:F2}] ");
+                    GameInput.overrideMove = Vector2.zero;
+                    GameInput.overrideSprint = false;
+                    yield return new WaitForSeconds(0.3f);
+                }
+                Check("Sprint: starting with the stick 90 or 160 degrees off facing, the body turns to the stick within 0.6 s (within 20 deg) and planted-foot slide stays under 25%; at 90° a sprinting cut keeps at least 40% of sprint speed except for 0.3 s",
+                    turnFaceOk && turnSlideOk && turnKeepOk, turnDetail.ToString());
                 ToTrack(game, player);
                 yield return new WaitForSeconds(0.2f);
             }
