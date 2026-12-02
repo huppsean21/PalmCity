@@ -556,6 +556,51 @@ namespace PalmCity
                 Object.Destroy(shop);
                 TravReset();
                 yield return new WaitForSeconds(0.3f);
+
+                // N1 city: 20 s walk from the spawn to a parked car on the street (playtest2's first walk ended 96.8 m
+                // short along a shop facade). Uses a real car 28-40 m ahead; the stick always points at the door, so
+                // a long wall between them must be skirted. Limit unchanged in spirit: arrive within 3 m.
+                player.Teleport(game.City.PlayerSpawn, Quaternion.identity);
+                player.lookYaw = 0f;
+                if (game.Rig != null) game.Rig.yaw = 0f;
+                yield return new WaitForSeconds(0.3f);
+                Vector3 spawn = player.transform.position;
+                Vector3 ahead = spawn + player.transform.forward * 34f;
+                ahead.y = spawn.y;
+                Car cityCar = null;
+                foreach (Car c in Car.All)
+                {
+                    if (c == null || c.Driver != null || c.Wrecked) continue;
+                    float d = Vector3.Distance(c.transform.position, spawn);
+                    if (d >= 20f && d <= 45f) { cityCar = c; break; }
+                }
+                bool spawnedCar = cityCar == null;
+                if (spawnedCar) cityCar = Car.Spawn(CarType.Sedan, ahead, Quaternion.identity, 0);
+                yield return null;
+                Vector3 door = cityCar != null ? cityCar.HandlePosition(Car.DriverSide) : ahead;
+                float tCity = Time.time, closestCity = 99f; bool enteredCity = false;
+                while (Time.time - tCity < 20f && player.CurrentCar == null)
+                {
+                    Vector3 to = door - player.transform.position; to.y = 0f;
+                    closestCity = Mathf.Min(closestCity, to.magnitude);
+                    player.lookYaw = Quaternion.LookRotation(to.sqrMagnitude > 0.01f ? to : Vector3.forward).eulerAngles.y;
+                    if (game.Rig != null) game.Rig.yaw = player.lookYaw;
+                    GameInput.overrideMove = new Vector2(0f, 1f);
+                    GameInput.overrideSprint = false;
+                    if (to.magnitude < player.enterCarDistance + 0.2f) GameInput.overrideEnterExitDown = true;
+                    yield return null;
+                    if (cityCar != null) door = cityCar.HandlePosition(Car.DriverSide);
+                }
+                enteredCity = player.CurrentCar == cityCar;
+                float leftCity = Vector3.Distance(new Vector3(player.transform.position.x, 0f, player.transform.position.z),
+                    new Vector3(door.x, 0f, door.z));
+                Check("Walk: from the spawn, a 20 s walk reaches a parked car within 3 m of the door",
+                    leftCity < 3f || enteredCity,
+                    $"start {(cityCar != null ? Vector3.Distance(spawn, cityCar.transform.position) : 34f):F1} m; closest {closestCity:F1} m; left {leftCity:F1} m; entered={enteredCity}; spawned={spawnedCar}");
+                if (player.CurrentCar != null) player.ExitCar();
+                if (spawnedCar && cityCar != null) Object.Destroy(cityCar.gameObject);
+                TravReset();
+                yield return new WaitForSeconds(0.3f);
             }
 
             // ---- N2: a downtown awning or shop canopy does not trap the player ----

@@ -317,7 +317,8 @@ namespace PalmCity
             Vector3 p = transform.position + m_controller.center;
             float h = m_controller.height, r = Mathf.Max(0.05f, m_controller.radius * 0.92f);
             Vector3 bot = p + Vector3.down * (h * 0.5f - r), top = p + Vector3.up * (h * 0.5f - r);
-            if (!Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, 0.65f, ~0, QueryTriggerInteraction.Ignore))
+            if (!Physics.CapsuleCast(bot, top, r, want, out RaycastHit hit, 0.65f, ~0, QueryTriggerInteraction.Ignore)
+                && !Physics.CapsuleCast(bot - want * 0.25f, top - want * 0.25f, r, want, out hit, 0.9f, ~0, QueryTriggerInteraction.Ignore))
                 return Vector3.zero;
             if (SlideIgnore(hit.collider)) return Vector3.zero;
             Vector3 flatN = new Vector3(hit.normal.x, 0f, hit.normal.z);
@@ -336,29 +337,35 @@ namespace PalmCity
             Vector3 along = Vector3.Cross(Vector3.up, n); along.y = 0f;
             if (along.sqrMagnitude < 0.0001f) return Vector3.zero;
             along.Normalize();
-            // Head-on into a wall the stick gives no side to slide to, and the sign of a near-zero dot flips frame to
-            // frame (N1: the player jittered on a shop front 23.7 m short of a car). San Andreas steps round the nearer
-            // end: pick the side whose end of the obstacle is closer, keep it while still blocked, then the normal
-            // heading (aimed at the target) takes over again once the corner is cleared.
+            // Head-on into a wall the stick gives no side to slide to. San Andreas skirts the obstacle: pick the side
+            // that is the shorter walk around the bounds to where the stick is aiming (a long facade is a wall to
+            // go around, not a heading to hold — playtest2 clip1 still ended 96.8 m short of the first car on a
+            // shop front after 6fab01d used only the nearer end). Keep that side until the way toward the target
+            // is clear, then the stick heading takes over again.
             float lean = Vector3.Dot(along, want);
             if (Time.time < m_slideSideUntil && m_slideCollider == hit.collider) along *= m_slideSide;
-            else if (Mathf.Abs(lean) < 0.35f)
+            else
             {
-                along *= NearerEnd(hit.collider.bounds, transform.position, along);
+                along *= Mathf.Abs(lean) < 0.35f
+                    ? SkirtSide(hit.collider.bounds, transform.position, along, want)
+                    : (lean < 0f ? -1f : 1f);
                 m_slideCollider = hit.collider;
             }
-            else if (lean < 0f) along = -along;
             m_slideSide = Vector3.Dot(along, Vector3.Cross(Vector3.up, n).normalized) >= 0f ? 1f : -1f;
-            if (Mathf.Abs(lean) < 0.35f || m_slideCollider == hit.collider) m_slideSideUntil = Time.time + 0.5f;
-            if (Physics.CapsuleCast(bot, top, r, along, out RaycastHit side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
+            m_slideSideUntil = Time.time + 0.7f;
+            // Cast from slightly off the face so a flush overlap doesn't read both ways as blocked (N2 dusk: pinned
+            // on a low wall a step from an opening, then a T-pose).
+            Vector3 outN = flatN.sqrMagnitude > 0.01f ? flatN.normalized : -want;
+            Vector3 botS = bot + outN * 0.28f, topS = top + outN * 0.28f;
+            if (Physics.CapsuleCast(botS, topS, r, along, out RaycastHit side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
                 && !SlideIgnore(side.collider))
             {
                 along = -along;
                 m_slideSide = -m_slideSide;
-                if (Physics.CapsuleCast(bot, top, r, along, out side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
+                if (Physics.CapsuleCast(botS, topS, r, along, out side, 0.4f, ~0, QueryTriggerInteraction.Ignore)
                     && !SlideIgnore(side.collider))
                 {
-                    Vector3 back = -want * speed * 0.7f * dt;
+                    Vector3 back = (outN * 0.5f - want * 0.4f) * speed * dt;
                     m_controller.Move(back);
                     return back;
                 }
@@ -371,17 +378,22 @@ namespace PalmCity
         float m_slideSide = 1f, m_slideSideUntil = -1f;
         Collider m_slideCollider;
 
-        /// <summary>+1 if the end of <paramref name="b"/> along <paramref name="along"/> is nearer than the end the other way, else -1.</summary>
-        static float NearerEnd(Bounds b, Vector3 from, Vector3 along)
+        /// <summary>+1 if walking to the +along end of <paramref name="b"/> then on to a point along <paramref name="want"/> is shorter than the other end, else -1.</summary>
+        static float SkirtSide(Bounds b, Vector3 from, Vector3 along, Vector3 want)
         {
-            float plus = float.MinValue, minus = float.MinValue;
-            for (int i = 0; i < 4; i++)
+            Vector3 goal = from + want.normalized * 80f;
+            float Path(float sign)
             {
-                Vector3 c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, from.y, (i & 2) == 0 ? b.min.z : b.max.z) - from;
-                plus = Mathf.Max(plus, Vector3.Dot(c, along));
-                minus = Mathf.Max(minus, -Vector3.Dot(c, along));
+                float ext = 0f;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, from.y, (i & 2) == 0 ? b.min.z : b.max.z) - from;
+                    ext = Mathf.Max(ext, Vector3.Dot(c, along * sign));
+                }
+                Vector3 past = from + along * sign * (ext + 1.6f);
+                return Vector3.Distance(from, past) + Vector3.Distance(past, goal);
             }
-            return plus <= minus ? 1f : -1f;
+            return Path(1f) <= Path(-1f) ? 1f : -1f;
         }
 
         static bool SlideIgnore(Collider c)
@@ -588,14 +600,24 @@ namespace PalmCity
             m_controller.Move(velocity * dt);
             float headOn = 1f;
             Vector3 wantFlat = heading; wantFlat.y = 0f;
-            SlideAlong(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt, out headOn);
+            Vector3 slid = SlideAlong(wantFlat, Mathf.Max(m_groundSpeed, 2.2f), dt, out headOn);
+            if (slid.sqrMagnitude > 0.0001f && !locked && !committed)
+            {
+                Vector3 alongH = slid; alongH.y = 0f;
+                if (alongH.sqrMagnitude > 0.0001f)
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(alongH.normalized), 520f * dt);
+            }
             Vector3 moved = transform.position - before; moved.y = 0f;
             float actualSpeed = dt > 0f ? moved.magnitude / dt : 0f;
             float shownSpeed = m_groundSpeed;
             TrackBlocked(actualSpeed, dt, locked || committed, headOn, ref shownSpeed);
+            // a blocked walk should idle or shuffle at the speed really covered, never a T-pose or a full run into the wall
+            if (headOn > 0.45f && actualSpeed < m_groundSpeed * 0.5f)
+                shownSpeed = Mathf.Min(shownSpeed, Mathf.Max(actualSpeed, slid.sqrMagnitude > 0.0001f ? 1.6f : 0f));
 
             // footsteps while moving on the ground, and a thump when landing
-            bool grounded = m_controller.isGrounded;
+            bool grounded = m_controller.isGrounded
+                || (m_verticalSpeed > -2.5f && Physics.Raycast(transform.position + Vector3.up * 0.25f, Vector3.down, 0.55f, ~0, QueryTriggerInteraction.Ignore));
             if (grounded && !m_wasGrounded && fallSpeed < -4f)
                 Sfx.PlayAt("Footsteps/Land", transform.position, 0.6f);
             TrackFall(grounded, fallSpeed);
