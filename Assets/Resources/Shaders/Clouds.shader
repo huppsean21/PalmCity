@@ -55,22 +55,19 @@ Shader "PalmCity/Clouds"
                 float h = saturate((p.y - Base) / _Thickness);
                 float2 wind = _Time.y * float2(2.2, 0.9);
                 float2 q = (p.xz + wind) * 0.00028;
-                // the large fBm iso-lines were still tracing long silky ribbons (ticket 106, edge 0.60 of 0.8). Warp the
-                // shape sample by mid-frequency billows so the contour itself is lumpy domes, not a smooth wave
+                // ticket 124's large warp (0.14) and tighter coverage (*6) tore the mass into vertical streaks and
+                // dropped the edge score from 0.60 to 0.26. Revert those. A small warp only nudges the contour.
                 float2 warp = tex2Dlod(_MainTex, float4(q * 3.4 + 0.19, 0, 0)).gb - 0.5;
-                float shape = tex2Dlod(_MainTex, float4(q + warp * 0.14, 0, 0)).r;
-                // tighter coverage: only the peaks become cloud, so mid-density sheets do not smear into ribbons at a slant
-                float cover = saturate((shape - _Cover * 0.9) * 6.0);
+                float shape = tex2Dlod(_MainTex, float4(q + warp * 0.035, 0, 0)).r;
+                float cover = saturate((shape - _Cover * 0.9) * 3.0);
                 float d = saturate((cover - h * 1.05) * 28.0) * saturate(h * 14.0);
-                if (d <= 0.04) return 0.0;
+                if (d <= 0.0) return 0.0;
                 float2 dq = (p.xz + wind * 1.6) * 0.0021 + p.y * 0.0013;
-                float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.4 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.35
-                    + tex2Dlod(_MainTex, float4(dq * 9.7 + 0.71, 0, 0)).g * 0.25;
-                // stronger bite on the outline
-                d = saturate((d - (1.0 - billow) * (0.85 + 0.25 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.85));
-                // drop the thin spray fringe (it was softening the edge score) and harden the remaining margin
-                if (d <= 0.05) return 0.0;
-                return smoothstep(0.0, 0.02, d);
+                float billow = tex2Dlod(_MainTex, float4(dq, 0, 0)).g * 0.5 + tex2Dlod(_MainTex, float4(dq * 3.1 + 0.37, 0, 0)).g * 0.3
+                    + tex2Dlod(_MainTex, float4(dq * 9.7 + 0.71, 0, 0)).g * 0.2;
+                d = saturate((d - (1.0 - billow) * (0.7 + 0.3 * h)) / max(1e-3, 1.0 - (1.0 - billow) * 0.7));
+                // slightly harder margin than 106 (0.06), without the 124 spray-clip that punched holes
+                return smoothstep(0.0, 0.035, d);
             }
 
             fixed4 frag (v2f i) : SV_Target
@@ -122,7 +119,7 @@ Shader "PalmCity/Clouds"
                         float h = saturate((p.y - Base) / _Thickness);
                         float3 amb = lerp(ambBot, ambTop, h);
                         float3 c = sunCol * toSun * phase * powder * sunUp * 1.45 + amb * lerp(0.35, 0.7, h);
-                        float ext = d * _Density * stepLen;
+                        float ext = d * _Density * stepLen * 1.35;   // slightly denser so the outline turns opaque in fewer pixels (edge was 0.60 of 0.8)
                         float a = 1.0 - exp(-ext);
                         light += trans * a * c;
                         trans *= 1.0 - a;
