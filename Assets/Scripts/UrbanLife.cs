@@ -170,6 +170,10 @@ namespace PalmCity
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
             var go = new GameObject("Umbrella");
             go.transform.SetParent(cart, false);
+            // shopfronts are scaled to the face width; keep the canopy at real metres so it does not stretch past 2.4 m
+            Vector3 ls = cart.lossyScale;
+            if (Mathf.Abs(ls.x) > 1e-3f && Mathf.Abs(ls.y) > 1e-3f && Mathf.Abs(ls.z) > 1e-3f)
+                go.transform.localScale = new Vector3(1f / ls.x, 1f / ls.y, 1f / ls.z);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterials = new[] { Prims.Mat(a, Surface.Awning), Prims.Mat(b, Surface.Awning) };
             Props++;

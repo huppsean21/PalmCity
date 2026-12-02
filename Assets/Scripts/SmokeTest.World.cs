@@ -997,6 +997,7 @@ namespace PalmCity
             GameObject plaza = GameObject.Find("Spawn Plaza");
             bool paved = plaza != null && plaza.GetComponent<Renderer>() != null && plaza.GetComponent<Renderer>().bounds.Contains(new Vector3(spawn.x, plaza.GetComponent<Renderer>().bounds.center.y, spawn.z));
             Check("the respawn spot is paved and clear of long grass (no knee-high grass within 8 m)", clumps == 0 && paved, $"grass clumps within 8 m={clumps} paved plaza={paved}");
+            Snapshot("world_spawn_plaza", spawn + new Vector3(-12f, 8f, -12f), spawn + Vector3.up * 0.2f);
 
             // N3: downtown is never empty, by day or late at night
             Pedestrians people = game.People; Traffic roads = game.Roads;
@@ -1043,6 +1044,12 @@ namespace PalmCity
                 if (w != null) { wrong++; if (wrong <= 3) awnWhy += $" [cart at {kv.Key.position.x:F0},{kv.Key.position.z:F0}: {w}]"; }
             }
             Check("food-cart umbrellas are one even canopy over the pole, above head height", carts > 0 && wrong == 0, $"{carts} carts, {wrong} wrong{awnWhy}");
+            if (carts > 0)
+            {
+                var first = System.Linq.Enumerable.First(canopies);
+                Vector3 c = first.Key.position;
+                Snapshot("world_food_cart", c + new Vector3(-3.5f, 2.4f, -3.5f), c + Vector3.up * 1.6f);
+            }
             yield return null;
         }
 
@@ -1080,6 +1087,8 @@ namespace PalmCity
                 beach.CountRole(BeachLife.Role.Sunbathe) > 0 && beach.CountRole(BeachLife.Role.Stroll) > 0 && games > 0
                 && beach.CountRole(BeachLife.Role.Wade) > 0 && beach.CountRole(BeachLife.Role.Swim) > 0,
                 $"sunbathe={beach.CountRole(BeachLife.Role.Sunbathe)} stroll={beach.CountRole(BeachLife.Role.Stroll)} games={games} wade={beach.CountRole(BeachLife.Role.Wade)} swim={beach.CountRole(BeachLife.Role.Swim)}");
+            Pedestrian.AllFullDetail = true;
+            yield return null; yield return null;
             int swimBad = beach.SwimmersWrong(out string swimWhy, out int swimmers);
             Check("swimmers read as people in the water (head and shoulders above the surface, not a long slab on it)", swimmers >= 2 && swimBad == 0,
                 $"{swimBad} of {swimmers} wrong{swimWhy}");
@@ -1089,6 +1098,9 @@ namespace PalmCity
             yield return null; yield return null;
             Snapshot("world_beach_life", new Vector3(745f, 5f, -40f), new Vector3(830f, -1.5f, 10f));
             Snapshot("world_beach_water", new Vector3(812f, 2.5f, 30f), new Vector3(870f, -2f, -10f));
+            Vector3 sw = beach.ASwimmer();
+            if (!float.IsNaN(sw.x))
+                Snapshot("world_beach_swimmer", sw + new Vector3(-6f, 1.6f, 3f), sw + Vector3.up * 0.6f);
             Pedestrian.AllFullDetail = false;
             beach.Clear();
             beach.frozen = true;

@@ -765,6 +765,20 @@ namespace PalmCity
             return arrived;
         }
 
+        /// <summary>Scripted: idle at a pose (used by beach swimmers so they are not left in a T-pose, whose arm span
+        /// reads as a 1.7 m slab on the water).</summary>
+        public void ScriptedIdle(Vector3 at, Quaternion rot)
+        {
+            Scripted = true;
+            transform.SetPositionAndRotation(at, rot);
+            Move(0f);
+            if (m_anim != null)
+            {
+                m_anim.enabled = true;
+                m_anim.Update(0f);
+            }
+        }
+
         /// <summary>Scripted: stands still (idle) at a spot, turned toward a point.</summary>
         public void ScriptedHold(Vector3 at, Vector3 lookAt, float dt)
         {

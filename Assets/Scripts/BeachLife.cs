@@ -227,8 +227,9 @@ namespace PalmCity
         {
             Vector3 at = b.home;
             at.y = HeightFor(b.role, at);
-            b.body.transform.position = at;
-            b.body.transform.rotation = Rotation(b.role, Random.Range(0f, 360f));
+            float yaw = Random.Range(0f, 360f);
+            if (b.role == Role.Swim) b.body.ScriptedIdle(at, Rotation(Role.Swim, yaw));
+            else b.body.transform.SetPositionAndRotation(at, Rotation(b.role, yaw));
         }
 
         /// <summary>Sunbathers lie on their backs along the towel; swimmers tread water upright, leaning into the stroke (a body lying along the surface read as a thin dark slab from the shore).</summary>
@@ -273,7 +274,7 @@ namespace PalmCity
                     }
                     pos.y = HeightFor(Role.Swim, pos);
                     float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
-                    p.transform.SetPositionAndRotation(pos, Rotation(Role.Swim, yaw));
+                    p.ScriptedIdle(pos, Rotation(Role.Swim, yaw));
                     break;
                 }
                 case Role.Volleyball:
@@ -292,6 +293,15 @@ namespace PalmCity
         /// <summary>Tests (playtest N5): swimmers must read as people in the water, not as stretched dark slabs. Counts the
         /// swimmers whose rendered body does not show head and shoulders at least 0.35 m above the surface, or is wider
         /// than 1.3 m on the surface (a body lying along it), or has no renderers at all.</summary>
+        /// <summary>World position of one live swimmer, or NaN if none, for a close snapshot.</summary>
+        public Vector3 ASwimmer()
+        {
+            foreach (Beachgoer b in m_people)
+                if (b.role == Role.Swim && b.body != null && b.body.gameObject.activeInHierarchy && !b.body.Dead)
+                    return b.body.transform.position;
+            return new Vector3(float.NaN, 0f, 0f);
+        }
+
         public int SwimmersWrong(out string why, out int swimmers)
         {
             int bad = 0; swimmers = 0; why = "";
