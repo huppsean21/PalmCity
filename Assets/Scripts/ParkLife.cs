@@ -13,7 +13,7 @@ namespace PalmCity
     /// </summary>
     public class ParkLife : MonoBehaviour
     {
-        class Stroller { public Pedestrian body; public Vector3 goal; public float speed, wait; public bool onPath; }
+        class Stroller { public Pedestrian body; public Vector3 goal; public float speed, wait; public bool onPath; public float lane, dir; }
 
         public static ParkLife Instance { get; private set; }
 
@@ -103,7 +103,21 @@ namespace PalmCity
             return true;
         }
 
-        Vector3 PathPoint(float z) => m_middle + new Vector3(Random.Range(-2.1f, 2.1f), CityBuilder.CurbHeight, z);
+        Vector3 PathPoint(float z, float lane = float.NaN) => m_middle + new Vector3(float.IsNaN(lane) ? Random.Range(-2.1f, 2.1f) : Mathf.Clamp(lane + Random.Range(-0.3f, 0.3f), -2.1f, 2.1f), CityBuilder.CurbHeight, z);
+
+        /// <summary>True when another stroller stands, or is bound, within r of this spot: people spread out instead of queuing up.</summary>
+        bool Crowded(Vector3 at, Stroller self, float r = 3.5f)
+        {
+            foreach (Stroller o in m_people)
+            {
+                if (o == self || o.body == null) continue;
+                Vector3 d = o.body.transform.position - at; d.y = 0f;
+                if (d.sqrMagnitude < r * r) return true;
+                d = o.goal - at; d.y = 0f;
+                if (o.goal != Vector3.zero && d.sqrMagnitude < r * r) return true;
+            }
+            return false;
+        }
 
         Vector3 LawnPoint()
         {
@@ -126,59 +140,77 @@ namespace PalmCity
             return !Physics.Linecast(cam.transform.position, chest, ~0, QueryTriggerInteraction.Ignore);
         }
 
-        Vector3 AnyPoint(bool onPath) => onPath ? PathPoint(Random.Range(-HalfSize, HalfSize)) : LawnPoint();
+        Vector3 AnyPoint(bool onPath, Stroller s = null) => onPath ? PathPoint(Random.Range(-HalfSize, HalfSize), s != null ? s.lane : float.NaN) : LawnPoint();
 
         void Spawn()
         {
             Pedestrian body = Pedestrians.Instance.Borrow();
             if (body == null) return;
-            var s = new Stroller { body = body, speed = Random.Range(1.0f, 1.6f), onPath = Random.value < 0.65f };
+            var s = new Stroller { body = body, speed = Random.Range(0.9f, 1.7f), onPath = Random.value < 0.3f,
+                lane = Random.Range(-2.0f, 2.0f), dir = Random.value < 0.5f ? 1f : -1f };
             Vector3 at = Vector3.zero;
             // the first people to fill an empty park (arriving, or a new game) are placed where the camera sees them,
-            // as the park would already be busy; later arrivals come in out of sight
+            // as the park would already be busy; later arrivals come in out of sight. Always spread out.
             if (m_people.Count < Target * 0.75f)
             {
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 40; i++)
                 {
-                    s.onPath = Random.value < 0.5f;
-                    Vector3 c = AnyPoint(s.onPath);
-                    if (Seen(c) && Clear2(c)) { at = c; break; }
+                    s.onPath = Random.value < 0.3f;
+                    Vector3 c = AnyPoint(s.onPath, s);
+                    if (Seen(c) && Clear2(c) && !Crowded(c, s, 4f)) { at = c; break; }
                 }
             }
-            for (int i = 0; at == Vector3.zero && i < 10; i++)
+            for (int i = 0; at == Vector3.zero && i < 14; i++)
             {
-                at = s.onPath ? PathPoint(Random.Range(-HalfSize, HalfSize)) : LawnPoint();
+                at = AnyPoint(s.onPath, s);
                 Vector3 near = Game.Instance.Player.transform.position;
                 // nobody pops up close in front of the camera
-                if (!(Density.InView(at) && Vector3.Distance(at, near) < 14f) && Clear2(at)) break;
+                if (!(Density.InView(at) && Vector3.Distance(at, near) < 14f) && Clear2(at) && (!Crowded(at, s) || i > 9)) break;
             }
-            body.transform.SetPositionAndRotation(at, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+            // some stand and talk in twos on the lawn, facing each other, for a good while
+            Pedestrian mate = null; Vector3 mateAt = Vector3.zero;
+            if (!s.onPath && m_people.Count + 1 < Target && Random.value < 0.22f)
+            {
+                Vector3 off = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * Vector3.forward * 1.3f;
+                mateAt = at + off;
+                if (Clear2(mateAt) && Walkable(at, mateAt)) mate = Pedestrians.Instance.Borrow();
+            }
+            Quaternion face = mate != null ? Quaternion.LookRotation(mateAt - at) : Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+            body.transform.SetPositionAndRotation(at, face);
             s.goal = NextGoal(s, at);
+            if (mate != null)
+            {
+                s.wait = Random.Range(20f, 50f);
+                var m2 = new Stroller { body = mate, speed = Random.Range(1.0f, 1.5f), wait = s.wait + Random.Range(-3f, 3f), lane = s.lane, dir = s.dir };
+                mate.transform.SetPositionAndRotation(mateAt, Quaternion.LookRotation(at - mateAt));
+                m2.goal = NextGoal(m2, mateAt);
+                m_people.Add(m2);
+            }
             m_people.Add(s);
         }
 
         Vector3 NextGoal(Stroller s, Vector3 from)
         {
             // someone out of the camera's sight often strolls back into it, so the park stays in view
-            if (s.body != null && !Seen(from) && Random.value < 0.6f)
+            if (s.body != null && !Seen(from) && Random.value < 0.5f)
             {
-                for (int i = 0; i < 10; i++)
+                for (int i = 0; i < 12; i++)
                 {
-                    Vector3 g = AnyPoint(s.onPath);
-                    if (Seen(g) && Vector3.Distance(g, from) > 4f && Walkable(from, g)) return g;
+                    Vector3 g = AnyPoint(s.onPath, s);
+                    if (Seen(g) && !Crowded(g, s) && Vector3.Distance(g, from) > 4f && Walkable(from, g)) return g;
                 }
             }
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 10; i++)
             {
                 Vector3 g;
                 if (s.onPath)
                 {
-                    // up or down the path, mostly to near its far end
-                    float z = m_middle.z + (Random.value < 0.5f ? 1f : -1f) * Random.Range(10f, HalfSize);
-                    g = PathPoint(z);
+                    // along the path in their own direction and lane, then back the other way
+                    float z = m_middle.z + s.dir * Random.Range(HalfSize * 0.5f, HalfSize);
+                    g = PathPoint(z, s.lane);
                 }
                 else g = LawnPoint();
-                if (Vector3.Distance(g, from) > 4f && Walkable(from, g)) return g;
+                if (Vector3.Distance(g, from) > 4f && (!Crowded(g, s) || i > 6) && Walkable(from, g)) return g;
             }
             return from;
         }
@@ -196,7 +228,8 @@ namespace PalmCity
             if (p.ScriptedStep(s.goal, s.speed, CityBuilder.CurbHeight, dt))
             {
                 // now and then stop a while (a look round, a phone call), then on to somewhere else
-                if (Random.value < 0.3f) s.wait = Random.Range(2f, 7f);
+                if (Random.value < 0.5f) s.wait = Random.Range(3f, 12f);
+                if (s.onPath && Mathf.Abs(p.transform.position.z - m_middle.z) > HalfSize * 0.45f) s.dir = -s.dir;
                 s.goal = NextGoal(s, p.transform.position);
             }
         }
