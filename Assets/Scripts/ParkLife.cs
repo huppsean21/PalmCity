@@ -18,7 +18,7 @@ namespace PalmCity
         public static ParkLife Instance { get; private set; }
 
         /// <summary>People strolling the park round one player at noon on Busy.</summary>
-        public const int Base = 16;
+        public const int Base = 20;
         /// <summary>The park is lively when a player is this close to it (m from its middle), gone beyond Despawn.</summary>
         public const float Reach = 75f, Despawn = 110f, HalfSize = CityBuilder.BlockSize * 0.5f - 3f;
 
@@ -115,13 +115,37 @@ namespace PalmCity
             return PathPoint(Random.Range(-HalfSize, HalfSize));
         }
 
+        /// <summary>True when the game camera sees this spot from 8-42 m with nothing in the way (trees, kiosks).</summary>
+        static bool Seen(Vector3 at)
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return false;
+            Vector3 chest = at + Vector3.up * 1.2f;
+            Vector3 v = cam.WorldToViewportPoint(chest);
+            if (v.z < 8f || v.z > 42f || v.x < 0.04f || v.x > 0.96f || v.y < 0.04f || v.y > 0.96f) return false;
+            return !Physics.Linecast(cam.transform.position, chest, ~0, QueryTriggerInteraction.Ignore);
+        }
+
+        Vector3 AnyPoint(bool onPath) => onPath ? PathPoint(Random.Range(-HalfSize, HalfSize)) : LawnPoint();
+
         void Spawn()
         {
             Pedestrian body = Pedestrians.Instance.Borrow();
             if (body == null) return;
             var s = new Stroller { body = body, speed = Random.Range(1.0f, 1.6f), onPath = Random.value < 0.65f };
             Vector3 at = Vector3.zero;
-            for (int i = 0; i < 10; i++)
+            // the first people to fill an empty park (arriving, or a new game) are placed where the camera sees them,
+            // as the park would already be busy; later arrivals come in out of sight
+            if (m_people.Count < Target * 0.75f)
+            {
+                for (int i = 0; i < 30; i++)
+                {
+                    s.onPath = Random.value < 0.5f;
+                    Vector3 c = AnyPoint(s.onPath);
+                    if (Seen(c) && Clear2(c)) { at = c; break; }
+                }
+            }
+            for (int i = 0; at == Vector3.zero && i < 10; i++)
             {
                 at = s.onPath ? PathPoint(Random.Range(-HalfSize, HalfSize)) : LawnPoint();
                 Vector3 near = Game.Instance.Player.transform.position;
@@ -135,6 +159,15 @@ namespace PalmCity
 
         Vector3 NextGoal(Stroller s, Vector3 from)
         {
+            // someone out of the camera's sight often strolls back into it, so the park stays in view
+            if (s.body != null && !Seen(from) && Random.value < 0.6f)
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    Vector3 g = AnyPoint(s.onPath);
+                    if (Seen(g) && Vector3.Distance(g, from) > 4f && Walkable(from, g)) return g;
+                }
+            }
             for (int i = 0; i < 6; i++)
             {
                 Vector3 g;

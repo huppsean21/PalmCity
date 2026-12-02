@@ -1057,11 +1057,11 @@ namespace PalmCity
                 && people.Recycled > recycledP && roads.Recycled > recycledC, trip);
             yield return new WaitForSeconds(0.5f);
             yield return StartCoroutine(PoseChecks(people, "after being pooled and reused"));
-            bool pAccounted = people.All.Count + people.Pooled == people.Created;
+            bool pAccounted = people.All.Count + people.Pooled + people.Borrowed == people.Created;   // bodies on loan (beach, gym, park) are accounted for too
             bool cAccounted = roads.Cars.Count + roads.Pooled + roads.Converted == roads.Created;
             Check("the pools do not leak (bodies and cars are reused, every one accounted for)",
                 pAccounted && cAccounted && people.Created <= Mathf.Max(createdP, peak) + 12 && roads.Created <= createdC + 12,
-                $"people built {createdP}->{people.Created} active {people.All.Count} pooled {people.Pooled} reused {people.Recycled - recycledP}; "
+                $"people built {createdP}->{people.Created} active {people.All.Count} pooled {people.Pooled} on loan {people.Borrowed} reused {people.Recycled - recycledP}; "
                 + $"cars built {createdC}->{roads.Created} active {roads.Cars.Count} pooled {roads.Pooled} converted {roads.Converted} reused {roads.Recycled - recycledC}");
 
             // police: more cars with every star, roadblocks at four, SWAT at five

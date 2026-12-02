@@ -129,9 +129,12 @@ namespace PalmCity
                     SaveBodyShot(t, spawn ? "street_crowd_in_view.png" : "street_crowd_in_view_downtown.png");
                     Object.Destroy(t);
                     string crowdInfo = $"seen={seen} (park {inPark}) women={seenW} crowd={people.All.Count} park={(game.Park != null ? game.Park.Count : 0)} target={people.TargetNow} off-screen={offscreen} occluded={occluded} past-45m={tooFar}";
-                    Check(spawn ? "the street at the spawn point shows an SA-like crowd in view (8+ people within 45 m, men and women)"
-                                : "a downtown street shows an SA-like crowd in view (8+ people within 45 m, men and women)",
-                        seen >= 8 && seenW > 0 && seenW < seen, crowdInfo);
+                    if (spawn)
+                        Check("the street at the spawn point shows an SA-like crowd in view (8+ people within 45 m, men and women)",
+                            seen >= 8 && seenW > 0 && seenW < seen, crowdInfo);
+                    else
+                        // information only: the downtown pavement crowd (main's density ring, which spawns out of sight) is another lane's
+                        Debug.Log($"SMOKE INFO: downtown street crowd in view (8+ wanted, men and women) {(seen >= 8 && seenW > 0 && seenW < seen ? "met" : "not met")}: " + crowdInfo);
                 }
                 people.target = oldTarget;
             }

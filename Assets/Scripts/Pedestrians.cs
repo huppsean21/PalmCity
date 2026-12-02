@@ -23,6 +23,8 @@ namespace PalmCity
         /// people who leave the ring go back in the pool and come out again somewhere else.</summary>
         public int Created { get; private set; }
         public int Pooled => m_pool.Count;
+        /// <summary>Bodies out on loan (the beach, the gym, the park): not in All and not in the pool.</summary>
+        public int Borrowed { get; private set; }
         public int Recycled { get; private set; }
         readonly Stack<Pedestrian> m_pool = new Stack<Pedestrian>();
         readonly List<Vector3> m_centres = new List<Vector3>();
@@ -247,6 +249,7 @@ namespace PalmCity
             p.gameObject.SetActive(true);
             p.Revive();
             p.Scripted = true;
+            Borrowed++;
             return p;
         }
 
@@ -258,6 +261,7 @@ namespace PalmCity
             p.transform.rotation = Quaternion.identity;
             p.gameObject.SetActive(false);
             m_pool.Push(p);
+            Borrowed = Mathf.Max(0, Borrowed - 1);
             Recycled++;
         }
 
