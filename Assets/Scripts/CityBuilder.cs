@@ -942,6 +942,7 @@ namespace PalmCity
             bench.SetParent(block, false);
             bench.localPosition = pos;
             bench.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            Hangouts.Add(Hangouts.Kind.Bench, bench.position, bench.forward, 1.7f);
             Prims.Box("Seat", bench, new Vector3(0f, 0.45f, 0f), new Vector3(1.7f, 0.07f, 0.46f), wood, false);
             Prims.Box("Back", bench, new Vector3(0f, 0.78f, -0.22f), new Vector3(1.7f, 0.42f, 0.06f), wood, false);
             Prims.Box("Leg", bench, new Vector3(-0.7f, 0.22f, 0f), new Vector3(0.07f, 0.44f, 0.44f), iron, false);
@@ -1177,6 +1178,7 @@ namespace PalmCity
                     Transform shelter = new GameObject("Bus Shelter").transform;
                     shelter.SetParent(root, false);
                     shelter.localPosition = new Vector3(-13f, y, -e + 1.7f);
+                    Hangouts.Add(Hangouts.Kind.BusStop, shelter.TransformPoint(new Vector3(0f, 0f, -0.42f)), -shelter.forward, 2.6f);   // the shelter faces local -z (back glass at +z)
                     Color frame = new Color(0.16f, 0.17f, 0.19f);
                     foreach (float px in new[] { -1.9f, 1.9f })
                         Prims.Box("Post", shelter, new Vector3(px, 1.25f, 0.6f), new Vector3(0.08f, 2.5f, 0.08f), frame, false);

@@ -237,7 +237,7 @@ namespace PalmCity
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
             float Night01Now = night;
-            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.34f * RainAmount) * (1f - 0.30f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
+            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.34f * RainAmount * (1f - Night01Now)) * (1f - 0.30f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;

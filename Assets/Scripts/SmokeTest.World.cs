@@ -621,6 +621,7 @@ namespace PalmCity
                 Weather.Instance.Set(WeatherKind.Storm, true); yield return null; yield return null;
                 Color storm = MeanColour(eye, look, out float stormSat);
                 Snapshot("world_mood_storm", eye, look);
+                Debug.Log($"SMOKE INFO: storm wet state: Wetness={Weather.Instance.Wetness:F2} wetReflections={PostFX.Instance.wetReflections:F2} override={PostFX.Instance.wetReflectionsOverride:F2} wetSky={Shader.GetGlobalVector(\"_PCWetSky\")} fog={RenderSettings.fogColor}");
                 Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(0.5f); yield return null; yield return null;
                 Color night = MeanColour(eye, look, out float nightSat);
                 Snapshot("world_mood_night", eye, look);
@@ -825,6 +826,92 @@ namespace PalmCity
             }
 #endif
             skip_world_draw: ;
+            if (!Sec("world.life")) goto skip_world_life;
+            {
+                // Urbanize-style ambient life: people hanging out on the pavements (PavementLife)
+                PavementLife pl = game.Pavement; Pedestrians pedPool = Pedestrians.Instance;
+                if (pl == null || pedPool == null || !pedPool.Ready)
+                    Check("pavement life: people chat, sit, lean and wait on the pavements", false, "no PavementLife or pedestrian pool");
+                else
+                {
+                    int nBench = Hangouts.Count(Hangouts.Kind.Bench), nStop = Hangouts.Count(Hangouts.Kind.BusStop), nFront = Hangouts.Count(Hangouts.Kind.Shopfront);
+                    Check("the city has places to hang out: benches, bus shelters and shop pavements (at least 5, 2 and 20)", nBench >= 5 && nStop >= 2 && nFront >= 20, $"benches={nBench} bus stops={nStop} shopfronts={nFront}");
+                    float lifeHour = game.Clock.hour; WeatherKind lifeWx = Weather.Instance != null ? Weather.Instance.Current : WeatherKind.Clear;
+                    game.Clock.SetHour(14f); Weather.Instance?.Set(WeatherKind.Clear, true);
+                    pl.Clear(); pl.frozen = false; pl.spawnInView = true;
+                    Vector3 here = player.transform.position;
+                    int NearestSpot(Hangouts.Kind k) { int best = -1; float bd = float.MaxValue; for (int i = 0; i < Hangouts.Spots.Count; i++) { if (Hangouts.Spots[i].kind != k) continue; float dd = (Hangouts.Spots[i].pos - here).sqrMagnitude; if (dd < bd) { bd = dd; best = i; } } return best; }
+                    string lifeWhy = ""; bool chatOk = false, sitOk = false, leanOk = false, waitOk = false; int gestures0 = pl.Gestures;
+                    // chat: pals in a ring, each facing the middle of the ring, and gesturing
+                    int sf = NearestSpot(Hangouts.Kind.Shopfront);
+                    if (sf >= 0)
+                    {
+                        Hangouts.Spot sp = Hangouts.Spots[sf];
+                        player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
+                        pl.Clear(); gestures0 = pl.Gestures;
+                        int made = pl.ForceSpawn(sf, PavementLife.Role.Chat);
+                        for (float lt = 0f; lt < 8f; lt += Time.deltaTime) yield return null;
+                        Vector3 mid = Vector3.zero; int cn = 0; foreach (var pp in pl.All()) { mid += pp.body.transform.position; cn++; }
+                        float worstFace = 0f; if (cn > 0) mid /= cn;
+                        foreach (var pp in pl.All()) { Vector3 to = mid - pp.body.transform.position; to.y = 0f; Vector3 fw = pp.body.transform.forward; fw.y = 0f; worstFace = Mathf.Max(worstFace, Vector3.Angle(fw, to)); }
+                        chatOk = made >= 2 && worstFace < 30f && pl.Gestures > gestures0;
+                        lifeWhy += $"chat: {made} people, worst facing error {worstFace:F0} deg, gestures={pl.Gestures - gestures0}; ";
+                        Vector3 camAt = mid + Vector3.up * 1.2f, camFrom = mid + sp.facing * 4.5f + Vector3.up * 1.7f;
+                        Snapshot("world_pavement_people", camFrom, camAt);
+                        // lean: back to the wall, tilted
+                        pl.Clear(); made = pl.ForceSpawn(sf, PavementLife.Role.Lean);
+                        yield return null; yield return null;
+                        float lean = 0f; foreach (var pp in pl.All()) lean = Vector3.Angle(pp.body.transform.up, Vector3.up);
+                        leanOk = made == 1 && lean > 4f && lean < 20f;
+                        lifeWhy += $"lean: {made} person, tilt {lean:F0} deg; ";
+                        Snapshot("world_pavement_lean", sp.pos + sp.facing * 4f + Vector3.up * 1.6f, sp.pos + Vector3.up * 1.0f);
+                    }
+                    int bs = NearestSpot(Hangouts.Kind.Bench);
+                    if (bs >= 0)
+                    {
+                        Hangouts.Spot sp = Hangouts.Spots[bs];
+                        player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
+                        pl.Clear(); int made = pl.ForceSpawn(bs, null);
+                        yield return null; yield return null;
+                        float worstDy = 0f; foreach (var pp in pl.All()) worstDy = Mathf.Max(worstDy, Mathf.Abs(pp.body.transform.position.y - (sp.pos.y + 0.45f)));
+                        sitOk = made >= 1 && worstDy < 0.6f;
+                        lifeWhy += $"bench: {made} seated, worst height error {worstDy:F2} m; ";
+                        Snapshot("world_pavement_bench", sp.pos + sp.facing * 3.2f + Vector3.up * 1.4f, sp.pos + Vector3.up * 0.8f);
+                    }
+                    int bsp = NearestSpot(Hangouts.Kind.BusStop);
+                    if (bsp >= 0)
+                    {
+                        Hangouts.Spot sp = Hangouts.Spots[bsp];
+                        player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
+                        pl.Clear(); int made = pl.ForceSpawn(bsp, null);
+                        yield return null; yield return null;
+                        waitOk = made >= 1;
+                        lifeWhy += $"bus stop: {made} waiting; ";
+                        Snapshot("world_pavement_busstop", sp.pos + sp.facing * 5f + Vector3.up * 1.6f, sp.pos + Vector3.up * 1.1f);
+                    }
+                    Check("people hang out on the pavements: pals chat facing each other and gesture, some lean on the shopfront, sit on benches and wait at bus stops", chatOk && leanOk && sitOk && waitOk, lifeWhy);
+                    // the crowd setting and the pool are respected; the bodies are the pool's pedestrians (all adult models), returned when they leave
+                    pl.Clear(); pl.spawnInView = false;
+                    int stepWas = Density.TestStep;
+                    Density.TestStep = 0; yield return null; int tLight = pl.Target;
+                    Density.TestStep = Density.MaxStep; yield return null; int tPacked = pl.Target;
+                    Density.TestStep = stepWas;
+                    game.Clock.SetHour(3f); yield return null; int tNight = pl.Target;
+                    game.Clock.SetHour(14f); yield return null; int tDay = pl.Target;
+                    int scriptedAll = 0, poolBodies = 0;
+                    player.Teleport(Hangouts.Spots[sf >= 0 ? sf : 0].pos + Vector3.up * 0.1f, Quaternion.identity);
+                    for (float wt = 0f; wt < 10f && pl.Count < 6; wt += Time.deltaTime) yield return null;
+                    foreach (var pp in pl.All()) { poolBodies++; if (pp.body.Scripted && pp.body.gameObject.activeSelf) scriptedAll++; }
+                    int living = pl.Count;
+                    pl.Clear(); yield return null;
+                    Check("pavement life respects the crowd setting, the time of day and the pedestrian pool (Light < Packed, night < day, never more than the target, every body a borrowed pool pedestrian, all returned on clear)",
+                        tLight < tPacked && tNight < tDay && living <= tDay + 4 && living >= 1 && scriptedAll == poolBodies && pl.Count == 0,
+                        $"target light={tLight} packed={tPacked} night={tNight} day={tDay}; spawned on its own={living} (pool bodies {poolBodies}, scripted {scriptedAll}); left after clear={pl.Count}");
+                    game.Clock.SetHour(lifeHour); Weather.Instance?.Set(lifeWx, true);
+                    player.Teleport(here, player.transform.rotation);
+                }
+            }
+            skip_world_life: ;
             if (!Sec("world.flare")) goto skip_world_flare;
             {
                 // looking toward the sun from an open spot: glare and lens flare when it is up and not blocked

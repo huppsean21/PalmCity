@@ -234,7 +234,7 @@ Shader "Hidden/PalmCity/PostFX"
         // sheen: a wet road is a mid-grey mirror of the bright overcast sky, not a black tile. Where no screen-space hit, add the sky colour, strongest at grazing angles, and
         // only on dark ground (pale lots and paint already read bright; walls8/17: a pad that gets this too reads washed out)
         float srcL = dot(src.rgb, half3(0.2126, 0.7152, 0.0722));
-        float sheen = saturate(_WetSSR.x) * (1.0 - hit) * (0.30 + fres * 0.9) * saturate(1.0 - srcL * 3.0);
+        float sheen = saturate(_WetSSR.x) * (1.0 - hit) * min(0.30, 0.10 + fres * 0.5) * saturate(1.0 - srcL * 3.0);   // capped: walls24 had 0.6 on a 13:00 rain road (washed white) with the grazing term uncapped
         src.rgb += _PCWetSky.rgb * sheen;
         return src;
     }
