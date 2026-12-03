@@ -36,6 +36,40 @@ namespace PalmCity
             return $"n={dts.Count} {sum:F2}s mean {dts.Count / Mathf.Max(sum, 1e-3f):F1} fps, frame ms p50 {Pct(s, 0.50f) * 1000f:F1} p95 {Pct(s, 0.95f) * 1000f:F1} p99 {Pct(s, 0.99f) * 1000f:F1} max {s[s.Count - 1] * 1000f:F1}";
         }
 
+        IEnumerator CarEntryFrameTime(Game game, PlayerController player)
+        {
+            // same session, no captureFramerate, no recording: a standing rest, a free walk and a free jog, then one driver entry.
+            // Tells a 48 fps batch-mode ceiling (the walk and the jog would be 48 too) from a car-entry hitch (only the entry would be 48).
+            Time.captureFramerate = 0;
+            Debug.Log($"SMOKE INFO: rt cap targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount} quality={QualitySettings.GetQualityLevel()}");
+            ToTrack(game, player); ReelBack(game);
+            player.RestoreBreath();
+            yield return new WaitForSeconds(0.6f);
+            GameInput.overrideMove = Vector2.zero;
+            var stand = new List<float>();
+            float t0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t0 < 3f) { yield return null; stand.Add(Time.unscaledDeltaTime); }
+            var walk = new List<float>();
+            GameInput.overrideMove = new Vector2(0f, 0.3f);
+            t0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t0 < 4f) { yield return null; walk.Add(Time.unscaledDeltaTime); }
+            var jog = new List<float>();
+            GameInput.overrideMove = new Vector2(0f, 1f);
+            t0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t0 < 4f) { yield return null; jog.Add(Time.unscaledDeltaTime); }
+            GameInput.overrideMove = Vector2.zero;
+            TravReset();
+            Debug.Log($"SMOKE INFO: rt baseline standing (no car, no capture): {RtStats(stand)}");
+            Debug.Log($"SMOKE INFO: rt baseline free walk (stick 0.3, no car, no capture): {RtStats(walk)}");
+            Debug.Log($"SMOKE INFO: rt baseline free jog (stick 1.0, no car, no capture): {RtStats(jog)}");
+            var enter = new RtResult { label = "driver, beside the door" };
+            yield return StartCoroutine(RtEntry(game, player, enter, new Vector2(-3.2f, 0.2f), Car.DriverSide, 125f, false, null));
+            Debug.Log($"SMOKE INFO: rt baseline enter [driver, beside] entered={enter.entered}: {RtStats(enter.dts)}; captureFramerate={Time.captureFramerate}");
+            Check("CarEnterRT: a free walk, a free jog and a driver entry, all in the same real-time session with no capture rate, run to the end (frame times are reported, not barred)",
+                enter.entered && walk.Count > 50 && jog.Count > 50 && Time.captureFramerate == 0,
+                $"walk {RtStats(walk)}; jog {RtStats(jog)}; enter {RtStats(enter.dts)}; cap fps={Application.targetFrameRate} vSync={QualitySettings.vSyncCount}");
+        }
+
         IEnumerator CarEntryRealtime(Game game, PlayerController player)
         {
             Time.captureFramerate = 0;

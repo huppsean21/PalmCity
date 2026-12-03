@@ -135,6 +135,7 @@ namespace PalmCity
                     yield return StartCoroutine(CarEntryChecks(game, player, Sec("carentry.solid"), Sec("carentry.enter"), Sec("carentry.reel")));
                 // the real-time clip is only on when asked for by name (a bare "carentry" does not start it): run it as an exclusive ticket
                 if (Only.Contains("carentry.realtime")) yield return StartCoroutine(CarEntryRealtime(game, player));
+                if (Only.Contains("carentry.frametime")) yield return StartCoroutine(CarEntryFrameTime(game, player));
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
