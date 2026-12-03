@@ -621,7 +621,7 @@ namespace PalmCity
                 Weather.Instance.Set(WeatherKind.Storm, true); yield return null; yield return null;
                 Color storm = MeanColour(eye, look, out float stormSat);
                 Snapshot("world_mood_storm", eye, look);
-                Debug.Log($"SMOKE INFO: storm wet state: Wetness={Weather.Instance.Wetness:F2} wetReflections={PostFX.Instance.wetReflections:F2} override={PostFX.Instance.wetReflectionsOverride:F2} wetSky={Shader.GetGlobalVector(\"_PCWetSky\")} fog={RenderSettings.fogColor}");
+                Vector4 wetSkyNow = Shader.GetGlobalVector("_PCWetSky"); Debug.Log($"SMOKE INFO: storm wet state: Wetness={Weather.Instance.Wetness:F2} wetReflections={PostFX.Instance.wetReflections:F2} override={PostFX.Instance.wetReflectionsOverride:F2} wetSky={wetSkyNow} fog={RenderSettings.fogColor}");
                 Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(0.5f); yield return null; yield return null;
                 Color night = MeanColour(eye, look, out float nightSat);
                 Snapshot("world_mood_night", eye, look);
