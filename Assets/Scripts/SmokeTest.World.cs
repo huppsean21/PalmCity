@@ -838,7 +838,7 @@ namespace PalmCity
                     Check("the city has places to hang out: benches, bus shelters and shop pavements (at least 5, 2 and 20)", nBench >= 5 && nStop >= 2 && nFront >= 20, $"benches={nBench} bus stops={nStop} shopfronts={nFront}");
                     float lifeHour = game.Clock.hour; WeatherKind lifeWx = Weather.Instance != null ? Weather.Instance.Current : WeatherKind.Clear;
                     game.Clock.SetHour(14f); Weather.Instance?.Set(WeatherKind.Clear, true);
-                    pl.Clear(); pl.frozen = false; pl.spawnInView = true;
+                    pl.Clear(); pl.frozen = false; pl.manualOnly = true; pl.spawnInView = true; bool allFull = Pedestrian.AllFullDetail; Pedestrian.AllFullDetail = true;
                     Vector3 here = player.transform.position;
                     int NearestSpot(Hangouts.Kind k) { int best = -1; float bd = float.MaxValue; for (int i = 0; i < Hangouts.Spots.Count; i++) { if (Hangouts.Spots[i].kind != k) continue; float dd = (Hangouts.Spots[i].pos - here).sqrMagnitude; if (dd < bd) { bd = dd; best = i; } } return best; }
                     string lifeWhy = ""; bool chatOk = false, sitOk = false, leanOk = false, waitOk = false; int gestures0 = pl.Gestures;
@@ -862,8 +862,10 @@ namespace PalmCity
                         pl.Clear(); made = pl.ForceSpawn(sf, PavementLife.Role.Lean);
                         yield return null; yield return null;
                         float lean = 0f; foreach (var pp in pl.All()) lean = Vector3.Angle(pp.body.transform.up, Vector3.up);
-                        leanOk = made == 1 && lean > 4f && lean < 20f;
-                        lifeWhy += $"lean: {made} person, tilt {lean:F0} deg; ";
+                        Vector3 leanAt = Vector3.zero; foreach (var pp in pl.All()) leanAt = pp.body.transform.position;
+                        float wallGap = Vector3.Dot(sp.pos - leanAt, sp.facing);   // metres out from the spot toward the wall (negative = nearer the shop)
+                        leanOk = made == 1 && wallGap > 0.4f && wallGap < 1.6f;
+                        lifeWhy += $"lean: {made} person at {wallGap:F2} m from the spot toward the shop wall (tilt {lean:F0} deg); ";
                         Snapshot("world_pavement_lean", sp.pos + sp.facing * 4f + Vector3.up * 1.6f, sp.pos + Vector3.up * 1.0f);
                     }
                     int bs = NearestSpot(Hangouts.Kind.Bench);
@@ -872,7 +874,7 @@ namespace PalmCity
                         Hangouts.Spot sp = Hangouts.Spots[bs];
                         player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
                         pl.Clear(); int made = pl.ForceSpawn(bs, null);
-                        yield return null; yield return null;
+                        for (float lt = 0f; lt < 1.5f; lt += Time.deltaTime) yield return null;
                         float worstDy = 0f; foreach (var pp in pl.All()) worstDy = Mathf.Max(worstDy, Mathf.Abs(pp.body.transform.position.y - (sp.pos.y + 0.45f)));
                         sitOk = made >= 1 && worstDy < 0.6f;
                         lifeWhy += $"bench: {made} seated, worst height error {worstDy:F2} m; ";
@@ -884,14 +886,14 @@ namespace PalmCity
                         Hangouts.Spot sp = Hangouts.Spots[bsp];
                         player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
                         pl.Clear(); int made = pl.ForceSpawn(bsp, null);
-                        yield return null; yield return null;
+                        for (float lt = 0f; lt < 1.5f; lt += Time.deltaTime) yield return null;
                         waitOk = made >= 1;
                         lifeWhy += $"bus stop: {made} waiting; ";
                         Snapshot("world_pavement_busstop", sp.pos + sp.facing * 5f + Vector3.up * 1.6f, sp.pos + Vector3.up * 1.1f);
                     }
                     Check("people hang out on the pavements: pals chat facing each other and gesture, some lean on the shopfront, sit on benches and wait at bus stops", chatOk && leanOk && sitOk && waitOk, lifeWhy);
                     // the crowd setting and the pool are respected; the bodies are the pool's pedestrians (all adult models), returned when they leave
-                    pl.Clear(); pl.spawnInView = false;
+                    pl.Clear(); pl.spawnInView = false; pl.manualOnly = false; Pedestrian.AllFullDetail = allFull;
                     int stepWas = Density.TestStep;
                     Density.TestStep = 0; yield return null; int tLight = pl.Target;
                     Density.TestStep = Density.MaxStep; yield return null; int tPacked = pl.Target;
@@ -903,10 +905,10 @@ namespace PalmCity
                     for (float wt = 0f; wt < 10f && pl.Count < 6; wt += Time.deltaTime) yield return null;
                     foreach (var pp in pl.All()) { poolBodies++; if (pp.body.Scripted && pp.body.gameObject.activeSelf) scriptedAll++; }
                     int living = pl.Count;
-                    pl.Clear(); yield return null;
+                    pl.frozen = true; pl.Clear(); yield return null; int afterClear = pl.Count; pl.frozen = false;
                     Check("pavement life respects the crowd setting, the time of day and the pedestrian pool (Light < Packed, night < day, never more than the target, every body a borrowed pool pedestrian, all returned on clear)",
-                        tLight < tPacked && tNight < tDay && living <= tDay + 4 && living >= 1 && scriptedAll == poolBodies && pl.Count == 0,
-                        $"target light={tLight} packed={tPacked} night={tNight} day={tDay}; spawned on its own={living} (pool bodies {poolBodies}, scripted {scriptedAll}); left after clear={pl.Count}");
+                        tLight < tPacked && tNight < tDay && living <= tDay + 4 && living >= 1 && scriptedAll == poolBodies && afterClear == 0,
+                        $"target light={tLight} packed={tPacked} night={tNight} day={tDay}; spawned on its own={living} (pool bodies {poolBodies}, scripted {scriptedAll}); left after clear={afterClear}");
                     game.Clock.SetHour(lifeHour); Weather.Instance?.Set(lifeWx, true);
                     player.Teleport(here, player.transform.rotation);
                 }
@@ -1374,7 +1376,7 @@ namespace PalmCity
             {
                 la[i] = a[i].r * 0.2126f + a[i].g * 0.7152f + a[i].b * 0.0722f;
                 float lb = b[i].r * 0.2126f + b[i].g * 0.7152f + b[i].b * 0.0722f;
-                isSky[i] = (la[i] - lb) > 0.5f * la[i] + 0.01f;
+                isSky[i] = (la[i] - lb) > 0.2f * la[i] + 0.005f;   // the grade's lift keeps a zero-exposure sky above black (dusk: +0.075 blue), so 'half of it goes away' missed every dark sky (walls24: dusk judged 0.7% of the view, not 2.6%)
                 if (isSky[i]) skyN++;
             }
             area = skyN / (float)(W * H);

@@ -47,6 +47,8 @@ namespace PalmCity
         public bool frozen;
         /// <summary>Tests: groups may form in sight of the camera.</summary>
         public bool spawnInView;
+        /// <summary>Tests: nothing spawns or goes away on its own (people are placed with ForceSpawn).</summary>
+        public bool manualOnly;
         public int Gestures { get; private set; }
         public int Target { get; private set; }
 
@@ -79,6 +81,7 @@ namespace PalmCity
         {
             Pedestrians pool = Pedestrians.Instance;
             if (pool == null || !pool.Ready || !Density.HostSpawns) return;
+            if (manualOnly) { float mdt = Time.deltaTime; foreach (Person mp in m_people) if (mp.body != null && !mp.body.Dead) Act(mp, mdt); return; }
             Density.Centres(m_centres);
             Target = frozen ? 0 : Density.Total(m_centres, c => Mathf.RoundToInt(Base * Density.Level * Daylight(Hour)));
 
@@ -207,7 +210,7 @@ namespace PalmCity
         }
 
         /// <summary>The seated pose is drawn with the body root at the hips' height above the seat: the root sits this far under the seat top. A first guess, judged from the still.</summary>
-        static float SeatDrop(float seatTop) => seatTop - 0.50f;
+        static float SeatDrop(float seatTop) => seatTop - (CharacterAnimator.SeatedHipHeight - CharacterAnimator.HipClearance);   // the same root-to-seat offset the drivers use (0.43)
 
         void Act(Person p, float dt)
         {
