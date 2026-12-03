@@ -772,7 +772,7 @@ namespace PalmCity
         /// <summary>Door-route follow is capped at a jog (5.7 m/s). A longer first frame must not snap past that.</summary>
         const float DoorFollowSpeed = CharacterKit.RunClipSpeed;   // 5.7, the jog
 
-        IEnumerator RunTo(System.Func<Vector3> target, float timeout, float arrive = 0.12f, bool slowNear = true, System.Func<Quaternion> faceNear = null, System.Action nearHook = null, float hookDist = 0.4f)
+        IEnumerator RunTo(System.Func<Vector3> target, float timeout, float arrive = 0.12f, bool slowNear = true, System.Func<Quaternion> faceNear = null, System.Action nearHook = null, float hookDist = 0.5f)
         {
             bool hooked = false;
             // the pace ramps with the controller's own Accel/Decel from whatever the body is doing now: stepping straight from standing
@@ -785,9 +785,9 @@ namespace PalmCity
                 to.y = 0f;
                 float d = to.magnitude;
                 if (d < arrive) break;
-                float goal = d > 2.5f || !slowNear ? DoorFollowSpeed : 3.2f;
+                float goal = d > 2.5f || !slowNear ? DoorFollowSpeed : (faceNear != null ? 4.0f : 3.2f);
                 // gather: ease down to a short stride over the last metre (SA: the run shortens into the door, it does not stop dead)
-                if (slowNear && faceNear != null && d < 1.1f) goal = Mathf.Lerp(1.1f, 3.2f, Mathf.SmoothStep(0f, 1f, (d - 0.15f) / 0.95f));
+                if (slowNear && faceNear != null && d < 0.8f) goal = Mathf.Lerp(1.8f, 4.0f, Mathf.SmoothStep(0f, 1f, (d - 0.12f) / 0.68f));
                 if (nearHook != null && !hooked && d < hookDist) { hooked = true; nearHook(); }
                 float dt = Mathf.Max(Time.deltaTime, 1e-4f);
                 shown = Mathf.MoveTowards(shown, goal, (goal > shown ? Accel : Decel) * dt);
@@ -797,7 +797,7 @@ namespace PalmCity
                 transform.position = p;
                 Quaternion aim = Quaternion.LookRotation(to / d);
                 // a slight turn toward the door as the feet gather: up to 60% of the way round to facing it
-                if (slowNear && faceNear != null && d < 1.1f) aim = Quaternion.Slerp(aim, faceNear(), 0.6f * (1f - Mathf.SmoothStep(0f, 1f, (d - 0.15f) / 0.95f)));
+                if (slowNear && faceNear != null && d < 0.8f) aim = Quaternion.Slerp(aim, faceNear(), 0.6f * (1f - Mathf.SmoothStep(0f, 1f, (d - 0.12f) / 0.68f)));
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, aim, 360f * dt);
                 Body.SetMotion(speed, true);
                 yield return null;
@@ -994,7 +994,7 @@ namespace PalmCity
             }
 
             yield return GoToDoor(car, side);
-            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.15f);
+            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.05f);
 
             if (car.Driver != null || car.Wrecked)
             {
@@ -1045,7 +1045,7 @@ namespace PalmCity
             {
                 // start the reach as we step in so the 0.25 s fade is done before the door opens (palm check still reads that frame)
                 Body.SetReach(car.HandlePosition(side), 1f, true);
-                yield return Glide(() => HandleStand(car, side), () => FacingDoor(car, side), 0.2f);
+                yield return Glide(() => HandleStand(car, side), () => FacingDoor(car, side), 0.13f);
                 yield return WaitPose(() => Body.ReachPose, 0.98f, 0.35f);
             }
             car.SetDoor(side, true);
