@@ -108,10 +108,10 @@ Shader "PalmCity/Sky"
                 float wi = tex2D(_CloudTex, p * float2(0.10, 0.34) + wind * 2.0).b * tex2D(_CloudTex, p * 0.07 + 0.3).a;   // thin high wisps
                 float wal = smoothstep(0.50, 0.95, wi) * 0.35 * (1.0 - nightW) * (1.0 - dark) * smoothstep(0.25, 0.7, up);
                 // low clouds are seen through the smog: toward the horizon the cloud colour goes to the haze colour (thick brown distance, and no black storm wall)
-                float hazeK = (1.0 - smoothstep(0.0, 0.32, up)) * 0.60 * (1.0 - duskW) * (1.0 - nightW);
+                float hazeK = (1.0 - smoothstep(0.0, 0.50, up)) * 0.68 * (1.0 - duskW) * (1.0 - nightW);   // walls27: sky beside far fogged towers read +0.18 (rain) darker than them; the haze reaches the height those towers' tops do (~25 deg)
                 // dusk: the dark bank thins into the warm horizon glow instead of ending in a hard dark shape against the fogged towers (walls8: a dark tower-shaped blob between
                 // the far towers). Only the lowest ~10 degrees melt; the bank overhead stays dark.
-                hazeK += (1.0 - smoothstep(0.02, 0.24, up)) * 0.70 * duskW * (1.0 - nightW);
+                hazeK += (1.0 - smoothstep(0.02, 0.50, up)) * 0.82 * duskW * (1.0 - nightW);   // walls27: dusk +0.38 / stormy dusk +0.40: the bank stayed near black up to 14 deg while the towers beside it fog to the warm/grey haze
                 hazeK = saturate(hazeK);
                 col = lerp(col, _HorizonHaze.rgb * 0.85, hazeK);
                 float fade = smoothstep(0.015, 0.16, up);                           // the dome melts into the haze at the horizon

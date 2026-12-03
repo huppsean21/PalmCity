@@ -290,7 +290,7 @@ namespace PalmCity
                 float target = Mathf.Min(lum * wetF, paleCap);
                 // walls8 17:00 rain: the road read brown-black. Wet asphalt in San Andreas is a neutral-to-cool medium grey, so by day a near-black road tile is lifted toward ~0.085
                 // (not past it: pale ground keeps paleCap) and the warm cast of the dry tile is taken out of it.
-                if (roadLike && lum < 0.11f) target = Mathf.Max(target, Mathf.Lerp(lum, 0.11f, dayWet));
+                if (roadLike && lum < 0.11f) target = Mathf.Max(target, Mathf.Lerp(lum, 0.11f + 0.12f * StormAmount, dayWet));   // a storm street is lit by a third of the light, so its albedo floor is higher to read SA's wet mid-grey (walls26: 0.05-0.09)
                 // the road slab is a 0.52 tint over a dark photo, so the 0.085 floor never touched it: it still rendered near black beside a medium-grey San Andreas wet road (look_walls12).
                 // Lift its albedo by half by day, never past what the tint can hold.
                 // look_walls14: lifting crosswalk paint and the intersection pad by 1.9 blew them to pale concrete in the storm still (and the storm frame went brighter than 0.9 x noon); paint is left alone,
@@ -299,7 +299,7 @@ namespace PalmCity
                 if (roadLike && lum >= 0.11f && !isPaint)
                 {
                     float room = 1f / Mathf.Max(color.r, Mathf.Max(color.g, color.b));
-                    float liftW = dayWet * (1f - 0.3f * StormAmount);   // a storm street is wet-dark but not black (SA: mid-grey sheen)
+                    float liftW = dayWet;   // a storm street is wet-dark but not black (SA: mid-grey sheen); the storm's own darker light already keeps it down
                     target = Mathf.Max(target, lum * Mathf.Min(Mathf.Lerp(1f, 1.6f, liftW), room));
                 }
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
