@@ -1183,6 +1183,7 @@ namespace PalmCity
                 RenderSettings.fogDensity = oldFog * Weather.AltitudeFog(from.y) / Weather.AltitudeFog(oldPos.y);
                 cam.ResetAspect();
                 if (GrassRenderer.Instance != null) GrassRenderer.Instance.DrawFor(from, cam);   // blades are queued in LateUpdate; a mid-frame Render() would show bare ground
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderSettings.fogDensity = oldFog;
                 RenderTexture.active = rt;

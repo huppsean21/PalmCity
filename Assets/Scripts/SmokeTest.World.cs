@@ -647,6 +647,26 @@ namespace PalmCity
                     $"lit red/blue={duskLitRB:F2} shade red/blue={duskShadeRB:F2} (whole frame noon={warmNoon:F2} dusk={warmDusk:F2}) brightness dusk={L(dusk):F3} night={L(night):F3} sun elevation={(game.Clock.sun != null ? Vector3.Angle(-game.Clock.sun.transform.forward, Vector3.ProjectOnPlane(-game.Clock.sun.transform.forward, Vector3.up)) : 0f):F1}");
                 Check("storms look grey and wet: less colour and darker than a clear noon", stormSat < clearSat * 0.75f && L(storm) < L(clear) * 0.9f,
                     $"saturation clear={clearSat:F3} storm={stormSat:F3}, brightness clear={L(clear):F3} storm={L(storm):F3}");
+                {
+                    // no dark sky cut-out between buildings, in any weather: ticket after walls20 (storm 219, dusk walls8, storm 20 all showed it). Bar +0.20 fixed before any result.
+                    var gapCases = new (float hour, WeatherKind kind, string name)[] {
+                        (13f, WeatherKind.Clear, "clear noon"), (13f, WeatherKind.Cloudy, "cloudy"), (13f, WeatherKind.Rain, "rain"), (13f, WeatherKind.Fog, "fog"),
+                        (13f, WeatherKind.HeatHaze, "heat haze"), (13f, WeatherKind.Storm, "storm"), (19.45f, WeatherKind.Clear, "dusk"), (19.45f, WeatherKind.Storm, "stormy dusk"),
+                        (0.5f, WeatherKind.Clear, "night"), (0.5f, WeatherKind.Rain, "rainy night") };
+                    float worstGap = -9f; string worstName = ""; int judged = 0; string gapLog = "";
+                    foreach (var gc in gapCases)
+                    {
+                        game.Clock.SetHour(gc.hour); Weather.Instance.Set(gc.kind, true); yield return null; yield return null;
+                        float gv = SkyGapContrast(eye, look, out float gArea);
+                        gapLog += $"{gc.name} {gv:+0.00;-0.00} (sky {gArea:P1}); ";
+                        if (gArea < 0.005f) continue;
+                        judged++;
+                        if (gv > worstGap) { worstGap = gv; worstName = gc.name; }
+                    }
+                    Check("no dark sky cut-out between the towers in any weather: sky beside buildings is never darker than they are (median edge contrast <= +0.20; the dark tower-shaped hole read +0.29 to +0.96, San Andreas -0.04 to -0.16)",
+                        judged >= 6 && worstGap <= 0.20f, $"worst={worstGap:+0.00;-0.00} at {worstName}, views with sky judged={judged}/10: {gapLog}");
+                    Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(13f); yield return null; yield return null;
+                }
                 // wet night: the roads mirror the lamps, windows and signs through the live probe
                 game.Clock.SetHour(21.5f); Weather.Instance.Set(WeatherKind.Rain, true); yield return null; yield return null; yield return null;
                 Vector3 wetEye = new Vector3(37f, 1.7f, -200f), wetLook = new Vector3(37f, 0f, -150f);
@@ -1132,6 +1152,7 @@ namespace PalmCity
                 for (int pass = 0; pass < 2; pass++)
                 {
                     QualitySettings.lodBias = pass == 0 ? oldBias : 40f;
+                    Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                     cam.Render();
                     RenderTexture.active = rt;
                     tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
@@ -1220,6 +1241,50 @@ namespace PalmCity
         }
 
         /// <summary>One rendered view (post effects included) as pixels, bottom row first.</summary>
+        /// <summary>Sky-gap contrast of a view (proof and bar: Tools notes sky_gap_check_proof.md). The sky pixels are the ones that go black when the dome's exposure is zero;
+        /// the value is the median over sky/non-sky boundary pairs of (surface luma - sky luma) / surface luma, the surface read 2 px beyond the rim.
+        /// Positive = the sky is a darker cut-out against the buildings beside it (the dark tower-shaped hole); a real sky behind fogged towers is level or brighter.</summary>
+        float SkyGapContrast(Vector3 eye, Vector3 look, out float area)
+        {
+            area = 0f;
+            Material sky = RenderSettings.skybox;
+            if (sky == null || !sky.HasProperty("_Exposure")) return 0f;
+            const int W = 320, H = 180;
+            Color[] a = RenderPixels(eye, look, W, H);
+            float oldExp = sky.GetFloat("_Exposure");
+            sky.SetFloat("_Exposure", 0f);
+            Color[] b = RenderPixels(eye, look, W, H);
+            sky.SetFloat("_Exposure", oldExp);
+            float[] la = new float[W * H]; bool[] isSky = new bool[W * H]; int skyN = 0;
+            for (int i = 0; i < la.Length; i++)
+            {
+                la[i] = a[i].r * 0.2126f + a[i].g * 0.7152f + a[i].b * 0.0722f;
+                float lb = b[i].r * 0.2126f + b[i].g * 0.7152f + b[i].b * 0.0722f;
+                isSky[i] = (la[i] - lb) > 0.5f * la[i] + 0.01f;
+                if (isSky[i]) skyN++;
+            }
+            area = skyN / (float)(W * H);
+            if (area < 0.005f) return 0f;
+            var drops = new System.Collections.Generic.List<float>();
+            int[] dx = { 1, -1, 0, 0 }, dy = { 0, 0, 1, -1 };
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    if (!isSky[y * W + x]) continue;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int x2 = x + dx[k], y2 = y + dy[k];
+                        if (x2 < 0 || x2 >= W || y2 < 0 || y2 >= H || isSky[y2 * W + x2]) continue;
+                        int x3 = Mathf.Clamp(x2 + dx[k], 0, W - 1), y3 = Mathf.Clamp(y2 + dy[k], 0, H - 1);
+                        float ln = la[y3 * W + x3];
+                        drops.Add((ln - la[y * W + x]) / Mathf.Max(ln, 0.05f));
+                    }
+                }
+            if (drops.Count == 0) return 0f;
+            drops.Sort();
+            return drops[drops.Count / 2];
+        }
+
         Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H, bool blades = false)
         {
             Camera cam = Camera.main;
@@ -1232,6 +1297,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
@@ -1567,6 +1633,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
@@ -1624,6 +1691,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
@@ -1662,6 +1730,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderTexture.active = rt;
                 var tex = new Texture2D(W, H, TextureFormat.RGB24, false);

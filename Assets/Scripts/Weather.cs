@@ -54,7 +54,7 @@ namespace PalmCity
         /// <summary>When set, rain falls around this instead of the main camera (pictures from fixed spots).</summary>
         public Transform rainAnchor;
 
-        ParticleSystem m_rain;
+        ParticleSystem m_rain, m_sheets;
         AudioSource m_rainLoop, m_thunderSource;
         AudioClip m_thunder;
         float m_nextChange, m_nextStrike, m_thunderAt = -1f, m_flashStart = -10f;
@@ -110,6 +110,7 @@ namespace PalmCity
             Instance = this;
             m_nextChange = Time.time + 90f;
             BuildRain();
+            BuildSheets();
             BuildSounds();
         }
 
@@ -188,7 +189,20 @@ namespace PalmCity
             Flash = t < 0f || t > 0.35f ? 0f : (t < 0.06f ? 1f : t < 0.12f ? 0.25f : t < 0.18f ? 0.8f : Mathf.Lerp(0.8f, 0f, (t - 0.18f) / 0.17f));
         }
 
-        void LateUpdate()
+        int m_appliedFrame = -1;
+        void LateUpdate() { EnsureApplied(); }
+
+        /// <summary>Runs this frame's weather pass (sun, ambient, fog, sky, wet materials, mood grade, rain) once. World.Update resets the sun, ambient and fog colour every
+        /// frame and this pass puts the weather on top, in LateUpdate. A caller that renders in the middle of a frame (the smoke test's coroutine resumes between the two,
+        /// and the stills showed World's cream fog and a full sun in every storm while the sky dome had the grey haze) calls this first. Safe to call any number of times a frame.</summary>
+        public void EnsureApplied()
+        {
+            if (m_appliedFrame == Time.frameCount) return;
+            m_appliedFrame = Time.frameCount;
+            ApplyWeather();
+        }
+
+        void ApplyWeather()
         {
             DayNight clock = DayNight.Instance;
             Light sun = clock != null ? clock.sun : RenderSettings.sun;
@@ -200,7 +214,7 @@ namespace PalmCity
                 // walls17 storm still read as a sunny day under a pale sky (sunlit facades): a storm has almost no direct sun, and what there is is cold and grey
                 sun.intensity *= 1f - 0.65f * StormAmount;
                 sun.color = Color.Lerp(sun.color, new Color(0.60f, 0.66f, 0.76f), 0.75f * StormAmount);
-                sun.shadowStrength = Mathf.Lerp(0.85f, 0.25f, Cloud);
+                sun.shadowStrength = Mathf.Lerp(0.85f, 0.25f, Cloud) * (1f - 0.85f * StormAmount);   // a storm has no hard shadows (SA: flat, low contrast)
                 if (Flash > 0f)
                 {
                     sun.intensity += Flash * 2.2f;
@@ -290,6 +304,7 @@ namespace PalmCity
                 }
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
                 // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
+                if (isPaint) target = Mathf.Min(target, lum * Mathf.Lerp(1f, 0.70f, StormAmount * (1f - night)));   // storm: rain-soaked paint is a dull grey, not dry white (the rain bars keep their paint)
                 float scale = Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
                 // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
                 float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
@@ -369,6 +384,15 @@ namespace PalmCity
                 emission.rateOverTime = 2600f * RainAmount * (1f + 0.6f * StormAmount);   // storm: heavier sheets
                 KillRainNearCamera(cam);
             }
+            if (m_sheets != null)
+            {
+                Transform anchor = rainAnchor != null ? rainAnchor : (cam != null ? cam.transform : null);
+                if (anchor != null)
+                    m_sheets.transform.position = anchor.position + Vector3.up * 14f + anchor.forward * 70f;
+                var se = m_sheets.emission;
+                se.rateOverTime = 150f * Mathf.Max(StormAmount, 0.45f * RainAmount) * (1f - 0.8f * night);   // distant sheets: a storm's grey curtains, a lighter drift in plain rain
+                KillNear(m_sheets, cam, 22f);
+            }
             if (m_rainLoop != null)
             {
                 m_rainLoop.volume = 0.5f * RainAmount;
@@ -379,6 +403,61 @@ namespace PalmCity
 
         ParticleSystem.Particle[] m_rainBuf;
         /// <summary>Drops closer than 4 m to the lens are removed: a falling streak a hand's breadth from the camera is a huge white diagonal.</summary>
+        ParticleSystem.Particle[] m_sheetBuf;
+        /// <summary>Removes particles of a system closer than radius to the lens (a big sheet beside the camera is a white wall).</summary>
+        void KillNear(ParticleSystem ps, Camera cam, float radius)
+        {
+            if (cam == null || ps == null) return;
+            int n = ps.particleCount;
+            if (n <= 0) return;
+            if (m_sheetBuf == null || m_sheetBuf.Length < ps.main.maxParticles) m_sheetBuf = new ParticleSystem.Particle[ps.main.maxParticles];
+            n = ps.GetParticles(m_sheetBuf);
+            Vector3 cp = cam.transform.position; float r2 = radius * radius; bool changed = false;
+            for (int i = 0; i < n; i++)
+                if ((m_sheetBuf[i].position - cp).sqrMagnitude < r2) { m_sheetBuf[i].remainingLifetime = 0f; m_sheetBuf[i].startSize = 0f; changed = true; }
+            if (changed) ps.SetParticles(m_sheetBuf, n);
+        }
+
+        /// <summary>Distant rain: big, faint, slow-falling grey curtains 25-150 m out (the benchmark storm has rain you can see across the street, not only near drops).</summary>
+        void BuildSheets()
+        {
+            var go = new GameObject("RainSheets");
+            go.transform.SetParent(transform, false);
+            m_sheets = go.AddComponent<ParticleSystem>();
+            m_sheets.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = m_sheets.main;
+            main.loop = true; main.duration = 1f; main.startLifetime = 1.1f; main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.9f, 1.8f);
+            main.startColor = new Color(0.62f, 0.66f, 0.72f, 0.075f);
+            main.maxParticles = 700;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.gravityModifier = 0f;
+            var vel = m_sheets.velocityOverLifetime;
+            vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(1.0f); vel.y = new ParticleSystem.MinMaxCurve(-26f); vel.z = new ParticleSystem.MinMaxCurve(0.5f);
+            var shape = m_sheets.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(150f, 1f, 150f);
+            var emission = m_sheets.emission;
+            emission.rateOverTime = 0f;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.Stretch;
+            r.velocityScale = 0.30f; r.lengthScale = 1f;
+            r.maxParticleSize = 0.05f;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            Shader shader = Shader.Find("Legacy Shaders/Particles/Alpha Blended") ?? Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Sprites/Default");
+            var tex = new Texture2D(8, 32, TextureFormat.RGBA32, false) { name = "Rain Sheet", wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[8 * 32];
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 8; x++)
+                    px[y * 8 + x] = new Color(1f, 1f, 1f, Mathf.Sin(Mathf.PI * y / 31f) * Mathf.Sin(Mathf.PI * (x + 0.5f) / 8f));
+            tex.SetPixels(px); tex.Apply();
+            r.sharedMaterial = new Material(shader) { mainTexture = tex, name = "RainSheet" };
+            if (r.sharedMaterial.HasProperty("_TintColor")) r.sharedMaterial.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));
+            m_sheets.Play();
+        }
+
         void KillRainNearCamera(Camera cam)
         {
             if (cam == null || m_rain == null || RainAmount < 0.01f) return;
