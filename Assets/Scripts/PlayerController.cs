@@ -772,8 +772,9 @@ namespace PalmCity
         /// <summary>Door-route follow is capped at a jog (5.7 m/s). A longer first frame must not snap past that.</summary>
         const float DoorFollowSpeed = CharacterKit.RunClipSpeed;   // 5.7, the jog
 
-        IEnumerator RunTo(System.Func<Vector3> target, float timeout, float arrive = 0.12f, bool slowNear = true)
+        IEnumerator RunTo(System.Func<Vector3> target, float timeout, float arrive = 0.12f, bool slowNear = true, System.Func<Quaternion> faceNear = null, System.Action nearHook = null, float hookDist = 0.4f)
         {
+            bool hooked = false;
             // the pace ramps with the controller's own Accel/Decel from whatever the body is doing now: stepping straight from standing
             // to the full jog put the animator's Speed at 2 in one frame and the pelvis turned 7.5 deg in 20 ms (the first frame of
             // every door route that started from a stand)
@@ -785,13 +786,19 @@ namespace PalmCity
                 float d = to.magnitude;
                 if (d < arrive) break;
                 float goal = d > 2.5f || !slowNear ? DoorFollowSpeed : 3.2f;
+                // gather: ease down to a short stride over the last metre (SA: the run shortens into the door, it does not stop dead)
+                if (slowNear && faceNear != null && d < 1.1f) goal = Mathf.Lerp(1.1f, 3.2f, Mathf.SmoothStep(0f, 1f, (d - 0.15f) / 0.95f));
+                if (nearHook != null && !hooked && d < hookDist) { hooked = true; nearHook(); }
                 float dt = Mathf.Max(Time.deltaTime, 1e-4f);
                 shown = Mathf.MoveTowards(shown, goal, (goal > shown ? Accel : Decel) * dt);
                 float speed = shown;
                 Vector3 p = transform.position + to / d * Mathf.Min(d, speed * dt);
                 p.y = Mathf.Lerp(p.y, target().y, Mathf.Min(1f, dt * 8f));
                 transform.position = p;
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to / d), 360f * dt);
+                Quaternion aim = Quaternion.LookRotation(to / d);
+                // a slight turn toward the door as the feet gather: up to 60% of the way round to facing it
+                if (slowNear && faceNear != null && d < 1.1f) aim = Quaternion.Slerp(aim, faceNear(), 0.6f * (1f - Mathf.SmoothStep(0f, 1f, (d - 0.15f) / 0.95f)));
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, aim, 360f * dt);
                 Body.SetMotion(speed, true);
                 yield return null;
             }
@@ -871,7 +878,49 @@ namespace PalmCity
                 Vector3 via = route[i];
                 yield return RunTo(() => via, 2.5f, 0.45f, false);
             }
-            yield return RunTo(() => car.ExitPositionOf(side), 3f);
+            // the reach begins as the feet plant (last ~0.4 m of the gather), not after a straight jog has stopped
+            bool reach = car.HasDoorOn(side) && car.Spec != null && !car.Spec.riderVisible && !car.Locked && car.Driver == null && !car.Wrecked;
+            yield return RunTo(() => car.ExitPositionOf(side), 3f, 0.12f, true, () => FacingDoor(car, side),
+                reach ? (System.Action)(() => Body.SetReach(car.HandlePosition(side), 1f, true)) : null);
+        }
+
+        /// <summary>
+        /// Sit down into the seat from the sill: the body goes in over the sill first, the hips then lower onto the seat with a small
+        /// settle bounce, the outside leg is lifted and swung in after, and the free hand moves from the roof edge to the wheel.
+        /// <paramref name="startClose"/> runs once the hips are at the seat so the door shuts as the body settles.
+        /// </summary>
+        IEnumerator SitDown(Car car, Vector3 fromLocal, Vector3 toLocal, float seconds, bool outsideRight, float sgn, Vector3 frameL, System.Func<Vector3> wheelHand, System.Action startClose)
+        {
+            Vector3 prev = transform.position;
+            Quaternion fromRot = transform.rotation;
+            bool closed = false;
+            for (float t = 0f; t < 1f; t += Time.deltaTime / Mathf.Max(seconds, 0.01f))
+            {
+                float kh = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.7f));          // in over the sill first
+                float kv = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.1f) / 0.9f)); // then the hips lower
+                Vector3 local = Vector3.Lerp(fromLocal, toLocal, kh);
+                local.y = Mathf.Lerp(fromLocal.y, toLocal.y, kv);
+                float s = Mathf.Clamp01((t - 0.55f) / 0.45f);
+                local.y -= 0.03f * Mathf.Sin(s * Mathf.PI) * (1f - 0.4f * s);           // settle: a few cm lower, then up onto the cushion
+                Vector3 want = car.transform.TransformPoint(local);
+                Vector3 flat = want - prev; flat.y = 0f;
+                float cap = DoorFollowSpeed * Mathf.Max(Time.deltaTime, 1e-4f);
+                if (flat.magnitude > cap) want = prev + flat.normalized * cap + Vector3.up * (want.y - prev.y);
+                transform.SetPositionAndRotation(want, Quaternion.Slerp(fromRot, car.transform.rotation, kh));
+                // outside leg: lifted and swung in during the first 70%, then left to the seated pose
+                Vector3 inboard = -car.transform.right * sgn;
+                if (t < 0.75f) Body.SetOutsideSwing(1f, outsideRight, Mathf.Clamp01(t / 0.75f), inboard);
+                else Body.ClearOutsideSwing();
+                // free hand: frame -> wheel
+                Vector3 hand = Vector3.Lerp(car.transform.TransformPoint(frameL), wheelHand(), Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.3f) / 0.7f)));
+                Body.SetSupport(hand, 1f);
+                if (!closed && kh > 0.97f && t > 0.7f) { closed = true; startClose(); }
+                prev = want;
+                yield return null;
+            }
+            transform.SetPositionAndRotation(car.transform.TransformPoint(toLocal), car.transform.rotation);
+            Body.SetSupport(wheelHand(), 1f);
+            if (!closed) startClose();
         }
 
         /// <summary>Moves along a line in the car's own frame (so it follows the car), turning as it goes.</summary>
@@ -945,7 +994,7 @@ namespace PalmCity
             }
 
             yield return GoToDoor(car, side);
-            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.25f);
+            yield return Glide(() => car.ExitPositionOf(side), () => FacingDoor(car, side), 0.15f);
 
             if (car.Driver != null || car.Wrecked)
             {
@@ -996,17 +1045,20 @@ namespace PalmCity
             {
                 // start the reach as we step in so the 0.25 s fade is done before the door opens (palm check still reads that frame)
                 Body.SetReach(car.HandlePosition(side), 1f, true);
-                yield return Glide(() => HandleStand(car, side), () => FacingDoor(car, side), 0.28f);
+                yield return Glide(() => HandleStand(car, side), () => FacingDoor(car, side), 0.2f);
                 yield return WaitPose(() => Body.ReachPose, 0.98f, 0.35f);
             }
             car.SetDoor(side, true);
             // step back into the gap behind the opening door so the swinging rear edge does not pass through the body
+            // (the hand lets go of the handle and the head starts to duck while stepping back: one overlapping motion)
+            Body.ClearReach();
             if (car.HasDoorOn(side))
-                yield return Glide(() => Occupant.Grounded(car.ExitPositionOf(side) + Vector3.up * 0.5f), () => FacingDoor(car, side), 0.35f);
+            {
+                Body.SetDuck(1f);
+                yield return Glide(() => Occupant.Grounded(car.ExitPositionOf(side) + Vector3.up * 0.5f), () => FacingDoor(car, side), 0.22f);
+            }
             for (float w = 0f; w < 0.5f && car.HasDoorOn(side) && car.DoorAngleOf(side) < Car.DoorOpenAngle * 0.8f; w += Time.deltaTime)
                 yield return null;
-            Body.ClearReach();
-            yield return WaitPose(() => 1f - Body.ReachPose, 0.85f, 0.35f);
             if (!car.HasDoorOn(side))
                 yield return new WaitForSeconds(0.25f);
 
@@ -1043,20 +1095,30 @@ namespace PalmCity
             Vector3 sillL = new Vector3(Mathf.Sign(standL.x) * (halfW - 0.08f), Mathf.Lerp(standL.y, seatL.y, 0.55f), seatL.z);
             Body.SetMotion(1.6f, true);
             bool rightFoot = side == Car.DriverSide;
-            // fade the duck in before the climb so the trunk does not fold 28 deg in one frame (the after6 horizontal dive)
+            // the duck was started with the step back (0.25 s fade, so the trunk does not fold 28 deg in one frame: the after6 dive)
             Body.SetDuck(1f);
-            yield return new WaitForSeconds(CharacterAnimator.PoseBlendSeconds);
+            // SA style: the free left hand steadies on the roof edge / door frame, the inside foot plants in the footwell
+            float sgn = Mathf.Sign(standL.x);
+            float roofY = Mathf.Min(standL.y + 1.32f, car.Size.y > 0.5f ? car.Size.y - 0.08f : standL.y + 1.32f);
+            Vector3 frameL = new Vector3(sgn * (halfW - 0.05f), roofY, seatL.z + 0.3f);
+            Body.SetSupport(car.transform.TransformPoint(frameL), 1f);
+            Vector3 footwellL = new Vector3(sgn * (halfW * 0.45f), seatL.y, seatL.z + 0.28f);
+            Body.SetStepInFoot(car.transform.TransformPoint(footwellL));
             // stay mostly door-facing on the sill step (SA: upright-ish, inside leg over the sill, head ducked under the roof)
-            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.25f), 0.7f, true, rightFoot);
+            yield return Climb(car, standL, sillL, transform.rotation, () => Quaternion.Slerp(FacingDoor(car, side), car.transform.rotation, 0.25f), 0.38f, true, rightFoot);
             Body.ClearStepIn();
+            Body.ClearStepInFoot();
             Body.SetMotion(0f, true);
             Body.SetSeated(1f);
-            yield return Climb(car, sillL, seatL, transform.rotation, () => car.transform.rotation, 0.55f);
+            // hips lower onto the seat with a settle bounce, the outside leg swings in after, the free hand moves from the frame to the wheel
+            bool closing = false;
+            Vector3 wheelHand = car.HasCabin && car.CabinGripL != null ? car.CabinGripL.position : car.transform.TransformPoint(frameL);
+            yield return SitDown(car, sillL, seatL, 0.45f, !rightFoot, sgn, frameL, () => wheelHand,
+                () => { if (!closing) { closing = true; if (npc != null) car.SlamDoor(side); else car.SetDoor(side, false); } });
             Body.ClearDuck();
-            yield return WaitPose(() => 1f - Body.DuckPose, 0.8f, 0.35f);
+            Body.ClearOutsideSwing();
             // do not IK the hand to the closed-door handle: that pulled the arm through the door skin (after6 seated still)
-            if (npc != null) car.SlamDoor(side);   // a getaway: the door is slammed
-            else car.SetDoor(side, false);
+            if (!closing) { if (npc != null) car.SlamDoor(side); else car.SetDoor(side, false); }   // (a getaway: the door is slammed)
             EnteredSide = side;
             if (side != Car.DriverSide)
             {
@@ -1068,7 +1130,8 @@ namespace PalmCity
             for (float w = 0f; w < 0.5f && car.DoorAngleOf(side) > 2f; w += Time.deltaTime)
                 yield return null;
             Body.ClearReach();
-            yield return new WaitForSeconds(0.25f);   // a beat in the seat with the door shut before the drive camera takes over
+            yield return new WaitForSeconds(0.12f);   // a beat in the seat with the door shut before the drive camera takes over
+            Body.ClearSupport();
             if (car.Driver != null || car.NpcDriver != null)
             {
                 Body.SetSeated(0f);
@@ -1083,6 +1146,9 @@ namespace PalmCity
         void Finish(bool seated)
         {
             Body.ClearReach();
+            Body.ClearSupport();
+            Body.ClearOutsideSwing();
+            Body.ClearStepInFoot();
             Body.ClearStepIn();
             Body.ClearDuck();
             Body.SetMotion(0f, true);

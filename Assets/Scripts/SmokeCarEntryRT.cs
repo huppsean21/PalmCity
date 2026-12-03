@@ -125,9 +125,10 @@ namespace PalmCity
             yield return new WaitForSeconds(0.25f);
             player.BeginEnter(car, side);
             float t0 = Time.time;   // game time: equals real time here, and still counts right when the companion pass locks the step
-            float seatedShut = 0f;
+            float seatedShut = 0f, tDoor = -1f;
             while (Time.time - t0 < 10f && (player.Busy || Time.time - t0 < 0.3f))
             {
+                if (tDoor < 0f && car.DoorAngleOf(side) > 20f) tDoor = Time.time - t0;
                 if (game.Rig != null) { game.Rig.yaw = camYaw; player.lookYaw = camYaw; }
                 bool shut = player.Body != null && player.Body.Seated > 0.8f && car.DoorAngleOf(side) < 2f && player.CurrentCar == null;
                 seatedShut = shut ? seatedShut + Time.deltaTime : 0f;
@@ -136,6 +137,8 @@ namespace PalmCity
                 res.dts.Add(Time.unscaledDeltaTime);
             }
             if (clip != null) RtStop(clip);
+            // the full smoke's own bars (SmokeTest ~396): door over 20 deg within 1 s of BeginEnter, then seated and not Busy within 1.6 s of that
+            Debug.Log($"SMOKE INFO: rt timing [{res.label}] door>20 at {tDoor:F2} s, loop ended (seated, door shut) at {Time.time - t0:F2} s => {Time.time - t0 - tDoor:F2} s after the door passed 20 deg; busy={player.Busy}");
             float tw = Time.time;
             while (player.CurrentCar != car && Time.time - tw < 4f) yield return null;
             res.entered = player.CurrentCar == car;

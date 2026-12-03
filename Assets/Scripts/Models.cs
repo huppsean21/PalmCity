@@ -615,6 +615,16 @@ namespace PalmCity
             Point(thigh, knee, thighDir, w);
             Vector3 shinDir = Vector3.Slerp(down, (fwd * inward + down * (0.25f + 0.75f * (1f - lift))).normalized, w);
             Point(knee, foot, shinDir, w);
+            if (m_stepFootSet && p > 0.35f)
+            {
+                // plant: the foot is solved onto the footwell, knee forward and up, faded in over the plant half of the step
+                float plant = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((p - 0.35f) / 0.4f));
+                Quaternion tq = thigh.rotation, kq = knee.rotation;
+                Vector3 ankleAt = m_stepFootAt + up * 0.09f;   // the ankle sits about 9 cm above the sole
+                TwoBone(thigh, knee, foot, ankleAt, thigh.position + fwd * 0.6f + up * 0.15f);
+                thigh.rotation = Quaternion.Slerp(tq, thigh.rotation, plant);
+                knee.rotation = Quaternion.Slerp(kq, knee.rotation, plant);
+            }
             Transform trunk = m_spine != null ? m_spine : m_chest;
             if (trunk != null) trunk.rotation = Quaternion.AngleAxis(10f * w * lift, transform.right) * trunk.rotation;
             float k = Mathf.SmoothStep(0f, 1f, w);
@@ -622,6 +632,84 @@ namespace PalmCity
             knee.localRotation  = Quaternion.Slerp(knee0,  knee.localRotation,  k);
             foot.localRotation  = Quaternion.Slerp(foot0,  foot.localRotation,  k);
         }
+
+
+        // ---- SA get-in style (feature/car-entry-style) -------------------------------------------------------------------
+        // support hand: the free LEFT hand on the roof edge / door frame while ducking in, then on the wheel once seated
+        float m_supW, m_supTarget;
+        Vector3 m_supAt;
+        public float SupportPose => m_supW;
+        public void SetSupport(Vector3 worldTarget, float amount) { m_supAt = worldTarget; m_supTarget = Mathf.Clamp01(amount); }
+        public void ClearSupport() { m_supTarget = 0f; }
+        public void ApplySupportNow() => ApplySupport();
+        public float SupportError => m_supW > 0.01f && Anim != null ? Vector3.Distance(PalmOf(HumanBodyBones.LeftHand, HumanBodyBones.LeftLowerArm), m_supAt) : -1f;
+        Vector3 PalmOf(HumanBodyBones hand, HumanBodyBones lower)
+        {
+            Transform h = Anim.GetBoneTransform(hand), l = Anim.GetBoneTransform(lower);
+            return h == null ? Vector3.zero : Palm(h, l);
+        }
+        void ApplySupport()
+        {
+            if (m_supW <= 0.001f || Anim == null) return;
+            Transform upper = Anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            Transform lower = Anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform hand = Anim.GetBoneTransform(HumanBodyBones.LeftHand);
+            if (upper == null || lower == null || hand == null) return;
+            Quaternion upper0 = upper.localRotation, lower0 = lower.localRotation, hand0 = hand.localRotation;
+            Vector3 palmOffset = Palm(hand, lower) - hand.position;
+            Vector3 wristAt = m_supAt - palmOffset;
+            // elbow down and out, like a hand steadying itself on a frame
+            Vector3 pole = upper.position - transform.up * 0.5f - transform.forward * 0.1f - transform.right * 0.35f;
+            TwoBone(upper, lower, hand, wristAt, pole);
+            float k = Mathf.SmoothStep(0f, 1f, m_supW);
+            upper.localRotation = Quaternion.Slerp(upper0, upper.localRotation, k);
+            lower.localRotation = Quaternion.Slerp(lower0, lower.localRotation, k);
+            hand.localRotation  = Quaternion.Slerp(hand0,  hand.localRotation,  k);
+        }
+
+        // outside leg: lifted and swung in after the inside foot is planted
+        float m_swW, m_swTarget, m_swPhase;
+        bool m_swRight;
+        Vector3 m_swIn;
+        public float SwingPose => m_swW;
+        public void SetOutsideSwing(float amount, bool rightLeg, float phase, Vector3 inboardWorldDir)
+        {
+            m_swTarget = Mathf.Clamp01(amount);
+            if (m_swTarget > 0.01f) m_swRight = rightLeg;
+            m_swPhase = Mathf.Clamp01(phase);
+            m_swIn = inboardWorldDir;
+        }
+        public void ClearOutsideSwing() { m_swTarget = 0f; }
+        public void ApplyOutsideSwingNow() => ApplyOutsideSwing();
+        void ApplyOutsideSwing()
+        {
+            if (m_swW <= 0.001f || Anim == null) return;
+            Transform thigh = Anim.GetBoneTransform(m_swRight ? HumanBodyBones.RightUpperLeg : HumanBodyBones.LeftUpperLeg);
+            Transform knee = Anim.GetBoneTransform(m_swRight ? HumanBodyBones.RightLowerLeg : HumanBodyBones.LeftLowerLeg);
+            Transform foot = Anim.GetBoneTransform(m_swRight ? HumanBodyBones.RightFoot : HumanBodyBones.LeftFoot);
+            if (thigh == null || knee == null || foot == null) return;
+            Quaternion thigh0 = thigh.localRotation, knee0 = knee.localRotation, foot0 = foot.localRotation;
+            Vector3 fwd = transform.forward, up = transform.up, down = -up;
+            Vector3 inb = Vector3.ProjectOnPlane(m_swIn, up).normalized;
+            float p = m_swPhase;
+            float lift = Mathf.Sin(p * Mathf.PI);                  // up and over, then back down
+            float across = Mathf.SmoothStep(0f, 1f, p);             // 0 outside -> 1 inboard
+            Vector3 thighDir = (down * (1f - 0.55f * lift) + up * (0.15f * lift) + fwd * (0.55f * lift) + inb * (0.9f * across * lift + 0.15f * across)).normalized;
+            Point(thigh, knee, thighDir, 1f);
+            // shin hangs, knee folded while it clears the sill
+            Vector3 shinDir = (down * (0.6f + 0.4f * (1f - lift)) + fwd * (0.15f * lift) + inb * (0.5f * across)).normalized;
+            Point(knee, foot, shinDir, 1f);
+            float k = Mathf.SmoothStep(0f, 1f, m_swW);
+            thigh.localRotation = Quaternion.Slerp(thigh0, thigh.localRotation, k);
+            knee.localRotation  = Quaternion.Slerp(knee0,  knee.localRotation,  k);
+            foot.localRotation  = Quaternion.Slerp(foot0,  foot.localRotation,  k);
+        }
+
+        // inside foot planted in the footwell (IK) during the second half of the step-in
+        bool m_stepFootSet;
+        Vector3 m_stepFootAt;
+        public void SetStepInFoot(Vector3 worldTarget) { m_stepFootAt = worldTarget; m_stepFootSet = true; }
+        public void ClearStepInFoot() { m_stepFootSet = false; }
 
         float m_duck, m_duckTarget;
         /// <summary>0..1 a crouch that ducks the head under a car roof while stepping in.</summary>
@@ -1002,6 +1090,8 @@ namespace PalmCity
             if (m_reachW <= 0.001f && m_reachTarget <= 0.001f) m_reachFromSet = false;
             m_stepIn = Mathf.MoveTowards(m_stepIn, m_stepInTarget, dt * PoseBlendPerSec);
             m_duck = Mathf.MoveTowards(m_duck, m_duckTarget, dt * PoseBlendPerSec);
+            m_supW = Mathf.MoveTowards(m_supW, m_supTarget, dt * PoseBlendPerSec);
+            m_swW = Mathf.MoveTowards(m_swW, m_swTarget, dt * PoseBlendPerSec);
             m_aim = Mathf.MoveTowards(m_aim, Time.time < m_punchUntil ? 0f : m_aimTarget, dt * 9f);
             m_lift = Mathf.MoveTowards(m_lift, m_liftTarget, dt * 3f);
             m_ride = Mathf.MoveTowards(m_ride, m_rideTarget, dt * 4f);
@@ -1076,6 +1166,8 @@ namespace PalmCity
             if (m_reachW > 0.001f) ApplyReach();
             if (m_stepIn > 0.001f) ApplyStepIn();
             if (m_duck > 0.001f) ApplyDuck();
+            if (m_swW > 0.001f) ApplyOutsideSwing();
+            if (m_supW > 0.001f) ApplySupport();
             // the gun stays in the palm; its barrel points along the forearm, or straight ahead when aiming
             ApplyRidePose();
             CharacterKit.HoldGun(m_gunMount, m_handR, m_lowerR, transform, m_aim);
@@ -1221,6 +1313,8 @@ namespace PalmCity
             if (m_body.DuckPose > 0.001f) m_body.ApplyDuckNow();
             if (m_body.ReachPose > 0.001f) m_body.ApplyReachNow();
             if (m_body.StepInPose > 0.001f) m_body.ApplyStepInNow();
+            if (m_body.SwingPose > 0.001f) m_body.ApplyOutsideSwingNow();
+            if (m_body.SupportPose > 0.001f) m_body.ApplySupportNow();
         }
     }
 
