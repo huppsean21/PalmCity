@@ -111,7 +111,8 @@ Shader "PalmCity/Sky"
                 float hazeK = (1.0 - smoothstep(0.0, 0.50, up)) * 0.68 * (1.0 - duskW) * (1.0 - nightW);   // walls27: sky beside far fogged towers read +0.18 (rain) darker than them; the haze reaches the height those towers' tops do (~25 deg)
                 // dusk: the dark bank thins into the warm horizon glow instead of ending in a hard dark shape against the fogged towers (walls8: a dark tower-shaped blob between
                 // the far towers). Only the lowest ~10 degrees melt; the bank overhead stays dark.
-                hazeK += (1.0 - smoothstep(0.02, 0.50, up)) * 0.82 * duskW * (1.0 - nightW);   // walls27: dusk +0.38 / stormy dusk +0.40: the bank stayed near black up to 14 deg while the towers beside it fog to the warm/grey haze
+                { float sunSide = smoothstep(-0.2, 0.8, az);   // the sun-side gaps melt high into the glow; away from the sun the bank stays dark (dusk sky check: away from the sun, mean <= 0.40)
+                  hazeK += (1.0 - smoothstep(0.02, lerp(0.24, 0.70, sunSide), up)) * lerp(0.70, 0.92, sunSide) * duskW * (1.0 - nightW); }   // walls27: dusk +0.38 / stormy dusk +0.40: the bank stayed near black up to 14 deg while the towers beside it fog to the warm/grey haze
                 hazeK = saturate(hazeK);
                 col = lerp(col, _HorizonHaze.rgb * 0.85, hazeK);
                 float fade = smoothstep(0.015, 0.16, up);                           // the dome melts into the haze at the horizon
