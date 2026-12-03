@@ -108,8 +108,11 @@ namespace PalmCity
                 float L = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
                 float wetL;
                 if (surface == Surface.Crosswalk || surface == Surface.Road)
-                    wetL = L > 0.40f ? Mathf.Lerp(L, 0.34f, 0.82f)   // worn wet paint (~0.80 -> ~0.42)
-                                     : Mathf.Lerp(L, 0.23f, 0.80f);  // tarmac (~0.185 -> ~0.22, cracks lift off black)
+                {
+                    // Compress paint and tarmac together so worn stripe edges retain their coverage.
+                    float paint = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.23f, 0.80f, L));
+                    wetL = Mathf.Lerp(L, Mathf.Lerp(0.23f, 0.34f, paint), 0.90f);
+                }
                 else if (surface == Surface.Asphalt)
                     wetL = Mathf.Lerp(L, 0.24f, 0.70f);              // pale lots toward wet mid-grey
                 else

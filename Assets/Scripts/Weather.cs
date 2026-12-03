@@ -309,11 +309,12 @@ namespace PalmCity
                 if (isPaint && !wetAlbedo) target = Mathf.Min(target, lum * Mathf.Lerp(1f, 0.55f, dayWet));   // worn wet paint (the wet texture carries this when one is bound)
                 // a wet-albedo texture already has mid-grey tarmac and worn paint; scaling mat.color would crush it to a black/white zebra again
                 float scale = wetAlbedo ? 1f : Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
+                bool useWetTexture = wetAlbedo && dayWet > 0.05f;
                 if (wetAlbedo && mat.HasProperty("_MainTex"))
                 {
-                    Texture2D wetTex = Prims.WetTexture(wsf3), dryTex = Prims.DryTexture(wsf3);
-                    if (wetTex != null && dryTex != null)
-                        mat.SetTexture("_MainTex", dayWet > 0.05f ? wetTex : dryTex);   // night / dry: the dry texture (the 0.14 bar and the night sheen gate are unchanged)
+                    Texture2D albedo = useWetTexture ? Prims.WetTexture(wsf3) : Prims.DryTexture(wsf3);
+                    if (albedo != null && mat.mainTexture != albedo)
+                        mat.mainTexture = albedo;
                 }
                 // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
                 float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
@@ -321,6 +322,10 @@ namespace PalmCity
                 float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(roadLike ? 0.28f : (wallLike ? 0.45f : 0.72f), 0.55f, pale), dayWet);   // 0.08 flattened the SSR mirror (road change 0.014 < 0.02 in ticket 227) and bought no road luma: the 0.28 of ticket 225 keeps the visible reflections   // a rain road by day is a satin asphalt (gloss falls to 0.08 at full rain, 0.34 at 0.7): ticket 223 VISGROUND, gloss 0 lifted the 17:00 road 0.135 -> 0.155 and 0.144 -> 0.181, because the probe it reflects is a dark street. The visible mirror comes from the SSR pass, not from gloss
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
                 Color wetColor = color * scale;
+                // The wet texture already contains the asphalt tone. Fade out the dry tint
+                // so junction slabs and adjacent striped road sections share the same tarmac.
+                if (useWetTexture)
+                    wetColor = Color.Lerp(wetColor, new Color(1f, 1f, 1f, wetColor.a), dayWet * Wetness);
                 if (roadLike && dayWet > 0f)
                 {
                     float wl = wetColor.r * 0.2126f + wetColor.g * 0.7152f + wetColor.b * 0.0722f;
