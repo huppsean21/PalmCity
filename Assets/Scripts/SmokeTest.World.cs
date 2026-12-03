@@ -1357,26 +1357,29 @@ namespace PalmCity
         }
 
         /// <summary>One rendered view (post effects included) as pixels, bottom row first.</summary>
-        /// <summary>Sky-gap contrast of a view (proof and bar: Tools notes sky_gap_check_proof.md). The sky pixels are the ones that go black when the dome's exposure is zero;
+        /// <summary>Sky-gap contrast of a view (proof and bar: Tools notes sky_gap_check_proof.md). The sky pixels are the ones that follow the camera background (black vs white render);
         /// the value is the median over sky/non-sky boundary pairs of (surface luma - sky luma) / surface luma, the surface read 2 px beyond the rim.
         /// Positive = the sky is a darker cut-out against the buildings beside it (the dark tower-shaped hole); a real sky behind fogged towers is level or brighter.</summary>
         float SkyGapContrast(Vector3 eye, Vector3 look, out float area)
         {
             area = 0f;
-            Material sky = RenderSettings.skybox;
-            if (sky == null || !sky.HasProperty("_Exposure")) return 0f;
+            Camera gcam = Camera.main;
+            if (gcam == null) return 0f;
             const int W = 320, H = 180;
             Color[] a = RenderPixels(eye, look, W, H);
-            float oldExp = sky.GetFloat("_Exposure");
-            sky.SetFloat("_Exposure", 0f);
-            Color[] b = RenderPixels(eye, look, W, H);
-            sky.SetFloat("_Exposure", oldExp);
+            // sky = the pixels that follow the camera background: the same view drawn on a black and on a white background (nothing else changes), so a sky that is itself near black is still found
+            CameraClearFlags oldFlags = gcam.clearFlags; Color oldBg = gcam.backgroundColor;
+            gcam.clearFlags = CameraClearFlags.SolidColor;
+            gcam.backgroundColor = Color.black; Color[] kb = RenderPixels(eye, look, W, H);
+            gcam.backgroundColor = Color.white; Color[] wb = RenderPixels(eye, look, W, H);
+            gcam.clearFlags = oldFlags; gcam.backgroundColor = oldBg;
             float[] la = new float[W * H]; bool[] isSky = new bool[W * H]; int skyN = 0;
             for (int i = 0; i < la.Length; i++)
             {
                 la[i] = a[i].r * 0.2126f + a[i].g * 0.7152f + a[i].b * 0.0722f;
-                float lb = b[i].r * 0.2126f + b[i].g * 0.7152f + b[i].b * 0.0722f;
-                isSky[i] = (la[i] - lb) > 0.2f * la[i] + 0.005f;   // the grade's lift keeps a zero-exposure sky above black (dusk: +0.075 blue), so 'half of it goes away' missed every dark sky (walls24: dusk judged 0.7% of the view, not 2.6%)
+                float lk = kb[i].r * 0.2126f + kb[i].g * 0.7152f + kb[i].b * 0.0722f;
+                float lw = wb[i].r * 0.2126f + wb[i].g * 0.7152f + wb[i].b * 0.0722f;
+                isSky[i] = lw - lk > 0.5f;   // (walls26: the old 'goes black at zero exposure' mask never saw a near-black sky: the stormy-dusk hole read as a tower and passed)
                 if (isSky[i]) skyN++;
             }
             area = skyN / (float)(W * H);
