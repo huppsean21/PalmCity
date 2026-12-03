@@ -657,6 +657,7 @@ namespace PalmCity
                     foreach (var gc in gapCases)
                     {
                         game.Clock.SetHour(gc.hour); Weather.Instance.Set(gc.kind, true); yield return null; yield return null;
+                        Snapshot("world_wx_" + gc.name.Replace(' ', '_'), eye, look);   // true-lit still of every weather, for the by-eye grade review
                         float gv = SkyGapContrast(eye, look, out float gArea);
                         gapLog += $"{gc.name} {gv:+0.00;-0.00} (sky {gArea:P1}); ";
                         if (gArea < 0.005f) continue;
@@ -793,6 +794,32 @@ namespace PalmCity
                 float poppedDown = PopInScore(new Vector3(-37f, 2.2f, 160f), new Vector3(-37f, 6f, -200f), out string popWhy2);
                 Check("long street views draw to the horizon with no visible pop-in (under 1.5% of pixels change with everything forced on)",
                     popped >= 0f && popped < 0.015f && poppedDown >= 0f && poppedDown < 0.015f, popWhy + " | " + popWhy2);
+                {
+                    // grass blades are drawn by cell to 85 m. A cell's blades blink on at the rim; measure the same view drawn at the game's distance and at 400 m
+                    GrassRenderer gr = GrassRenderer.Instance;
+                    if (gr == null || game.City == null) Check("grass blades do not pop in at their draw distance (under 1.5% of pixels change with 400 m of blades)", false, "no grass renderer");
+                    else
+                    {
+                        Vector3 sp = game.City.PlayerSpawn; float bestN = -1; Vector3 bestEye = sp, bestAim = sp + Vector3.forward * 50f;
+                        for (int gx = -3; gx <= 3; gx++)
+                            for (int gz = -3; gz <= 3; gz++)
+                            {
+                                Vector3 e = sp + new Vector3(gx * 70f, 0f, gz * 70f);
+                                Vector3 c = gr.CellCentroid(e, 90f, 160f, out int cn);
+                                if (cn > bestN) { bestN = cn; bestEye = e; bestAim = c; }
+                            }
+                        float oldDist = gr.drawDistance;
+                        Vector3 eyeG = new Vector3(bestEye.x, 1.8f, bestEye.z), aimG = new Vector3(bestAim.x, 1.0f, bestAim.z);
+                        gr.drawDistance = oldDist; Color[] near = RenderPixels(eyeG, aimG, 480, 270, true);
+                        gr.drawDistance = 400f; Color[] far = RenderPixels(eyeG, aimG, 480, 270, true);
+                        gr.drawDistance = oldDist;
+                        int gchg = 0; for (int i = 0; i < near.Length; i++) if (Mathf.Abs(near[i].grayscale - far[i].grayscale) > 0.06f) gchg++;
+                        float gfrac = gchg / (float)near.Length;
+                        Snapshot("world_grass_rim", eyeG, aimG);
+                        Check("grass blades do not pop in at their draw distance (under 1.5% of pixels change with 400 m of blades)", bestN >= 1 && gfrac < 0.015f,
+                            $"view from {eyeG:F0} toward {aimG:F0} with {bestN} grass cells 90-160 m out: {gfrac * 100f:F2}% of pixels differ (draw distance {oldDist:F0} m)");
+                    }
+                }
                 Check("shadows reach far and stay layered (340 m, four cascades)", QualitySettings.shadowDistance >= 300f && QualitySettings.shadowCascades == 4,
                     $"distance={QualitySettings.shadowDistance} cascades={QualitySettings.shadowCascades}");
             }

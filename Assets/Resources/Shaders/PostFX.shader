@@ -24,6 +24,7 @@ Shader "Hidden/PalmCity/PostFX"
     float4 _UpView;        // world up in the ViewPos frame (x right, y up, z forward)   // time-of-day and weather grade: gain (rgb, w = exposure), lift (rgb, w = saturation)
     sampler2D _LutTex;
     float _Grade, _HeatHaze;
+    float4 _PCWetSky;   // the overcast sky a wet street mirrors where the screen-space ray finds nothing (set by Weather)
     float4 _Sun;           // xy = sun on screen (0-1), z = strength, w = aspect
     static const float ghostAt[4] = { 0.55, 1.1, 1.45, 1.9 };
     static const float ghostSize[4] = { 0.05, 0.09, 0.035, 0.14 };
@@ -230,6 +231,11 @@ Shader "Hidden/PalmCity/PostFX"
         hit *= 0.3333;
         float k2 = saturate(_WetSSR.x) * hit * saturate(0.45 + fres * 1.6);
         src.rgb = lerp(src.rgb, hitCol, k2);
+        // sheen: a wet road is a mid-grey mirror of the bright overcast sky, not a black tile. Where no screen-space hit, add the sky colour, strongest at grazing angles, and
+        // only on dark ground (pale lots and paint already read bright; walls8/17: a pad that gets this too reads washed out)
+        float srcL = dot(src.rgb, half3(0.2126, 0.7152, 0.0722));
+        float sheen = saturate(_WetSSR.x) * (1.0 - hit) * (0.30 + fres * 0.9) * saturate(1.0 - srcL * 3.0);
+        src.rgb += _PCWetSky.rgb * sheen;
         return src;
     }
 

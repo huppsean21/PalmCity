@@ -120,6 +120,7 @@ namespace PalmCity
                 float tOnly = Time.realtimeSinceStartup;
                 Debug.Log("SMOKE INFO: targeted pass, sections=" + string.Join(",", Only));
                 if (Sec("graphics")) yield return StartCoroutine(GraphicsChecks(game, player));
+                if (Only.Contains("camera")) yield return StartCoroutine(CameraFeelChecks(game, player));
                 bool anyWorld = false;
                 foreach (string o in Only) if (o == "world" || o.StartsWith("world.")) anyWorld = true;
                 if (anyWorld) yield return StartCoroutine(WorldChecks(game, player));
@@ -1429,6 +1430,39 @@ namespace PalmCity
             player.Teleport(Traffic.Node(1, 1) + new Vector3(3.5f, 0.15f, 9f), Quaternion.identity);
             if (game.Rig != null) game.Rig.yaw = 0f;
             player.lookYaw = 0f;
+        }
+
+        /// <summary>The GTA V camera-feel checks (sprint FOV + shake, long-fall FOV + shake), runnable alone: PC_ONLY=camera. Same code as in MovementChecks.</summary>
+        IEnumerator CameraFeelChecks(Game game, PlayerController player)
+        {
+            if (game.Rig != null)
+            {
+                ToTrack(game, player);
+                yield return new WaitForSeconds(0.8f);
+                float fovRest = game.Rig.Fov;
+                GameInput.overrideMove = new Vector2(0f, 1f);
+                GameInput.overrideSprint = true;
+                float fovSprint = 0f, shakeSprint = 0f;
+                for (float ft = 0f; ft < 2.2f; ft += Time.deltaTime) { fovSprint = Mathf.Max(fovSprint, game.Rig.Fov); shakeSprint = Mathf.Max(shakeSprint, game.Rig.Shake); yield return null; }
+                GameInput.overrideSprint = false;
+                GameInput.overrideMove = Vector2.zero;
+                yield return new WaitForSeconds(2.5f);
+                float fovAfter = game.Rig.Fov;
+                Check("sprinting widens the lens a touch with a subtle shake, then it settles (GTA V camera feel)",
+                    Mathf.Abs(fovRest - CameraRig.BaseFov) < 0.5f && fovSprint > CameraRig.BaseFov + 3f && fovSprint <= CameraRig.SprintFov + 0.01f
+                    && shakeSprint > 0.05f && shakeSprint < 0.4f && Mathf.Abs(fovAfter - CameraRig.BaseFov) < 1f,
+                    $"fov rest {fovRest:F1}, sprint peak {fovSprint:F1}, after {fovAfter:F1}; shake peak {shakeSprint:F2} deg");
+
+                player.Teleport(player.transform.position + Vector3.up * 30f, player.transform.rotation);
+                float fovFall = 0f, shakeFall = 0f; float hpFall = player.health;
+                for (float ft = 0f; ft < 4f && !(ft > 0.3f && player.IsGrounded); ft += Time.deltaTime) { fovFall = Mathf.Max(fovFall, game.Rig.Fov); shakeFall = Mathf.Max(shakeFall, game.Rig.Shake); yield return null; }
+                yield return new WaitForSeconds(2.5f);
+                Check("a long fall widens the lens and shakes it harder, then it settles on landing (GTA V camera feel)",
+                    fovFall > CameraRig.BaseFov + 8f && fovFall <= CameraRig.FallFovMax + 0.01f && shakeFall > 0.3f && Mathf.Abs(game.Rig.Fov - CameraRig.BaseFov) < 1f,
+                    $"fall fov peak {fovFall:F1}, shake peak {shakeFall:F2} deg, after landing {game.Rig.Fov:F1}");
+                player.health = Mathf.Max(player.health, hpFall);
+                if (player.health <= 0f) player.health = player.maxHealth;
+            }
         }
 
         IEnumerator MovementChecks(Game game, PlayerController player)

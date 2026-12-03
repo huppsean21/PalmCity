@@ -695,6 +695,18 @@ namespace PalmCity
         /// camera and calls Camera.Render() inside one frame (the smoke test's stills and pixel probes) never sees LateUpdate's draws, so it
         /// calls this first with the probe's own eye (ticket 213: blades off changed the lawn picture by 0.000 because they were never drawn).
         /// </summary>
+        /// <summary>Centre and number of grass cells whose centre is between min and max metres from eye (the cells the draw distance culls or keeps at its rim). For the pop-in check.</summary>
+        public Vector3 CellCentroid(Vector3 eye, float min, float max, out int n)
+        {
+            n = 0; Vector3 sum = Vector3.zero;
+            foreach (Cell cell in m_cells)
+            {
+                Vector3 d = cell.centre - eye; d.y = 0f; float m = d.magnitude;
+                if (m >= min && m <= max) { n++; sum += cell.centre; }
+            }
+            return n > 0 ? sum / n : eye;
+        }
+
         public void DrawFor(Vector3 eye, Camera onlyCamera)
         {
             CellsDrawn = 0;

@@ -364,6 +364,7 @@ namespace PalmCity
                 Color lift = new Color(0f, 0.004f, 0.012f);
                 lift = Color.Lerp(lift, new Color(0.012f, 0.030f, 0.075f), dusk);   // cool blue-grey shadows at golden hour, the warmth stays in the lit surfaces and the horizon
                 lift = Color.Lerp(lift, new Color(0.008f, 0.02f, 0.05f), night);   // moonlit blue shadows, not black
+                Shader.SetGlobalVector("_PCWetSky", (Vector4)(RenderSettings.fogColor * (0.95f * (1f - 0.92f * night))));
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 // rain grade: 0.91 by day made the whole 17:00 rain street ~6% too dark (road 0.136 against a readable 0.14+); a grey wet day dims by about 3%
