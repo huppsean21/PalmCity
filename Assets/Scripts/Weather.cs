@@ -237,7 +237,7 @@ namespace PalmCity
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
             float Night01Now = night;
-            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.22f * RainAmount) * (1f - 0.30f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
+            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.34f * RainAmount) * (1f - 0.30f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;
@@ -299,7 +299,7 @@ namespace PalmCity
                 if (roadLike && lum >= 0.11f && !isPaint)
                 {
                     float room = 1f / Mathf.Max(color.r, Mathf.Max(color.g, color.b));
-                    float liftW = dayWet * (1f - 0.6f * StormAmount);
+                    float liftW = dayWet * (1f - 0.3f * StormAmount);   // a storm street is wet-dark but not black (SA: mid-grey sheen)
                     target = Mathf.Max(target, lum * Mathf.Min(Mathf.Lerp(1f, 1.6f, liftW), room));
                 }
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
@@ -391,7 +391,7 @@ namespace PalmCity
                 if (anchor != null)
                     m_sheets.transform.position = anchor.position + Vector3.up * 14f + anchor.forward * 70f;
                 var se = m_sheets.emission;
-                se.rateOverTime = 150f * Mathf.Max(StormAmount, 0.45f * RainAmount) * (1f - 0.8f * night);   // distant sheets: a storm's grey curtains, a lighter drift in plain rain
+                se.rateOverTime = 220f * Mathf.Max(StormAmount, 0.45f * RainAmount) * (1f - 0.8f * night);   // distant sheets: a storm's grey curtains, a lighter drift in plain rain
                 KillNear(m_sheets, cam, 35f);
                 if (RainAmount < 0.01f && StormAmount < 0.01f && m_sheets.particleCount > 0) m_sheets.Clear();   // clear weather: nothing left hanging in the air
             }
@@ -430,8 +430,8 @@ namespace PalmCity
             var main = m_sheets.main;
             main.loop = true; main.duration = 1f; main.startLifetime = 1.1f; main.startSpeed = 0f;
             main.startSize = new ParticleSystem.MinMaxCurve(7f, 13f);   // curtains, not threads: a 1 m streak 100 m away is a hard white hairline
-            main.startColor = new Color(0.56f, 0.60f, 0.66f, 0.05f);
-            main.maxParticles = 600;
+            main.startColor = new Color(0.60f, 0.64f, 0.70f, 0.11f);
+            main.maxParticles = 900;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.gravityModifier = 0f;
             var vel = m_sheets.velocityOverLifetime;
