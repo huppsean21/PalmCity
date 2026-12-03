@@ -33,6 +33,7 @@ namespace PalmCity
         public Pedestrians People { get; private set; }
         /// <summary>People on the beach and in the sea off the strip.</summary>
         public BeachLife Beach { get; private set; }
+        public PavementLife Pavement { get; private set; }
 
         /// <summary>The local player's money, wanted level and counters. Change them only through its methods.</summary>
         public PlayerState Me { get; private set; }
@@ -154,6 +155,7 @@ namespace PalmCity
             Roads = gameObject.AddComponent<Traffic>();
             People = gameObject.AddComponent<Pedestrians>();
             Beach = gameObject.AddComponent<BeachLife>();
+            Pavement = gameObject.AddComponent<PavementLife>();
             Heat = gameObject.AddComponent<Wanted>();
             Arms = gameObject.AddComponent<Weapons>();
             Arms.Init(Player);

@@ -88,22 +88,35 @@ Shader "PalmCity/Sky"
                 float alpha = smoothstep(thr, thr + lerp(0.004, 0.30, soft), dens);   // fair-weather rims are a hard cut; storms soften
                 float baseD = tA.r * mshape;
                 float dS = tex2D(_CloudTex, uv + sxz * 0.028).r * mshape;
-                float toward = saturate(0.55 - (dS - baseD) * 9.0);                // thickness toward the sun = shade, soft lobes
+                float toward = saturate(0.55 - (dS - baseD) * 13.0);               // thickness toward the sun = shade, soft lobes (sharper than the first dome: clouds read as lumps, not cut-outs)
                 float az = dot(d.xz, sxz);
+                float sunSide = smoothstep(-0.2, 0.8, az);
                 toward *= lerp(1.0, 0.15 + 0.85 * smoothstep(-0.1, 0.9, az), duskW);   // at dusk only the sun side of the bank is lit
                 float core = saturate((dens - thr) / 0.55);
                 float w = lerp(0.075, 0.30, saturate(dark + (cover - 0.6) * 1.2));
-                half3 litC = lerp(half3(0.90, 0.90, 0.88), half3(0.50, 0.24, 0.14), duskW) * (1.0 - dark * 0.55) * day + half3(0.05, 0.06, 0.10) * nightW;
-                half3 shadeC = lerp(half3(0.36, 0.38, 0.42), half3(0.045, 0.040, 0.075), duskW) * (1.0 - dark * 0.6) * day + half3(0.03, 0.035, 0.06) * nightW;
-                half3 rimC = lerp(half3(0.18, 0.17, 0.14), half3(0.85, 0.42, 0.16), duskW) * day;
-                half3 col = lerp(shadeC, litC, toward * (1.0 - 0.85 * core)) * (1.0 - 0.36 * core) * (0.86 + 0.28 * tex2D(_CloudTex, uv * 2.0).g);
-                float rimK = (1.0 - saturate((dens - thr) / (w * 2.5 + 0.02))) * smoothstep(-0.3, 0.8, az);
+                half3 litC = lerp(half3(1.0, 0.97, 0.92), half3(0.50, 0.24, 0.14), duskW * (1.0 - 0.8 * dark)) * (1.0 - dark * 0.25) * day + half3(0.05, 0.06, 0.10) * nightW;
+                // darker blue-grey undersides in fair weather; a storm sheet is a mid-dark grey, never black (ticket 213: the whole storm sky rendered 0-15 / 255)
+                half3 shadeDay = lerp(half3(0.20, 0.24, 0.33), half3(0.46, 0.48, 0.52), dark);   // fair-weather bellies a step darker: more light-and-dark structure (SA cumulus)
+                half3 shadeC = lerp(shadeDay, half3(0.045, 0.040, 0.075), duskW * (1.0 - 0.8 * dark)) * (1.0 - dark * 0.25) * day + half3(0.03, 0.035, 0.06) * nightW;
+                shadeC = lerp(shadeC, _HorizonHaze.rgb * 0.90, duskW * sunSide * (1.0 - nightW) * 0.60);   // sun-side bank next to the shaft is haze-coloured, not a black cut-out; the away side stays dark
+                half3 rimC = lerp(half3(0.55, 0.52, 0.45), half3(0.85, 0.42, 0.16), duskW) * day;   // a bright silver lining on the sun side
+                half3 col = lerp(shadeC, litC, toward * (1.0 - 0.85 * core)) * (1.0 - lerp(0.46, 0.18, dark) * core) * (0.86 + 0.28 * tex2D(_CloudTex, uv * 2.0).g);
+                // flat dark bottoms: the thick middle of a cloud seen from below, strongest where it is low in the sky
+                col *= 1.0 - 0.30 * (1.0 - dark) * core * smoothstep(0.85, 0.15, up) * (1.0 - 0.85 * duskW * sunSide);   // the flat dark underside was the hard vertical edge against the towers on the sun side
+                float rimK = (1.0 - saturate((dens - thr) / (w * 1.1 + 0.012))) * smoothstep(-0.3, 0.8, az);   // narrow, crisp rim
                 col += rimC * (rimK * toward);
                 float glow = duskW * (1.0 - core) * band * smoothstep(0.0, 1.0, az);   // dusk: the underside of the bank burns orange toward the sun
                 col += half3(1.0, 0.45, 0.16) * (1.1 * glow * alpha);
                 float wi = tex2D(_CloudTex, p * float2(0.10, 0.34) + wind * 2.0).b * tex2D(_CloudTex, p * 0.07 + 0.3).a;   // thin high wisps
                 float wal = smoothstep(0.50, 0.95, wi) * 0.35 * (1.0 - nightW) * (1.0 - dark) * smoothstep(0.25, 0.7, up);
-                float fade = smoothstep(0.015, 0.16, up);                           // the dome melts into the haze at the horizon
+                // low clouds are seen through the smog: toward the horizon the cloud colour goes to the haze colour (thick brown distance, and no black storm wall)
+                float hazeK = (1.0 - smoothstep(0.0, 0.50, up)) * 0.68 * (1.0 - duskW) * (1.0 - nightW);   // walls27: sky beside far fogged towers read +0.18 (rain) darker than them; the haze reaches the height those towers' tops do (~25 deg)
+                // dusk: the dark bank thins into the warm horizon glow instead of ending in a hard dark shape against the fogged towers (walls8: a dark tower-shaped blob between
+                // the far towers). Only the lowest ~10 degrees melt; the bank overhead stays dark.
+                hazeK += (1.0 - smoothstep(0.02, lerp(0.24, 0.55, sunSide), up)) * lerp(0.70, 0.95, sunSide) * duskW * (1.0 - nightW);   // sun-side only: melt the bank at tower-top height into the glow; away side unchanged (dark-dusk bar)
+                hazeK = saturate(hazeK);
+                col = lerp(col, _HorizonHaze.rgb * 0.85, hazeK);
+                float fade = smoothstep(0.015, lerp(0.16, 0.40, sunSide * duskW), up);   // sun-side clouds thin up to the tower tops; away-from-sun fade stays at 0.16
                 alpha *= fade * (1.0 - 0.45 * nightW);
                 half3 o = baseSky * (1.0 - alpha) + col * alpha;
                 o = o * (1.0 - wal) + litC * (0.9 * wal);
@@ -120,19 +133,40 @@ Shader "PalmCity/Sky"
                 half3 night = Pano(_Night, up, _Offsets.z) * _Scales.z;
                 half3 over = Pano(_Overcast, up, _Offsets.w) * _Scales.w;
                 half3 c = lerp(day, dusk, _DuskW);
-                c = lerp(c, over * lerp(1.0, 0.35, _DuskW), _Cloud);
+                c = lerp(c, over * lerp(1.0, 0.35, _DuskW * (1.0 - 0.8 * _DomeDark)), _Cloud);   // walls28: a storm dusk is a dusky grey sheet, not the clear-dusk dark bank (stormy dusk rendered a black hole)
                 c = lerp(c, night * lerp(1.0, 0.6, _Cloud), _NightW);
                 c *= _Tint.rgb;
+                // a clear day sky is a deep blue (San Andreas), not a grey-blue: the photo panorama is washed out, so push its saturation up in fair weather.
+                // This also separates cloud from sky for the cloud-edge checks. Not at dusk, night or under cloud (the overcast and dusk looks are tuned).
+                half skyL = dot(c, half3(0.2126, 0.7152, 0.0722));
+                c = max(half3(0, 0, 0), lerp(half3(skyL, skyL, skyL), c, 1.0 + 0.55 * (1.0 - _Cloud) * (1.0 - _DuskW) * (1.0 - _NightW)));
                 // dusk: away from the sun the clear gaps go dark teal, not peach (the benchmark dusk is a dark cloudy sky)
                 float2 sxz = _DomeSun.xz / max(length(_DomeSun.xz), 1e-4);
                 float farSide = 1.0 - saturate(dot(up.xz, sxz) * 0.5 + 0.5);
                 c *= 1.0 - _DomeOn * _DuskW * 0.9 * (farSide * (0.55 + 0.45 * up.y));
                 c *= 1.0 - _DomeOn * 0.30 * _DuskW * up.y;
                 c *= lerp(half3(1, 1, 1), half3(0.50, 0.70, 0.95), _DuskW * farSide * _DomeOn);
+                // dusk gaps between the clouds are a real sunset gradient, not a flat grey-blue: deep indigo overhead, dusty violet, then peach-orange at the horizon, brighter on the sun side (SA dusk)
+                {
+                    float dz = _DuskW * _DomeOn * (1.0 - _NightW) * (1.0 - _Cloud);
+                    half3 grad = lerp(half3(0.80, 0.42, 0.26), half3(0.30, 0.22, 0.32), smoothstep(0.0, 0.20, up.y));
+                    grad = lerp(grad, half3(0.06, 0.11, 0.26), smoothstep(0.16, 0.70, up.y));
+                    grad *= lerp(0.55, 1.0, 1.0 - farSide);
+                    c = lerp(c, grad, dz * 0.65);
+                }
                 // smog: the low sky fades into the haze colour, like San Andreas' brown distance
                 float h = saturate(1.0 - up.y * 3.0);
-                c = lerp(c, _HorizonHaze.rgb, h * h * _HazeAmount);
+                // Low sunlight scatters toward the observer on the sunward horizon;
+                // the opposite bank remains in the earth's shadow.
+                float sunward = smoothstep(0.08, 0.55, 1.0 - farSide);
+                float duskAir = _DuskW * (1.0 - _NightW) * sunward;
+                c = lerp(c, _HorizonHaze.rgb, h * h * _HazeAmount * (1.0 - duskAir));
                 c = DomeClouds(up, c);
+                // At sunset the same low layer of smog sits in front of both the panorama
+                // and the cloud bank. Its path length increases toward the horizon.
+                float airPath = _HazeAmount * 0.24 / max(up.y, 0.035);
+                float airBlend = duskAir * (1.0 - exp(-airPath)) * (1.0 - smoothstep(0.20, 0.65, up.y));
+                c = lerp(c, _HorizonHaze.rgb / max(_Exposure, 0.001), airBlend);
                 c += _Flash * half3(0.75, 0.8, 1.0) * (0.4 + 0.6 * saturate(up.y * 2.0));
                 return half4(c * _Exposure, 1.0);
             }

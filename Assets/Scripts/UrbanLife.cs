@@ -13,7 +13,7 @@ namespace PalmCity
     {
         public static int Props { get; private set; }
         public static readonly HashSet<string> Kinds = new HashSet<string>();
-        public static void ResetCounts() { Props = 0; Kinds.Clear(); }
+        public static void ResetCounts() { Props = 0; Kinds.Clear(); Hangouts.Reset(); }
 
         static readonly Color[] ChairColours = { new Color(0.92f, 0.92f, 0.88f), new Color(0.75f, 0.12f, 0.1f), new Color(0.15f, 0.35f, 0.65f), new Color(0.2f, 0.45f, 0.2f) };
         static readonly Color[] FruitColours = { new Color(0.85f, 0.45f, 0.05f), new Color(0.75f, 0.08f, 0.06f), new Color(0.85f, 0.75f, 0.1f), new Color(0.35f, 0.55f, 0.12f) };
@@ -33,6 +33,9 @@ namespace PalmCity
             for (int s = 0; s < scenes; s++)
             {
                 float x = -half + (s + 0.5f) * width / scenes + (float)(rng.NextDouble() - 0.5) * 1.5f;
+                // somewhere to stand and talk beside the props of this scene (PavementLife)
+                float hx = Mathf.Clamp(x + 2.4f, -half + 0.8f, half - 0.8f);
+                Hangouts.Add(Hangouts.Kind.Shopfront, root.TransformPoint(new Vector3(hx, 0f, 1.3f)), root.forward, width / scenes);
                 int kind = (hash / 7 + s * 5 + rng.Next(3)) % 8;
                 switch (kind)
                 {

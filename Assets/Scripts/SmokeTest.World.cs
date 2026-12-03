@@ -621,6 +621,7 @@ namespace PalmCity
                 Weather.Instance.Set(WeatherKind.Storm, true); yield return null; yield return null;
                 Color storm = MeanColour(eye, look, out float stormSat);
                 Snapshot("world_mood_storm", eye, look);
+                Vector4 wetSkyNow = Shader.GetGlobalVector("_PCWetSky"); Debug.Log($"SMOKE INFO: storm wet state: Wetness={Weather.Instance.Wetness:F2} wetReflections={PostFX.Instance.wetReflections:F2} override={PostFX.Instance.wetReflectionsOverride:F2} wetSky={wetSkyNow} fog={RenderSettings.fogColor}");
                 Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(0.5f); yield return null; yield return null;
                 Color night = MeanColour(eye, look, out float nightSat);
                 Snapshot("world_mood_night", eye, look);
@@ -637,13 +638,37 @@ namespace PalmCity
                 }
                 Debug.Log($"SMOKE INFO: dusk grade Dusk01={game.Clock.Dusk01:F2} Night01={game.Clock.Night01:F2} gain={PostFX.Instance.moodGain} sun={(game.Clock.sun != null ? game.Clock.sun.color.ToString() : "-")}");
                 Snapshot("world_mood_dusk", eye, look);
+                SplitWarmth(eye, look, out float duskLitRB, out float duskShadeRB);
                 float L(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
                 float warmNoon = clear.r / Mathf.Max(0.01f, clear.b), warmDusk = dusk.r / Mathf.Max(0.01f, dusk.b);
-                Check("dusk is golden: the street goes warm amber near sunset (red over blue well above noon's)",
-                    warmDusk >= 1.25f && warmDusk >= warmNoon + 0.25f && L(dusk) > L(night),
-                    $"red/blue noon={warmNoon:F2} dusk={warmDusk:F2} brightness dusk={L(dusk):F3} night={L(night):F3} sun elevation={(game.Clock.sun != null ? Vector3.Angle(-game.Clock.sun.transform.forward, Vector3.ProjectOnPlane(-game.Clock.sun.transform.forward, Vector3.up)) : 0f):F1}");
+                // method change (proof: Tools notes golden_check_proof.md): the old whole-frame mean demanded an all-over orange frame, which the SA dusk itself (0.99) fails
+                // and which is exactly the flat peach wash (171/190/200) that is wrong. Golden hour = warm lit glow (brightest 3%, red/blue >= 1.25, the same bar) over cool shade (darker half <= 1.25).
+                Check("dusk is golden: warm light over cool shade near sunset (the brightest 3% of the view red over blue >= 1.25, the darker half not an all-over orange wash)",
+                    duskLitRB >= 1.25f && duskShadeRB <= 1.25f && L(dusk) > L(night),
+                    $"lit red/blue={duskLitRB:F2} shade red/blue={duskShadeRB:F2} (whole frame noon={warmNoon:F2} dusk={warmDusk:F2}) brightness dusk={L(dusk):F3} night={L(night):F3} sun elevation={(game.Clock.sun != null ? Vector3.Angle(-game.Clock.sun.transform.forward, Vector3.ProjectOnPlane(-game.Clock.sun.transform.forward, Vector3.up)) : 0f):F1}");
                 Check("storms look grey and wet: less colour and darker than a clear noon", stormSat < clearSat * 0.75f && L(storm) < L(clear) * 0.9f,
                     $"saturation clear={clearSat:F3} storm={stormSat:F3}, brightness clear={L(clear):F3} storm={L(storm):F3}");
+                {
+                    // no dark sky cut-out between buildings, in any weather: ticket after walls20 (storm 219, dusk walls8, storm 20 all showed it). Bar +0.20 fixed before any result.
+                    var gapCases = new (float hour, WeatherKind kind, string name)[] {
+                        (13f, WeatherKind.Clear, "clear noon"), (13f, WeatherKind.Cloudy, "cloudy"), (13f, WeatherKind.Rain, "rain"), (13f, WeatherKind.Fog, "fog"),
+                        (13f, WeatherKind.HeatHaze, "heat haze"), (13f, WeatherKind.Storm, "storm"), (19.45f, WeatherKind.Clear, "dusk"), (19.45f, WeatherKind.Storm, "stormy dusk"),
+                        (0.5f, WeatherKind.Clear, "night"), (0.5f, WeatherKind.Rain, "rainy night") };
+                    float worstGap = -9f; string worstName = ""; int judged = 0; string gapLog = "";
+                    foreach (var gc in gapCases)
+                    {
+                        game.Clock.SetHour(gc.hour); Weather.Instance.Set(gc.kind, true); yield return null; yield return null;
+                        Snapshot("world_wx_" + gc.name.Replace(' ', '_'), eye, look);   // true-lit still of every weather, for the by-eye grade review
+                        float gv = SkyGapContrast(eye, look, out float gArea);
+                        gapLog += $"{gc.name} {gv:+0.00;-0.00} (sky {gArea:P1}); ";
+                        if (gArea < 0.005f) continue;
+                        judged++;
+                        if (gv > worstGap) { worstGap = gv; worstName = gc.name; }
+                    }
+                    Check("no dark sky cut-out between the towers in any weather: sky beside buildings is never darker than they are (median edge contrast <= +0.20; the dark tower-shaped hole read +0.29 to +0.96, San Andreas -0.04 to -0.16)",
+                        judged >= 6 && worstGap <= 0.20f, $"worst={worstGap:+0.00;-0.00} at {worstName}, views with sky judged={judged}/10: {gapLog}");
+                    Weather.Instance.Set(WeatherKind.Clear, true); game.Clock.SetHour(13f); yield return null; yield return null;
+                }
                 // wet night: the roads mirror the lamps, windows and signs through the live probe
                 game.Clock.SetHour(21.5f); Weather.Instance.Set(WeatherKind.Rain, true); yield return null; yield return null; yield return null;
                 Vector3 wetEye = new Vector3(37f, 1.7f, -200f), wetLook = new Vector3(37f, 0f, -150f);
@@ -692,6 +717,7 @@ namespace PalmCity
                 Vector3 skyEye = new Vector3(60f, 4f, -900f), skyAt = skyEye + new Vector3(0f, Mathf.Tan(42f * Mathf.Deg2Rad), -1f) * 100f;
                 Color[] sky = RenderPixels(skyEye, skyAt, 320, 180);
                 Snapshot("world_clouds_sky", skyEye, skyAt);
+                DumpBuffer("cloudsky_320x180_noon", sky, 320, 180, $"eye={skyEye} at={skyAt} sunDir={(game.Clock.sun != null ? (-game.Clock.sun.transform.forward).ToString() : "-")}");   // measurement only: the exact pixels CloudQuality/CloudStepEdge read, for the corrected-classifier proof (cloud_edge_writeup_GR14.md)
                 CloudQuality(sky, 320, 180, out float cover, out float edge, out float shade);
                 Check("clouds have crisp billowed edges and shaded bellies (not smeared blobs)",
                     cover >= 0.08f && cover <= 0.9f && edge >= 0.8f && shade >= 0.12f,
@@ -769,11 +795,125 @@ namespace PalmCity
                 float poppedDown = PopInScore(new Vector3(-37f, 2.2f, 160f), new Vector3(-37f, 6f, -200f), out string popWhy2);
                 Check("long street views draw to the horizon with no visible pop-in (under 1.5% of pixels change with everything forced on)",
                     popped >= 0f && popped < 0.015f && poppedDown >= 0f && poppedDown < 0.015f, popWhy + " | " + popWhy2);
+                {
+                    // grass blades are drawn by cell to 85 m. A cell's blades blink on at the rim; measure the same view drawn at the game's distance and at 400 m
+                    GrassRenderer gr = GrassRenderer.Instance;
+                    if (gr == null || game.City == null) Check("grass blades do not pop in at their draw distance (under 1.5% of pixels change with 400 m of blades)", false, "no grass renderer");
+                    else
+                    {
+                        Vector3 sp = game.City.PlayerSpawn; float bestN = -1; Vector3 bestEye = sp, bestAim = sp + Vector3.forward * 50f;
+                        for (int gx = -3; gx <= 3; gx++)
+                            for (int gz = -3; gz <= 3; gz++)
+                            {
+                                Vector3 e = sp + new Vector3(gx * 70f, 0f, gz * 70f);
+                                Vector3 c = gr.CellCentroid(e, 90f, 160f, out int cn);
+                                if (cn > bestN) { bestN = cn; bestEye = e; bestAim = c; }
+                            }
+                        float oldDist = gr.drawDistance;
+                        Vector3 eyeG = new Vector3(bestEye.x, 1.8f, bestEye.z), aimG = new Vector3(bestAim.x, 1.0f, bestAim.z);
+                        gr.drawDistance = oldDist; Color[] near = RenderPixels(eyeG, aimG, 480, 270, true);
+                        gr.drawDistance = 400f; Color[] far = RenderPixels(eyeG, aimG, 480, 270, true);
+                        gr.drawDistance = oldDist;
+                        int gchg = 0; for (int i = 0; i < near.Length; i++) if (Mathf.Abs(near[i].grayscale - far[i].grayscale) > 0.06f) gchg++;
+                        float gfrac = gchg / (float)near.Length;
+                        Snapshot("world_grass_rim", eyeG, aimG);
+                        Check("grass blades do not pop in at their draw distance (under 1.5% of pixels change with 400 m of blades)", bestN >= 1 && gfrac < 0.015f,
+                            $"view from {eyeG:F0} toward {aimG:F0} with {bestN} grass cells 90-160 m out: {gfrac * 100f:F2}% of pixels differ (draw distance {oldDist:F0} m)");
+                    }
+                }
                 Check("shadows reach far and stay layered (340 m, four cascades)", QualitySettings.shadowDistance >= 300f && QualitySettings.shadowCascades == 4,
                     $"distance={QualitySettings.shadowDistance} cascades={QualitySettings.shadowCascades}");
             }
 #endif
             skip_world_draw: ;
+            if (!Sec("world.life")) goto skip_world_life;
+            {
+                // Urbanize-style ambient life: people hanging out on the pavements (PavementLife)
+                PavementLife pl = game.Pavement; Pedestrians pedPool = Pedestrians.Instance;
+                if (pl == null || pedPool == null || !pedPool.Ready)
+                    Check("pavement life: people chat, sit, lean and wait on the pavements", false, "no PavementLife or pedestrian pool");
+                else
+                {
+                    int nBench = Hangouts.Count(Hangouts.Kind.Bench), nStop = Hangouts.Count(Hangouts.Kind.BusStop), nFront = Hangouts.Count(Hangouts.Kind.Shopfront);
+                    Check("the city has places to hang out: benches, bus shelters and shop pavements (at least 5, 2 and 20)", nBench >= 5 && nStop >= 2 && nFront >= 20, $"benches={nBench} bus stops={nStop} shopfronts={nFront}");
+                    float lifeHour = game.Clock.hour; WeatherKind lifeWx = Weather.Instance != null ? Weather.Instance.Current : WeatherKind.Clear;
+                    game.Clock.SetHour(14f); Weather.Instance?.Set(WeatherKind.Clear, true);
+                    pl.Clear(); pl.frozen = false; pl.manualOnly = true; pl.spawnInView = true; bool allFull = Pedestrian.AllFullDetail; Pedestrian.AllFullDetail = true;
+                    Vector3 here = player.transform.position;
+                    int NearestSpot(Hangouts.Kind k) { int best = -1; float bd = float.MaxValue; for (int i = 0; i < Hangouts.Spots.Count; i++) { if (Hangouts.Spots[i].kind != k) continue; float dd = (Hangouts.Spots[i].pos - here).sqrMagnitude; if (dd < bd) { bd = dd; best = i; } } return best; }
+                    string lifeWhy = ""; bool chatOk = false, sitOk = false, leanOk = false, waitOk = false; int gestures0 = pl.Gestures;
+                    // chat: pals in a ring, each facing the middle of the ring, and gesturing
+                    int sf = NearestSpot(Hangouts.Kind.Shopfront);
+                    if (sf >= 0)
+                    {
+                        Hangouts.Spot sp = Hangouts.Spots[sf];
+                        player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
+                        pl.Clear(); gestures0 = pl.Gestures;
+                        int made = pl.ForceSpawn(sf, PavementLife.Role.Chat);
+                        for (float lt = 0f; lt < 8f; lt += Time.deltaTime) yield return null;
+                        Vector3 mid = Vector3.zero; int cn = 0; foreach (var pp in pl.All()) { mid += pp.body.transform.position; cn++; }
+                        float worstFace = 0f; if (cn > 0) mid /= cn;
+                        foreach (var pp in pl.All()) { Vector3 to = mid - pp.body.transform.position; to.y = 0f; Vector3 fw = pp.body.transform.forward; fw.y = 0f; worstFace = Mathf.Max(worstFace, Vector3.Angle(fw, to)); }
+                        chatOk = made >= 2 && worstFace < 30f && pl.Gestures > gestures0;
+                        lifeWhy += $"chat: {made} people, worst facing error {worstFace:F0} deg, gestures={pl.Gestures - gestures0}; ";
+                        Vector3 camAt = mid + Vector3.up * 1.2f, camFrom = mid + sp.facing * 4.5f + Vector3.up * 1.7f;
+                        Snapshot("world_pavement_people", camFrom, camAt);
+                        // lean: back to the wall, tilted
+                        pl.Clear(); made = pl.ForceSpawn(sf, PavementLife.Role.Lean);
+                        yield return null; yield return null;
+                        float lean = 0f; foreach (var pp in pl.All()) lean = Vector3.Angle(pp.body.transform.up, Vector3.up);
+                        Vector3 leanAt = Vector3.zero; foreach (var pp in pl.All()) leanAt = pp.body.transform.position;
+                        float wallGap = Vector3.Dot(sp.pos - leanAt, sp.facing);   // metres out from the spot toward the wall (negative = nearer the shop)
+                        leanOk = made == 1 && wallGap > 0.4f && wallGap < 1.6f;
+                        lifeWhy += $"lean: {made} person at {wallGap:F2} m from the spot toward the shop wall (tilt {lean:F0} deg); ";
+                        Snapshot("world_pavement_lean", sp.pos + sp.facing * 4f + Vector3.up * 1.6f, sp.pos + Vector3.up * 1.0f);
+                    }
+                    int bs = NearestSpot(Hangouts.Kind.Bench);
+                    if (bs >= 0)
+                    {
+                        Hangouts.Spot sp = Hangouts.Spots[bs];
+                        player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
+                        pl.Clear(); int made = pl.ForceSpawn(bs, null);
+                        for (float lt = 0f; lt < 1.5f; lt += Time.deltaTime) yield return null;
+                        float worstDy = 0f; foreach (var pp in pl.All()) worstDy = Mathf.Max(worstDy, Mathf.Abs(pp.body.transform.position.y - (sp.pos.y + 0.45f)));
+                        sitOk = made >= 1 && worstDy < 0.6f;
+                        lifeWhy += $"bench: {made} seated, worst height error {worstDy:F2} m; ";
+                        Snapshot("world_pavement_bench", sp.pos + sp.facing * 3.2f + Vector3.up * 1.4f, sp.pos + Vector3.up * 0.8f);
+                    }
+                    int bsp = NearestSpot(Hangouts.Kind.BusStop);
+                    if (bsp >= 0)
+                    {
+                        Hangouts.Spot sp = Hangouts.Spots[bsp];
+                        player.Teleport(sp.pos + sp.facing * 14f, Quaternion.LookRotation(-sp.facing));
+                        pl.Clear(); int made = pl.ForceSpawn(bsp, null);
+                        for (float lt = 0f; lt < 1.5f; lt += Time.deltaTime) yield return null;
+                        waitOk = made >= 1;
+                        lifeWhy += $"bus stop: {made} waiting; ";
+                        Snapshot("world_pavement_busstop", sp.pos + sp.facing * 5f + Vector3.up * 1.6f, sp.pos + Vector3.up * 1.1f);
+                    }
+                    Check("people hang out on the pavements: pals chat facing each other and gesture, some lean on the shopfront, sit on benches and wait at bus stops", chatOk && leanOk && sitOk && waitOk, lifeWhy);
+                    // the crowd setting and the pool are respected; the bodies are the pool's pedestrians (all adult models), returned when they leave
+                    pl.Clear(); pl.spawnInView = false; pl.manualOnly = false; Pedestrian.AllFullDetail = allFull;
+                    int stepWas = Density.TestStep;
+                    Density.TestStep = 0; yield return null; int tLight = pl.Target;
+                    Density.TestStep = Density.MaxStep; yield return null; int tPacked = pl.Target;
+                    Density.TestStep = stepWas;
+                    game.Clock.SetHour(3f); yield return null; int tNight = pl.Target;
+                    game.Clock.SetHour(14f); yield return null; int tDay = pl.Target;
+                    int scriptedAll = 0, poolBodies = 0;
+                    player.Teleport(Hangouts.Spots[sf >= 0 ? sf : 0].pos + Vector3.up * 0.1f, Quaternion.identity);
+                    for (float wt = 0f; wt < 10f && pl.Count < 6; wt += Time.deltaTime) yield return null;
+                    foreach (var pp in pl.All()) { poolBodies++; if (pp.body.Scripted && pp.body.gameObject.activeSelf) scriptedAll++; }
+                    int living = pl.Count;
+                    pl.frozen = true; pl.Clear(); yield return null; int afterClear = pl.Count; pl.frozen = false;
+                    Check("pavement life respects the crowd setting, the time of day and the pedestrian pool (Light < Packed, night < day, never more than the target, every body a borrowed pool pedestrian, all returned on clear)",
+                        tLight < tPacked && tNight < tDay && living <= tDay + 4 && living >= 1 && scriptedAll == poolBodies && afterClear == 0,
+                        $"target light={tLight} packed={tPacked} night={tNight} day={tDay}; spawned on its own={living} (pool bodies {poolBodies}, scripted {scriptedAll}); left after clear={afterClear}");
+                    game.Clock.SetHour(lifeHour); Weather.Instance?.Set(lifeWx, true);
+                    player.Teleport(here, player.transform.rotation);
+                }
+            }
+            skip_world_life: ;
             if (!Sec("world.flare")) goto skip_world_flare;
             {
                 // looking toward the sun from an open spot: glare and lens flare when it is up and not blocked
@@ -881,6 +1021,7 @@ namespace PalmCity
                         if (roadN > 0) road /= roadN;
                         string tag = $"{hr:00}h_{(rain ? "rain_" : "")}{(s == 0 ? "lit" : s == 1 ? "dark" : s == 2 ? "country" : "pale")}";
                         Snapshot("world_night_player_" + tag, nEye, nAt);
+                        if (rain && hr == 17f && (s == 0 || s == 1)) VisibleGroundDump(tag, spot, nEye, nAt);   // measurement only: which renderers really draw the road?
                         if (rain && hr == 17f && (s == 1 || s == 3)) PlazaDump(tag, spot, nEye, nAt);   // measurement only (ticket: why the 17:00 rain pale lot stays white)
                         if (hr == 13f && !rain) { noonFrame = frame; Debug.Log($"SMOKE INFO: night visibility noon reference frame={frame:F3} player={lp:F3}"); continue; }
                         float ratio = (Mathf.Max(lp, lb) + 0.05f) / (Mathf.Min(lp, lb) + 0.05f);
@@ -943,7 +1084,7 @@ namespace PalmCity
                 // turf: not one even green. Block-by-block brightness over a lawn view varies by 7% or more.
                 Vector3 spawnLawn = game.City != null ? game.City.PlayerSpawn : Vector3.zero;
                 Vector3 lawnEye = new Vector3(spawnLawn.x + 14f, 9f, spawnLawn.z - 14f), lawnAt = new Vector3(spawnLawn.x + 14f, 0f, spawnLawn.z + 4f);
-                Color[] lawn = RenderPixels(lawnEye, lawnAt, 320, 180);
+                Color[] lawn = RenderPixels(lawnEye, lawnAt, 320, 180, true);
                 Snapshot("world_look_14h_lawn", lawnEye, lawnAt);
                 // chromatic, not luma: the even plasticky lawn in playtest2 already had ~29% luma CV from blade shadows, so an 8% luma bar would pass it.
                 // locked bar: std of block-mean (green-red) >= 0.05 (that still measured 0.031).
@@ -960,7 +1101,7 @@ namespace PalmCity
                 {
                     // info only (which layer does the lawn probe really see?): the same view with the instanced blades switched off shows the bare ground texture alone
                     GrassRenderer.Instance.enabled = false;
-                    Color[] bare = RenderPixels(lawnEye, lawnAt, 320, 180);
+                    Color[] bare = RenderPixels(lawnEye, lawnAt, 320, 180, true);
                     GrassRenderer.Instance.enabled = true;
                     float bareChroma = MacroChroma(bare, 320, 180, c => c.g > c.r * 1.05f && c.g > c.b * 1.15f, c => c.g - c.r, out int bareBlocks);
                     float dl = 0f; for (int i = 0; i < bare.Length; i++) dl += Mathf.Abs((bare[i].r * 0.299f + bare[i].g * 0.587f + bare[i].b * 0.114f) - (lawn[i].r * 0.299f + lawn[i].g * 0.587f + lawn[i].b * 0.114f)); dl /= bare.Length;
@@ -1011,21 +1152,38 @@ namespace PalmCity
                     brickStd.Count >= 2 && brickMedian >= 0.04f, $"brick (r-b) median std={brickMedian:F3} (min 0.04) over {brickStd.Count} walls with 8+ blocks; {brickAll} brick colliders, old cut {brickOldCut}, new cut {brickCols.Count}, tried {brickTried}:{brickLog}");
 
                 // root cause of "0 brick walls": GlowVariant made an unregistered material copy for every styled facade, so SurfaceOf was false for it
-                // (the part kept its collider but lost its surface identity). Every facade material must know its surface.
+                // (the part kept its collider but lost its surface identity). Every glow copy of a SURFACE material must keep that surface.
+                // (Ticket 213 read "238 of 251 known": the 13 misses were lit shop-sign materials, which are not wall surfaces and never had one.
+                // The predicate now looks only at glow copies of materials that do have a surface, and controls below prove it still fails the old build.)
                 {
-                    int fm = 0, fmKnown = 0, fmBrick = 0;
-                    foreach (Material fmat in Prims.FacadeMaterials)
+                    bool realKeeps = GlowCopiesKeepSurface(Prims.GlowCopies, out string keepWhy, out int keepN, out int keepBrick);
+                    Check("every glow copy of a wall surface keeps its surface after styling (glow copies are registered, so brick walls are still brick to the probe)",
+                        realKeeps && keepN > 0 && keepBrick > 0, $"{keepWhy}; wall glow copies checked={keepN} of which brick={keepBrick}");
+                    // controls: the OLD build (an unregistered copy of a brick material) must fail; a registered copy, and a sign-like pair with no
+                    // surface at all, must pass (signs are ignored, not counted)
+                    Material brickSrc = null;
+                    foreach (var kv in Prims.GlowCopies)
+                        if (Prims.SurfaceOf(kv.Value, out Surface bs) && bs == Surface.FacadeBrick) { brickSrc = kv.Value; break; }
+                    if (brickSrc != null)
                     {
-                        if (fmat == null) continue;
-                        fm++;
-                        if (Prims.SurfaceOf(fmat, out Surface fs)) { fmKnown++; if (fs == Surface.FacadeBrick) fmBrick++; }
+                        var oldCopy = new Material(brickSrc) { name = "control old unregistered glow copy" };
+                        var newCopy = Prims.CopyOf(brickSrc, "control registered glow copy");
+                        var signSrc = new Material(brickSrc) { name = "control sign source" };
+                        var signCopy = new Material(signSrc) { name = "control sign copy" };
+                        bool oldFails = !GlowCopiesKeepSurface(new[] { new KeyValuePair<Material, Material>(oldCopy, brickSrc) }, out string oldWhy, out _, out _);
+                        bool newPasses = GlowCopiesKeepSurface(new[] { new KeyValuePair<Material, Material>(newCopy, brickSrc) }, out string newWhy, out int nn, out _) && nn == 1;
+                        bool signIgnored = GlowCopiesKeepSurface(new[] { new KeyValuePair<Material, Material>(signCopy, signSrc) }, out string signWhy, out int sn, out _) && sn == 0;
+                        Check("facade-surface controls: an unregistered glow copy of brick (the old build) fails, a registered one passes, and a lit-sign copy with no surface is ignored",
+                            oldFails && newPasses && signIgnored, $"old build fails={oldFails} ({oldWhy}); registered passes={newPasses} ({newWhy}); sign ignored={signIgnored} ({signWhy})");
                     }
-                    Check("every facade material keeps its surface after styling (glow copies are registered, so brick walls are still brick to the probe)",
-                        fm > 0 && fmKnown == fm && fmBrick > 0, $"facade materials={fm} with a known surface={fmKnown} brick={fmBrick}");
+                    else Check("facade-surface controls: a brick glow copy exists to build the controls from", false, "no glow copy of a brick material found");
                 }
 
                 Check("sidewalks are lived in: litter, bag piles beside bins and flyers on poles are placed along the streets (at least 1500 pieces, 20 bag piles, 20 flyers)",
                     StreetGrit.Placed >= 1500 && StreetGrit.BagPiles >= 20 && StreetGrit.Flyers >= 20, $"litter pieces={StreetGrit.Placed} bag piles={StreetGrit.BagPiles} flyers={StreetGrit.Flyers}");
+                Check("avenue walls carry wheat-pasted posters and graffiti at street level (invented 90s bills and tags, no real brands)",
+                    StreetGrit.WallPosters >= 200 && StreetGrit.AvenueTags >= 40,
+                    $"wall posters={StreetGrit.WallPosters} (min 200) avenue tags={StreetGrit.AvenueTags} (min 40)");
                 // controls for the size cut and the bar, run on two walls built here (9 x 4 x 9 m, a one-storey brick house's size, which the old
                 // y>=6 / max>=10 cut threw away): the real brick material must pass the same probe, and the same brick colour on a flat, untextured
                 // wall must still fail it. Both walls stand in the open country field and are removed straight after.
@@ -1033,18 +1191,30 @@ namespace PalmCity
                     var ctrlRoot = new GameObject("Brick Controls").transform;
                     Color brickC = new Color(0.55f, 0.30f, 0.22f);
                     foreach (var wl in HouseStyle.Walls) if (wl.kind == HouseStyle.WallKind.Brick) { brickC = wl.color; break; }
-                    GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, new Vector3(-693.5f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.Plain);
-                    GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, new Vector3(-640f, 2.1f, 1750f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick,
-                        Mathf.Max(2f, Mathf.Round(9f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(4f / 3.2f)) / Prims.FacadeWindows);
-                    Bounds fb = flatWall.GetComponent<Collider>().bounds;
+                    // the fixed spot in the country field was never seen in tickets 213 and 219 (a ray from 11 m out hit something else first, or the
+                    // ground there is not at y=0), so each wall goes on open ground found by a search: flat ground, 36 x 10 x 36 m of free air around it
+                    Vector3 spotA = FindOpenGround(game.City != null ? game.City.PlayerSpawn : Vector3.zero, Vector3.zero, out string spotWhyA);
+                    // the 9 x 4 x 9 m house is what the size cut is proven on; the material probe then looks at a 26 x 16 x 6 m wall of the same two materials, which fills the
+                    // 60 degree view from 11 m (a 9 m house fills a quarter of it, and the beach sand around it was counted as brick-coloured blocks: flat std 0.096 at ticket 223)
+                    Vector3 spotB = spotA; string spotWhyB = "same ground, one wall at a time";
+                    GameObject house = Prims.Box("Control 9x4x9 house", ctrlRoot, spotA + new Vector3(0f, 2.1f, 0f), new Vector3(9f, 4f, 9f), brickC, true, Surface.FacadeBrick);
+                    GameObject flatWall = Prims.Box("Control flat brick-coloured wall", ctrlRoot, spotA + new Vector3(0f, 8.1f, 0f), new Vector3(26f, 16f, 6f), brickC, true, Surface.Plain);
+                    GameObject realWall = Prims.Box("Control brick wall", ctrlRoot, spotB + new Vector3(0f, 8.1f, 0f), new Vector3(26f, 16f, 6f), brickC, true, Surface.FacadeBrick,
+                        Mathf.Max(2f, Mathf.Round(26f / 3.4f)) / Prims.FacadeWindows, Mathf.Max(1f, Mathf.Round(16f / 3.2f)) / Prims.FacadeWindows);
+                    // colliders made this frame report empty bounds and are invisible to raycasts until physics syncs (ticket 213: size 0, nothing seen)
+                    flatWall.SetActive(false); realWall.SetActive(false); Physics.SyncTransforms();
+                    Bounds fb = house.GetComponent<Collider>().bounds;
                     bool cutAcceptsBoth = fb.size.y >= 3.2f && Mathf.Max(fb.size.x, fb.size.z) >= 6f;
                     bool oldCutAccepts = fb.size.y >= 6f && Mathf.Max(fb.size.x, fb.size.z) >= 10f;
-                    bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _);
-                    bool flatSeen = BrickFaceProbe(flatWall.GetComponent<Collider>(), out float flatStd, out int flatBlocks, out string flatLog, out bool _, out Vector3 _, out Vector3 _);
+                    house.SetActive(false);
+                    flatWall.SetActive(true); Physics.SyncTransforms();
+                    bool flatSeen = BrickFaceProbe(flatWall.GetComponent<Collider>(), out float flatStd, out int flatBlocks, out string flatLog, out bool _, out Vector3 _, out Vector3 _, 3f);
+                    flatWall.SetActive(false); realWall.SetActive(true); Physics.SyncTransforms();
+                    bool realSeen = BrickFaceProbe(realWall.GetComponent<Collider>(), out float realStd, out int realBlocks, out string realLog, out bool _, out Vector3 _, out Vector3 _, 3f);
                     Object.Destroy(ctrlRoot.gameObject);
                     Check("brick probe controls: the new size cut accepts a 9 x 4 x 9 m house (the old cut did not), the real brick material passes the unchanged 0.04 bar, and the same colour flat and untextured still fails it",
                         cutAcceptsBoth && !oldCutAccepts && realSeen && realBlocks >= 8 && realStd >= 0.04f && flatSeen && (flatBlocks < 8 || flatStd < 0.04f),
-                        $"new cut accepts={cutAcceptsBoth} old cut accepts={oldCutAccepts}; real brick seen={realSeen} blocks={realBlocks} std={realStd:F3} (min 0.04); flat seen={flatSeen} blocks={flatBlocks} std={flatStd:F3} (must stay under 0.04 or under 8 blocks){realLog}{flatLog}");
+                        $"[control spots: flat {spotWhyA}; real {spotWhyB}] new cut accepts={cutAcceptsBoth} old cut accepts={oldCutAccepts}; real brick seen={realSeen} blocks={realBlocks} std={realStd:F3} (min 0.04); flat seen={flatSeen} blocks={flatBlocks} std={flatStd:F3} (must stay under 0.04 or under 8 blocks){realLog}{flatLog}");
                 }
 
                 // kerbside props: parking meters, mail boxes and rubbish dress the downtown kerbs, so a still is not a blank pavement
@@ -1098,6 +1268,7 @@ namespace PalmCity
                 for (int pass = 0; pass < 2; pass++)
                 {
                     QualitySettings.lodBias = pass == 0 ? oldBias : 40f;
+                    Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                     cam.Render();
                     RenderTexture.active = rt;
                     tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
@@ -1186,10 +1357,58 @@ namespace PalmCity
         }
 
         /// <summary>One rendered view (post effects included) as pixels, bottom row first.</summary>
-        Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H)
+        /// <summary>Sky-gap contrast of a view (proof and bar: Tools notes sky_gap_check_proof.md). The sky pixels are the ones that follow the camera background (black vs white render);
+        /// the value is the median over sky/non-sky boundary pairs of (surface luma - sky luma) / surface luma, the surface read 2 px beyond the rim.
+        /// Positive = the sky is a darker cut-out against the buildings beside it (the dark tower-shaped hole); a real sky behind fogged towers is level or brighter.</summary>
+        float SkyGapContrast(Vector3 eye, Vector3 look, out float area)
+        {
+            area = 0f;
+            Camera gcam = Camera.main;
+            if (gcam == null) return 0f;
+            const int W = 320, H = 180;
+            Color[] a = RenderPixels(eye, look, W, H);
+            // sky = the pixels that follow the camera background: the same view drawn on a black and on a white background (nothing else changes), so a sky that is itself near black is still found
+            CameraClearFlags oldFlags = gcam.clearFlags; Color oldBg = gcam.backgroundColor;
+            gcam.clearFlags = CameraClearFlags.SolidColor;
+            gcam.backgroundColor = Color.black; Color[] kb = RenderPixels(eye, look, W, H);
+            gcam.backgroundColor = Color.white; Color[] wb = RenderPixels(eye, look, W, H);
+            gcam.clearFlags = oldFlags; gcam.backgroundColor = oldBg;
+            float[] la = new float[W * H]; bool[] isSky = new bool[W * H]; int skyN = 0;
+            for (int i = 0; i < la.Length; i++)
+            {
+                la[i] = a[i].r * 0.2126f + a[i].g * 0.7152f + a[i].b * 0.0722f;
+                float lk = kb[i].r * 0.2126f + kb[i].g * 0.7152f + kb[i].b * 0.0722f;
+                float lw = wb[i].r * 0.2126f + wb[i].g * 0.7152f + wb[i].b * 0.0722f;
+                isSky[i] = lw - lk > 0.5f;   // (walls26: the old 'goes black at zero exposure' mask never saw a near-black sky: the stormy-dusk hole read as a tower and passed)
+                if (isSky[i]) skyN++;
+            }
+            area = skyN / (float)(W * H);
+            if (area < 0.005f) return 0f;
+            var drops = new System.Collections.Generic.List<float>();
+            int[] dx = { 1, -1, 0, 0 }, dy = { 0, 0, 1, -1 };
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    if (!isSky[y * W + x]) continue;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int x2 = x + dx[k], y2 = y + dy[k];
+                        if (x2 < 0 || x2 >= W || y2 < 0 || y2 >= H || isSky[y2 * W + x2]) continue;
+                        int x3 = Mathf.Clamp(x2 + dx[k], 0, W - 1), y3 = Mathf.Clamp(y2 + dy[k], 0, H - 1);
+                        float ln = la[y3 * W + x3];
+                        drops.Add((ln - la[y * W + x]) / Mathf.Max(ln, 0.05f));
+                    }
+                }
+            if (drops.Count == 0) return 0f;
+            drops.Sort();
+            return drops[drops.Count / 2];
+        }
+
+        Color[] RenderPixels(Vector3 from, Vector3 at, int W, int H, bool blades = false)
         {
             Camera cam = Camera.main;
             if (cam == null) return new Color[W * H];
+            if (blades && GrassRenderer.Instance != null) GrassRenderer.Instance.DrawFor(from, cam);   // the blades are queued in LateUpdate, which a mid-frame cam.Render() never sees
             Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
             var rt = new RenderTexture(W, H, 24);
             var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
@@ -1197,6 +1416,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
@@ -1210,6 +1430,46 @@ namespace PalmCity
                 Destroy(tex);
                 rt.Release();
             }
+        }
+
+        /// <summary>Measurement only (no check): the 17:00 rain road ablations hit a ground collider with no renderer, so they never changed the picture. This finds the
+        /// renderers whose bounds hold the ground point in front of the camera (the surfaces really drawn there), logs material, shader, wet-list membership and colour,
+        /// then re-renders with their colour x0.4 and x1.6 and their smoothness 0 to show which one carries the road brightness. Everything is restored.</summary>
+        void VisibleGroundDump(string tag, Vector3 spot, Vector3 eye, Vector3 at)
+        {
+            float Lm(Color c) => c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+            Vector3 fwd = (at - eye).normalized;
+            var pts = new List<Vector3>();
+            for (float dd = 3f; dd <= 12f; dd += 3f) { Vector3 q = eye + new Vector3(fwd.x, 0f, fwd.z).normalized * dd; pts.Add(new Vector3(q.x, 0.02f, q.z)); }
+            var rends = new List<Renderer>();
+            foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || r is ParticleSystemRenderer || r.GetComponentInParent<PlayerController>() != null) continue;
+                Bounds b = r.bounds; if (b.size.y > 1.5f) continue;   // only thin, flat things: roads, pavements, ground
+                foreach (Vector3 q in pts) if (b.Contains(q) || (Mathf.Abs(q.x - b.center.x) < b.extents.x && Mathf.Abs(q.z - b.center.z) < b.extents.z && Mathf.Abs(q.y - b.max.y) < 0.3f)) { rends.Add(r); break; }
+            }
+            Debug.Log($"SMOKE INFO: VISGROUND {tag}: {rends.Count} thin renderers cover the ground ahead of the camera");
+            var seen = new HashSet<Material>();
+            int shown = 0;
+            foreach (Renderer r in rends)
+            {
+                Material m = r.sharedMaterial; if (m == null || !seen.Add(m) || shown++ >= 10) continue;
+                int wet = -1; for (int k = 0; k < Prims.WetMaterials.Count; k++) if (Prims.WetMaterials[k].mat == m) { wet = k; break; }
+                Debug.Log($"SMOKE INFO: VISGROUND {tag}: {r.name} (parent {(r.transform.parent != null ? r.transform.parent.name : "-")}) material={m.name} shader={m.shader.name} inWetList={wet >= 0} color lum={(m.HasProperty("_Color") ? Lm(m.color) : -1f):F3} gloss={(m.HasProperty("_Glossiness") ? m.GetFloat("_Glossiness") : -1f):F2} queue={m.renderQueue} bounds={r.bounds.size.x:F0}x{r.bounds.size.y:F2}x{r.bounds.size.z:F0}");
+            }
+            float Ground(Color[] px) { float g = 0f; for (int i = 0; i < 320 * 45; i++) g += Lm(px[i]); return g / (320 * 45); }
+            float baseG = Ground(RenderPixels(eye, at, 320, 180));
+            var mats = new List<Material>(seen);
+            var colors = new List<Color>(); var glosses = new List<float>();
+            foreach (Material m in mats) { colors.Add(m.HasProperty("_Color") ? m.color : Color.white); glosses.Add(m.HasProperty("_Glossiness") ? m.GetFloat("_Glossiness") : 0f); }
+            for (int i = 0; i < mats.Count; i++) if (mats[i].HasProperty("_Color")) mats[i].color = colors[i] * 0.4f;
+            float dark = Ground(RenderPixels(eye, at, 320, 180));
+            for (int i = 0; i < mats.Count; i++) if (mats[i].HasProperty("_Color")) mats[i].color = new Color(Mathf.Min(1f, colors[i].r * 1.6f), Mathf.Min(1f, colors[i].g * 1.6f), Mathf.Min(1f, colors[i].b * 1.6f), colors[i].a);
+            float bright = Ground(RenderPixels(eye, at, 320, 180));
+            for (int i = 0; i < mats.Count; i++) { if (mats[i].HasProperty("_Color")) mats[i].color = colors[i]; if (mats[i].HasProperty("_Glossiness")) mats[i].SetFloat("_Glossiness", 0f); }
+            float flat = Ground(RenderPixels(eye, at, 320, 180));
+            for (int i = 0; i < mats.Count; i++) if (mats[i].HasProperty("_Glossiness")) mats[i].SetFloat("_Glossiness", glosses[i]);
+            Debug.Log($"SMOKE INFO: VISGROUND {tag}: ground(bottom 45 rows) baseline={baseG:F3} albedo x0.4={dark:F3} albedo x1.6={bright:F3} gloss 0={flat:F3} (materials ablated={mats.Count})");
         }
 
         /// <summary>Measurement only: what is the surface under the 17:00 rain shot and where does its brightness come from?
@@ -1336,7 +1596,28 @@ namespace PalmCity
 
         /// <summary>Stand 11 m off a face of this collider, look straight at it and measure block (r-b) spread over the brick-coloured blocks.
         /// Returns false when no face can be seen face-on (too narrow, or something stands in the way).</summary>
-        bool BrickFaceProbe(Collider col, out float std, out int blocks, out string log, out bool seen, out Vector3 camPos, out Vector3 facePos)
+        /// <summary>Open, level ground near a start point (a spiral of 30 m steps): a downward ray finds ground with a flat normal, and 36 x 10 x 36 m of air above it is free
+        /// of colliders. Never within 50 m of `avoid` (when given). Falls back to the start point, and says so in `why`.</summary>
+        Vector3 FindOpenGround(Vector3 start, Vector3 avoid, out string why)
+        {
+            for (int ring = 0; ring <= 14; ring++)
+                for (int ix = -ring; ix <= ring; ix++)
+                    for (int iz = -ring; iz <= ring; iz++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(ix), Mathf.Abs(iz)) != ring) continue;
+                        Vector3 q = new Vector3(start.x + ix * 30f, start.y + 6f, start.z + iz * 30f);   // from just above street level: a ray from 500 m lands on tower roofs (219: 'open ground' at y=211)
+                        if (avoid != Vector3.zero && (new Vector2(q.x - avoid.x, q.z - avoid.z)).magnitude < 50f) continue;
+                        if (!Physics.Raycast(q, Vector3.down, out RaycastHit gh, 20f, ~0, QueryTriggerInteraction.Ignore) || gh.normal.y < 0.97f || Mathf.Abs(gh.point.y - start.y) > 2f) continue;
+                        Vector3 g = gh.point;
+                        if (Physics.CheckBox(g + new Vector3(0f, 6.5f, 0f), new Vector3(26f, 5f, 26f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
+                        why = $"open ground at {g.x:F0},{g.y:F1},{g.z:F0} (ring {ring}, ground {gh.collider.name})";
+                        return g;
+                    }
+            why = "NO open ground found, used the start point";
+            return start;
+        }
+
+        bool BrickFaceProbe(Collider col, out float std, out int blocks, out string log, out bool seen, out Vector3 camPos, out Vector3 facePos, float minHalfAcross = 5f)
         {
             std = 0f; blocks = 0; log = ""; seen = false; camPos = Vector3.zero; facePos = Vector3.zero;
             Bounds bb = col.bounds;
@@ -1344,10 +1625,15 @@ namespace PalmCity
             foreach (Vector3 dir in dirs)
             {
                 float along = Mathf.Abs(dir.x) > 0.5f ? bb.extents.x : bb.extents.z, across = Mathf.Abs(dir.x) > 0.5f ? bb.extents.z : bb.extents.x;
-                if (across < 5f) continue;
+                if (across < minHalfAcross) continue;   // half-width of the face: real walls need 5 (10 m wide); the control houses are 9 m wide (half 4.5), which this skipped in tickets 213/219/220/221: every side was dropped before any ray
                 Vector3 face = new Vector3(bb.center.x, Mathf.Min(bb.min.y + 5f, bb.center.y), bb.center.z) + dir * along;
                 Vector3 wcam = face + dir * 11f;
-                if (!Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore) || wh.collider != col) continue;
+                bool rayHit = Physics.Raycast(wcam, -dir, out RaycastHit wh, 12f, ~0, QueryTriggerInteraction.Ignore);
+                if (!rayHit || wh.collider != col)
+                {
+                    log += $" [{dir}: ray from {wcam.x:F0},{wcam.y:F1},{wcam.z:F0} {(rayHit ? "first hit " + wh.collider.name + " at " + wh.distance.ToString("F1") + " m" : "hit nothing")}]";
+                    continue;
+                }
                 Color[] wall = RenderPixels(wcam, face, 320, 180);
                 std = MacroChroma(wall, 320, 180, c => c.r > c.g && c.r > c.b * 1.15f && c.r - c.b < 0.5f, c => c.r - c.b, out blocks);
                 int inCls = 0; foreach (Color px in wall) if (px.r > px.g && px.r > px.b * 1.15f && px.r - px.b < 0.5f) inCls++;
@@ -1361,6 +1647,22 @@ namespace PalmCity
         /// <summary>True when the photo sky is carrying the baked cloud dome: a 2048 px texture, the dome is on, cover is above zero,
         /// puff sprites were not built, and the scroll follows the game clock. Used by the existence check and by its controls
         /// (missing texture and zero cover must fail this, a healthy dome must pass it).</summary>
+        static bool GlowCopiesKeepSurface(IEnumerable<KeyValuePair<Material, Material>> copies, out string why, out int checkedN, out int brickN)
+        {
+            checkedN = 0; brickN = 0; int bad = 0; string firstBad = "";
+            foreach (var kv in copies)
+            {
+                Material copy = kv.Key, src = kv.Value;
+                if (copy == null || src == null) continue;
+                if (!Prims.SurfaceOf(src, out Surface srcSurface)) continue;   // a lit sign: not a wall surface
+                checkedN++;
+                if (srcSurface == Surface.FacadeBrick) brickN++;
+                if (!Prims.SurfaceOf(copy, out Surface cs) || cs != srcSurface) { bad++; if (firstBad == "") firstBad = copy.name; }
+            }
+            why = bad == 0 ? "all keep their surface" : $"{bad} glow copies lost their surface (first: {firstBad})";
+            return bad == 0;
+        }
+
         static bool DomeExists(DayNight dn, Material sky, out string why)
         {
             if (dn == null) { why = "no clock"; return false; }
@@ -1450,6 +1752,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
@@ -1458,6 +1761,70 @@ namespace PalmCity
                 foreach (Color c in px) { sum += c; sat += Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b)); }
                 saturation = sat / px.Length;
                 return sum / px.Length;
+            }
+            finally
+            {
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                cam.targetTexture = oldTarget;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+            }
+        }
+
+        /// <summary>Measurement only: writes a RenderPixels buffer as an exact W x H PNG (top row first) plus a .txt with the view, to DevLog/shots.</summary>
+        void DumpBuffer(string name, Color[] px, int W, int H, string info)
+        {
+#if UNITY_EDITOR
+            try
+            {
+                var t = new Texture2D(W, H, TextureFormat.RGB24, false);
+                t.SetPixels(px); t.Apply();   // RenderPixels rows are bottom-up, which SetPixels expects too
+                string dir = System.IO.Path.Combine(Application.dataPath, "..", "DevLog", "shots");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, name + ".png"), t.EncodeToPNG());
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, name + ".txt"), info);
+                Destroy(t);
+                Debug.Log("SMOKE INFO: buffer dumped DevLog/shots/" + name + ".png");
+            }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: buffer dump failed " + name + ": " + e.Message); }
+#endif
+        }
+
+        /// <summary>
+        /// Split-tone warmth of the view: red over blue of the brightest 3% of pixels (the sunlit sky glow and lit facades) and of the darker half (the shade).
+        /// Golden hour is a warm light over cool shade; an all-over orange wash and a grey dead dusk are both wrong. Offline proof (Tools notes, look_walls13):
+        /// SA dusk 1.31 / 0.95, ours 1.56 / 0.90 pass; the flat peach tickets 171/190/200 (1.37-1.43 / 1.92-2.40), the orange wash of walls8 (2.03 / 7.69),
+        /// a grey dead dusk (1.00 / 1.00) and a 25%-colour dull dusk (1.11 / 0.97) fail; five daytime frames fail.
+        /// </summary>
+        void SplitWarmth(Vector3 from, Vector3 at, out float litRB, out float shadeRB)
+        {
+            litRB = shadeRB = 0f;
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            const int W = 320, H = 180;
+            Vector3 oldPos = cam.transform.position; Quaternion oldRot = cam.transform.rotation; RenderTexture oldTarget = cam.targetTexture;
+            var rt = new RenderTexture(W, H, 24);
+            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply();
+                Color[] px = tex.GetPixels();
+                int n = px.Length;
+                var order = new int[n]; var lum = new float[n];
+                for (int i = 0; i < n; i++) { order[i] = i; lum[i] = px[i].r * 0.2126f + px[i].g * 0.7152f + px[i].b * 0.0722f; }
+                System.Array.Sort(order, (x, y) => lum[x].CompareTo(lum[y]));
+                Color lit = Color.black, shade = Color.black;
+                int nl = n * 3 / 100, ns = n / 2;
+                for (int i = 0; i < nl; i++) lit += px[order[n - 1 - i]];
+                for (int i = 0; i < ns; i++) shade += px[order[i]];
+                litRB = lit.r / Mathf.Max(0.01f, lit.b);
+                shadeRB = shade.r / Mathf.Max(0.01f, shade.b);
             }
             finally
             {
@@ -1482,6 +1849,7 @@ namespace PalmCity
             {
                 cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
                 cam.targetTexture = rt;
+                Weather.Instance?.EnsureApplied();   // the stills must show the weather the player sees (see sky_gap_check_proof.md)
                 cam.Render();
                 RenderTexture.active = rt;
                 var tex = new Texture2D(W, H, TextureFormat.RGB24, false);

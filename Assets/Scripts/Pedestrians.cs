@@ -255,6 +255,7 @@ namespace PalmCity
         {
             if (p == null) return;
             p.Scripted = false;
+            p.ScriptedSeated(false);
             p.transform.rotation = Quaternion.identity;
             p.gameObject.SetActive(false);
             m_pool.Push(p);
@@ -771,6 +772,12 @@ namespace PalmCity
             transform.position = at;
             Face(lookAt, dt);
             Move(0f);
+        }
+
+        /// <summary>Scripted: sits (the seated pose of the animator) or stands up again.</summary>
+        public void ScriptedSeated(bool on)
+        {
+            if (m_anim != null) m_anim.SetBool(CharacterKit.SeatedId, on);
         }
 
         /// <summary>Scripted: an arm swing (hitting a ball, throwing a frisbee).</summary>

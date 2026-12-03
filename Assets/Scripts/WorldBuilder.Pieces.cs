@@ -23,6 +23,8 @@ namespace PalmCity
                 Rooftop(basePos + Vector3.up * h, w, dd, h, hash & 0x7fffffff);
             if ((d == District.Hood || d == District.Docks) && ((hash & 0x7fffffff) >> 2) % 3 != 0 && w > 5f && dd > 5f)
                 TagWalls(basePos, w, dd, (hash & 0x7fffffff) >> 4);
+            if (d != District.Suburbs && d != District.Airport && d != District.Countryside && w > 5f && dd > 5f)
+                StreetGrit.DressStreetWalls(R, basePos, w, dd, Vector3.back, hash, d == District.Hood || d == District.Docks || d == District.Downtown || d == District.Strip);
             WorldMap.Count(d);
             return go;
         }
@@ -271,6 +273,8 @@ namespace PalmCity
             Color roofCol = HouseStyle.Roofs[(hash >> 4) % HouseStyle.Roofs.Length];
             if (dist == District.Hood && hash % 4 == 1)
                 TagWalls(basePos, w, d, hash >> 5);
+            if (dist == District.Hood || dist == District.Docks)
+                StreetGrit.DressStreetWalls(R, basePos, w, d, Vector3.back, hash, false);
             if (hip)
             {
                 // the soffit under the overhang, so from the street the roof sits on the walls instead of

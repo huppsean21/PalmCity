@@ -77,13 +77,14 @@ def clouds(d, P, t, sun, base_sky):
     # light: thickness toward the sun makes shade, thin rims facing the sun glow
     base_d = tex(uv, 0) * (0.55 + 0.9 * macro)
     dS = tex(uv + sunxz * 0.028, 0) * (0.55 + 0.9 * macro)       # soft lobes: thickness toward the sun makes the shade, not pixel noise
-    toward = np.clip(0.55 - (dS - base_d) * 9.0, 0, 1)
+    toward = np.clip(0.55 - (dS - base_d) * 13.0, 0, 1)
     core = np.clip((dens - thr) / 0.55, 0, 1)
     az0 = d[..., 0] * sunxz[0] + d[..., 2] * sunxz[1]
     toward = toward * lerp(1.0, 0.15 + 0.85 * smoothstep(-0.1, 0.9, az0), duskW)   # at dusk only the sun side of the bank is lit
     lit_col = np.array(P['lit']); shade_col = np.array(P['shade'])
-    col = lerp(shade_col, lit_col, (toward * (1 - 0.85 * core))[..., None]) * (1.0 - 0.36 * core)[..., None] * (0.86 + 0.28 * tex(uv * 2.0, 1))[..., None]
-    rim = (1.0 - np.clip((dens - thr) / (w * 2.5 + 0.02), 0, 1)) * smoothstep(-0.3, 0.8, d[..., 0] * sunxz[0] + d[..., 2] * sunxz[1])
+    col = lerp(shade_col, lit_col, (toward * (1 - 0.85 * core))[..., None]) * (1.0 - lerp(0.46, 0.18, dark) * core)[..., None] * (0.86 + 0.28 * tex(uv * 2.0, 1))[..., None]
+    col = col * (1.0 - 0.30 * (1.0 - dark) * core * smoothstep(0.85, 0.15, up))[..., None]
+    rim = (1.0 - np.clip((dens - thr) / (w * 1.1 + 0.012), 0, 1)) * smoothstep(-0.3, 0.8, d[..., 0] * sunxz[0] + d[..., 2] * sunxz[1])
     col = col + (np.array(P['rim']) * (rim * toward)[..., None])
     # dusk underglow: the bottom edge of the dark bank burns orange toward the sun
     az = d[..., 0] * sunxz[0] + d[..., 2] * sunxz[1]
@@ -94,6 +95,8 @@ def clouds(d, P, t, sun, base_sky):
     wi = tex(wuv, 2) * tex(p * 0.07 + 0.3, 3)
     wal = smoothstep(0.50, 0.95, wi) * 0.35 * (1 - nightW) * (1 - dark) * smoothstep(0.25, 0.7, up)
     # horizon fades into haze so the dome never ends in a hard line
+    hazeK = (1.0 - smoothstep(0.0, 0.32, up)) * 0.60 * (1 - duskW) * (1 - nightW)
+    col = lerp(col, np.array(P['haze'])[None, None, :] * 0.85 if col.ndim == 3 else np.array(P['haze']) * 0.85, hazeK[..., None])
     fade = smoothstep(0.015, 0.16, up)
     alpha = alpha * fade * (1 - 0.45 * nightW)
     out = base_sky * (1 - alpha[..., None]) + col * alpha[..., None]
@@ -153,7 +156,7 @@ def scenario(name, hour, cover, dark=0.0, over=0.0):
     day = 1 - night
     P = dict(uv0=(0.82, 0.45), cover=cover, dark=dark, duskW=duskW, nightW=night, _Cloud=max(over, duskW * 0.0), dusk_dark=0.9,
              haze=tuple(lerp(np.array([0.78, 0.75, 0.66]), np.array([0.95, 0.55, 0.28]) * 0.8, duskW * 0.8)), hazeAmt=0.35, exposure=lerp(1.25, 1.05, duskW) * (1 - 0.45 * dark) * lerp(1, 0.08 / 1.25, night),
-             lit=tuple(lerp(np.array([0.90, 0.90, 0.88]), np.array([0.50, 0.24, 0.14]), duskW) * (1 - dark * 0.55) * day + np.array([0.05, 0.06, 0.10]) * night),
-             shade=tuple(lerp(np.array([0.36, 0.38, 0.42]), np.array([0.045, 0.040, 0.075]), duskW) * (1 - dark * 0.6) * day + np.array([0.03, 0.035, 0.06]) * night),
-             rim=tuple(lerp(np.array([0.18, 0.17, 0.14]), np.array([0.85, 0.42, 0.16]), duskW) * day))
+             lit=tuple(lerp(np.array([0.90, 0.90, 0.88]), np.array([0.50, 0.24, 0.14]), duskW) * (1 - dark * 0.25) * day + np.array([0.05, 0.06, 0.10]) * night),
+             shade=tuple(lerp(lerp(np.array([0.30, 0.33, 0.40]), np.array([0.46, 0.48, 0.52]), dark), np.array([0.045, 0.040, 0.075]), duskW) * (1 - dark * 0.25) * day + np.array([0.03, 0.035, 0.06]) * night),
+             rim=tuple(lerp(np.array([0.55, 0.52, 0.45]), np.array([0.85, 0.42, 0.16]), duskW) * day))
     return sun, P

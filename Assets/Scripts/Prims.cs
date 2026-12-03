@@ -38,6 +38,12 @@ namespace PalmCity
         public static readonly Dictionary<Material, Color> GlowColor = new Dictionary<Material, Color>();
         static readonly Dictionary<(Material, Color), Material> s_glowVariants = new Dictionary<(Material, Color), Material>();
 
+        /// <summary>Every glow copy and the material it was copied from (variant, source), for the surface-identity check.</summary>
+        public static IEnumerable<KeyValuePair<Material, Material>> GlowCopies
+        {
+            get { foreach (var kv in s_glowVariants) yield return new KeyValuePair<Material, Material>(kv.Value, kv.Key.Item1); }
+        }
+
         /// <summary>A copy of a glowing building material that lights up in its own colour after dark.</summary>
         public static Material GlowVariant(Material source, Color glow)
         {
@@ -64,6 +70,7 @@ namespace PalmCity
         {
             s_materials.Clear();
             s_textures.Clear();
+            s_wetTextures.Clear();
             FacadeMaterials.Clear();
             GlowColor.Clear();
             s_glowVariants.Clear();
@@ -82,6 +89,44 @@ namespace PalmCity
 
         /// <summary>Ground materials that darken and turn shiny when it rains: the material, its dry smoothness and its dry colour.</summary>
         public static readonly List<(Material mat, float smooth, Color color)> WetMaterials = new List<(Material, float, Color)>();
+        static readonly Dictionary<Surface, Texture2D> s_wetTextures = new Dictionary<Surface, Texture2D>();
+
+        /// <summary>The generated dry albedo (road, crossing, asphalt, and the other tiled surfaces).</summary>
+        public static Texture2D DryTexture(Surface surface) => GetTexture(surface);
+
+        /// <summary>A wet remap of the dry albedo: dark tarmac lifts toward a mid-grey, bright paint dulls to worn wet white.
+        /// Scaling mat.color cannot do this (it crushes the 0.185 tarmac to black and leaves the 0.80 stripes as a harsh zebra).</summary>
+        public static Texture2D WetTexture(Surface surface)
+        {
+            if (s_wetTextures.TryGetValue(surface, out Texture2D wet) && wet != null) return wet;
+            Texture2D dry = GetTexture(surface);
+            if (dry == null) return null;
+            Color[] px = dry.GetPixels();
+            for (int i = 0; i < px.Length; i++)
+            {
+                Color c = px[i];
+                float L = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                float wetL;
+                if (surface == Surface.Crosswalk || surface == Surface.Road)
+                {
+                    // Compress paint and tarmac together so worn stripe edges retain their coverage.
+                    float paint = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.23f, 0.80f, L));
+                    wetL = Mathf.Lerp(L, Mathf.Lerp(0.23f, 0.34f, paint), 0.90f);
+                }
+                else if (surface == Surface.Asphalt)
+                    wetL = Mathf.Lerp(L, 0.24f, 0.70f);              // pale lots toward wet mid-grey
+                else
+                    wetL = L;
+                px[i] = new Color(wetL * 0.98f, wetL, wetL * 1.04f, c.a);
+            }
+            wet = Finish(new Texture2D(dry.width, dry.height, TextureFormat.RGB24, true), px, "Wet " + surface);
+            wet.wrapMode = dry.wrapMode;
+            s_wetTextures[surface] = wet;
+            return wet;
+        }
+
+        public static bool HasWetAlbedo(Surface surface) =>
+            surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Asphalt;
 
         /// <summary>Car paint and glass: rain beads up on them (a detail normal map Weather fades in and slides downward).</summary>
         public static readonly List<Material> BeadMaterials = new List<Material>();

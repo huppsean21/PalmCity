@@ -12,6 +12,38 @@ namespace PalmCity
         public static int Placed { get; private set; }
         public static int Flyers { get; private set; }
         public static int BagPiles { get; private set; }
+        public static int WallPosters { get; private set; }
+        public static int AvenueTags { get; private set; }
+
+        static Material s_graf;
+
+        public static void Reset()
+        {
+            Placed = Flyers = BagPiles = WallPosters = AvenueTags = 0;
+            s_graf = null;
+        }
+
+        static Material GrafMat
+        {
+            get
+            {
+                if (s_graf != null) return s_graf;
+                Texture2D tex = Resources.Load<Texture2D>("Textures/Graffiti");
+                s_graf = new Material(Shader.Find("Standard")) { name = "Graffiti", color = Color.white };
+                if (tex != null)
+                {
+                    s_graf.mainTexture = tex;
+                    s_graf.SetFloat("_Mode", 1f);
+                    s_graf.SetFloat("_Cutoff", 0.4f);
+                    s_graf.SetOverrideTag("RenderType", "TransparentCutout");
+                    s_graf.EnableKeyword("_ALPHATEST_ON");
+                    s_graf.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                }
+                if (s_graf.HasProperty("_Glossiness")) s_graf.SetFloat("_Glossiness", 0.15f);
+                s_graf.enableInstancing = true;
+                return s_graf;
+            }
+        }
 
         static readonly Color[] Paper = { new Color(0.72f, 0.70f, 0.64f), new Color(0.60f, 0.58f, 0.53f), new Color(0.78f, 0.76f, 0.70f), new Color(0.55f, 0.52f, 0.46f) };
         static readonly Color[] Flyer = { new Color(0.85f, 0.78f, 0.25f), new Color(0.80f, 0.30f, 0.25f), new Color(0.35f, 0.55f, 0.80f), new Color(0.88f, 0.86f, 0.80f), new Color(0.30f, 0.62f, 0.40f) };
@@ -89,5 +121,62 @@ namespace PalmCity
                 Placed++;
             }
         }
+        /// <summary>
+        /// Wheat-pasted posters (the existing invented 90s atlas, no real brands) in a slightly messy cluster at chest height,
+        /// plus invented graffiti tags on a side wall. Used on avenue-facing building walls, not suburban fronts.
+        /// </summary>
+        public static void DressStreetWalls(Transform parent, Vector3 basePos, float w, float d, Vector3 streetFace, int hash, bool tagToo)
+        {
+            if (w < 4f || d < 4f) return;
+            Vector3 o = streetFace.sqrMagnitude > 0.01f ? streetFace.normalized : Vector3.back;
+            Vector3 along = Vector3.Cross(Vector3.up, o).normalized;
+            if (along.sqrMagnitude < 0.01f) along = Vector3.right;
+            float streetSpan = Mathf.Abs(o.z) > 0.5f ? w : d;
+            float streetHalf = Mathf.Abs(o.z) > 0.5f ? d * 0.5f : w * 0.5f;
+            var rng = new System.Random(unchecked((hash & 0x7fffffff) * 1103515245 + 12345));
+
+            int clusters = 2 + rng.Next(3);
+            for (int i = 0; i < clusters; i++)
+            {
+                float t = ((i + 0.25f + 0.5f * (float)rng.NextDouble()) / clusters - 0.5f) * (streetSpan * 0.82f);
+                Vector3 p = basePos + o * (streetHalf + 0.045f) + along * t + Vector3.up * (1.2f + 0.55f * (float)rng.NextDouble());
+                PasteCluster(parent, p, o, rng, 2 + rng.Next(3));
+            }
+
+            Vector3 side = rng.Next(2) == 0 ? along : -along;
+            float sideHalf = Mathf.Abs(side.x) > 0.5f ? w * 0.5f : d * 0.5f;
+            float sideSpan = Mathf.Abs(side.x) > 0.5f ? d : w;
+            Vector3 sideAlong = Vector3.Cross(Vector3.up, side).normalized;
+            Vector3 sp = basePos + side * (sideHalf + 0.045f) + sideAlong * ((float)rng.NextDouble() - 0.5f) * sideSpan * 0.55f + Vector3.up * (1.35f + 0.4f * (float)rng.NextDouble());
+            if (rng.Next(5) != 0)
+                PasteCluster(parent, sp, side, rng, 2 + rng.Next(2));
+            if (tagToo)
+            {
+                float tw = Mathf.Clamp(sideSpan * 0.4f, 1.6f, 5.2f);
+                Grit.Picture(parent, "Graffiti", GrafMat, sp + Vector3.up * 0.35f + side * 0.02f, tw, tw * 0.28f, side, rng.Next(4), 1, 4);
+                AvenueTags++;
+            }
+        }
+
+        static void PasteCluster(Transform parent, Vector3 origin, Vector3 outward, System.Random rng, int n)
+        {
+            Vector3 along = Vector3.Cross(Vector3.up, outward.normalized);
+            if (along.sqrMagnitude < 0.01f) along = Vector3.right;
+            along.Normalize();
+            Material mat = Grit.SignMaterial("Posters", false);
+            for (int i = 0; i < n; i++)
+            {
+                float pw = 0.52f + 0.62f * (float)rng.NextDouble();
+                float ph = pw * (1.2f + 0.3f * (float)rng.NextDouble());
+                Vector3 p = origin + along * ((float)rng.NextDouble() - 0.5f) * 0.75f
+                    + Vector3.up * ((float)rng.NextDouble() - 0.5f) * 0.35f
+                    + outward.normalized * (0.012f + 0.007f * i);
+                GameObject go = Grit.Picture(parent, "Wall Poster", mat, p, pw, ph, outward, rng.Next(8), 4, 2);
+                go.transform.localRotation = Quaternion.LookRotation(-outward.normalized, Vector3.up)
+                    * Quaternion.Euler(0f, 0f, ((float)rng.NextDouble() - 0.5f) * 14f);
+                WallPosters++;
+            }
+        }
+
     }
 }
