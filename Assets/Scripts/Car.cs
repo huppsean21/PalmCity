@@ -729,10 +729,15 @@ namespace PalmCity
         /// <summary>True after a hit hard enough to crack lamps or glass.</summary>
         public bool LightsBroken { get; private set; }
 
+        /// <summary>Test/diagnostic only: every hit a car took (what it hit, how hard, kerb or not), newest last, capped.</summary>
+        public static readonly System.Collections.Generic.List<string> HitLog = new System.Collections.Generic.List<string>();
+
         void OnCollisionEnter(Collision collision)
         {
             float impact = collision.relativeVelocity.magnitude;
             bool kerb = collision.contactCount > 0 && collision.GetContact(0).normal.y >= 0.5f;
+            if (HitLog.Count < 200)
+                HitLog.Add($"{Time.unscaledTime:F2}\t{name}\thit {collision.collider.name} (root {collision.collider.transform.root.name}) impact={impact:F1} kerb={kerb} hp={health:F0} speed={Speed:F1}");
             if (Spec != null && Spec.riderVisible && Driver != null && impact > ThrowOffSpeed && !kerb)
                 Driver.ThrowOff(this, impact);
             // hard knocks against walls and other cars do damage; bumping up kerbs does not.
@@ -764,8 +769,11 @@ namespace PalmCity
                 Driver.health = Mathf.Max(1f, Driver.health - LastDriverHurt);
                 if (Game.Instance != null && Game.Instance.Rig != null) Game.Instance.Rig.Jolt(Mathf.Clamp(impact / 12f, 0.5f, 3f));
             }
-            // a long drop (tests lift the car; kerbs never reach this)
-            if (!Exploded && kerb && (impact > 22f || PeakHeight - transform.position.y > 12f))
+            // a long drop (tests lift the car) blows the car up. The 22 m/s trigger is the downward
+            // speed into the ground, not the total impact: a car doing 30 m/s along the road that
+            // kisses the asphalt after a small hop used to explode because kerb && |v| > 22.
+            // The 12 m fall bar is unchanged (PeakHeight, and the same check in FixedUpdate).
+            if (!Exploded && kerb && (HardLanding(collision, impact) || PeakHeight - transform.position.y > 12f))
                 Explode();
             if (impact < 5f || Time.time - m_lastCrashTime < 0.25f)
                 return;
@@ -818,6 +826,37 @@ namespace PalmCity
             if (Deform != null) Deform.Restore();
         }
 
+        /// <summary>
+        /// Moves the whole car to a new place without a fall or a crash: onto the ground under <paramref name="near"/>,
+        /// facing <paramref name="rotation"/>'s heading, keeping its forward speed. A teleport is not a drop, so the
+        /// fall peak is reset (a car moved to a lower district must not blow up on landing).
+        /// </summary>
+        public void TeleportTo(Vector3 near, Quaternion rotation)
+        {
+            Vector3 at = near;
+            RaycastHit[] hits = Physics.RaycastAll(near + Vector3.up * 2f, Vector3.down, 14f, ~0, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue;
+            foreach (RaycastHit h in hits)
+            {
+                if (h.collider is CharacterController || h.collider.GetComponentInParent<Car>() != null) continue;
+                if (h.distance < best) { best = h.distance; at = h.point; }
+            }
+            at.y += 0.45f;
+            Quaternion rot = Quaternion.Euler(0f, rotation.eulerAngles.y, 0f);
+            float speed = Body != null ? Vector3.Dot(Body.linearVelocity, transform.forward) : 0f;
+            transform.SetPositionAndRotation(at, rot);
+            if (Body != null)
+            {
+                Body.position = at;
+                Body.rotation = rot;
+                Body.linearVelocity = rot * Vector3.forward * speed;
+                Body.angularVelocity = Vector3.zero;
+            }
+            PeakHeight = at.y;
+            m_wasAirborne = false;
+            Physics.SyncTransforms();
+        }
+
         /// <summary>Kills the engine without blowing the car up. Repair brings it back.</summary>
         public void KillEngine()
         {
@@ -854,10 +893,31 @@ namespace PalmCity
         public float PeakHeight { get; private set; }
         public VehicleDeform Deform { get; private set; }
 
+        /// <summary>Test only: the old explode rule, which treated any 22 m/s impact on the ground as a long drop, including a fast car rolling onto asphalt.</summary>
+        public static bool LegacyExplodeUsesTotalSpeedForTest;
+
+        static bool HardLanding(Collision collision, float impact)
+        {
+            if (LegacyExplodeUsesTotalSpeedForTest)
+                return impact > 22f;
+            // downward closing speed along the contact normal (ground's up)
+            if (collision.contactCount == 0)
+                return false;
+            float intoGround = Vector3.Dot(collision.relativeVelocity, -collision.GetContact(0).normal);
+            return intoGround > 22f;
+        }
+
         /// <summary>Records the current height as a fall peak (used after a test lifts the car).</summary>
         public void RecordHeight()
         {
             PeakHeight = Mathf.Max(PeakHeight, transform.position.y);
+        }
+
+        /// <summary>Test only: set the fall peak (a lifted car, or a reset after a hop that must not count as a 12 m drop).</summary>
+        public void SetPeakHeightForTest(float y)
+        {
+            PeakHeight = y;
+            m_wasAirborne = true;
         }
 
         /// <summary>Takes damage from bullets and hard crashes. At zero the car blows up.</summary>

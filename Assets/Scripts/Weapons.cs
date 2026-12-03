@@ -56,7 +56,6 @@ namespace PalmCity
         PlayerController m_player;
         Transform m_gun;
         float m_nextShot, m_aimUntil;
-        GUIStyle m_text;
 
         public void Init(PlayerController player)
         {
@@ -462,15 +461,7 @@ namespace PalmCity
             Game game = Game.Instance;
             if (game == null || m_player == null || game.Paused || Current == Kind.Unarmed)
                 return;
-            if (m_text == null)
-                m_text = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight };
-
-            string text = Specs[(int)Current].name + "   " + Ammo[(int)Current];
-            Rect r = new Rect(Screen.width - 420, 222, 400, 28);
-            GUI.color = Color.black;
-            GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, m_text);
-            GUI.color = Color.white;
-            GUI.Label(r, text, m_text);
+            // the weapon name and rounds are drawn by the Hud, in its layout
 
             if (CanShoot)
             {

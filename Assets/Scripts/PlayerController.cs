@@ -769,8 +769,29 @@ namespace PalmCity
             m_visual.gameObject.SetActive(true);
         }
 
+        /// <summary>Test only: the old Teleport, which left the car behind and switched the CharacterController back on inside it.</summary>
+        public static bool LegacyTeleportLeavesCarForTest;
+
+        /// <summary>
+        /// Moves the player. Behind the wheel the car goes too, with the player still seated and the CharacterController
+        /// still off (switched on inside the car body, its capsule shoves the car about and the player ends up on foot).
+        /// </summary>
         public void Teleport(Vector3 position, Quaternion rotation)
         {
+            Car driving = CurrentCar;
+            if (driving != null && !LegacyTeleportLeavesCarForTest)
+            {
+                driving.TeleportTo(position, rotation);
+                m_verticalSpeed = 0f;
+                m_groundSpeed = 0f;
+                m_burst = 0f;
+                if (Swim != null) Swim.Reset();
+                bool astride = driving.Spec != null && driving.Spec.riderVisible;
+                if (astride) transform.SetPositionAndRotation(driving.RiderSeatPosition, driving.RiderRotation);
+                else if (driving.HasCabin) transform.SetPositionAndRotation(driving.SeatPosition, driving.transform.rotation);
+                else transform.position = driving.transform.position;
+                return;
+            }
             // a CharacterController ignores direct position changes unless it is disabled first
             m_controller.enabled = false;
             transform.SetPositionAndRotation(position, rotation);

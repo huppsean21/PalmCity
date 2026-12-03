@@ -877,7 +877,7 @@ namespace PalmCity
         /// shots of the world would otherwise have a bare view. Paint those elements
         /// onto the same picture after the world is captured.
         /// </summary>
-        static void CompositeHud(Texture2D dest)
+        static void CompositeHud(Texture2D dest, bool cheats = false)
         {
             if (dest == null) return;
             var rt = RenderTexture.GetTemporary(dest.width, dest.height, 0, RenderTextureFormat.ARGB32);
@@ -937,6 +937,10 @@ namespace PalmCity
                     Graphics.DrawTexture(new Rect(p.x - 58f, p.y - 28f, 116f, 56f), white, new Rect(0, 0, 1, 1), 0, 0, 0, 0, col);
                 }
             }
+
+            // the text and boxes, from the live HUD's own layout rects
+            try { HudCapture.DrawHud(Object.FindObjectOfType<Hud>(), Game.Instance, dest.width, dest.height, cheats); }
+            catch (System.Exception e) { Debug.Log("SMOKE INFO: HUD text capture failed: " + e.Message); }
 
             GL.PopMatrix();
             dest.ReadPixels(new Rect(0, 0, dest.width, dest.height), 0, 0);
