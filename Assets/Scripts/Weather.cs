@@ -322,10 +322,10 @@ namespace PalmCity
                 float wetGloss = Mathf.Lerp(0.9f, Mathf.Lerp(roadLike ? 0.28f : (wallLike ? 0.45f : 0.72f), 0.55f, pale), dayWet);   // 0.08 flattened the SSR mirror (road change 0.014 < 0.02 in ticket 227) and bought no road luma: the 0.28 of ticket 225 keeps the visible reflections   // a rain road by day is a satin asphalt (gloss falls to 0.08 at full rain, 0.34 at 0.7): ticket 223 VISGROUND, gloss 0 lifted the 17:00 road 0.135 -> 0.155 and 0.144 -> 0.181, because the probe it reflects is a dark street. The visible mirror comes from the SSR pass, not from gloss
                 mat.SetFloat("_Glossiness", Mathf.Lerp(smooth, wetGloss, Wetness));
                 Color wetColor = color * scale;
-                // The wet texture already contains the asphalt tone. Fade out the dry tint
-                // so junction slabs and adjacent striped road sections share the same tarmac.
+                // The wet texture supplies the asphalt tone. Keep part of the dry tint
+                // so unpainted junctions retain their grain without turning pale in the rain.
                 if (useWetTexture)
-                    wetColor = Color.Lerp(wetColor, new Color(1f, 1f, 1f, wetColor.a), dayWet * Wetness);
+                    wetColor = Color.Lerp(wetColor, new Color(1f, 1f, 1f, wetColor.a), 0.55f * dayWet * Wetness);
                 if (roadLike && dayWet > 0f)
                 {
                     float wl = wetColor.r * 0.2126f + wetColor.g * 0.7152f + wetColor.b * 0.0722f;
