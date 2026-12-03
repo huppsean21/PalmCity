@@ -93,10 +93,10 @@ Shader "PalmCity/Sky"
                 toward *= lerp(1.0, 0.15 + 0.85 * smoothstep(-0.1, 0.9, az), duskW);   // at dusk only the sun side of the bank is lit
                 float core = saturate((dens - thr) / 0.55);
                 float w = lerp(0.075, 0.30, saturate(dark + (cover - 0.6) * 1.2));
-                half3 litC = lerp(half3(1.0, 0.97, 0.92), half3(0.50, 0.24, 0.14), duskW) * (1.0 - dark * 0.25) * day + half3(0.05, 0.06, 0.10) * nightW;
+                half3 litC = lerp(half3(1.0, 0.97, 0.92), half3(0.50, 0.24, 0.14), duskW * (1.0 - 0.8 * dark)) * (1.0 - dark * 0.25) * day + half3(0.05, 0.06, 0.10) * nightW;
                 // darker blue-grey undersides in fair weather; a storm sheet is a mid-dark grey, never black (ticket 213: the whole storm sky rendered 0-15 / 255)
                 half3 shadeDay = lerp(half3(0.20, 0.24, 0.33), half3(0.46, 0.48, 0.52), dark);   // fair-weather bellies a step darker: more light-and-dark structure (SA cumulus)
-                half3 shadeC = lerp(shadeDay, half3(0.045, 0.040, 0.075), duskW) * (1.0 - dark * 0.25) * day + half3(0.03, 0.035, 0.06) * nightW;
+                half3 shadeC = lerp(shadeDay, half3(0.045, 0.040, 0.075), duskW * (1.0 - 0.8 * dark)) * (1.0 - dark * 0.25) * day + half3(0.03, 0.035, 0.06) * nightW;
                 half3 rimC = lerp(half3(0.55, 0.52, 0.45), half3(0.85, 0.42, 0.16), duskW) * day;   // a bright silver lining on the sun side
                 half3 col = lerp(shadeC, litC, toward * (1.0 - 0.85 * core)) * (1.0 - lerp(0.46, 0.18, dark) * core) * (0.86 + 0.28 * tex2D(_CloudTex, uv * 2.0).g);
                 // flat dark bottoms: the thick middle of a cloud seen from below, strongest where it is low in the sky
@@ -131,7 +131,7 @@ Shader "PalmCity/Sky"
                 half3 night = Pano(_Night, up, _Offsets.z) * _Scales.z;
                 half3 over = Pano(_Overcast, up, _Offsets.w) * _Scales.w;
                 half3 c = lerp(day, dusk, _DuskW);
-                c = lerp(c, over * lerp(1.0, 0.35, _DuskW), _Cloud);
+                c = lerp(c, over * lerp(1.0, 0.35, _DuskW * (1.0 - 0.8 * _DomeDark)), _Cloud);   // walls28: a storm dusk is a dusky grey sheet, not the clear-dusk dark bank (stormy dusk rendered a black hole)
                 c = lerp(c, night * lerp(1.0, 0.6, _Cloud), _NightW);
                 c *= _Tint.rgb;
                 // a clear day sky is a deep blue (San Andreas), not a grey-blue: the photo panorama is washed out, so push its saturation up in fair weather.
