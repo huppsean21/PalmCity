@@ -156,7 +156,10 @@ Shader "PalmCity/Sky"
                 }
                 // smog: the low sky fades into the haze colour, like San Andreas' brown distance
                 float h = saturate(1.0 - up.y * 3.0);
-                float duskAir = _DuskW * (1.0 - _NightW);
+                // Low sunlight scatters toward the observer on the sunward horizon;
+                // the opposite bank remains in the earth's shadow.
+                float sunward = smoothstep(0.08, 0.55, 1.0 - farSide);
+                float duskAir = _DuskW * (1.0 - _NightW) * sunward;
                 c = lerp(c, _HorizonHaze.rgb, h * h * _HazeAmount * (1.0 - duskAir));
                 c = DomeClouds(up, c);
                 // At sunset the same low layer of smog sits in front of both the panorama
