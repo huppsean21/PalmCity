@@ -90,6 +90,7 @@ Shader "PalmCity/Sky"
                 float dS = tex2D(_CloudTex, uv + sxz * 0.028).r * mshape;
                 float toward = saturate(0.55 - (dS - baseD) * 13.0);               // thickness toward the sun = shade, soft lobes (sharper than the first dome: clouds read as lumps, not cut-outs)
                 float az = dot(d.xz, sxz);
+                float sunSide = smoothstep(-0.2, 0.8, az);
                 toward *= lerp(1.0, 0.15 + 0.85 * smoothstep(-0.1, 0.9, az), duskW);   // at dusk only the sun side of the bank is lit
                 float core = saturate((dens - thr) / 0.55);
                 float w = lerp(0.075, 0.30, saturate(dark + (cover - 0.6) * 1.2));
@@ -97,10 +98,11 @@ Shader "PalmCity/Sky"
                 // darker blue-grey undersides in fair weather; a storm sheet is a mid-dark grey, never black (ticket 213: the whole storm sky rendered 0-15 / 255)
                 half3 shadeDay = lerp(half3(0.20, 0.24, 0.33), half3(0.46, 0.48, 0.52), dark);   // fair-weather bellies a step darker: more light-and-dark structure (SA cumulus)
                 half3 shadeC = lerp(shadeDay, half3(0.045, 0.040, 0.075), duskW * (1.0 - 0.8 * dark)) * (1.0 - dark * 0.25) * day + half3(0.03, 0.035, 0.06) * nightW;
+                shadeC = lerp(shadeC, _HorizonHaze.rgb * 0.90, duskW * sunSide * (1.0 - nightW) * 0.60);   // sun-side bank next to the shaft is haze-coloured, not a black cut-out; the away side stays dark
                 half3 rimC = lerp(half3(0.55, 0.52, 0.45), half3(0.85, 0.42, 0.16), duskW) * day;   // a bright silver lining on the sun side
                 half3 col = lerp(shadeC, litC, toward * (1.0 - 0.85 * core)) * (1.0 - lerp(0.46, 0.18, dark) * core) * (0.86 + 0.28 * tex2D(_CloudTex, uv * 2.0).g);
                 // flat dark bottoms: the thick middle of a cloud seen from below, strongest where it is low in the sky
-                col *= 1.0 - 0.30 * (1.0 - dark) * core * smoothstep(0.85, 0.15, up);
+                col *= 1.0 - 0.30 * (1.0 - dark) * core * smoothstep(0.85, 0.15, up) * (1.0 - 0.85 * duskW * sunSide);   // the flat dark underside was the hard vertical edge against the towers on the sun side
                 float rimK = (1.0 - saturate((dens - thr) / (w * 1.1 + 0.012))) * smoothstep(-0.3, 0.8, az);   // narrow, crisp rim
                 col += rimC * (rimK * toward);
                 float glow = duskW * (1.0 - core) * band * smoothstep(0.0, 1.0, az);   // dusk: the underside of the bank burns orange toward the sun
@@ -111,11 +113,10 @@ Shader "PalmCity/Sky"
                 float hazeK = (1.0 - smoothstep(0.0, 0.50, up)) * 0.68 * (1.0 - duskW) * (1.0 - nightW);   // walls27: sky beside far fogged towers read +0.18 (rain) darker than them; the haze reaches the height those towers' tops do (~25 deg)
                 // dusk: the dark bank thins into the warm horizon glow instead of ending in a hard dark shape against the fogged towers (walls8: a dark tower-shaped blob between
                 // the far towers). Only the lowest ~10 degrees melt; the bank overhead stays dark.
-                { float sunSide = smoothstep(-0.2, 0.8, az);   // the sun-side gaps melt high into the glow; away from the sun the bank stays dark (dusk sky check: away from the sun, mean <= 0.40)
-                  hazeK += (1.0 - smoothstep(0.02, lerp(0.24, 0.70, sunSide), up)) * lerp(0.70, 0.92, sunSide) * duskW * (1.0 - nightW); }   // walls27: dusk +0.38 / stormy dusk +0.40: the bank stayed near black up to 14 deg while the towers beside it fog to the warm/grey haze
+                hazeK += (1.0 - smoothstep(0.02, lerp(0.24, 0.55, sunSide), up)) * lerp(0.70, 0.95, sunSide) * duskW * (1.0 - nightW);   // sun-side only: melt the bank at tower-top height into the glow; away side unchanged (dark-dusk bar)
                 hazeK = saturate(hazeK);
                 col = lerp(col, _HorizonHaze.rgb * 0.85, hazeK);
-                float fade = smoothstep(0.015, 0.16, up);                           // the dome melts into the haze at the horizon
+                float fade = smoothstep(0.015, lerp(0.16, 0.40, sunSide * duskW), up);   // sun-side clouds thin up to the tower tops; away-from-sun fade stays at 0.16
                 alpha *= fade * (1.0 - 0.45 * nightW);
                 half3 o = baseSky * (1.0 - alpha) + col * alpha;
                 o = o * (1.0 - wal) + litC * (0.9 * wal);

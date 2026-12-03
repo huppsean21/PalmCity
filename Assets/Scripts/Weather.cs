@@ -226,18 +226,18 @@ namespace PalmCity
             // haze: smog by default, grey under cloud and rain, thick in fog, a hot pale shimmer on haze days
             Color fog = RenderSettings.fogColor;
             Color dayGrey = Color.Lerp(new Color(0.56f, 0.58f, 0.60f), new Color(0.50f, 0.52f, 0.56f), RainAmount);
-            dayGrey = Color.Lerp(dayGrey, new Color(0.34f, 0.35f, 0.39f), StormAmount);                    // storms close in dark
+            dayGrey = Color.Lerp(dayGrey, new Color(0.42f, 0.44f, 0.48f), StormAmount);                    // mid-grey mist you can see into (0.34 was a dark close-in, no depth)
             Color grey = Color.Lerp(dayGrey, new Color(0.055f, 0.065f, 0.09f), night);   // night mist keeps a faint blue glow, not black
             fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * (0.7f + 0.3f * StormAmount), FogAmount));   // a storm's haze is all grey: walls19 still showed 30% cream smog colour in the distance
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
             Camera eye = Camera.main;
             float goldenHour = clock != null ? clock.Dusk01 : 0f;   // low sun through smog: the distance thickens and glows at dawn and dusk
-            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 1.4f * StormAmount + 4.5f * FogAmount + 0.5f * Haze) * (1f + 0.45f * goldenHour)
+            RenderSettings.fogDensity = baseFog * (1f + 0.8f * Cloud + 1.6f * RainAmount + 2.6f * StormAmount + 4.5f * FogAmount + 0.5f * Haze) * (1f + 0.45f * goldenHour)
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
             float Night01Now = night;
-            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.34f * RainAmount * (1f - Night01Now)) * (1f - 0.10f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
+            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.34f * RainAmount * (1f - Night01Now)) * (1f - 0.18f * StormAmount);   // mid-point of 0.30 (too dark) and 0.10 (walls30 a touch light)
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;
@@ -266,7 +266,7 @@ namespace PalmCity
                     sky.SetFloat("_Exposure", m_skyExposure * (1f - 0.45f * Mathf.Max(RainAmount, 0.76f * StormAmount)) * (1f - 0.16f * duskW * (1f - night)));
                 }
                 sky.SetFloat("_Flash", Flash);
-                sky.SetFloat("_HazeAmount", 0.55f + 0.4f * FogAmount + 0.25f * Haze);   // the low sky meets the thicker brown distance haze
+                sky.SetFloat("_HazeAmount", 0.55f + 0.4f * FogAmount + 0.25f * Haze + 0.30f * StormAmount);   // storm: the dome itself hazes so the distance has depth, not a clear grey wall
                 sky.SetColor("_HorizonHaze", RenderSettings.fogColor);
             }
 
@@ -275,7 +275,7 @@ namespace PalmCity
             // while already-dark asphalt (the 17:00 lit street that already looks right) only takes the usual wetDark multiply.
             float dayWet = Mathf.Max(RainAmount, StormAmount) * (1f - night);
             float wetDark = Mathf.Lerp(0.70f, 0.86f, dayWet);   // wet asphalt is a medium grey with a sheen, not black (San Andreas rain roads read ~0.25-0.30). 219 at 0.68 still rendered the road near black (0.124 / 0.133), so by day a wet road only loses ~14% of its dry albedo; pale lots still take paleCap
-            float paleCap = Mathf.Lerp(1f, 0.32f, dayWet);
+            float paleCap = Mathf.Lerp(1f, 0.26f, dayWet);   // 0.32 + sheen read 0.39-0.45 on a rain road (SA wet mid-grey is ~0.21-0.25)
             foreach (var (mat, smooth, color) in Prims.WetMaterials)
             {
                 if (mat == null) continue;
@@ -296,16 +296,25 @@ namespace PalmCity
                 // look_walls14: lifting crosswalk paint and the intersection pad by 1.9 blew them to pale concrete in the storm still (and the storm frame went brighter than 0.9 x noon); paint is left alone,
                 // and the lift is 1.6 and fades in a storm (a storm road is darker than a rain road).
                 bool isPaint = Prims.SurfaceOf(mat, out Surface lsf) && lsf == Surface.Crosswalk;
-                if (roadLike && lum >= 0.11f && !isPaint)
+                bool wetAlbedo = Prims.SurfaceOf(mat, out Surface wsf3) && Prims.HasWetAlbedo(wsf3);
+                if (roadLike && lum >= 0.11f && !isPaint && !wetAlbedo)
                 {
                     float room = 1f / Mathf.Max(color.r, Mathf.Max(color.g, color.b));
-                    float liftW = dayWet;   // a storm street is wet-dark but not black (SA: mid-grey sheen); the storm's own darker light already keeps it down
+                    float liftW = dayWet;
                     target = Mathf.Max(target, lum * Mathf.Min(Mathf.Lerp(1f, 1.6f, liftW), room));
+                    target = Mathf.Min(target, paleCap);
                 }
                 // linear: a dark material loses wetDark of its albedo, like any other. The old Max(0.05, lum) divisor darkened anything under 0.05 super-linearly (the road tile
                 // 'Merged' sat at lum 0.020 in the 17:00 rain, near black), which is what the road bars were reading.
-                if (isPaint) target = Mathf.Min(target, lum * Mathf.Lerp(1f, 0.70f, StormAmount * (1f - night)));   // storm: rain-soaked paint is a dull grey, not dry white (the rain bars keep their paint)
-                float scale = Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
+                if (isPaint && !wetAlbedo) target = Mathf.Min(target, lum * Mathf.Lerp(1f, 0.55f, dayWet));   // worn wet paint (the wet texture carries this when one is bound)
+                // a wet-albedo texture already has mid-grey tarmac and worn paint; scaling mat.color would crush it to a black/white zebra again
+                float scale = wetAlbedo ? 1f : Mathf.Lerp(1f, target / Mathf.Max(0.002f, lum), Wetness);
+                if (wetAlbedo && mat.HasProperty("_MainTex"))
+                {
+                    Texture2D wetTex = Prims.WetTexture(wsf3), dryTex = Prims.DryTexture(wsf3);
+                    if (wetTex != null && dryTex != null)
+                        mat.SetTexture("_MainTex", dayWet > 0.05f ? wetTex : dryTex);   // night / dry: the dry texture (the 0.14 bar and the night sheen gate are unchanged)
+                }
                 // pale lots also take less gloss so they do not mirror the overcast sky as a white sheet; dark asphalt keeps 0.78
                 float pale = Mathf.Clamp01((lum - 0.28f) / 0.40f);
                 // walls8: wet walls at 0.72 mirrored the reflection probe as vertical bands/streaks on the left facade; a rain-dark wall is satin (0.45), the street keeps its mirror from the SSR pass
@@ -368,7 +377,7 @@ namespace PalmCity
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 // rain grade: 0.91 by day made the whole 17:00 rain street ~6% too dark (road 0.136 against a readable 0.14+); a grey wet day dims by about 3%
-                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.88f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
+                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.84f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // mid-point of 0.80 (dark) and 0.88 (walls30)dy, never murky
                 fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 0.80f, StormAmount) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;
@@ -392,8 +401,8 @@ namespace PalmCity
                 if (anchor != null)
                     m_sheets.transform.position = anchor.position + Vector3.up * 14f + anchor.forward * 70f;
                 var se = m_sheets.emission;
-                se.rateOverTime = 220f * Mathf.Max(StormAmount, 0.45f * RainAmount) * (1f - 0.8f * night);   // distant sheets: a storm's grey curtains, a lighter drift in plain rain
-                KillNear(m_sheets, cam, 35f);
+                se.rateOverTime = 400f * Mathf.Max(StormAmount, 0.50f * RainAmount) * (1f - 0.8f * night);   // walls30 storm still had no visible curtains
+                KillNear(m_sheets, cam, 22f);   // keep mid-street curtains (35 m hid the sheets in the storm still)
                 if (RainAmount < 0.01f && StormAmount < 0.01f && m_sheets.particleCount > 0) m_sheets.Clear();   // clear weather: nothing left hanging in the air
             }
             if (m_rainLoop != null)
@@ -431,8 +440,8 @@ namespace PalmCity
             var main = m_sheets.main;
             main.loop = true; main.duration = 1f; main.startLifetime = 1.1f; main.startSpeed = 0f;
             main.startSize = new ParticleSystem.MinMaxCurve(7f, 13f);   // curtains, not threads: a 1 m streak 100 m away is a hard white hairline
-            main.startColor = new Color(0.60f, 0.64f, 0.70f, 0.11f);
-            main.maxParticles = 900;
+            main.startColor = new Color(0.62f, 0.65f, 0.70f, 0.20f);   // walls30: 0.11 was invisible against the grey storm sky
+            main.maxParticles = 1400;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.gravityModifier = 0f;
             var vel = m_sheets.velocityOverLifetime;

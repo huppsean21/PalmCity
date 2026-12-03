@@ -70,6 +70,7 @@ namespace PalmCity
         {
             s_materials.Clear();
             s_textures.Clear();
+            s_wetTextures.Clear();
             FacadeMaterials.Clear();
             GlowColor.Clear();
             s_glowVariants.Clear();
@@ -88,6 +89,41 @@ namespace PalmCity
 
         /// <summary>Ground materials that darken and turn shiny when it rains: the material, its dry smoothness and its dry colour.</summary>
         public static readonly List<(Material mat, float smooth, Color color)> WetMaterials = new List<(Material, float, Color)>();
+        static readonly Dictionary<Surface, Texture2D> s_wetTextures = new Dictionary<Surface, Texture2D>();
+
+        /// <summary>The generated dry albedo (road, crossing, asphalt, and the other tiled surfaces).</summary>
+        public static Texture2D DryTexture(Surface surface) => GetTexture(surface);
+
+        /// <summary>A wet remap of the dry albedo: dark tarmac lifts toward a mid-grey, bright paint dulls to worn wet white.
+        /// Scaling mat.color cannot do this (it crushes the 0.185 tarmac to black and leaves the 0.80 stripes as a harsh zebra).</summary>
+        public static Texture2D WetTexture(Surface surface)
+        {
+            if (s_wetTextures.TryGetValue(surface, out Texture2D wet) && wet != null) return wet;
+            Texture2D dry = GetTexture(surface);
+            if (dry == null) return null;
+            Color[] px = dry.GetPixels();
+            for (int i = 0; i < px.Length; i++)
+            {
+                Color c = px[i];
+                float L = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+                float wetL;
+                if (surface == Surface.Crosswalk || surface == Surface.Road)
+                    wetL = L > 0.40f ? Mathf.Lerp(L, 0.34f, 0.82f)   // worn wet paint (~0.80 -> ~0.42)
+                                     : Mathf.Lerp(L, 0.23f, 0.80f);  // tarmac (~0.185 -> ~0.22, cracks lift off black)
+                else if (surface == Surface.Asphalt)
+                    wetL = Mathf.Lerp(L, 0.24f, 0.70f);              // pale lots toward wet mid-grey
+                else
+                    wetL = L;
+                px[i] = new Color(wetL * 0.98f, wetL, wetL * 1.04f, c.a);
+            }
+            wet = Finish(new Texture2D(dry.width, dry.height, TextureFormat.RGB24, true), px, "Wet " + surface);
+            wet.wrapMode = dry.wrapMode;
+            s_wetTextures[surface] = wet;
+            return wet;
+        }
+
+        public static bool HasWetAlbedo(Surface surface) =>
+            surface == Surface.Road || surface == Surface.Crosswalk || surface == Surface.Asphalt;
 
         /// <summary>Car paint and glass: rain beads up on them (a detail normal map Weather fades in and slides downward).</summary>
         public static readonly List<Material> BeadMaterials = new List<Material>();
