@@ -210,7 +210,7 @@ namespace PalmCity
 
             if (sun != null)
             {
-                sun.intensity *= 1f - 0.70f * Cloud;   // overcast still lights the street (the sky is the light), it just has no hard sun
+                sun.intensity *= 1f - 0.55f * Cloud;   // overcast still lights the street (the sky is the light), it just has no hard sun
                 // walls17 storm still read as a sunny day under a pale sky (sunlit facades): a storm has almost no direct sun, and what there is is cold and grey
                 sun.intensity *= 1f - 0.65f * StormAmount;
                 sun.color = Color.Lerp(sun.color, new Color(0.60f, 0.66f, 0.76f), 0.75f * StormAmount);
@@ -237,7 +237,7 @@ namespace PalmCity
                 * AltitudeFog(eye != null ? eye.transform.position.y : 0f);
             // under cloud the sky is the main light: ambient stays up (and a little over) where the hard sun was dimmed
             float Night01Now = night;
-            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.06f * RainAmount) * (1f - 0.50f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
+            RenderSettings.ambientIntensity *= (1f + 0.12f * Cloud * (1f - Night01Now)) * (1f + 0.22f * RainAmount) * (1f - 0.30f * StormAmount);   // storm ambient: darker (SA storms are dark, low contrast; walls18 at 0.30 still read as bright overcast, 0.45 under noon)
             RenderSettings.ambientIntensity += Flash * 1.5f;
 
             Material sky = RenderSettings.skybox;
@@ -367,8 +367,8 @@ namespace PalmCity
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 // rain grade: 0.91 by day made the whole 17:00 rain street ~6% too dark (road 0.136 against a readable 0.14+); a grey wet day dims by about 3%
-                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.62f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
-                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 0.72f, StormAmount) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
+                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.80f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
+                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 0.80f, StormAmount) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;
             }
@@ -383,6 +383,7 @@ namespace PalmCity
                 var emission = m_rain.emission;
                 emission.rateOverTime = 2600f * RainAmount * (1f + 0.6f * StormAmount);   // storm: heavier sheets
                 KillRainNearCamera(cam);
+                if (RainAmount < 0.01f && m_rain.particleCount > 0) m_rain.Clear();
             }
             if (m_sheets != null)
             {
@@ -391,7 +392,8 @@ namespace PalmCity
                     m_sheets.transform.position = anchor.position + Vector3.up * 14f + anchor.forward * 70f;
                 var se = m_sheets.emission;
                 se.rateOverTime = 150f * Mathf.Max(StormAmount, 0.45f * RainAmount) * (1f - 0.8f * night);   // distant sheets: a storm's grey curtains, a lighter drift in plain rain
-                KillNear(m_sheets, cam, 22f);
+                KillNear(m_sheets, cam, 35f);
+                if (RainAmount < 0.01f && StormAmount < 0.01f && m_sheets.particleCount > 0) m_sheets.Clear();   // clear weather: nothing left hanging in the air
             }
             if (m_rainLoop != null)
             {
@@ -427,9 +429,9 @@ namespace PalmCity
             m_sheets.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = m_sheets.main;
             main.loop = true; main.duration = 1f; main.startLifetime = 1.1f; main.startSpeed = 0f;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.9f, 1.8f);
-            main.startColor = new Color(0.62f, 0.66f, 0.72f, 0.075f);
-            main.maxParticles = 700;
+            main.startSize = new ParticleSystem.MinMaxCurve(7f, 13f);   // curtains, not threads: a 1 m streak 100 m away is a hard white hairline
+            main.startColor = new Color(0.56f, 0.60f, 0.66f, 0.05f);
+            main.maxParticles = 600;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.gravityModifier = 0f;
             var vel = m_sheets.velocityOverLifetime;
@@ -442,8 +444,8 @@ namespace PalmCity
             emission.rateOverTime = 0f;
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.renderMode = ParticleSystemRenderMode.Stretch;
-            r.velocityScale = 0.30f; r.lengthScale = 1f;
-            r.maxParticleSize = 0.05f;
+            r.velocityScale = 1.4f; r.lengthScale = 1f;
+            r.maxParticleSize = 0.6f;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
             Shader shader = Shader.Find("Legacy Shaders/Particles/Alpha Blended") ?? Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Sprites/Default");
