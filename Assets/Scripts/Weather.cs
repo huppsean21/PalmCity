@@ -45,6 +45,7 @@ namespace PalmCity
         public ReflectionProbe WetProbe { get; private set; }
         public int WetProbeRenders { get; private set; }
         float m_nextProbe;
+        int m_probeRenderId = -1;
         /// <summary>Sun intensity after this frame's weather (read in LateUpdate order).</summary>
         public float SunAfterWeather { get; private set; }
         float m_skyExposure = -1f;
@@ -75,7 +76,7 @@ namespace PalmCity
                 var probe = go.AddComponent<ReflectionProbe>();
                 probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
                 probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
-                probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+                probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.IndividualFaces;
                 probe.resolution = 128;
                 probe.size = new Vector3(3000f, 3000f, 3000f);
                 probe.importance = 10;
@@ -84,25 +85,31 @@ namespace PalmCity
                 probe.hdr = true;
                 probe.boxProjection = false;
                 WetProbe = probe;
+                m_probeRenderId = -1;
             }
             if (WetProbe == null) return;
-            WetProbe.enabled = want;
+            if (m_probeRenderId >= 0 && WetProbe.IsFinishedRendering(m_probeRenderId))
+                m_probeRenderId = -1;
+            // Let an in-flight capture finish if the rain stops. A dry street should
+            // get no light from the wet probe while its last faces are rendering.
+            WetProbe.enabled = want || m_probeRenderId >= 0;
+            if (!want) WetProbe.intensity = 0f;
             // (the clock raises RenderSettings.reflectionIntensity with Wetness, so it holds all frame)
             if (!want) return;
-            Camera cam = Camera.main;
-            if (cam != null)
-                WetProbe.transform.position = cam.transform.position + Vector3.up * 0.5f;
             // the probe sees the same rain sky as the player: when the sky is dimmed for rain, so is what the ground mirrors
             DayNight dn = DayNight.Instance;
             float dayness = 1f - (dn != null ? dn.Night01 : 0f);
             float skyDim = Mathf.Lerp(1f, Mathf.Clamp01(1f - 0.42f * RainAmount - 0.25f * StormAmount), dayness);
             WetProbe.intensity = Mathf.Lerp(0.6f, 1.0f, Wetness) * skyDim;   // 1.25 turned open wet ground into a white mirror of the sky at 17:00
-            if (Time.unscaledTime >= m_nextProbe)
-            {
-                m_nextProbe = Time.unscaledTime + 0.2f;
-                WetProbe.RenderProbe();
-                WetProbeRenders++;
-            }
+            if (Time.unscaledTime < m_nextProbe || m_probeRenderId >= 0) return;
+
+            // Keep all six faces at the same street position as the camera moves.
+            Camera cam = Camera.main;
+            if (cam != null)
+                WetProbe.transform.position = cam.transform.position + Vector3.up * 0.5f;
+            m_nextProbe = Time.unscaledTime + 0.2f;
+            m_probeRenderId = WetProbe.RenderProbe();
+            if (m_probeRenderId >= 0) WetProbeRenders++;
         }
 
         void Awake()
