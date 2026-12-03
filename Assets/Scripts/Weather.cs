@@ -214,7 +214,7 @@ namespace PalmCity
             Color dayGrey = Color.Lerp(new Color(0.56f, 0.58f, 0.60f), new Color(0.50f, 0.52f, 0.56f), RainAmount);
             dayGrey = Color.Lerp(dayGrey, new Color(0.34f, 0.35f, 0.39f), StormAmount);                    // storms close in dark
             Color grey = Color.Lerp(dayGrey, new Color(0.055f, 0.065f, 0.09f), night);   // night mist keeps a faint blue glow, not black
-            fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * 0.7f, FogAmount));
+            fog = Color.Lerp(fog, grey, Mathf.Max(Cloud * (0.7f + 0.3f * StormAmount), FogAmount));   // a storm's haze is all grey: walls19 still showed 30% cream smog colour in the distance
             fog = Color.Lerp(fog, new Color(0.86f, 0.80f, 0.66f), Haze * 0.5f * (1f - night));
             RenderSettings.fogColor = fog + new Color(0.5f, 0.55f, 0.65f) * (Flash * 0.4f);
             Camera eye = Camera.main;
@@ -345,14 +345,15 @@ namespace PalmCity
                 gain = Color.Lerp(gain, new Color(1.34f, 0.95f, 0.60f), dusk);
                 gain = Color.Lerp(gain, new Color(0.72f, 0.84f, 1.10f), night);
                 gain = Color.Lerp(gain, new Color(0.86f, 0.91f, 0.97f), wet * (1f - night * 0.5f));
+                gain = Color.Lerp(gain, new Color(0.80f, 0.88f, 1.0f), StormAmount * (1f - night));   // storm: cold, no cream facades
                 Color lift = new Color(0f, 0.004f, 0.012f);
                 lift = Color.Lerp(lift, new Color(0.012f, 0.030f, 0.075f), dusk);   // cool blue-grey shadows at golden hour, the warmth stays in the lit surfaces and the horizon
                 lift = Color.Lerp(lift, new Color(0.008f, 0.02f, 0.05f), night);   // moonlit blue shadows, not black
                 fx.moodGain = gain;
                 fx.moodLift = lift;
                 // rain grade: 0.91 by day made the whole 17:00 rain street ~6% too dark (road 0.136 against a readable 0.14+); a grey wet day dims by about 3%
-                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.70f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
-                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 0.82f, StormAmount) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
+                fx.moodExposure = Mathf.Lerp(1f, 0.68f, night) * Mathf.Lerp(1f, 0.99f - 0.005f * (1f - night), wet) * Mathf.Lerp(1f, 0.62f, StormAmount) * Mathf.Lerp(1f, 0.95f, FogAmount) * (1f + 0.22f * wet * night);   // rain at night lifts a little: moody, never murky
+                fx.moodSaturation = Mathf.Lerp(1.02f, 0.78f, night) * Mathf.Lerp(1f, 0.55f, wet) * Mathf.Lerp(1f, 0.72f, StormAmount) * Mathf.Lerp(1f, 1.0f, dusk * (1f - wet));
                 MoodExposure = fx.moodExposure;
                 MoodSaturation = fx.moodSaturation;
             }
